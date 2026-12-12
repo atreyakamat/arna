@@ -1,0 +1,6 @@
+booking_ref,property_name,arrival_date,departure_date,booking_status,room_category,guest_count,source_channel
+EH-5011,Morii by the Sea,2026-12-11,2026-12-14,CONFIRMED,Sea View Cottage,2,Direct Website
+EH-5012,Edgewater Bungalows,2026-12-12,2026-12-15,CONFIRMED,Poolside Villa,4,OTA Partner
+EH-5013,River View,2026-12-10,2026-12-12,CHECKED_IN,Riverside Suite,2,Direct Desk
+EH-5014,Himalayan View,2026-12-14,2026-12-17,PENDING,Hillside Cabin,3,Travel Agent
+EH-5015,Edgewater Bungalows,2026-12-13,2026-12-14,CANCELLED,Garden Suite,2,OTA Partner

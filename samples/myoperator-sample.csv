@@ -1,0 +1,6 @@
+external_call_id,caller_number,call_time,call_status,duration_sec,property_hint,notes
+MO-9001,+91-98000-11101,2026-12-09T20:15:00+05:30,MISSED,0,Morii by the Sea,After-hours room tariff inquiry
+MO-9002,+91-98000-11102,2026-12-09T21:40:00+05:30,MISSED,0,Edgewater Bungalows,Weekend pool villa availability
+MO-9003,+91-98000-11103,2026-12-09T14:20:00+05:30,ANSWERED,185,River View,Confirmed airport pickup timing
+MO-9004,+91-98000-11104,2026-12-10T07:35:00+05:30,MISSED,0,Himalayan View,Early morning inquiry before desk hours
+MO-9005,+91-98000-11105,2026-12-10T10:15:00+05:30,ANSWERED,94,Morii by the Sea,General check-in question

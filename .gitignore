@@ -1,0 +1,40 @@
+# Dependencies & build output
+node_modules/
+dist/
+*.tsbuildinfo
+
+# Python environments & caches
+.venv/
+venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Secrets & local env files (keep .env.example)
+.env
+.env.*
+!.env.example
+
+# SQLite databases, WAL journals, uploads & local backups
+data/*.sqlite
+data/*.sqlite-wal
+data/*.sqlite-shm
+data/*.db
+uploads/*
+!uploads/.gitkeep
+backups/
+
+# Local model caches
+models/
+.cache/
+
+# Temporary files, logs, test outputs & archives
+logs/
+*.log
+tmp/
+temp/
+playwright-report/
+test-results/
+coverage/
+*.zip
+*.tar.gz

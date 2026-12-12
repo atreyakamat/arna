@@ -1,0 +1,125 @@
+name: morii-operations
+
+services:
+  morii-stt:
+    build:
+      context: .
+      dockerfile: stt_service/Dockerfile
+    restart: unless-stopped
+    environment:
+      STT_HOST: 0.0.0.0
+      STT_PORT: 8765
+      STT_MODEL: ${STT_MODEL:-small}
+      STT_DEVICE: ${STT_DEVICE:-cpu}
+      STT_ALLOW_MODEL_DOWNLOAD: ${STT_ALLOW_MODEL_DOWNLOAD:-false}
+      STT_UNLOAD_AFTER_USE: ${STT_UNLOAD_AFTER_USE:-false}
+      HF_HOME: /app/models/huggingface
+    volumes:
+      - morii_whisper_cache:/app/models
+    expose:
+      - "8765"
+    networks:
+      - morii_net
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import os,urllib.request; urllib.request.urlopen('http://127.0.0.1:'+os.getenv('STT_PORT','8765')+'/health', timeout=3)",
+        ]
+      interval: 15s
+      timeout: 5s
+      retries: 4
+      start_period: 15s
+
+  morii-app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    depends_on:
+      morii-stt:
+        condition: service_healthy
+    ports:
+      - "${APP_PORT:-4000}:${PORT:-4000}"
+    environment:
+      PORT: ${PORT:-4000}
+      NODE_ENV: ${NODE_ENV:-production}
+      SERVE_STATIC_DIST: ${SERVE_STATIC_DIST:-true}
+      # Never auto-enabled when NODE_ENV=production unless explicitly set to true for local demo use.
+      DEMO_AUTH_ENABLED: ${DEMO_AUTH_ENABLED:-false}
+      DATABASE_PATH: /app/data/morii-operations.sqlite
+      UPLOADS_DIR: /app/uploads
+      MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-15}
+      APP_TIMEZONE: ${APP_TIMEZONE:-Asia/Kolkata}
+      SCHEDULER_ENABLED: ${SCHEDULER_ENABLED:-true}
+      AI_EXTRACTION_PROVIDER: ${AI_EXTRACTION_PROVIDER:-ollama}
+      OLLAMA_BASE_URL: ${DOCKER_OLLAMA_BASE_URL:-http://morii-ollama:11434}
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen3.5:4b}
+      AI_EXTRACTION_TIMEOUT_MS: ${AI_EXTRACTION_TIMEOUT_MS:-120000}
+      AI_SEQUENTIAL_INFERENCE: ${AI_SEQUENTIAL_INFERENCE:-true}
+      OLLAMA_KEEP_ALIVE: ${OLLAMA_KEEP_ALIVE:-2m}
+      STT_PROVIDER: ${STT_PROVIDER:-faster-whisper}
+      STT_SERVICE_URL: ${DOCKER_STT_SERVICE_URL:-http://morii-stt:8765}
+      STT_MODEL: ${STT_MODEL:-small}
+      STT_DEVICE: ${STT_DEVICE:-cpu}
+      STT_TIMEOUT_MS: ${STT_TIMEOUT_MS:-60000}
+      WHATSAPP_CLOUD_API_TOKEN: ${WHATSAPP_CLOUD_API_TOKEN:-}
+      WHATSAPP_PHONE_NUMBER_ID: ${WHATSAPP_PHONE_NUMBER_ID:-}
+      WHATSAPP_WEBHOOK_VERIFY_TOKEN: ${WHATSAPP_WEBHOOK_VERIFY_TOKEN:-}
+      MYOPERATOR_API_KEY: ${MYOPERATOR_API_KEY:-}
+      EASY_HOTEL_API_URL: ${EASY_HOTEL_API_URL:-}
+      EASY_HOTEL_API_KEY: ${EASY_HOTEL_API_KEY:-}
+    volumes:
+      - morii_sqlite_data:/app/data
+      - morii_uploads_data:/app/uploads
+    networks:
+      - morii_net
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "const p=process.env.PORT||'4000';fetch('http://127.0.0.1:'+p+'/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 15s
+      timeout: 5s
+      retries: 4
+      start_period: 20s
+
+  morii-ollama:
+    image: ollama/ollama:latest
+    profiles: ["ai"]
+    restart: unless-stopped
+    volumes:
+      - morii_ollama_models:/root/.ollama
+    expose:
+      - "11434"
+    networks:
+      - morii_net
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 20s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    # Optional NVIDIA GPU acceleration (Linux/WSL2 with NVIDIA Container Toolkit):
+    # deploy:
+    #   resources:
+    #     reservations:
+    #       devices:
+    #         - driver: nvidia
+    #           count: 1
+    #           capabilities: [gpu]
+
+volumes:
+  morii_sqlite_data:
+  morii_uploads_data:
+  morii_whisper_cache:
+  morii_ollama_models:
+
+networks:
+  morii_net:
+    driver: bridge

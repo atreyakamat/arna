@@ -1,0 +1,4 @@
+voucher_ref,entry_date,property_name,category,amount_inr,status,notes
+ACC-301,2026-12-09,Edgewater Bungalows,Pool Maintenance Vendor,8500,RECORDED,Demo accounts CSV entry only
+ACC-302,2026-12-09,Morii by the Sea,Housekeeping Supplies,4200,RECORDED,Demo accounts CSV entry only
+ACC-303,2026-12-10,River View,Utility Bill Reconciliation,12650,PENDING_REVIEW,Demo accounts CSV entry only
