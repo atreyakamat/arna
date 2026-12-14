@@ -4,7 +4,9 @@ import {
   CalendarCheck,
   CheckSquare,
   ClipboardCheck,
+  KeyRound,
   LayoutDashboard,
+  LogOut,
   Menu,
   MessageSquare,
   Play,
@@ -16,7 +18,8 @@ import {
   X,
 } from 'lucide-react';
 import { AppState, SimulationStepLog } from './types/database';
-import { api, getSavedActiveUserId, saveActiveUserId } from './lib/apiClient';
+import { api, getSavedActiveUserId, saveActiveUserId, setClientAuthContext } from './lib/apiClient';
+import { LoginView } from './components/LoginView';
 import { DashboardView } from './components/DashboardView';
 import { TasksView } from './components/TasksView';
 import { EmployeesView } from './components/EmployeesView';
@@ -28,7 +31,7 @@ import { IntegrationsView } from './components/IntegrationsView';
 import { NotificationsAuditView } from './components/NotificationsAuditView';
 import { TaskCreationWorkspaceModal } from './components/TaskCreationWorkspaceModal';
 import { SimulationModal } from './components/SimulationModal';
-import { ConfirmDialog } from './components/ui';
+import { ConfirmDialog, Modal } from './components/ui';
 
 type NavTab =
   | 'dashboard'
@@ -43,6 +46,14 @@ type NavTab =
 
 export function App() {
   const [activeUserId, setActiveUserId] = useState<string>(() => getSavedActiveUserId());
+  const [authReady, setAuthReady] = useState(false);
+  const [demoAuthEnabled, setDemoAuthEnabled] = useState(false);
+  const [bootstrapRequired, setBootstrapRequired] = useState(false);
+  const [authenticated, setAuthenticated] = useState(false);
+  const [mustChangePassword, setMustChangePassword] = useState(false);
+  const [authUserName, setAuthUserName] = useState<string | undefined>(undefined);
+  const [changePwOpen, setChangePwOpen] = useState(false);
+
   const [state, setState] = useState<AppState | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -64,7 +75,7 @@ export function App() {
         const data = await api.bootstrap(uid);
         setState((prev) => ({
           ...data,
-          activeUserId: uid,
+          activeUserId: data.activeUser?.id || uid,
           lastSimulationSteps: prev?.lastSimulationSteps || [],
         }));
         setLoadError(null);
@@ -77,11 +88,72 @@ export function App() {
     [activeUserId]
   );
 
-  useEffect(() => {
-    fetchState();
+  const checkAuthAndLoad = useCallback(async () => {
+    setLoading(true);
+    try {
+      const status = await api.authStatus();
+      setDemoAuthEnabled(status.demoAuthEnabled);
+      setBootstrapRequired(status.bootstrapRequired);
+      setClientAuthContext({
+        csrfToken: status.csrfToken,
+        demoAuthEnabled: status.demoAuthEnabled,
+        onUnauthorized: () => {
+          setAuthenticated(false);
+          setState(null);
+          setClientAuthContext({ csrfToken: null });
+        },
+      });
+
+      if (status.demoAuthEnabled) {
+        setAuthenticated(true);
+        setMustChangePassword(false);
+        setAuthReady(true);
+        await fetchState();
+      } else if (status.authenticated && status.user) {
+        setAuthenticated(true);
+        setMustChangePassword(Boolean(status.user.mustChangePassword));
+        setAuthUserName(status.user.name);
+        setActiveUserId(status.user.id);
+        setAuthReady(true);
+        if (!status.user.mustChangePassword) {
+          await fetchState(status.user.id);
+        } else {
+          setLoading(false);
+        }
+      } else {
+        setAuthenticated(false);
+        setMustChangePassword(false);
+        setState(null);
+        setAuthReady(true);
+        setLoading(false);
+      }
+    } catch (err) {
+      setAuthReady(true);
+      setLoading(false);
+      setLoadError(err instanceof Error ? err.message : 'Unable to reach MORII Operations API.');
+    }
   }, [fetchState]);
 
+  useEffect(() => {
+    checkAuthAndLoad();
+  }, [checkAuthAndLoad]);
+
+  const handleLogout = async () => {
+    try {
+      await api.logout();
+    } catch {
+      // ignore
+    }
+    setClientAuthContext({ csrfToken: null });
+    setAuthenticated(false);
+    setMustChangePassword(false);
+    setState(null);
+    setActiveTab('dashboard');
+    await checkAuthAndLoad();
+  };
+
   const handleSwitchUser = async (newUserId: string) => {
+    if (!demoAuthEnabled) return;
     setActiveUserId(newUserId);
     saveActiveUserId(newUserId);
     await fetchState(newUserId);
@@ -181,11 +253,32 @@ export function App() {
     },
   ];
 
-  if (loading && !state) {
+  const userRoleCode = state?.activeUser?.roleCode;
+  const visibleNavItems = navItems.filter((item) => {
+    if (!demoAuthEnabled && item.id === 'whatsapp') return false;
+    if (userRoleCode === 'EMPLOYEE' && (item.id === 'verification' || item.id === 'integrations')) {
+      return false;
+    }
+    return true;
+  });
+
+  if (!authReady || (loading && !state)) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-[#FAFAFA] text-xs text-[#5F6670]">
-        Loading MORII Operations (SQLite Local Demo)...
+        Loading MORII Operations...
       </div>
+    );
+  }
+
+  if (!demoAuthEnabled && (!authenticated || mustChangePassword)) {
+    return (
+      <LoginView
+        bootstrapRequired={bootstrapRequired}
+        mustChangePasswordOnly={authenticated && mustChangePassword}
+        activeUserName={authUserName}
+        onAuthenticated={checkAuthAndLoad}
+        onLogout={authenticated ? handleLogout : undefined}
+      />
     );
   }
 
@@ -235,50 +328,82 @@ export function App() {
                   MORII Operations
                 </span>
                 <span className="hidden sm:inline-block text-[10px] font-medium px-1.5 py-0.5 rounded bg-[#EDF4F0] text-[#1F4E38] border border-[#C5DDD0]">
-                  DEMO ACCESS · SQLITE LOCAL
+                  {demoAuthEnabled ? 'DEMO ACCESS · SQLITE LOCAL' : 'LOCAL SQLITE · SESSION AUTH'}
                 </span>
               </div>
             </div>
           </div>
 
           <div className="flex items-center gap-2">
-            {/* Demo Role Switcher */}
-            <div className="hidden md:flex items-center gap-1.5 px-2.5 py-1 bg-zinc-50 border border-[#E4E4E7] rounded-md">
-              <UserCheck className="w-3.5 h-3.5 text-[#2D6A4F]" />
-              <span className="text-[11px] text-[#5F6670]">Demo Role:</span>
-              <select
-                aria-label="Switch active demo user"
-                value={activeUserId}
-                onChange={(e) => handleSwitchUser(e.target.value)}
-                className="text-xs font-medium bg-transparent text-[#1C1E21] focus:outline-none cursor-pointer"
-              >
-                {state.employees.map((emp) => (
-                  <option key={emp.id} value={emp.id}>
-                    {emp.name} ({emp.privilege})
-                  </option>
-                ))}
-              </select>
-            </div>
+            {demoAuthEnabled ? (
+              <>
+                {/* Demo Role Switcher (local dev only) */}
+                <div className="hidden md:flex items-center gap-1.5 px-2.5 py-1 bg-zinc-50 border border-[#E4E4E7] rounded-md">
+                  <UserCheck className="w-3.5 h-3.5 text-[#2D6A4F]" />
+                  <span className="text-[11px] text-[#5F6670]">Demo Role:</span>
+                  <select
+                    aria-label="Switch active demo user"
+                    value={activeUserId}
+                    onChange={(e) => handleSwitchUser(e.target.value)}
+                    className="text-xs font-medium bg-transparent text-[#1C1E21] focus:outline-none cursor-pointer"
+                  >
+                    {state.employees.map((emp) => (
+                      <option key={emp.id} value={emp.id}>
+                        {emp.name} ({emp.privilege})
+                      </option>
+                    ))}
+                  </select>
+                </div>
 
-            <button
-              type="button"
-              onClick={handleRunSimulation}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-white bg-[#2D6A4F] rounded-md hover:bg-[#23533D]"
-            >
-              <Play className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Run Demo Simulation</span>
-              <span className="sm:hidden">Simulate</span>
-            </button>
+                <button
+                  type="button"
+                  onClick={handleRunSimulation}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-white bg-[#2D6A4F] rounded-md hover:bg-[#23533D]"
+                >
+                  <Play className="w-3.5 h-3.5" />
+                  <span className="hidden sm:inline">Run Demo Simulation</span>
+                  <span className="sm:hidden">Simulate</span>
+                </button>
 
-            <button
-              type="button"
-              onClick={() => setResetConfirmOpen(true)}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-[#1C1E21] bg-white border border-[#E4E4E7] rounded-md hover:bg-zinc-50"
-              title="Reset Demo Data"
-            >
-              <RefreshCw className="w-3.5 h-3.5 text-zinc-500" />
-              <span className="hidden sm:inline">Reset Demo Data</span>
-            </button>
+                <button
+                  type="button"
+                  onClick={() => setResetConfirmOpen(true)}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-[#1C1E21] bg-white border border-[#E4E4E7] rounded-md hover:bg-zinc-50"
+                  title="Reset Demo Data"
+                >
+                  <RefreshCw className="w-3.5 h-3.5 text-zinc-500" />
+                  <span className="hidden sm:inline">Reset Demo Data</span>
+                </button>
+              </>
+            ) : (
+              <>
+                <div className="hidden sm:flex items-center gap-1.5 px-2.5 py-1 bg-zinc-50 border border-[#E4E4E7] rounded-md text-xs">
+                  <UserCheck className="w-3.5 h-3.5 text-[#2D6A4F]" />
+                  <span className="font-medium text-[#1C1E21]">{state.activeUser.name}</span>
+                  <span className="text-[10px] px-1.5 py-0.5 rounded bg-[#EDF4F0] text-[#1F4E38]">
+                    {state.activeUser.roleCode}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setChangePwOpen(true)}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-[#1C1E21] bg-white border border-[#E4E4E7] rounded-md hover:bg-zinc-50"
+                  title="Change Password"
+                >
+                  <KeyRound className="w-3.5 h-3.5 text-zinc-500" />
+                  <span className="hidden md:inline">Password</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleLogout}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-[#1C1E21] bg-white border border-[#E4E4E7] rounded-md hover:bg-zinc-50"
+                  title="Sign Out"
+                >
+                  <LogOut className="w-3.5 h-3.5 text-zinc-500" />
+                  <span className="hidden sm:inline">Sign Out</span>
+                </button>
+              </>
+            )}
           </div>
         </div>
       </header>
@@ -286,7 +411,7 @@ export function App() {
       {/* Main Content Layout */}
       <div className="flex-1 max-w-7xl w-full mx-auto flex">
         <aside className="hidden lg:block w-56 shrink-0 border-r border-[#E4E4E7] bg-white px-3 py-5">
-          <SidebarNav items={navItems} activeTab={activeTab} onSelect={(tab) => setActiveTab(tab)} />
+          <SidebarNav items={visibleNavItems} activeTab={activeTab} onSelect={(tab) => setActiveTab(tab)} />
           <div className="mt-8 pt-4 border-t border-[#E4E4E7] px-2 space-y-2">
             <p className="text-[10px] font-semibold text-[#5F6670] uppercase tracking-wider">
               System Status
@@ -315,22 +440,24 @@ export function App() {
                   <X className="w-4 h-4" />
                 </button>
               </div>
-              <div className="space-y-1">
-                <label className="block text-[11px] text-[#5F6670]">Active Demo Role</label>
-                <select
-                  value={activeUserId}
-                  onChange={(e) => handleSwitchUser(e.target.value)}
-                  className="w-full text-xs border border-[#E4E4E7] rounded px-2 py-1.5 bg-white"
-                >
-                  {state.employees.map((emp) => (
-                    <option key={emp.id} value={emp.id}>
-                      {emp.name} ({emp.privilege})
-                    </option>
-                  ))}
-                </select>
-              </div>
+              {demoAuthEnabled && (
+                <div className="space-y-1">
+                  <label className="block text-[11px] text-[#5F6670]">Active Demo Role</label>
+                  <select
+                    value={activeUserId}
+                    onChange={(e) => handleSwitchUser(e.target.value)}
+                    className="w-full text-xs border border-[#E4E4E7] rounded px-2 py-1.5 bg-white"
+                  >
+                    {state.employees.map((emp) => (
+                      <option key={emp.id} value={emp.id}>
+                        {emp.name} ({emp.privilege})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
               <SidebarNav
-                items={navItems}
+                items={visibleNavItems}
                 activeTab={activeTab}
                 onSelect={(tab) => {
                   setActiveTab(tab);
@@ -433,7 +560,113 @@ export function App() {
         onCancel={() => setResetConfirmOpen(false)}
         onConfirm={handleResetDemoData}
       />
+
+      {changePwOpen && (
+        <ChangePasswordModal
+          onClose={() => setChangePwOpen(false)}
+        />
+      )}
     </div>
+  );
+}
+
+function ChangePasswordModal({ onClose }: { onClose: () => void }) {
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const [done, setDone] = useState(false);
+  const [busy, setBusy] = useState(false);
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    if (newPassword !== confirmPassword) {
+      setError('New passwords do not match.');
+      return;
+    }
+    setBusy(true);
+    try {
+      await api.changePassword(currentPassword, newPassword);
+      setDone(true);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to change password.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Modal open onClose={onClose} title="Change Password" subtitle="Update your account password">
+      {done ? (
+        <div className="space-y-3 text-xs">
+          <div className="p-3 bg-[#EDF4F0] border border-[#C5DDD0] rounded text-[#1F4E38]">
+            Password updated successfully. Other active sessions were revoked.
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="px-4 py-2 bg-[#2D6A4F] text-white rounded-md font-medium"
+          >
+            Done
+          </button>
+        </div>
+      ) : (
+        <form onSubmit={handleSubmit} className="space-y-3 text-xs">
+          {error && (
+            <div className="p-2.5 bg-rose-50 border border-rose-200 rounded text-rose-800">{error}</div>
+          )}
+          <div>
+            <label className="block font-medium text-[#1C1E21] mb-1">Current Password</label>
+            <input
+              type="password"
+              required
+              value={currentPassword}
+              onChange={(e) => setCurrentPassword(e.target.value)}
+              className="w-full px-3 py-2 border border-[#E4E4E7] rounded-md"
+            />
+          </div>
+          <div>
+            <label className="block font-medium text-[#1C1E21] mb-1">New Password (min 8 chars)</label>
+            <input
+              type="password"
+              required
+              minLength={8}
+              value={newPassword}
+              onChange={(e) => setNewPassword(e.target.value)}
+              className="w-full px-3 py-2 border border-[#E4E4E7] rounded-md"
+            />
+          </div>
+          <div>
+            <label className="block font-medium text-[#1C1E21] mb-1">Confirm New Password</label>
+            <input
+              type="password"
+              required
+              minLength={8}
+              value={confirmPassword}
+              onChange={(e) => setConfirmPassword(e.target.value)}
+              className="w-full px-3 py-2 border border-[#E4E4E7] rounded-md"
+            />
+          </div>
+          <div className="flex justify-end gap-2 pt-2">
+            <button
+              type="button"
+              onClick={onClose}
+              className="px-3 py-1.5 border border-[#E4E4E7] rounded-md"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={busy}
+              className="px-4 py-1.5 bg-[#2D6A4F] text-white rounded-md font-medium disabled:opacity-50"
+            >
+              {busy ? 'Saving...' : 'Update Password'}
+            </button>
+          </div>
+        </form>
+      )}
+    </Modal>
   );
 }
 

@@ -239,12 +239,19 @@ Windows one-file launcher (`start-morii.bat` / `start-morii.ps1`) also remains i
 
 ---
 
-## Security & Production Readiness Notice
+## Production Authentication & HTTPS Reverse-Proxy Setup
 
-This containerized deployment makes MORII Operations portable for **local evaluation and controlled internal pilot demos**. **Containerizing the app does NOT make it production-secure on its own.** Before exposing MORII to real company or guest operations over a network, you must:
+For local demo mode, `.env.example` uses `NODE_ENV=development` and `DEMO_AUTH_ENABLED=true`. When deploying for real team use:
 
-1. **Replace demo role switching:** Set `DEMO_AUTH_ENABLED=false` and implement a real verified session cookie or OIDC/JWT verifier in `server/services/authService.ts` (`SessionTokenAuthStrategy` currently returns `501`).
-2. **Put TLS (HTTPS) in front of `morii-app`:** Terminate HTTPS with a reverse proxy (Caddy/Nginx/Traefik) and enforce HSTS and secure cookies.
-3. **Add rate limiting & brute-force protection** at the reverse proxy and/or Express middleware layer.
-4. **Restrict host and LAN firewall access** so internal ports and backup directories are inaccessible to untrusted networks.
-5. **Maintain regular automated backups** (`./scripts/backup.sh` or `.\scripts\backup.ps1`) stored off-host.
+1. **Enable session authentication & disable demo mode:**
+   ```env
+   NODE_ENV=production
+   DEMO_AUTH_ENABLED=false
+   SESSION_SECRET=<generate with: openssl rand -hex 32>
+   COOKIE_SECURE=auto
+   TRUST_PROXY=true
+   ```
+   The server refuses to start if `DEMO_AUTH_ENABLED=true` while `NODE_ENV=production`, and no default management password exists (on first visit, complete the **Initial Management Account Setup** screen).
+2. **Put TLS (HTTPS) in front of `morii-app`:** Terminate HTTPS with a reverse proxy (Caddy, Nginx, Traefik, or Tailscale Serve) and forward `X-Forwarded-Proto: https` and `X-Forwarded-Host` with `TRUST_PROXY=true` so `HttpOnly` + `Secure` + `SameSite=Lax` session cookies and Origin/CSRF checks work properly.
+3. **Restrict host and LAN firewall access** so only the reverse proxy (or tailnet) can reach port `4000`, and internal services (`morii-stt`, `morii-ollama`) remain unexposed.
+4. **Maintain regular automated backups** (`./scripts/backup.sh` or `.\scripts\backup.ps1`) stored off-host.

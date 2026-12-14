@@ -51,22 +51,22 @@ export function seedDemoData(db: Database.Database, config?: Partial<AppConfig>)
     );
     for (const p of properties) insertProp.run(...p);
 
-    // 4. Users (Editable historical demo role mappings — NOT confirmed current staffing)
+    // 4. Users (Editable historical demo role mappings — NO default passwords)
     const users = [
-      ['emp-arpan', 'Arpan', 'role-mgmt', 'dept-mgmt', 'Business Head', 0, 'Historical mapping (DEMO DATA) — Reviewer & Approver'],
-      ['emp-neha', 'Neha', 'role-emp', 'dept-res', 'Reservations & Revenue', 0, 'Historical mapping (DEMO DATA) — Handles RR01 callbacks'],
-      ['emp-bhavika', 'Bhavika', 'role-emp', 'dept-fo', 'Front Office & Operations', 0, 'Historical mapping (DEMO DATA)'],
-      ['emp-alicia', 'Alicia', 'role-emp', 'dept-mkt', 'Marketing & PR', 0, 'Historical mapping (DEMO DATA)'],
-      ['emp-gunja', 'Gunja', 'role-emp', 'dept-fin', 'Accounts & Finance', 0, 'Historical mapping (DEMO DATA)'],
-      ['emp-sanjeev', 'Sanjeev', 'role-sup', 'dept-prop', 'Property Manager', 0, 'Historical mapping (DEMO DATA) — Property Supervisor & Reviewer'],
-      ['emp-natasha', 'Natasha', 'role-emp', 'dept-proc', 'Procurement & Interiors', 0, 'Historical mapping (DEMO DATA)'],
-      ['emp-surendra', 'Surendra', 'role-emp', 'dept-comp', 'External Accounts & Compliance', 0, 'Historical mapping (DEMO DATA)'],
-      ['emp-admin-mgr', 'Admin Lead (Editable Demo)', 'role-sup', 'dept-admin', 'Senior Accounts & Administration Manager', 1, 'Editable demo placeholder — Handles OA01 administration review'],
+      ['emp-arpan', 'Arpan', 'arpan', 'arpan@morii.local', 'role-mgmt', 'dept-mgmt', 'Business Head', 0, 'Historical mapping (DEMO DATA) — Reviewer & Approver'],
+      ['emp-neha', 'Neha', 'neha', 'neha@morii.local', 'role-emp', 'dept-res', 'Reservations & Revenue', 0, 'Historical mapping (DEMO DATA) — Handles RR01 callbacks'],
+      ['emp-bhavika', 'Bhavika', 'bhavika', 'bhavika@morii.local', 'role-emp', 'dept-fo', 'Front Office & Operations', 0, 'Historical mapping (DEMO DATA)'],
+      ['emp-alicia', 'Alicia', 'alicia', 'alicia@morii.local', 'role-emp', 'dept-mkt', 'Marketing & PR', 0, 'Historical mapping (DEMO DATA)'],
+      ['emp-gunja', 'Gunja', 'gunja', 'gunja@morii.local', 'role-emp', 'dept-fin', 'Accounts & Finance', 0, 'Historical mapping (DEMO DATA)'],
+      ['emp-sanjeev', 'Sanjeev', 'sanjeev', 'sanjeev@morii.local', 'role-sup', 'dept-prop', 'Property Manager', 0, 'Historical mapping (DEMO DATA) — Property Supervisor & Reviewer'],
+      ['emp-natasha', 'Natasha', 'natasha', 'natasha@morii.local', 'role-emp', 'dept-proc', 'Procurement & Interiors', 0, 'Historical mapping (DEMO DATA)'],
+      ['emp-surendra', 'Surendra', 'surendra', 'surendra@morii.local', 'role-emp', 'dept-comp', 'External Accounts & Compliance', 0, 'Historical mapping (DEMO DATA)'],
+      ['emp-admin-mgr', 'Admin Lead (Editable Demo)', 'admin-mgr', 'admin-mgr@morii.local', 'role-sup', 'dept-admin', 'Senior Accounts & Administration Manager', 1, 'Editable demo placeholder — Handles OA01 administration review'],
     ];
     const insertUser = db.prepare(
-      'INSERT OR IGNORE INTO users (id, name, role_id, department_id, role_title, is_demo_placeholder, is_active, notes, created_at) VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?)'
+      'INSERT OR IGNORE INTO users (id, name, username, email, role_id, department_id, role_title, is_demo_placeholder, is_active, notes, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)'
     );
-    for (const u of users) insertUser.run(u[0], u[1], u[2], u[3], u[4], u[5], u[6], now);
+    for (const u of users) insertUser.run(u[0], u[1], u[2], u[3], u[4], u[5], u[6], u[7], u[8], now);
 
     // 5. Tasks
     const insertTask = db.prepare(`

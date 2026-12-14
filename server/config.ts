@@ -1,7 +1,10 @@
+import crypto from 'crypto';
 import path from 'path';
 import dotenv from 'dotenv';
 
 dotenv.config();
+
+const EPHEMERAL_SESSION_SECRET = crypto.randomBytes(32).toString('hex');
 
 export interface AppConfig {
   port: number;
@@ -9,6 +12,12 @@ export interface AppConfig {
   demoAuthEnabled?: boolean;
   serveStaticDist?: boolean;
   schedulerEnabled?: boolean;
+  sessionSecret?: string;
+  sessionTtlHours?: number;
+  sessionIdleMinutes?: number;
+  cookieSecure?: 'auto' | 'true' | 'false';
+  trustProxy?: boolean;
+  allowedOrigins?: string[];
   databasePath: string;
   uploadsDir: string;
   maxUploadBytes: number;
@@ -53,6 +62,17 @@ export function loadConfig(): AppConfig {
       : nodeEnv === 'production';
 
   const schedulerEnabled = process.env.SCHEDULER_ENABLED !== 'false';
+  const sessionSecret = (process.env.SESSION_SECRET || '').trim() || EPHEMERAL_SESSION_SECRET;
+  const rawTtlHours = Number(process.env.SESSION_TTL_HOURS || '168');
+  const rawIdleMins = Number(process.env.SESSION_IDLE_MINUTES || '480');
+  const rawCookieSecure = (process.env.COOKIE_SECURE || 'auto').toLowerCase();
+  const cookieSecure: 'auto' | 'true' | 'false' =
+    rawCookieSecure === 'true' || rawCookieSecure === 'false' ? rawCookieSecure : 'auto';
+  const trustProxy = process.env.TRUST_PROXY === 'true';
+  const allowedOrigins = (process.env.ALLOWED_ORIGINS || '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
 
   return {
     port: Number(process.env.PORT || '4000'),
@@ -60,6 +80,12 @@ export function loadConfig(): AppConfig {
     demoAuthEnabled,
     serveStaticDist,
     schedulerEnabled,
+    sessionSecret,
+    sessionTtlHours: Number.isFinite(rawTtlHours) && rawTtlHours > 0 ? rawTtlHours : 168,
+    sessionIdleMinutes: Number.isFinite(rawIdleMins) && rawIdleMins > 0 ? rawIdleMins : 480,
+    cookieSecure,
+    trustProxy,
+    allowedOrigins,
     databasePath: path.resolve(process.cwd(), process.env.DATABASE_PATH || './data/morii-operations.sqlite'),
     uploadsDir: path.resolve(process.cwd(), process.env.UPLOADS_DIR || './uploads'),
     maxUploadBytes: (Number.isFinite(maxMb) && maxMb > 0 ? maxMb : 15) * 1024 * 1024,
@@ -111,8 +137,13 @@ export function validateConfig(config: AppConfig): void {
     throw new Error(`Invalid STT_SERVICE_URL "${config.sttServiceUrl}". Expected a valid http(s) URL.`);
   }
   if (config.nodeEnv === 'production' && config.demoAuthEnabled === true) {
+    throw new Error(
+      'SECURITY ERROR: Refusing to start with DEMO_AUTH_ENABLED=true when NODE_ENV=production. Set DEMO_AUTH_ENABLED=false for production session authentication, or use NODE_ENV=development for local demo mode.'
+    );
+  }
+  if (config.nodeEnv === 'production' && !process.env.SESSION_SECRET) {
     console.warn(
-      '[MORII SECURITY WARNING] DEMO_AUTH_ENABLED=true while NODE_ENV=production. Local demo identity switching (x-demo-user-id) is active; NEVER expose this configuration to untrusted users without real session authentication.'
+      '[MORII SECURITY WARNING] SESSION_SECRET is not set; using an ephemeral per-process secret. Sessions will be invalidated on restart. Set a 32+ char SESSION_SECRET in .env for production.'
     );
   }
 }

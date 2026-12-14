@@ -15,7 +15,24 @@ import {
 } from '../utils/fileValidation';
 import { getIstDateString, nowUtcIso } from '../utils/time';
 import { writeAuditLog } from '../services/auditService';
-import { resolveAuthenticatedActor } from '../services/authService';
+import {
+  AuthResolutionResult,
+  assertCsrfForSession,
+  assertSameOriginIfPresent,
+  authenticateWithPassword,
+  changeUserPassword,
+  clearSessionCookie,
+  completePasswordReset,
+  createSessionForUser,
+  hashPassword,
+  isDemoAuthEnabled,
+  isManagementBootstrapRequired,
+  issuePasswordResetToken,
+  resolveAuthenticatedActor,
+  revokeAllSessionsForUser,
+  revokeSessionById,
+  setSessionCookie,
+} from '../services/authService';
 import {
   checkIn,
   checkOut,
@@ -55,8 +72,14 @@ import {
 } from '../integrations/registry';
 import { ProviderCode } from '../integrations/types';
 
+function resolveAuth(req: Request, db: Database.Database, config: AppConfig): AuthResolutionResult {
+  const auth = resolveAuthenticatedActor(req, db, config);
+  assertCsrfForSession(req, auth, config);
+  return auth;
+}
+
 function resolveActor(req: Request, db: Database.Database, config: AppConfig): ActorContext {
-  return resolveAuthenticatedActor(req, db, config).actor;
+  return resolveAuth(req, db, config).actor;
 }
 
 function removeUploadedFileIfPresent(filePath?: string): void {
@@ -111,6 +134,353 @@ export function createApiRouter(db: Database.Database, config: AppConfig): expre
     storage: multer.memoryStorage(),
     limits: { fileSize: config.maxUploadBytes },
   });
+
+  // Authentication & Session endpoints
+  router.get(
+    '/auth/status',
+    asyncHandler((req, res) => {
+      const demoEnabled = isDemoAuthEnabled(config);
+      const bootstrapRequired = !demoEnabled && isManagementBootstrapRequired(db);
+      try {
+        const auth = resolveAuthenticatedActor(req, db, config);
+        const userRow = db
+          .prepare(
+            `SELECT u.id, u.name, u.username, u.email, u.must_change_password as mustChangePassword,
+                    u.last_login_at as lastLoginAt, r.code as roleCode, u.role_title as roleTitle
+             FROM users u JOIN roles r ON r.id = u.role_id
+             WHERE u.id = ?`
+          )
+          .get(auth.actor.id) as Record<string, unknown> | undefined;
+        res.json({
+          ok: true,
+          demoAuthEnabled: demoEnabled,
+          bootstrapRequired,
+          authenticated: true,
+          authMethod: auth.authMethod,
+          csrfToken: auth.csrfToken || null,
+          user: userRow
+            ? { ...userRow, mustChangePassword: Boolean(userRow.mustChangePassword) }
+            : auth.actor,
+        });
+      } catch {
+        res.json({
+          ok: true,
+          demoAuthEnabled: demoEnabled,
+          bootstrapRequired,
+          authenticated: false,
+          csrfToken: null,
+          user: null,
+        });
+      }
+    })
+  );
+
+  router.post(
+    '/auth/bootstrap-management',
+    asyncHandler((req, res) => {
+      assertSameOriginIfPresent(req, config);
+      if (!isManagementBootstrapRequired(db)) {
+        throw new HttpError(403, 'Initial management setup has already been completed.');
+      }
+      const schema = z.object({
+        userId: z.string().min(1).optional().default('emp-arpan'),
+        username: z.string().min(2).max(60).optional(),
+        email: z.string().email().optional(),
+        password: z.string().min(8).max(128),
+      });
+      const parsed = schema.parse(req.body);
+      const target = db
+        .prepare(
+          `SELECT u.id, u.name, u.username, u.email, r.code as roleCode
+           FROM users u JOIN roles r ON r.id = u.role_id
+           WHERE u.id = ? AND u.is_active = 1 AND r.code = 'MANAGEMENT'`
+        )
+        .get(parsed.userId) as
+        | { id: string; name: string; username: string | null; email: string | null; roleCode: string }
+        | undefined;
+      if (!target) {
+        throw new HttpError(404, 'Active management account not found.');
+      }
+      const pwHash = hashPassword(parsed.password);
+      const now = nowUtcIso();
+      db.prepare(
+        `UPDATE users
+         SET username = COALESCE(?, username),
+             email = COALESCE(?, email),
+             password_hash = ?,
+             must_change_password = 0,
+             password_updated_at = ?,
+             last_login_at = ?
+         WHERE id = ?`
+      ).run(
+        parsed.username?.trim().toLowerCase() || null,
+        parsed.email?.trim().toLowerCase() || null,
+        pwHash,
+        now,
+        now,
+        target.id
+      );
+
+      const session = createSessionForUser(db, config, target.id, req);
+      setSessionCookie(res, req, config, session.rawToken, session.maxAgeMs);
+      writeAuditLog(db, {
+        actorId: target.id,
+        action: 'BOOTSTRAP_MANAGEMENT_ACCOUNT',
+        entityType: 'AUTH',
+        entityId: target.id,
+      });
+
+      res.status(201).json({
+        ok: true,
+        csrfToken: session.csrfToken,
+        mustChangePassword: false,
+        user: {
+          id: target.id,
+          name: target.name,
+          username: parsed.username?.trim().toLowerCase() || target.username,
+          email: parsed.email?.trim().toLowerCase() || target.email,
+          roleCode: target.roleCode,
+        },
+      });
+    })
+  );
+
+  router.post(
+    '/auth/login',
+    asyncHandler((req, res) => {
+      assertSameOriginIfPresent(req, config);
+      const schema = z.object({
+        identifier: z.string().min(1).max(120),
+        password: z.string().min(1).max(128),
+      });
+      const parsed = schema.parse(req.body);
+      const { user, session } = authenticateWithPassword(
+        db,
+        config,
+        parsed.identifier,
+        parsed.password,
+        req
+      );
+      setSessionCookie(res, req, config, session.rawToken, session.maxAgeMs);
+      res.json({
+        ok: true,
+        user,
+        csrfToken: session.csrfToken,
+        mustChangePassword: user.mustChangePassword,
+      });
+    })
+  );
+
+  router.post(
+    '/auth/logout',
+    asyncHandler((req, res) => {
+      const auth = resolveAuth(req, db, config);
+      if (auth.sessionId) {
+        revokeSessionById(db, auth.sessionId);
+      }
+      clearSessionCookie(res, req, config);
+      writeAuditLog(db, {
+        actorId: auth.actor.id,
+        action: 'LOGOUT',
+        entityType: 'AUTH',
+        entityId: auth.actor.id,
+      });
+      res.json({ ok: true });
+    })
+  );
+
+  router.post(
+    '/auth/change-password',
+    asyncHandler((req, res) => {
+      const auth = resolveAuth(req, db, config);
+      const schema = z.object({
+        currentPassword: z.string().min(1).max(128),
+        newPassword: z.string().min(8).max(128),
+      });
+      const parsed = schema.parse(req.body);
+      changeUserPassword(db, auth.actor.id, parsed.currentPassword, parsed.newPassword, auth.sessionId);
+      res.json({ ok: true });
+    })
+  );
+
+  router.post(
+    '/auth/complete-reset',
+    asyncHandler((req, res) => {
+      assertSameOriginIfPresent(req, config);
+      const schema = z.object({
+        token: z.string().min(8).max(200),
+        newPassword: z.string().min(8).max(128),
+      });
+      const parsed = schema.parse(req.body);
+      completePasswordReset(db, config, parsed.token, parsed.newPassword);
+      res.json({ ok: true });
+    })
+  );
+
+  // Management-only User Account Administration
+  router.get(
+    '/admin/users',
+    asyncHandler((req, res) => {
+      const actor = resolveActor(req, db, config);
+      if (actor.roleCode !== 'MANAGEMENT') {
+        throw new HttpError(403, 'Only Management can view user account administration.');
+      }
+      const now = nowUtcIso();
+      const users = db
+        .prepare(
+          `SELECT u.id, u.name, u.username, u.email, u.role_id as roleId, r.code as privilege,
+                  u.department_id as departmentId, d.name as department, u.role_title as role,
+                  u.is_active as isActive, u.must_change_password as mustChangePassword,
+                  u.last_login_at as lastLoginAt, u.password_updated_at as passwordUpdatedAt,
+                  (u.password_hash IS NOT NULL) as hasPassword,
+                  (SELECT COUNT(*) FROM user_sessions s
+                   WHERE s.user_id = u.id AND s.revoked_at IS NULL AND s.expires_at > ?) as activeSessionCount
+           FROM users u
+           JOIN roles r ON r.id = u.role_id
+           JOIN departments d ON d.id = u.department_id
+           ORDER BY u.created_at ASC`
+        )
+        .all(now)
+        .map((u: unknown) => {
+          const rec = u as Record<string, unknown>;
+          return {
+            ...rec,
+            isActive: Boolean(rec.isActive),
+            mustChangePassword: Boolean(rec.mustChangePassword),
+            hasPassword: Boolean(rec.hasPassword),
+            activeSessionCount: Number(rec.activeSessionCount || 0),
+          };
+        });
+      res.json({ ok: true, users });
+    })
+  );
+
+  router.post(
+    '/admin/users',
+    asyncHandler((req, res) => {
+      const actor = resolveActor(req, db, config);
+      if (actor.roleCode !== 'MANAGEMENT') {
+        throw new HttpError(403, 'Only Management can create or provision user accounts.');
+      }
+      const schema = z.object({
+        name: z.string().min(2).max(100),
+        username: z.string().min(2).max(60),
+        email: z.string().email().optional(),
+        roleId: z.string().min(1),
+        departmentId: z.string().min(1),
+        roleTitle: z.string().min(2).max(100),
+        password: z.string().min(8).max(128).optional(),
+      });
+      const parsed = schema.parse(req.body);
+      const username = parsed.username.trim().toLowerCase();
+      const email = parsed.email?.trim().toLowerCase() || null;
+
+      const existing = db
+        .prepare('SELECT id FROM users WHERE lower(username) = ? OR (? IS NOT NULL AND lower(email) = ?)')
+        .get(username, email, email) as { id: string } | undefined;
+      if (existing) {
+        throw new HttpError(409, 'An account with this username or email already exists.');
+      }
+
+      const id = `emp-${crypto.randomUUID().slice(0, 8)}`;
+      const pwHash = parsed.password ? hashPassword(parsed.password) : null;
+      const now = nowUtcIso();
+      db.prepare(
+        `INSERT INTO users (id, name, username, email, role_id, department_id, role_title, is_demo_placeholder, is_active, password_hash, must_change_password, password_updated_at, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, 0, 1, ?, ?, ?, ?)`
+      ).run(
+        id,
+        parsed.name.trim(),
+        username,
+        email,
+        parsed.roleId,
+        parsed.departmentId,
+        parsed.roleTitle.trim(),
+        pwHash,
+        pwHash ? 1 : 0,
+        pwHash ? now : null,
+        now
+      );
+
+      writeAuditLog(db, {
+        actorId: actor.id,
+        action: 'CREATE_USER_ACCOUNT',
+        entityType: 'USER',
+        entityId: id,
+        details: { username, roleId: parsed.roleId },
+      });
+      res.status(201).json({ ok: true, userId: id });
+    })
+  );
+
+  router.patch(
+    '/admin/users/:id/status',
+    asyncHandler((req, res) => {
+      const actor = resolveActor(req, db, config);
+      if (actor.roleCode !== 'MANAGEMENT') {
+        throw new HttpError(403, 'Only Management can activate or deactivate accounts.');
+      }
+      const targetId = String(req.params.id);
+      const schema = z.object({ isActive: z.boolean() });
+      const { isActive } = schema.parse(req.body);
+
+      if (!isActive && targetId === actor.id) {
+        throw new HttpError(400, 'You cannot deactivate your own active management account.');
+      }
+      const target = db.prepare('SELECT id FROM users WHERE id = ?').get(targetId);
+      if (!target) {
+        throw new HttpError(404, `Employee ${targetId} not found.`);
+      }
+
+      db.prepare('UPDATE users SET is_active = ? WHERE id = ?').run(isActive ? 1 : 0, targetId);
+      let revokedCount = 0;
+      if (!isActive) {
+        revokedCount = revokeAllSessionsForUser(db, targetId);
+      }
+
+      writeAuditLog(db, {
+        actorId: actor.id,
+        action: isActive ? 'ACTIVATE_USER_ACCOUNT' : 'DEACTIVATE_USER_ACCOUNT',
+        entityType: 'USER',
+        entityId: targetId,
+        details: { isActive, revokedSessions: revokedCount },
+      });
+      res.json({ ok: true, isActive, revokedSessions: revokedCount });
+    })
+  );
+
+  router.post(
+    '/admin/users/:id/reset-password',
+    asyncHandler((req, res) => {
+      const actor = resolveActor(req, db, config);
+      if (actor.roleCode !== 'MANAGEMENT') {
+        throw new HttpError(403, 'Only Management can initiate password resets.');
+      }
+      const targetId = String(req.params.id);
+      const result = issuePasswordResetToken(db, config, targetId, actor.id);
+      res.json({ ok: true, ...result });
+    })
+  );
+
+  router.post(
+    '/admin/users/:id/revoke-sessions',
+    asyncHandler((req, res) => {
+      const actor = resolveActor(req, db, config);
+      if (actor.roleCode !== 'MANAGEMENT') {
+        throw new HttpError(403, 'Only Management can revoke user sessions.');
+      }
+      const targetId = String(req.params.id);
+      const revoked = revokeAllSessionsForUser(db, targetId);
+      writeAuditLog(db, {
+        actorId: actor.id,
+        action: 'REVOKE_USER_SESSIONS',
+        entityType: 'USER',
+        entityId: targetId,
+        details: { revokedCount: revoked },
+      });
+      res.json({ ok: true, revokedCount: revoked });
+    })
+  );
 
   // Health
   router.get('/health', (_req, res) => {
@@ -1587,6 +1957,10 @@ export function createApiRouter(db: Database.Database, config: AppConfig): expre
   // Error middleware
   router.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
     if (err instanceof HttpError) {
+      const retryAfterSec = (err as HttpError & { retryAfterSec?: number }).retryAfterSec;
+      if (retryAfterSec) {
+        res.setHeader('Retry-After', String(retryAfterSec));
+      }
       res.status(err.status).json({ ok: false, error: err.message });
       return;
     }

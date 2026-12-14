@@ -2,6 +2,20 @@ import { BootstrapPayload } from '../types/database';
 
 const ACTIVE_USER_KEY = 'morii_demo_active_user_id';
 
+let sessionCsrfToken: string | null = null;
+let demoAuthActive = false;
+let unauthorizedHandler: (() => void) | null = null;
+
+export function setClientAuthContext(opts: {
+  csrfToken?: string | null;
+  demoAuthEnabled?: boolean;
+  onUnauthorized?: () => void;
+}): void {
+  if (opts.csrfToken !== undefined) sessionCsrfToken = opts.csrfToken;
+  if (opts.demoAuthEnabled !== undefined) demoAuthActive = opts.demoAuthEnabled;
+  if (opts.onUnauthorized !== undefined) unauthorizedHandler = opts.onUnauthorized;
+}
+
 export function getSavedActiveUserId(): string {
   try {
     return localStorage.getItem(ACTIVE_USER_KEY) || 'emp-arpan';
@@ -24,14 +38,23 @@ async function requestJson<T>(
   options?: RequestInit
 ): Promise<T> {
   const headers = new Headers(options?.headers || {});
-  headers.set('x-demo-user-id', userId);
+  if (demoAuthActive && userId) {
+    headers.set('x-demo-user-id', userId);
+  }
+  const method = (options?.method || 'GET').toUpperCase();
+  if (sessionCsrfToken && method !== 'GET' && method !== 'HEAD') {
+    headers.set('x-csrf-token', sessionCsrfToken);
+  }
   if (!(options?.body instanceof FormData) && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json');
   }
 
-  const res = await fetch(url, { ...options, headers });
+  const res = await fetch(url, { ...options, headers, credentials: 'include' });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
+    if (res.status === 401 && !url.startsWith('/api/auth/') && unauthorizedHandler) {
+      unauthorizedHandler();
+    }
     throw new Error((data as { error?: string }).error || `Request failed (${res.status})`);
   }
   return data as T;
@@ -441,4 +464,120 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({}),
     }),
+
+  authStatus: () =>
+    requestJson<{
+      ok: boolean;
+      demoAuthEnabled: boolean;
+      bootstrapRequired: boolean;
+      authenticated: boolean;
+      csrfToken: string | null;
+      user: {
+        id: string;
+        name: string;
+        username?: string | null;
+        email?: string | null;
+        roleCode: 'MANAGEMENT' | 'SUPERVISOR' | 'EMPLOYEE';
+        mustChangePassword?: boolean;
+      } | null;
+    }>('/api/auth/status', ''),
+
+  bootstrapManagement: (payload: { username?: string; email?: string; password: string }) =>
+    requestJson<{
+      ok: boolean;
+      csrfToken: string;
+      mustChangePassword: boolean;
+      user: { id: string; name: string; roleCode: 'MANAGEMENT' | 'SUPERVISOR' | 'EMPLOYEE' };
+    }>('/api/auth/bootstrap-management', '', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  login: (identifier: string, password: string) =>
+    requestJson<{
+      ok: boolean;
+      csrfToken: string;
+      mustChangePassword: boolean;
+      user: { id: string; name: string; roleCode: 'MANAGEMENT' | 'SUPERVISOR' | 'EMPLOYEE' };
+    }>('/api/auth/login', '', {
+      method: 'POST',
+      body: JSON.stringify({ identifier, password }),
+    }),
+
+  logout: () =>
+    requestJson<{ ok: boolean }>('/api/auth/logout', '', {
+      method: 'POST',
+      body: JSON.stringify({}),
+    }),
+
+  changePassword: (currentPassword: string, newPassword: string) =>
+    requestJson<{ ok: boolean }>('/api/auth/change-password', '', {
+      method: 'POST',
+      body: JSON.stringify({ currentPassword, newPassword }),
+    }),
+
+  completePasswordReset: (token: string, newPassword: string) =>
+    requestJson<{ ok: boolean }>('/api/auth/complete-reset', '', {
+      method: 'POST',
+      body: JSON.stringify({ token, newPassword }),
+    }),
+
+  adminListUsers: (userId: string) =>
+    requestJson<{
+      ok: boolean;
+      users: {
+        id: string;
+        name: string;
+        username: string | null;
+        email: string | null;
+        roleId: string;
+        privilege: 'MANAGEMENT' | 'SUPERVISOR' | 'EMPLOYEE';
+        departmentId: string;
+        department: string;
+        role: string;
+        isActive: boolean;
+        mustChangePassword: boolean;
+        hasPassword: boolean;
+        lastLoginAt: string | null;
+        activeSessionCount: number;
+      }[];
+    }>('/api/admin/users', userId),
+
+  adminCreateUser: (
+    userId: string,
+    payload: {
+      name: string;
+      username: string;
+      email?: string;
+      roleId: string;
+      departmentId: string;
+      roleTitle: string;
+      password?: string;
+    }
+  ) =>
+    requestJson<{ ok: boolean; userId: string }>('/api/admin/users', userId, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  adminSetUserStatus: (userId: string, targetId: string, isActive: boolean) =>
+    requestJson<{ ok: boolean; isActive: boolean; revokedSessions: number }>(
+      `/api/admin/users/${targetId}/status`,
+      userId,
+      { method: 'PATCH', body: JSON.stringify({ isActive }) }
+    ),
+
+  adminResetPassword: (userId: string, targetId: string) =>
+    requestJson<{ ok: boolean; resetToken: string; expiresAt: string }>(
+      `/api/admin/users/${targetId}/reset-password`,
+      userId,
+      { method: 'POST', body: JSON.stringify({}) }
+    ),
+
+  adminRevokeSessions: (userId: string, targetId: string) =>
+    requestJson<{ ok: boolean; revokedCount: number }>(
+      `/api/admin/users/${targetId}/revoke-sessions`,
+      userId,
+      { method: 'POST', body: JSON.stringify({}) }
+    ),
 };

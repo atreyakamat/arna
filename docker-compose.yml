@@ -47,8 +47,14 @@ services:
       PORT: ${PORT:-4000}
       NODE_ENV: ${NODE_ENV:-production}
       SERVE_STATIC_DIST: ${SERVE_STATIC_DIST:-true}
-      # Never auto-enabled when NODE_ENV=production unless explicitly set to true for local demo use.
+      # Never auto-enabled when NODE_ENV=production; server refuses DEMO_AUTH_ENABLED=true in production.
       DEMO_AUTH_ENABLED: ${DEMO_AUTH_ENABLED:-false}
+      SESSION_SECRET: ${SESSION_SECRET:-}
+      SESSION_TTL_HOURS: ${SESSION_TTL_HOURS:-168}
+      SESSION_IDLE_MINUTES: ${SESSION_IDLE_MINUTES:-480}
+      COOKIE_SECURE: ${COOKIE_SECURE:-auto}
+      TRUST_PROXY: ${TRUST_PROXY:-false}
+      ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-}
       DATABASE_PATH: /app/data/morii-operations.sqlite
       UPLOADS_DIR: /app/uploads
       MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-15}
