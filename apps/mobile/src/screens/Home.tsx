@@ -6,6 +6,7 @@ import { useSession } from '../session';
 import Employees from './Employees';
 import Placeholder from './Placeholder';
 import Profile from './Profile';
+import Workplaces from './Workplaces';
 
 const LABELS: Record<MobileTab, string> = { today: 'Today', employees: 'Employees', workplaces: 'Workplaces', profile: 'Profile' };
 
@@ -18,7 +19,7 @@ export default function Home() {
   return (
     <Screen>
       <View style={{ flex: 1 }}>
-        {tab === 'employees' ? <Employees /> : tab === 'profile' ? <Profile /> : <Placeholder title={LABELS[tab]} />}
+        {tab === 'employees' ? <Employees /> : tab === 'profile' ? <Profile /> : tab === 'workplaces' ? <Workplaces /> : <Placeholder title={LABELS[tab]} />}
       </View>
       <View accessibilityRole="tablist" style={{ flexDirection: 'row', borderTopWidth: 1, borderColor: colors.line, backgroundColor: '#fff' }}>
         {tabs.map((t) => (

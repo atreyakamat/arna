@@ -1,0 +1,139 @@
+import { useState, type FormEvent } from 'react'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { DEFAULT_GEOFENCE_RADIUS_M, parseCoordinates, type Workplace } from '@arna/shared'
+import { Badge, Button, Card, Empty, ErrorBanner, Field, Loading, PageHeader } from '../components/ui'
+import { errorMessage } from '../lib/errors'
+import { useServices } from '../lib/services'
+
+export default function Workplaces() {
+  const { workplaces, employees } = useServices()
+  const qc = useQueryClient()
+  const [editing, setEditing] = useState<Workplace | 'new' | null>(null)
+  const [staffFor, setStaffFor] = useState<string | null>(null)
+  const [actionError, setActionError] = useState<string | null>(null)
+
+  const list = useQuery({ queryKey: ['workplaces'], queryFn: () => workplaces.list() })
+  const assignments = useQuery({ queryKey: ['assignments'], queryFn: () => workplaces.listAssignments() })
+  const people = useQuery({ queryKey: ['employees'], queryFn: () => employees.list() })
+  const refresh = () => Promise.all([qc.invalidateQueries({ queryKey: ['workplaces'] }), qc.invalidateQueries({ queryKey: ['assignments'] })])
+
+  const toggleActive = useMutation({
+    mutationFn: (w: Workplace) => workplaces.update(w.id, { isActive: !w.isActive }),
+    onSuccess: refresh,
+    onError: (e) => setActionError(errorMessage(e)),
+  })
+  const setAssigned = useMutation({
+    mutationFn: ({ employeeId, workplaceId, on }: { employeeId: string; workplaceId: string; on: boolean }) =>
+      on ? workplaces.assign(employeeId, workplaceId) : workplaces.unassign(employeeId, workplaceId),
+    onSuccess: refresh,
+    onError: (e) => setActionError(errorMessage(e)),
+  })
+
+  const countFor = (id: string) => (assignments.data ?? []).filter((a) => a.workplaceId === id).length
+  const staff = (people.data ?? []).filter((p) => p.role === 'employee' && p.isActive)
+
+  return (
+    <>
+      <PageHeader title="Workplaces" actions={<Button onClick={() => setEditing('new')}>Add workplace</Button>} />
+      <ErrorBanner message={actionError} />
+      {editing && (
+        <WorkplaceForm key={editing === 'new' ? 'new' : editing.id} workplace={editing === 'new' ? null : editing}
+          onCancel={() => setEditing(null)} onSaved={() => { setEditing(null); void refresh() }} />
+      )}
+
+      {list.isPending && <Loading />}
+      {list.isError && <ErrorBanner message={errorMessage(list.error)} />}
+      {list.isSuccess && list.data.length === 0 && <Empty title="No workplaces yet" hint="Add a workplace with its coordinates to enable geofenced attendance." />}
+      <div className="space-y-3">
+        {list.data?.map((w) => (
+          <Card key={w.id}>
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <h2 className="font-medium">{w.name} {w.isActive ? <Badge tone="green">Active</Badge> : <Badge tone="red">Inactive</Badge>}</h2>
+                {w.address && <p className="text-sm text-slate-600">{w.address}</p>}
+                <p className="mt-1 text-xs text-slate-500">
+                  {w.latitude}, {w.longitude} · geofence {w.geofenceRadiusM} m ·{' '}
+                  <a className="underline" target="_blank" rel="noreferrer" href={`https://www.google.com/maps?q=${w.latitude},${w.longitude}`}>Open in Maps</a>
+                </p>
+                <p className="mt-1 text-xs text-slate-500">{countFor(w.id)} employee(s) assigned</p>
+              </div>
+              <div className="flex gap-2">
+                <Button variant="secondary" onClick={() => setStaffFor(staffFor === w.id ? null : w.id)}>{staffFor === w.id ? 'Hide staff' : 'Assign staff'}</Button>
+                <Button variant="secondary" onClick={() => setEditing(w)}>Edit</Button>
+                <Button variant={w.isActive ? 'danger' : 'secondary'} disabled={toggleActive.isPending} onClick={() => { setActionError(null); toggleActive.mutate(w) }}>
+                  {w.isActive ? 'Deactivate' : 'Reactivate'}
+                </Button>
+              </div>
+            </div>
+            {staffFor === w.id && (
+              <fieldset className="mt-3 border-t border-slate-100 pt-3">
+                <legend className="text-sm font-medium">Employees at {w.name}</legend>
+                {staff.length === 0 && <p className="text-sm text-slate-500">No active employees to assign.</p>}
+                <div className="mt-2 grid gap-1 sm:grid-cols-2">
+                  {staff.map((p) => {
+                    const on = (assignments.data ?? []).some((a) => a.workplaceId === w.id && a.employeeId === p.id)
+                    return (
+                      <label key={p.id} className="flex items-center gap-2 text-sm">
+                        <input type="checkbox" checked={on} disabled={setAssigned.isPending}
+                          onChange={(e) => { setActionError(null); setAssigned.mutate({ employeeId: p.id, workplaceId: w.id, on: e.target.checked }) }} />
+                        {p.fullName}
+                      </label>
+                    )
+                  })}
+                </div>
+              </fieldset>
+            )}
+          </Card>
+        ))}
+      </div>
+    </>
+  )
+}
+
+function WorkplaceForm({ workplace, onCancel, onSaved }: { workplace: Workplace | null; onCancel(): void; onSaved(): void }) {
+  const { workplaces } = useServices()
+  const [name, setName] = useState(workplace?.name ?? '')
+  const [address, setAddress] = useState(workplace?.address ?? '')
+  const [coords, setCoords] = useState(workplace ? `${workplace.latitude}, ${workplace.longitude}` : '')
+  const [radius, setRadius] = useState(String(workplace?.geofenceRadiusM ?? DEFAULT_GEOFENCE_RADIUS_M))
+  const [error, setError] = useState<string | null>(null)
+  const [coordError, setCoordError] = useState<string | undefined>()
+  const [busy, setBusy] = useState(false)
+
+  async function submit(e: FormEvent) {
+    e.preventDefault()
+    setError(null)
+    const parsed = parseCoordinates(coords)
+    if (!parsed) return setCoordError('Enter latitude and longitude, e.g. 15.5937, 73.8081')
+    setCoordError(undefined)
+    setBusy(true)
+    try {
+      const input = { name, address: address || undefined, ...parsed, geofenceRadiusM: Number(radius) }
+      if (workplace) await workplaces.update(workplace.id, input)
+      else await workplaces.create(input)
+      onSaved()
+    } catch (err) {
+      setError(errorMessage(err))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Card className="mb-4">
+      <h2 className="mb-3 font-medium">{workplace ? 'Edit workplace' : 'New workplace'}</h2>
+      <ErrorBanner message={error} />
+      <form onSubmit={submit} className="grid gap-3 sm:grid-cols-2">
+        <Field label="Name" value={name} onChange={(e) => setName(e.target.value)} required />
+        <Field label="Address" value={address} onChange={(e) => setAddress(e.target.value)} />
+        <Field label="Coordinates" placeholder="15.5937, 73.8081" hint="Right-click a spot in Google Maps and copy the coordinates." error={coordError}
+          value={coords} onChange={(e) => setCoords(e.target.value)} required />
+        <Field label="Geofence radius (metres)" type="number" min={1} step={1} hint={`Default ${DEFAULT_GEOFENCE_RADIUS_M} m`} value={radius} onChange={(e) => setRadius(e.target.value)} required />
+        <div className="flex gap-2 sm:col-span-2">
+          <Button type="submit" disabled={busy}>{busy ? 'Saving…' : 'Save workplace'}</Button>
+          <Button type="button" variant="secondary" onClick={onCancel}>Cancel</Button>
+        </div>
+      </form>
+    </Card>
+  )
+}

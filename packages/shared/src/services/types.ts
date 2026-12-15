@@ -82,6 +82,8 @@ export interface WorkplaceService {
   unassign(employeeId: string, workplaceId: string): Promise<void>;
   /** Management: anyone. Employee: self only. */
   listForEmployee(employeeId: string): Promise<Workplace[]>;
+  /** Management only: every employee-workplace assignment. */
+  listAssignments(): Promise<{ employeeId: string; workplaceId: string }[]>;
 }
 
 export interface ScheduleService {

@@ -114,6 +114,15 @@ describe('workplaces', () => {
     expect(await code(s.workplaces.create(wp))).toBe('FORBIDDEN');
     expect(await code(s.workplaces.assign(id, a.id))).toBe('FORBIDDEN');
   });
+  it('lists assignments for management only', async () => {
+    const id = await employeeId();
+    await asSuper();
+    const a = await s.workplaces.create(wp);
+    await s.workplaces.assign(id, a.id);
+    expect(await s.workplaces.listAssignments()).toContainEqual({ employeeId: id, workplaceId: a.id });
+    await asEmployee();
+    expect(await code(s.workplaces.listAssignments())).toBe('FORBIDDEN');
+  });
   it('update keeps validation and can deactivate', async () => {
     await asSuper();
     const w = await s.workplaces.create(wp);

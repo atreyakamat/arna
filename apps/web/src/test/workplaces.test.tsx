@@ -1,0 +1,66 @@
+import { screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { describe, expect, it } from 'vitest'
+import { DEMO_ACCOUNTS } from '@arna/shared'
+import { renderApp } from './render'
+
+async function open() {
+  const r = renderApp({ requireMfa: false })
+  const user = userEvent.setup()
+  await user.type(screen.getByLabelText('Phone number'), DEMO_ACCOUNTS.superUser.phone)
+  await user.type(screen.getByLabelText('Password'), DEMO_ACCOUNTS.superUser.password)
+  await user.click(screen.getByRole('button', { name: 'Sign in' }))
+  await user.click(await screen.findByRole('link', { name: 'Workplaces' }))
+  await screen.findByRole('heading', { name: 'Workplaces' })
+  return { ...r, user }
+}
+
+describe('Workplaces page', () => {
+  it('shows the seeded workplace with default radius and assigned count', async () => {
+    await open()
+    const card = (await screen.findByText(/Demo Shop/)).closest('div.rounded-lg')! as HTMLElement
+    expect(card.textContent).toContain('geofence 200 m')
+    await waitFor(() => expect(card.textContent).toContain('1 employee(s) assigned'))
+  })
+
+  it('creates a workplace from pasted coordinates with the default radius', async () => {
+    const { user } = await open()
+    await user.click(screen.getByRole('button', { name: 'Add workplace' }))
+    await user.type(screen.getByLabelText('Name'), 'Mapusa Kiosk')
+    await user.type(screen.getByLabelText('Coordinates'), '15.5917, 73.8087')
+    await user.click(screen.getByRole('button', { name: 'Save workplace' }))
+    const card = (await screen.findByText('Mapusa Kiosk')).closest('div.rounded-lg')! as HTMLElement
+    expect(card.textContent).toContain('15.5917, 73.8087')
+    expect(card.textContent).toContain('geofence 200 m')
+  })
+
+  it('rejects bad coordinates and a zero radius', async () => {
+    const { user } = await open()
+    await user.click(screen.getByRole('button', { name: 'Add workplace' }))
+    await user.type(screen.getByLabelText('Name'), 'Bad')
+    await user.type(screen.getByLabelText('Coordinates'), 'nowhere')
+    await user.click(screen.getByRole('button', { name: 'Save workplace' }))
+    expect((await screen.findAllByRole('alert'))[0]!.textContent).toMatch(/latitude and longitude/)
+    await user.clear(screen.getByLabelText('Coordinates'))
+    await user.type(screen.getByLabelText('Coordinates'), '15.5, 73.8')
+    await user.clear(screen.getByLabelText('Geofence radius (metres)'))
+    await user.type(screen.getByLabelText('Geofence radius (metres)'), '0')
+    await user.click(screen.getByRole('button', { name: 'Save workplace' }))
+    await waitFor(() => expect(screen.getAllByRole('alert').length).toBeGreaterThan(0))
+  })
+
+  it('assigns and unassigns an employee; supports a custom radius via edit', async () => {
+    const { user } = await open()
+    const card = (await screen.findByText(/Demo Shop/)).closest('div.rounded-lg')! as HTMLElement
+    await user.click(within(card).getByRole('button', { name: 'Assign staff' }))
+    const box = await within(card).findByRole('checkbox', { name: 'Demo Employee' })
+    expect((box as HTMLInputElement).checked).toBe(true)
+    await user.click(box)
+    await waitFor(() => expect(card.textContent).toContain('0 employee(s) assigned'))
+    await user.click(within(card).getByRole('button', { name: 'Edit' }))
+    await user.clear(screen.getByLabelText('Geofence radius (metres)'))
+    await user.type(screen.getByLabelText('Geofence radius (metres)'), '350')
+    await user.click(screen.getByRole('button', { name: 'Save workplace' }))
+    await waitFor(() => expect(screen.getByText(/geofence 350 m/)).toBeTruthy())
+  })
+})
