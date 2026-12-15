@@ -1,0 +1,94 @@
+import { z } from 'zod';
+import { APP_ROLES } from './enums';
+import { DEFAULT_GEOFENCE_RADIUS_M, LATE_GRACE_MINUTES } from './rules';
+import { phoneE164Schema } from './schemas';
+
+/** Calendar date in Asia/Kolkata, as YYYY-MM-DD. */
+export const isoDateSchema = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/)
+  .refine((s) => {
+    const d = new Date(`${s}T00:00:00Z`);
+    return !Number.isNaN(d.getTime()) && d.toISOString().startsWith(s);
+  }, 'Invalid calendar date');
+
+/** 24h wall-clock time, HH:MM. */
+export const timeSchema = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Use HH:MM');
+
+/** 0 = Sunday ... 6 = Saturday. */
+export const weekdaySchema = z.number().int().min(0).max(6);
+
+export const passwordSchema = z
+  .string()
+  .min(8, 'At least 8 characters')
+  .regex(/[A-Za-z]/, 'Include a letter')
+  .regex(/[0-9]/, 'Include a digit');
+
+export const profileSchema = z.object({
+  id: z.string().min(1),
+  phone: phoneE164Schema,
+  fullName: z.string().trim().min(1),
+  role: z.enum(APP_ROLES),
+  mustChangePassword: z.boolean(),
+  isActive: z.boolean(),
+});
+export type Profile = z.infer<typeof profileSchema>;
+
+export const workplaceInputSchema = z.object({
+  name: z.string().trim().min(1),
+  address: z.string().trim().optional(),
+  latitude: z.number().min(-90).max(90),
+  longitude: z.number().min(-180).max(180),
+  geofenceRadiusM: z.number().int().positive().default(DEFAULT_GEOFENCE_RADIUS_M),
+});
+export type WorkplaceInput = z.input<typeof workplaceInputSchema>;
+export const workplaceSchema = workplaceInputSchema.extend({
+  id: z.string().min(1),
+  isActive: z.boolean(),
+});
+export type Workplace = z.infer<typeof workplaceSchema>;
+
+/** v1: overnight shifts are not supported, so end must be after start on the same day. */
+export const shiftInputSchema = z
+  .object({
+    name: z.string().trim().min(1),
+    startTime: timeSchema,
+    endTime: timeSchema,
+    graceMinutes: z.number().int().min(0).max(60).default(LATE_GRACE_MINUTES),
+  })
+  .refine((s) => s.endTime > s.startTime, {
+    message: 'Shift must end after it starts (overnight shifts are not supported in v1)',
+    path: ['endTime'],
+  });
+export type ShiftInput = z.input<typeof shiftInputSchema>;
+export type Shift = z.infer<typeof shiftInputSchema> & { id: string };
+
+/** One weekly-pattern row. A weekday with no row is a weekly off. */
+export const weeklyEntrySchema = z.object({
+  weekday: weekdaySchema,
+  shiftId: z.string().min(1),
+});
+export type WeeklyEntry = z.infer<typeof weeklyEntrySchema>;
+
+export const employeeScheduleRowSchema = weeklyEntrySchema.extend({
+  employeeId: z.string().min(1),
+  validFrom: isoDateSchema,
+  validTo: isoDateSchema.nullable(),
+});
+export type EmployeeScheduleRow = z.infer<typeof employeeScheduleRowSchema>;
+
+export const holidaySchema = z.object({ date: isoDateSchema, name: z.string().trim().min(1) });
+export type Holiday = z.infer<typeof holidaySchema>;
+
+/** A date-specific change: either a day off, or a specific shift. */
+export const scheduleOverrideSchema = z
+  .object({
+    employeeId: z.string().min(1),
+    date: isoDateSchema,
+    isOff: z.boolean(),
+    shiftId: z.string().min(1).nullable(),
+  })
+  .refine((o) => (o.isOff ? o.shiftId === null : o.shiftId !== null), {
+    message: 'An override is either a day off (no shift) or a working day (with a shift)',
+  });
+export type ScheduleOverride = z.infer<typeof scheduleOverrideSchema>;
