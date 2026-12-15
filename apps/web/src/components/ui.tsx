@@ -1,0 +1,76 @@
+import type { ButtonHTMLAttributes, InputHTMLAttributes, ReactNode } from 'react'
+
+export function Button({
+  variant = 'primary',
+  className = '',
+  ...p
+}: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: 'primary' | 'secondary' | 'danger' }) {
+  const styles = {
+    primary: 'bg-slate-900 text-white hover:bg-slate-700',
+    secondary: 'bg-white text-slate-900 ring-1 ring-slate-300 hover:bg-slate-50',
+    danger: 'bg-red-600 text-white hover:bg-red-500',
+  }[variant]
+  return (
+    <button
+      {...p}
+      className={`inline-flex items-center justify-center rounded-md px-3 py-2 text-sm font-medium disabled:cursor-not-allowed disabled:opacity-50 ${styles} ${className}`}
+    />
+  )
+}
+
+export function Field({
+  label,
+  error,
+  hint,
+  ...p
+}: InputHTMLAttributes<HTMLInputElement> & { label: string; error?: string; hint?: string }) {
+  return (
+    <label className="block text-sm">
+      <span className="font-medium text-slate-700">{label}</span>
+      <input
+        {...p}
+        aria-invalid={error ? true : undefined}
+        className="mt-1 block w-full rounded-md border border-slate-300 px-3 py-2 text-slate-900 focus:border-slate-900 focus:outline-none"
+      />
+      {hint && !error && <span className="mt-1 block text-xs text-slate-500">{hint}</span>}
+      {error && <span role="alert" className="mt-1 block text-xs text-red-600">{error}</span>}
+    </label>
+  )
+}
+
+export const Card = ({ children, className = '' }: { children: ReactNode; className?: string }) => (
+  <div className={`rounded-lg border border-slate-200 bg-white p-5 shadow-sm ${className}`}>{children}</div>
+)
+
+export const PageHeader = ({ title, actions }: { title: string; actions?: ReactNode }) => (
+  <div className="mb-5 flex items-center justify-between gap-3">
+    <h1 className="text-xl font-semibold text-slate-900">{title}</h1>
+    <div className="flex gap-2">{actions}</div>
+  </div>
+)
+
+export const ErrorBanner = ({ message }: { message?: string | null }) =>
+  message ? (
+    <div role="alert" className="mb-4 rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">{message}</div>
+  ) : null
+
+export const Loading = ({ label = 'Loading…' }: { label?: string }) => (
+  <p role="status" className="py-8 text-center text-sm text-slate-500">{label}</p>
+)
+
+export const Empty = ({ title, hint }: { title: string; hint?: string }) => (
+  <div className="rounded-lg border border-dashed border-slate-300 py-10 text-center">
+    <p className="font-medium text-slate-700">{title}</p>
+    {hint && <p className="mt-1 text-sm text-slate-500">{hint}</p>}
+  </div>
+)
+
+export const Badge = ({ children, tone = 'slate' }: { children: ReactNode; tone?: 'slate' | 'green' | 'red' | 'amber' }) => {
+  const t = {
+    slate: 'bg-slate-100 text-slate-700',
+    green: 'bg-green-100 text-green-800',
+    red: 'bg-red-100 text-red-800',
+    amber: 'bg-amber-100 text-amber-800',
+  }[tone]
+  return <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${t}`}>{children}</span>
+}

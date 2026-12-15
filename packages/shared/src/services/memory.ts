@@ -29,8 +29,11 @@ import {
  * ported to pgTAP later. NOT for production: passwords are held in plain text in memory.
  */
 export interface MemoryOptions {
-  /** Seed demo data (DEMO ONLY accounts, see DEMO_ACCOUNTS). Default true. */
-  seed?: boolean;
+  /**
+   * Seed demo data. true = demo accounts only (default); 'full' = accounts plus a sample
+   * workplace, shift, weekly schedule and holidays; false = empty. DEMO ONLY.
+   */
+  seed?: boolean | 'full';
   idGen?: () => string;
   /** Temp-password generator, injectable for tests. */
   tempPassword?: () => string;
@@ -119,10 +122,28 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
       { phone: DEMO_ACCOUNTS.superUser.phone, fullName: 'Demo Super User', role: 'super_user', mustChangePassword: false, isActive: true },
       DEMO_ACCOUNTS.superUser.password,
     );
-    addProfile(
+    const emp = addProfile(
       { phone: DEMO_ACCOUNTS.employee.phone, fullName: 'Demo Employee', role: 'employee', mustChangePassword: false, isActive: true },
       DEMO_ACCOUNTS.employee.password,
     );
+    if (opts.seed === 'full') {
+      const w: Workplace = {
+        id: newId(), name: 'Demo Shop (sample)', address: 'Sample address, Goa',
+        latitude: 15.5937, longitude: 73.8081, geofenceRadiusM: 200, isActive: true,
+      };
+      workplaces.set(w.id, w);
+      assignments.add(`${emp.id}|${w.id}`);
+      const day: Shift = { id: newId(), name: 'Day', startTime: '09:00', endTime: '18:00', graceMinutes: 10 };
+      shifts.set(day.id, day);
+      for (const weekday of [1, 2, 3, 4, 5, 6]) {
+        weekly.push({ employeeId: emp.id, weekday, shiftId: day.id, validFrom: '2026-01-01', validTo: null });
+      }
+      for (const h of [
+        { date: '2026-01-26', name: 'Republic Day' },
+        { date: '2026-08-15', name: 'Independence Day' },
+        { date: '2026-12-19', name: 'Goa Liberation Day' },
+      ]) holidays.set(h.date, h);
+    }
   }
 
   return {
