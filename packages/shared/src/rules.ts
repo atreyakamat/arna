@@ -1,0 +1,39 @@
+// Confirmed business rules (docs/product-scope.md, docs/decisions-and-open-items.md).
+export const APP_TIMEZONE = 'Asia/Kolkata';
+export const DEFAULT_GEOFENCE_RADIUS_M = 200;
+export const GPS_RETRY_COUNT = 1;
+export const LATE_GRACE_MINUTES = 10;
+export const MAX_REPORT_ATTACHMENTS = 5;
+export const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
+export const ALLOWED_ATTACHMENT_MIME = ['image/jpeg', 'image/png', 'application/pdf'] as const;
+
+/**
+ * 09:10 is on time for a 09:00 shift; anything after 09:10 is late.
+ * Both arguments are instants; compare in ms so timezone does not matter.
+ */
+export function isLate(
+  checkInAt: Date,
+  shiftStartAt: Date,
+  graceMinutes: number = LATE_GRACE_MINUTES,
+): boolean {
+  return checkInAt.getTime() > shiftStartAt.getTime() + graceMinutes * 60_000;
+}
+
+/** Great-circle distance in metres (haversine). */
+export function distanceMetres(
+  a: { latitude: number; longitude: number },
+  b: { latitude: number; longitude: number },
+): number {
+  const R = 6_371_000;
+  const toRad = (d: number) => (d * Math.PI) / 180;
+  const dLat = toRad(b.latitude - a.latitude);
+  const dLon = toRad(b.longitude - a.longitude);
+  const h =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(toRad(a.latitude)) * Math.cos(toRad(b.latitude)) * Math.sin(dLon / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(h));
+}
+
+export function isInsideGeofence(distanceM: number, radiusM: number = DEFAULT_GEOFENCE_RADIUS_M) {
+  return distanceM <= radiusM;
+}
