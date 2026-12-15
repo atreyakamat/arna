@@ -37,6 +37,26 @@ export interface MemoryOptions {
   idGen?: () => string;
   /** Temp-password generator, injectable for tests. */
   tempPassword?: () => string;
+  /** Enforce TOTP MFA for Admin/Super User. Default false (unit tests); the apps turn it on. */
+  requireMfa?: boolean;
+  /** Clock, injectable for tests (ms since epoch). */
+  now?: () => number;
+}
+
+const MFA_MAX_FAILURES = 5;
+
+/**
+ * MOCK TOTP: a deterministic 6-digit code from secret + 30 s window. It is NOT RFC 6238 and must
+ * be replaced by Supabase MFA. It exists so the enrol/verify flow can be built and tested.
+ */
+export function mockTotpCode(secret: string, nowMs: number, stepSeconds = 30): string {
+  const counter = Math.floor(nowMs / 1000 / stepSeconds);
+  let h = 2166136261;
+  for (const c of `${secret}:${counter}`) {
+    h ^= c.charCodeAt(0);
+    h = Math.imul(h, 16777619) >>> 0;
+  }
+  return String(h % 1_000_000).padStart(6, '0');
 }
 
 export const DEMO_ACCOUNTS = {
@@ -60,6 +80,11 @@ const randomTempPassword = () => {
 export function createInMemoryServices(opts: MemoryOptions = {}): Services {
   const newId = opts.idGen ?? DEFAULT_ID_GEN;
   const newTemp = opts.tempPassword ?? randomTempPassword;
+  const now = opts.now ?? (() => Date.now());
+  const requireMfa = opts.requireMfa ?? false;
+  const mfaSecrets = new Map<string, string>(); // confirmed enrolments
+  const pendingMfa = new Map<string, string>(); // enrolment started, not confirmed
+  const mfaFailures = new Map<string, number>();
 
   const profiles = new Map<string, Profile>();
   const passwords = new Map<string, string>();
@@ -82,6 +107,9 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
   const requireSession = (): Session => {
     if (!session) throw new ServiceError('UNAUTHENTICATED');
     if (session.mustChangePassword) throw new ServiceError('PASSWORD_CHANGE_REQUIRED');
+    if (session.mfa === 'enrol_required' || session.mfa === 'verify_required') {
+      throw new ServiceError('MFA_REQUIRED');
+    }
     const p = profiles.get(session.profileId);
     if (!p || !p.isActive) {
       session = null;
@@ -146,6 +174,22 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
     }
   }
 
+  const mfaCodeOk = (profileId: string, secret: string, code: string): boolean => {
+    if ((mfaFailures.get(profileId) ?? 0) >= MFA_MAX_FAILURES) {
+      throw new ServiceError('FORBIDDEN', 'Too many incorrect codes. Sign in again.');
+    }
+    const t = now();
+    const ok = [0, -30_000].some((drift) => mockTotpCode(secret, t + drift) === code.trim());
+    mfaFailures.set(profileId, ok ? 0 : (mfaFailures.get(profileId) ?? 0) + 1);
+    return ok;
+  };
+  const mfaSession = (): Session => {
+    if (!session) throw new ServiceError('UNAUTHENTICATED');
+    if (session.mustChangePassword) throw new ServiceError('PASSWORD_CHANGE_REQUIRED');
+    if (!isManagement(session.role)) throw new ServiceError('FORBIDDEN', 'MFA applies to management accounts');
+    return session;
+  };
+
   return {
     auth: {
       async signIn(phone, password) {
@@ -155,7 +199,10 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
         if (!p || !p.isActive || passwords.get(p.id) !== password) {
           throw new ServiceError('INVALID_CREDENTIALS');
         }
-        session = { profileId: p.id, role: p.role, mustChangePassword: p.mustChangePassword };
+        mfaFailures.set(p.id, 0);
+        const mfa: Session['mfa'] =
+          requireMfa && isManagement(p.role) ? (mfaSecrets.has(p.id) ? 'verify_required' : 'enrol_required') : 'not_required';
+        session = { profileId: p.id, role: p.role, mustChangePassword: p.mustChangePassword, mfa };
         return { ...session };
       },
       async signOut() {
@@ -172,6 +219,34 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
         passwords.set(p.id, newPassword);
         profiles.set(p.id, { ...p, mustChangePassword: false });
         session = { ...session, mustChangePassword: false };
+        return { ...session };
+      },
+      async startMfaEnrolment() {
+        const sess = mfaSession();
+        if (sess.mfa !== 'enrol_required') throw new ServiceError('CONFLICT', 'MFA is already set up');
+        const p = mustFind(profiles.get(sess.profileId), 'Profile');
+        const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+        let secret = '';
+        for (let i = 0; i < 16; i++) secret += alphabet[Math.floor(Math.random() * alphabet.length)];
+        pendingMfa.set(p.id, secret);
+        return { secret, otpauthUri: `otpauth://totp/Arna:${encodeURIComponent(p.phone)}?secret=${secret}&issuer=Arna` };
+      },
+      async confirmMfaEnrolment(code) {
+        const sess = mfaSession();
+        const secret = pendingMfa.get(sess.profileId);
+        if (sess.mfa !== 'enrol_required' || !secret) throw new ServiceError('VALIDATION', 'Start MFA enrolment first');
+        if (!mfaCodeOk(sess.profileId, secret, code)) throw new ServiceError('VALIDATION', 'That code is incorrect');
+        mfaSecrets.set(sess.profileId, secret);
+        pendingMfa.delete(sess.profileId);
+        session = { ...sess, mfa: 'verified' };
+        return { ...session };
+      },
+      async verifyMfa(code) {
+        const sess = mfaSession();
+        const secret = mfaSecrets.get(sess.profileId);
+        if (sess.mfa !== 'verify_required' || !secret) throw new ServiceError('VALIDATION', 'MFA verification is not pending');
+        if (!mfaCodeOk(sess.profileId, secret, code)) throw new ServiceError('VALIDATION', 'That code is incorrect');
+        session = { ...sess, mfa: 'verified' };
         return { ...session };
       },
     },
@@ -211,6 +286,14 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
         const next = { ...p, isActive: active };
         profiles.set(id, next);
         return clone(next);
+      },
+      async resetMfa(id) {
+        const s = requireManagement();
+        if (s.role !== 'admin') throw new ServiceError('FORBIDDEN', 'Only an admin can reset MFA');
+        const p = mustFind(profiles.get(id), 'Employee');
+        mfaSecrets.delete(id);
+        pendingMfa.delete(id);
+        return clone(p);
       },
     },
 

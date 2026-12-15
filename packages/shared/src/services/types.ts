@@ -31,10 +31,14 @@ export class ServiceError extends Error {
   }
 }
 
+/** Management accounts must enrol and verify TOTP MFA; employees do not. */
+export type MfaStatus = 'not_required' | 'enrol_required' | 'verify_required' | 'verified';
+
 export interface Session {
   profileId: string;
   role: AppRole;
   mustChangePassword: boolean;
+  mfa: MfaStatus;
 }
 
 export interface ProvisionEmployeeInput {
@@ -49,6 +53,12 @@ export interface AuthService {
   getSession(): Session | null;
   /** Clears must_change_password. Allowed while the change is still required. */
   changePassword(newPassword: string): Promise<Session>;
+  /** Management only, after the password change. Returns the secret to add to an authenticator app. */
+  startMfaEnrolment(): Promise<{ secret: string; otpauthUri: string }>;
+  /** Confirms enrolment with a first code; the session becomes verified. */
+  confirmMfaEnrolment(code: string): Promise<Session>;
+  /** Verifies a code at sign-in for an already-enrolled account. */
+  verifyMfa(code: string): Promise<Session>;
 }
 
 export interface EmployeeService {
@@ -59,6 +69,8 @@ export interface EmployeeService {
   /** Management only. Only an admin may create admin/super_user accounts. */
   provision(input: ProvisionEmployeeInput): Promise<{ profile: Profile; temporaryPassword: string }>;
   setActive(id: string, active: boolean): Promise<Profile>;
+  /** Admin only. Forces re-enrolment at next sign-in (lost phone). */
+  resetMfa(id: string): Promise<Profile>;
 }
 
 export interface WorkplaceService {

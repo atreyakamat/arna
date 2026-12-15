@@ -3,6 +3,7 @@ import { canUseWeb } from '@arna/shared'
 import Shell from './components/Shell'
 import { useSession } from './lib/session'
 import ChangePassword from './pages/ChangePassword'
+import Mfa from './pages/Mfa'
 import MobileOnly from './pages/MobileOnly'
 import Placeholder from './pages/Placeholder'
 import SignIn from './pages/SignIn'
@@ -13,6 +14,7 @@ export default function App() {
   if (!session) return <SignIn />
   if (session.mustChangePassword) return <ChangePassword />
   if (!canUseWeb(session.role)) return <MobileOnly />
+  if (session.mfa === 'enrol_required' || session.mfa === 'verify_required') return <Mfa />
 
   return (
     <Routes>
