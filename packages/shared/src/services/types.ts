@@ -103,9 +103,27 @@ export interface ScheduleService {
   resolve(employeeId: string, date: string): Promise<ResolvedDay>;
 }
 
+export interface AuditEntry {
+  id: string;
+  /** ISO 8601 UTC instant. */
+  at: string;
+  actorId: string;
+  actorName: string;
+  action: string;
+  entityType: string;
+  entityId: string | null;
+  summary: string;
+}
+
+export interface AuditService {
+  /** Management only. Newest first. Entries are append-only; there is no edit or delete. */
+  list(): Promise<AuditEntry[]>;
+}
+
 export interface Services {
   auth: AuthService;
   employees: EmployeeService;
   workplaces: WorkplaceService;
   schedules: ScheduleService;
+  audit: AuditService;
 }

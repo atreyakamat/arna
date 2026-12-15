@@ -5,8 +5,8 @@ import { useSession } from './lib/session'
 import ChangePassword from './pages/ChangePassword'
 import Mfa from './pages/Mfa'
 import MobileOnly from './pages/MobileOnly'
+import Audit from './pages/Audit'
 import Employees from './pages/Employees'
-import Placeholder from './pages/Placeholder'
 import Schedules from './pages/Schedules'
 import Workplaces from './pages/Workplaces'
 import SignIn from './pages/SignIn'
@@ -26,7 +26,7 @@ export default function App() {
         <Route path="employees" element={<Employees />} />
         <Route path="workplaces" element={<Workplaces />} />
         <Route path="schedules" element={<Schedules />} />
-        <Route path="audit" element={<Placeholder title="Audit log" />} />
+        <Route path="audit" element={<Audit />} />
         <Route path="*" element={<Navigate to="/employees" replace />} />
       </Route>
     </Routes>
