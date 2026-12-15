@@ -401,6 +401,10 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
         requireManagement();
         holidays.delete(date);
       },
+      async listOverrides(employeeId) {
+        requireSelfOrManagement(employeeId);
+        return clone(overrides.filter((o) => o.employeeId === employeeId).sort((a, b) => (a.date < b.date ? -1 : 1)));
+      },
       async setOverride(override) {
         requireManagement();
         const o = parse(() => scheduleOverrideSchema.parse(override));

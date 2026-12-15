@@ -1,0 +1,74 @@
+import { fireEvent, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { describe, expect, it } from 'vitest'
+import { DEMO_ACCOUNTS, WEEKDAY_NAMES, addDays, istDate } from '@arna/shared'
+import { renderApp } from './render'
+
+async function open(tab?: string) {
+  const r = renderApp({ requireMfa: false })
+  const user = userEvent.setup()
+  await user.type(screen.getByLabelText('Phone number'), DEMO_ACCOUNTS.superUser.phone)
+  await user.type(screen.getByLabelText('Password'), DEMO_ACCOUNTS.superUser.password)
+  await user.click(screen.getByRole('button', { name: 'Sign in' }))
+  await user.click(await screen.findByRole('link', { name: 'Schedules' }))
+  await screen.findByRole('heading', { name: 'Schedules' })
+  if (tab) await user.click(screen.getByRole('tab', { name: tab }))
+  return { ...r, user }
+}
+const preview = () => screen.findByRole('list', { name: 'Schedule preview' })
+
+describe('Schedules page', () => {
+  it('previews 14 days from the weekly pattern and holidays', async () => {
+    await open()
+    const list = await preview()
+    await waitFor(() => expect(within(list).getAllByRole('listitem')).toHaveLength(14))
+    expect(within(list).getAllByText(/Day 09:00–18:00/).length).toBeGreaterThan(0)
+    expect(within(list).getAllByText(/Weekly off|Holiday/).length).toBeGreaterThan(0)
+  })
+
+  it('rejects an overnight shift with a clear message and accepts a day shift', async () => {
+    const { user } = await open('Shifts')
+    await user.type(screen.getByLabelText('Shift name'), 'Night')
+    fireEvent.change(screen.getByLabelText('Starts'), { target: { value: '22:00' } })
+    fireEvent.change(screen.getByLabelText('Ends'), { target: { value: '06:00' } })
+    await user.click(screen.getByRole('button', { name: 'Add shift' }))
+    expect((await screen.findByRole('alert')).textContent).toMatch(/overnight/i)
+
+    fireEvent.change(screen.getByLabelText('Starts'), { target: { value: '12:00' } })
+    fireEvent.change(screen.getByLabelText('Ends'), { target: { value: '20:00' } })
+    await user.click(screen.getByRole('button', { name: 'Add shift' }))
+    expect(await screen.findByText(/12:00–20:00/)).toBeTruthy()
+  })
+
+  it('setting every weekday to Off removes all shifts from the preview', async () => {
+    const { user } = await open()
+    await preview()
+    for (const name of WEEKDAY_NAMES) {
+      await user.selectOptions(screen.getByLabelText(name), '')
+    }
+    await user.click(screen.getByRole('button', { name: 'Save pattern' }))
+    expect(await screen.findByRole('status')).toBeTruthy()
+    await waitFor(() => expect(within(screen.getByRole('list', { name: 'Schedule preview' })).queryAllByText(/Day 09:00–18:00/)).toHaveLength(0))
+  })
+
+  it('a date-specific day off shows in the preview and can be removed', async () => {
+    const { user } = await open()
+    const tomorrow = addDays(istDate(), 1)
+    fireEvent.change(screen.getByLabelText('Date'), { target: { value: tomorrow } })
+    await user.click(screen.getByRole('button', { name: 'Add change' }))
+    await waitFor(() => expect(within(screen.getByRole('list', { name: 'Schedule preview' })).getAllByText('Day off (change)')).toHaveLength(1))
+    await user.click(screen.getByRole('button', { name: 'Remove' }))
+    await waitFor(() => expect(within(screen.getByRole('list', { name: 'Schedule preview' })).queryAllByText('Day off (change)')).toHaveLength(0))
+  })
+
+  it('adds and removes a holiday', async () => {
+    const { user } = await open('Holidays')
+    expect(await screen.findByText('Republic Day')).toBeTruthy()
+    fireEvent.change(screen.getByLabelText('Date'), { target: { value: '2026-11-01' } })
+    await user.type(screen.getByLabelText('Name'), 'Test Holiday')
+    await user.click(screen.getByRole('button', { name: 'Add holiday' }))
+    const li = (await screen.findByText('Test Holiday')).closest('li')!
+    await user.click(within(li).getByRole('button', { name: 'Remove' }))
+    await waitFor(() => expect(screen.queryByText('Test Holiday')).toBeNull())
+  })
+})

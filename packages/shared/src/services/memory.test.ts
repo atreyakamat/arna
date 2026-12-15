@@ -155,6 +155,17 @@ describe('schedules', () => {
     expect(await s.schedules.resolve(id, '2026-01-26')).toMatchObject({ shiftId: day.id });
     expect(await s.schedules.resolve(id, '2026-02-02')).toMatchObject({ shiftId: late.id });
   });
+  it('lists overrides for self or management, replaces on the same date', async () => {
+    const id = await employeeId();
+    await asSuper();
+    await s.schedules.setOverride({ employeeId: id, date: '2026-03-02', isOff: true, shiftId: null });
+    const day = await s.schedules.createShift({ name: 'Day', startTime: '09:00', endTime: '18:00' });
+    await s.schedules.setOverride({ employeeId: id, date: '2026-03-02', isOff: false, shiftId: day.id });
+    expect(await s.schedules.listOverrides(id)).toEqual([{ employeeId: id, date: '2026-03-02', isOff: false, shiftId: day.id }]);
+    await asEmployee();
+    expect(await code(s.schedules.listOverrides(id))).toBe('OK');
+    expect(await code(s.schedules.listOverrides('other'))).toBe('FORBIDDEN');
+  });
   it('rejects overnight shifts, duplicate weekdays, unknown shifts', async () => {
     const id = await employeeId();
     await asSuper();
