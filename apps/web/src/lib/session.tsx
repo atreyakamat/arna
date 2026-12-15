@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
 import type { Session } from '@arna/shared'
 import { useServices } from './services'
 
@@ -15,6 +16,7 @@ const Ctx = createContext<SessionCtx | null>(null)
 
 export function SessionProvider({ children }: { children: ReactNode }) {
   const { auth } = useServices()
+  const queryClient = useQueryClient()
   const [session, setSession] = useState<Session | null>(() => auth.getSession())
   const refresh = useCallback(() => setSession(auth.getSession()), [auth])
 
@@ -29,6 +31,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       },
       async signOut() {
         await auth.signOut()
+        queryClient.clear() // never show one user's cached data to the next sign-in
         setSession(null)
       },
       async changePassword(next) {
@@ -37,7 +40,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         return s
       },
     }),
-    [auth, session, refresh],
+    [auth, session, refresh, queryClient],
   )
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>
 }

@@ -1,4 +1,4 @@
-import type { ButtonHTMLAttributes, InputHTMLAttributes, ReactNode } from 'react'
+import { useId, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode } from 'react'
 
 export function Button({
   variant = 'primary',
@@ -22,19 +22,28 @@ export function Field({
   label,
   error,
   hint,
+  id,
   ...p
 }: InputHTMLAttributes<HTMLInputElement> & { label: string; error?: string; hint?: string }) {
+  const auto = useId()
+  const inputId = id ?? auto
+  const noteId = `${inputId}-note`
   return (
-    <label className="block text-sm">
-      <span className="font-medium text-slate-700">{label}</span>
+    <div className="text-sm">
+      <label htmlFor={inputId} className="font-medium text-slate-700">{label}</label>
       <input
         {...p}
+        id={inputId}
         aria-invalid={error ? true : undefined}
+        aria-describedby={error || hint ? noteId : undefined}
         className="mt-1 block w-full rounded-md border border-slate-300 px-3 py-2 text-slate-900 focus:border-slate-900 focus:outline-none"
       />
-      {hint && !error && <span className="mt-1 block text-xs text-slate-500">{hint}</span>}
-      {error && <span role="alert" className="mt-1 block text-xs text-red-600">{error}</span>}
-    </label>
+      {error ? (
+        <span id={noteId} role="alert" className="mt-1 block text-xs text-red-600">{error}</span>
+      ) : hint ? (
+        <span id={noteId} className="mt-1 block text-xs text-slate-500">{hint}</span>
+      ) : null}
+    </div>
   )
 }
 

@@ -3,7 +3,9 @@ import { Pressable, Text, View } from 'react-native';
 import { mobileTabsFor, type MobileTab } from '@arna/shared';
 import { Screen, colors } from '../components/ui';
 import { useSession } from '../session';
+import Employees from './Employees';
 import Placeholder from './Placeholder';
+import Profile from './Profile';
 
 const LABELS: Record<MobileTab, string> = { today: 'Today', employees: 'Employees', workplaces: 'Workplaces', profile: 'Profile' };
 
@@ -15,7 +17,9 @@ export default function Home() {
 
   return (
     <Screen>
-      <View style={{ flex: 1 }}><Placeholder title={LABELS[tab]} /></View>
+      <View style={{ flex: 1 }}>
+        {tab === 'employees' ? <Employees /> : tab === 'profile' ? <Profile /> : <Placeholder title={LABELS[tab]} />}
+      </View>
       <View accessibilityRole="tablist" style={{ flexDirection: 'row', borderTopWidth: 1, borderColor: colors.line, backgroundColor: '#fff' }}>
         {tabs.map((t) => (
           <Pressable key={t} accessibilityRole="tab" accessibilityState={{ selected: t === tab }} onPress={() => setTab(t)}
