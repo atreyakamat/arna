@@ -1,0 +1,1 @@
+Create trusted Edge Functions for employee provisioning, attendance recording, correction review, recurring occurrence generation, task review and monthly reporting. Validate inputs, authorize server-side, add idempotency and audit logging. Do not deploy until policies and tests exist.

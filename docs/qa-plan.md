@@ -1,0 +1,22 @@
+# QA Checklist
+
+- Employee cannot access management routes or another employee's records.
+- Admin and Super User can manage from web and mobile.
+- First login forces password change; management MFA enforced.
+- +91 phone validation enforced.
+- Inside geofence = Verified; GPS unavailable after retry = Unverified and flagged.
+- Outside geofence and permission denied require reason and flag review.
+- Check-in and checkout use same GPS policy.
+- 09:10 is on time for a 09:00 shift; after 09:10 is late.
+- Duplicate attendance retries do not create duplicate events.
+- Correction approval does not overwrite original attendance.
+- Checklist has no fixed item-count limit; shared and individual items work.
+- Template changes do not mutate past checklist occurrences.
+- Required incomplete daily checklist items block normal checkout.
+- No-deadline tasks carry forward and never block checkout.
+- Same-day deadline blocks; future and previous-day overdue rules match scope.
+- Approval-required tasks cannot complete before approval.
+- Five attachments accepted; sixth rejected; >10 MB and unsupported types rejected.
+- Private files cannot be read by unauthorized users.
+- Monthly reports count recurring occurrences individually.
+- RLS prevents role/identity escalation.
