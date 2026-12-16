@@ -66,8 +66,8 @@ Done (15-16 Dec):
 To do (17-19 Dec):
 - [x] Package split `shared` / `validation` / `business-logic` / `services` (ADR-005), 16 Dec.
 - [x] Mobile on Expo Router with `(auth)`, `(employee)`, `(management)` groups and tested role guards (ADR-003), 16 Dec.
-- [ ] Supabase adapter for `Services`; contract tests run against both adapters.
-- [ ] Edge Functions `provision-user`, `admin-user-ops` (deactivate, reset password, reset MFA); public sign-up off.
+- [x] Supabase adapter for `Services`; contract tests run against both adapters.
+- [x] Edge Functions `provision-user`, `admin-user-ops` (deactivate, reset password, reset MFA); public sign-up off.
 - [ ] Real TOTP MFA (web + mobile).
 - [ ] Web map picker (Leaflet + OpenStreetMap); mobile "use current location".
 - [ ] Netlify site for web (staging); first EAS internal APK.
