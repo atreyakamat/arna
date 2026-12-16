@@ -15,3 +15,18 @@ export function mobileTabsFor(role: AppRole): readonly MobileTab[] {
 export function canAccessWebArea(role: AppRole, area: WebArea): boolean {
   return canUseWeb(role) && WEB_AREAS.includes(area);
 }
+
+export type AppRoute = 'sign-in' | 'change-password' | 'mfa' | 'employee' | 'management';
+
+/**
+ * Which part of the mobile app a session may see. Order matters: password change comes before MFA,
+ * and nothing else is reachable until both are done. Used by the router guards.
+ */
+export function appRouteFor(
+  session: { role: AppRole; mustChangePassword: boolean; mfa: 'not_required' | 'enrol_required' | 'verify_required' | 'verified' } | null,
+): AppRoute {
+  if (!session) return 'sign-in';
+  if (session.mustChangePassword) return 'change-password';
+  if (session.mfa === 'enrol_required' || session.mfa === 'verify_required') return 'mfa';
+  return isManagement(session.role) ? 'management' : 'employee';
+}

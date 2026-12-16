@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { distanceMetres, isInsideGeofence, isLate, parseCoordinates } from './rules';
+import { distanceMetres, isInsideGeofence, isLate, istDate, parseCoordinates } from './rules';
 import { createEmployeeSchema, normalisePhone, attachmentSchema } from '@arna/validation';
 
 const shift = new Date('2026-01-12T03:30:00Z'); // 09:00 IST
@@ -58,5 +58,12 @@ describe('parseCoordinates', () => {
     expect(parseCoordinates('95, 10')).toBeNull();
     expect(parseCoordinates('10, 190')).toBeNull();
     expect(parseCoordinates('15.5')).toBeNull();
+  });
+});
+
+describe('istDate', () => {
+  it('rolls over at IST midnight, not UTC', () => {
+    expect(istDate(new Date('2026-01-11T18:29:00Z'))).toBe('2026-01-11'); // 23:59 IST
+    expect(istDate(new Date('2026-01-11T18:31:00Z'))).toBe('2026-01-12'); // 00:01 IST
   });
 });
