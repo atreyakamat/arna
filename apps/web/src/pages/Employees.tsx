@@ -1,6 +1,7 @@
 import { useMemo, useState, type FormEvent } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { isManagement, type AppRole, type Profile } from '@arna/shared'
+import { isManagement, type AppRole } from '@arna/shared'
+import { type Profile } from '@arna/validation'
 import { Badge, Button, Card, Empty, ErrorBanner, Field, Loading, PageHeader } from '../components/ui'
 import { errorMessage } from '../lib/errors'
 import { useServices } from '../lib/services'

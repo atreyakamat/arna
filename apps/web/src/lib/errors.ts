@@ -1,4 +1,4 @@
-import { ServiceError, type ServiceErrorCode } from '@arna/shared'
+import { ServiceError, type ServiceErrorCode } from '@arna/services'
 
 const MESSAGES: Record<ServiceErrorCode, string> = {
   UNAUTHENTICATED: 'Please sign in again.',

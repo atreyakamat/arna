@@ -1,5 +1,6 @@
 import { Text, View } from 'react-native';
-import type { AppRole, Profile as ProfileType } from '@arna/shared';
+import type { AppRole } from '@arna/shared';
+import type { Profile as ProfileType } from '@arna/validation';
 import { Button, Card, ErrorBanner, Loading, Title, colors } from '../components/ui';
 import { errorMessage } from '../errors';
 import { useServices } from '../services';

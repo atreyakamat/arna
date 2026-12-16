@@ -2,7 +2,7 @@ import { useState, type FormEvent } from 'react'
 import { Button, Card, ErrorBanner, Field } from '../components/ui'
 import { errorMessage } from '../lib/errors'
 import { useSession } from '../lib/session'
-import { DEMO_ACCOUNTS } from '@arna/shared'
+import { DEMO_ACCOUNTS } from '@arna/services'
 
 export default function SignIn() {
   const { signIn } = useSession()

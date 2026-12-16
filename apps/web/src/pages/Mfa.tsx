@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { QRCodeSVG } from 'qrcode.react'
-import { mockTotpCode } from '@arna/shared'
+import { mockTotpCode } from '@arna/services'
 import { Button, Card, ErrorBanner, Field } from '../components/ui'
 import { errorMessage } from '../lib/errors'
 import { useServices } from '../lib/services'

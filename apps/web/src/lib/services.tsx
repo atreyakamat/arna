@@ -1,5 +1,5 @@
 import { createContext, useContext, type ReactNode } from 'react'
-import { createInMemoryServices, type Services } from '@arna/shared'
+import { createInMemoryServices, type Services } from '@arna/services'
 
 // Sprint 1 runs on the in-memory adapter (demo data). A Supabase adapter replaces this later.
 const defaultServices = createInMemoryServices({ seed: 'full', requireMfa: true })

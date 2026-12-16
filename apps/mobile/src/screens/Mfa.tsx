@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { ScrollView, Text, View } from 'react-native';
-import { mockTotpCode } from '@arna/shared';
+import { mockTotpCode } from '@arna/services';
 import { Button, ErrorBanner, Field, Screen, Title, colors } from '../components/ui';
 import { errorMessage } from '../errors';
 import { useServices } from '../services';

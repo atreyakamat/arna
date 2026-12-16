@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { PASSWORD_RULES_HINT } from '@arna/shared';
+import { PASSWORD_RULES_HINT } from '@arna/validation';
 import { ScrollView, Text } from 'react-native';
 import { Button, ErrorBanner, Field, Screen, Title, colors } from '../components/ui';
 import { errorMessage } from '../errors';

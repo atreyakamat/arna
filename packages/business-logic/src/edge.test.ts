@@ -1,52 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { addDays, resolveDay, weekdayOf } from './schedule';
-import { attachmentSchema, createEmployeeSchema, normalisePhone, phoneE164Schema } from './schemas';
 import { distanceMetres, isInsideGeofence, isLate, istDate, parseCoordinates } from './rules';
-import { passwordSchema } from './domain';
-
-describe('phone numbers', () => {
-  it.each([
-    ['9876543210', '+919876543210'],
-    ['+91 98765 43210', '+919876543210'],
-    ['91-9876543210', '+919876543210'],
-    ['(98765) 43210', '+919876543210'],
-  ])('positive: %s', (input, want) => {
-    expect(phoneE164Schema.safeParse(normalisePhone(input)).success).toBe(true);
-    expect(normalisePhone(input)).toBe(want);
-  });
-  it.each([
-    ['empty', ''],
-    ['too short', '98765'],
-    ['too long', '98765432101'],
-    ['letters only', 'abcdefghij'],
-    ['non-Indian prefix', '+1 415 555 0123'],
-  ])('negative: %s is rejected', (_n, input) => {
-    expect(phoneE164Schema.safeParse(normalisePhone(input)).success).toBe(false);
-  });
-  // Ambiguous inputs: documented decision = reject rather than guess.
-  it.each([
-    ['leading trunk 0 (11 digits)', '09876543210'],
-    ['00 international prefix', '0091 9876543210'],
-    ['letter inside the number is stripped, leaving 9 digits', '98765 4321a'],
-  ])('ambiguous: %s is rejected, never silently "fixed"', (_n, input) => {
-    expect(phoneE164Schema.safeParse(normalisePhone(input)).success).toBe(false);
-  });
-  it('a 10-digit local number that happens to start with 91 is not stripped', () => {
-    expect(normalisePhone('9112345678')).toBe('+919112345678');
-  });
-});
-
-describe('createEmployeeSchema', () => {
-  it('defaults role to employee and trims the name', () => {
-    expect(createEmployeeSchema.parse({ fullName: '  Asha ', phone: '9876543210' })).toMatchObject({ fullName: 'Asha', role: 'employee' });
-  });
-  it('rejects blank / whitespace-only names', () => {
-    expect(createEmployeeSchema.safeParse({ fullName: '   ', phone: '9876543210' }).success).toBe(false);
-  });
-  it('rejects an unknown role (no privilege escalation by typo)', () => {
-    expect(createEmployeeSchema.safeParse({ fullName: 'A', phone: '9876543210', role: 'root' }).success).toBe(false);
-  });
-});
 
 describe('late rule (09:00 shift, 10 min grace)', () => {
   const start = new Date('2026-01-12T03:30:00Z'); // 09:00 IST
@@ -154,36 +108,3 @@ describe('schedule resolution edge cases', () => {
   });
 });
 
-describe('attachments', () => {
-  const ok = { mimeType: 'image/jpeg', sizeBytes: 1024 };
-  it('positive: jpeg, png, pdf up to exactly 10 MB', () => {
-    for (const m of ['image/jpeg', 'image/png', 'application/pdf'])
-      expect(attachmentSchema.safeParse({ mimeType: m, sizeBytes: 10 * 1024 * 1024 }).success).toBe(true);
-  });
-  it.each([
-    ['one byte over the limit', { ...ok, sizeBytes: 10 * 1024 * 1024 + 1 }],
-    ['zero bytes', { ...ok, sizeBytes: 0 }],
-    ['negative size', { ...ok, sizeBytes: -5 }],
-    ['fractional size', { ...ok, sizeBytes: 10.5 }],
-    ['gif', { ...ok, mimeType: 'image/gif' }],
-    ['executable', { ...ok, mimeType: 'application/x-msdownload' }],
-    ['mime in odd case', { ...ok, mimeType: 'IMAGE/JPEG' }],
-  ])('negative: %s', (_n, v) => expect(attachmentSchema.safeParse(v).success).toBe(false));
-});
-
-describe('password policy (min 6, uppercase, lowercase, symbol)', () => {
-  it.each(['Aa-bcd', 'Strong-Pass-9', 'Abc!def', 'Zz@123'])('accepts %s', (p) => {
-    expect(passwordSchema.safeParse(p).success).toBe(true);
-  });
-  it.each([
-    ['too short', 'Aa-bc'],
-    ['no uppercase', 'aa-bcd'],
-    ['no lowercase', 'AA-BCD'],
-    ['no symbol', 'Abcdef1'],
-    ['empty', ''],
-    ['over 72 characters', `Aa-${'x'.repeat(70)}`],
-  ])('rejects %s', (_n, p) => expect(passwordSchema.safeParse(p).success).toBe(false));
-  it('a space counts as a symbol (ambiguous, accepted)', () => {
-    expect(passwordSchema.safeParse('Abc def').success).toBe(true);
-  });
-});

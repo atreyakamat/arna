@@ -1,7 +1,7 @@
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it } from 'vitest'
-import { DEMO_ACCOUNTS, mockTotpCode } from '@arna/shared'
+import { DEMO_ACCOUNTS, mockTotpCode } from '@arna/services'
 import { renderApp } from './render'
 
 async function signIn(phone: string, password: string) {

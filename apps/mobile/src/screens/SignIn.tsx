@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { KeyboardAvoidingView, Platform, ScrollView, Text, View } from 'react-native';
-import { DEMO_ACCOUNTS } from '@arna/shared';
+import { DEMO_ACCOUNTS } from '@arna/services';
 import { Button, ErrorBanner, Field, Screen, Title, colors } from '../components/ui';
 import { errorMessage } from '../errors';
 import { useSession } from '../session';

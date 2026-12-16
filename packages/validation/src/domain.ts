@@ -1,6 +1,5 @@
 import { z } from 'zod';
-import { APP_ROLES } from './enums';
-import { DEFAULT_GEOFENCE_RADIUS_M, LATE_GRACE_MINUTES, MAX_GEOFENCE_RADIUS_M } from './rules';
+import { APP_ROLES, DEFAULT_GEOFENCE_RADIUS_M, LATE_GRACE_MINUTES, MAX_GEOFENCE_RADIUS_M } from '@arna/shared';
 import { phoneE164Schema } from './schemas';
 
 /** Calendar date in Asia/Kolkata, as YYYY-MM-DD. */

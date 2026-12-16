@@ -1,10 +1,10 @@
 # Prototype increments 1-8 (built 15-16 Dec 2026): status, how it works, demo script
 
 Internal increment plan (identity, roles, employees, workplaces, shifts and schedules). In SOW terms this is Sprint 0 plus part of SOW Sprint 1; see `sprint-plan.md`. Everything runs on an
-**in-memory backend** (`createInMemoryServices` in `packages/shared`). No database is connected yet.
+**in-memory backend** (`createInMemoryServices` in `packages/services`). No database is connected yet.
 
 ## How it is built
-- `packages/shared`: domain schemas (Zod), business rules, the `Services` interface and the in-memory
+- `packages/shared`, `validation`, `business-logic`, `services`: domain schemas (Zod), business rules, the `Services` interface and the in-memory
   adapter. The adapter enforces role rules and writes an audit log, so the apps and tests behave like
   the future backend.
 - `apps/web` (management only) and `apps/mobile` (employees and management) call only the `Services`

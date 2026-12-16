@@ -1,5 +1,6 @@
 import { FlatList, RefreshControl, Text, View } from 'react-native';
-import type { AppRole, Profile } from '@arna/shared';
+import type { AppRole } from '@arna/shared';
+import type { Profile } from '@arna/validation';
 import { Card, Empty, ErrorBanner, Loading, Title, colors } from '../components/ui';
 import { errorMessage } from '../errors';
 import { useServices } from '../services';

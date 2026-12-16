@@ -1,5 +1,6 @@
 import { FlatList, RefreshControl, Text, View } from 'react-native';
-import { WEEKDAY_NAMES, addDays, istDate, type ResolvedDay, type Shift } from '@arna/shared';
+import { WEEKDAY_NAMES, addDays, istDate, type ResolvedDay } from '@arna/business-logic';
+import { type Shift } from '@arna/validation';
 import { Card, ErrorBanner, Loading, Title, colors } from '../components/ui';
 import { errorMessage } from '../errors';
 import { useServices } from '../services';
