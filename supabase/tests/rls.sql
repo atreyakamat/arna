@@ -287,5 +287,13 @@ select test.anon();
 select test.check('anon sees no details', (select count(*) from public.employee_details) = 0);
 select test.logout();
 
+-- ---------- 0008: only provisioned accounts can be created once an Admin exists ----------
+select test.fails('self sign-up style insert (no provisioned marker) is rejected',
+  $$insert into auth.users(id, email, raw_app_meta_data) values (gen_random_uuid(), 'attacker@x', '{"provider":"email"}')$$, '42501');
+select test.fails('forged user_metadata does not help',
+  $$insert into auth.users(id, email, raw_app_meta_data, raw_user_meta_data) values (gen_random_uuid(), 'attacker2@x', '{}', '{"arna_provisioned":"true"}')$$, '42501');
+select test.check('provision-user style insert (service role marker) is accepted',
+  test.affected($$insert into auth.users(id, email, raw_app_meta_data) values (gen_random_uuid(), 'ok@x', '{"arna_provisioned":true}')$$) = 1);
+
 do $$ begin raise notice 'ALL RLS TESTS PASSED'; end $$;
 rollback;

@@ -22,6 +22,7 @@ Deno.serve((req) =>
     const { data: created, error: createErr } = await admin.auth.admin.createUser({
       email: loginIdFor(phone), password, email_confirm: true,
       user_metadata: { provisioned_by: caller.profileId },
+      app_metadata: { arna_provisioned: true }, // only the service role can set this; the DB rejects accounts without it
     });
     if (createErr || !created.user) throw new HttpError(409, 'CONFLICT', 'Could not create the account');
 
