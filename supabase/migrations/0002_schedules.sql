@@ -2,7 +2,9 @@
 -- v1 rules: shifts are same-day only (no overnight); a weekday with no row is a weekly off;
 -- precedence for a date is override > holiday > weekly pattern (see packages/shared resolveDay).
 
-create extension if not exists btree_gist;
+-- Supabase keeps extensions out of `public` (their advisor flags it), so install into `extensions`.
+create extension if not exists btree_gist with schema extensions;
+set local search_path = public, extensions;
 
 create table public.shifts (
   id uuid primary key default gen_random_uuid(),

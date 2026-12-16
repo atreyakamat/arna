@@ -44,7 +44,7 @@ cmd_stop() {
 }
 
 cmd_reset() {
-  psql_target -v ON_ERROR_STOP=1 -c "set client_min_messages = warning; drop schema if exists public cascade; drop schema if exists auth cascade; drop schema if exists test cascade; create schema public;" >/dev/null
+  psql_target -v ON_ERROR_STOP=1 -c "set client_min_messages = warning; drop schema if exists public cascade; drop schema if exists auth cascade; drop schema if exists test cascade; drop schema if exists extensions cascade; create schema public;" >/dev/null
   for f in "$ROOT/supabase/dev/bootstrap.sql" "$ROOT"/supabase/migrations/*.sql; do
     echo "applying $(basename "$f")"
     psql_target -v ON_ERROR_STOP=1 -f "$f" >/dev/null

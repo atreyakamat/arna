@@ -95,6 +95,7 @@ select test.check('anon sees no profiles', (select count(*) from public.profiles
 select test.check('anon sees no shifts', (select count(*) from public.shifts) = 0);
 select test.check('anon sees no workplaces', (select count(*) from public.workplaces) = 0);
 select test.fails('anon cannot insert a holiday', $$insert into public.holidays values ('2026-05-01', 'x')$$, '42501');
+select test.fails('anon cannot call RLS helper functions', $$select public.is_admin()$$, '42501');
 select test.logout();
 
 -- ---------- 3. employee isolation ----------

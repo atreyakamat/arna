@@ -17,10 +17,11 @@
     "typecheck": "npm run typecheck --workspaces --if-present",
     "test": "npm run test --workspaces --if-present",
     "build": "npm run build --workspaces --if-present",
-    "check": "npm run lint && npm run typecheck && npm run test",
+    "check": "npm run check:deps && npm run lint && npm run typecheck && npm run test",
     "db:test": "scripts/db.sh test",
     "db:reset": "scripts/db.sh reset",
-    "db:stop": "scripts/db.sh stop"
+    "db:stop": "scripts/db.sh stop",
+    "check:deps": "node scripts/check-deps.mjs"
   },
   "packageManager": "npm@12.2.3"
 }

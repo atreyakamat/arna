@@ -425,6 +425,8 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
       async addHoliday(holiday) {
         const s = requireManagement();
         const h = parse(() => holidaySchema.parse(holiday));
+        // Matches the DB primary key on holiday_date: a second holiday on one date is a conflict.
+        if (holidays.has(h.date)) throw new ServiceError('CONFLICT', 'A holiday already exists on that date');
         holidays.set(h.date, h);
         audit(s.profileId, 'holiday.add', 'holiday', null, `Added holiday ${h.name} on ${h.date}`);
         return clone(h);
