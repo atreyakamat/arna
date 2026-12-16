@@ -48,7 +48,14 @@ describe('Schedules page', () => {
     }
     await user.click(screen.getByRole('button', { name: 'Save pattern' }))
     expect(await screen.findByRole('status')).toBeTruthy()
-    await waitFor(() => expect(within(screen.getByRole('list', { name: 'Schedule preview' })).queryAllByText(/Day 09:00–18:00/)).toHaveLength(0))
+    // The change starts tomorrow, so today (if it was a working day) keeps its shift and nothing after does.
+    await waitFor(() => expect(within(screen.getByRole('list', { name: 'Schedule preview' })).queryAllByText(/Day 09:00–18:00/).length).toBeLessThanOrEqual(1))
+  })
+  it('the effective-from date defaults to tomorrow and cannot be set earlier', async () => {
+    await open()
+    const field = (await screen.findByLabelText('Effective from')) as HTMLInputElement
+    expect(field.value).toBe(addDays(istDate(), 1))
+    expect(field.min).toBe(addDays(istDate(), 1))
   })
 
   it('a date-specific day off shows in the preview and can be removed', async () => {

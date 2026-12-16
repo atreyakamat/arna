@@ -4,7 +4,7 @@ import { ServiceError, type Services } from './types';
 
 let s: Services;
 beforeEach(() => {
-  s = createInMemoryServices({ tempPassword: () => 'Temp-Pass-1' });
+  s = createInMemoryServices({ tempPassword: () => 'Temp-Pass-1', now: () => Date.UTC(2025, 11, 1, 6) });
 });
 const code = async (p: Promise<unknown>) => {
   try { await p; return 'OK'; } catch (e) { return e instanceof ServiceError ? e.code : 'OTHER'; }
@@ -30,7 +30,7 @@ describe('audit log', () => {
     await s.auth.signIn(DEMO_ACCOUNTS.superUser.phone, DEMO_ACCOUNTS.superUser.password);
     const emp = (await s.employees.list()).find((p) => p.role === 'employee')!;
     const day = await s.schedules.createShift({ name: 'Day', startTime: '09:00', endTime: '18:00' });
-    await s.schedules.setWeekly(emp.id, [{ weekday: 1, shiftId: day.id }], '2026-01-01');
+    await s.schedules.setWeekly(emp.id, [{ weekday: 1, shiftId: day.id }], '2025-12-02');
     await s.schedules.addHoliday({ date: '2026-01-26', name: 'Republic Day' });
     await s.schedules.setOverride({ employeeId: emp.id, date: '2026-01-13', isOff: true, shiftId: null });
     await s.schedules.removeOverride(emp.id, '2026-01-13');

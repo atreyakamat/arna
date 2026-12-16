@@ -23,7 +23,7 @@ const employeeId = async () => {
 };
 
 beforeEach(() => {
-  s = createInMemoryServices({ tempPassword: () => 'Temp-Pass-1' });
+  s = createInMemoryServices({ tempPassword: () => 'Temp-Pass-1', now: () => Date.UTC(2025, 11, 1, 6) });
 });
 
 describe('auth', () => {
@@ -137,7 +137,7 @@ describe('schedules', () => {
     const id = await employeeId();
     await asSuper();
     const day = await s.schedules.createShift({ name: 'Day', startTime: '09:00', endTime: '18:00' });
-    await s.schedules.setWeekly(id, [1, 2, 3, 4, 5].map((weekday) => ({ weekday, shiftId: day.id })), '2026-01-01');
+    await s.schedules.setWeekly(id, [1, 2, 3, 4, 5].map((weekday) => ({ weekday, shiftId: day.id })), '2025-12-02');
     await s.schedules.addHoliday({ date: '2026-01-26', name: 'Republic Day' });
     await s.schedules.setOverride({ employeeId: id, date: '2026-01-13', isOff: true, shiftId: null });
     expect(await s.schedules.resolve(id, '2026-01-12')).toMatchObject({ kind: 'working' });
@@ -150,10 +150,10 @@ describe('schedules', () => {
     await asSuper();
     const day = await s.schedules.createShift({ name: 'Day', startTime: '09:00', endTime: '18:00' });
     const late = await s.schedules.createShift({ name: 'Late', startTime: '12:00', endTime: '20:00' });
-    await s.schedules.setWeekly(id, [{ weekday: 1, shiftId: day.id }], '2026-01-01');
-    await s.schedules.setWeekly(id, [{ weekday: 1, shiftId: late.id }], '2026-02-01');
-    expect(await s.schedules.resolve(id, '2026-01-26')).toMatchObject({ shiftId: day.id });
-    expect(await s.schedules.resolve(id, '2026-02-02')).toMatchObject({ shiftId: late.id });
+    await s.schedules.setWeekly(id, [{ weekday: 1, shiftId: day.id }], '2025-12-02');
+    await s.schedules.setWeekly(id, [{ weekday: 1, shiftId: late.id }], '2025-12-15');
+    expect(await s.schedules.resolve(id, '2025-12-08')).toMatchObject({ shiftId: day.id });
+    expect(await s.schedules.resolve(id, '2025-12-15')).toMatchObject({ shiftId: late.id });
   });
   it('lists overrides for self or management, replaces on the same date', async () => {
     const id = await employeeId();
@@ -171,8 +171,8 @@ describe('schedules', () => {
     await asSuper();
     expect(await code(s.schedules.createShift({ name: 'N', startTime: '22:00', endTime: '06:00' }))).toBe('VALIDATION');
     const day = await s.schedules.createShift({ name: 'Day', startTime: '09:00', endTime: '18:00' });
-    expect(await code(s.schedules.setWeekly(id, [{ weekday: 1, shiftId: day.id }, { weekday: 1, shiftId: day.id }], '2026-01-01'))).toBe('VALIDATION');
-    expect(await code(s.schedules.setWeekly(id, [{ weekday: 1, shiftId: 'nope' }], '2026-01-01'))).toBe('NOT_FOUND');
+    expect(await code(s.schedules.setWeekly(id, [{ weekday: 1, shiftId: day.id }, { weekday: 1, shiftId: day.id }], '2025-12-02'))).toBe('VALIDATION');
+    expect(await code(s.schedules.setWeekly(id, [{ weekday: 1, shiftId: 'nope' }], '2025-12-02'))).toBe('NOT_FOUND');
   });
   it("employee can resolve own day but not another's, and cannot edit", async () => {
     const id = await employeeId();

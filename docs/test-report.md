@@ -7,7 +7,7 @@ Date: 2026-12-16. Branch `test/sprint1-verification` (all 8 increments + fixes b
 |---|---|---|
 | Unit + service scenarios (shared) | `packages/shared/src/*.test.ts`, `services/*.test.ts` | 145 pass |
 | UI integration (web, real pages + in-memory services) | `apps/web/src/test/*.test.tsx` | 27 pass |
-| Database (RLS, constraints, triggers) | `supabase/tests/rls.sql`, 55 checks | all pass, locally on Postgres 16 and on the real Supabase project (rolled back) |
+| Database (RLS, constraints, triggers) | `supabase/tests/rls.sql`, 68 checks | all pass, locally on Postgres 16 and on the real Supabase project (rolled back) |
 | Lint, typecheck, web build, mobile Metro bundle | `npm run check`, build | pass (4 non-blocking lint warnings) |
 
 ## Scenario coverage
@@ -18,17 +18,20 @@ Date: 2026-12-16. Branch `test/sprint1-verification` (all 8 increments + fixes b
 ## Defects fixed during verification
 1. Merged tip had react 19.3.1 + react-dom 19.3.0 -> all web UI tests failed. Pinned both to 19.3.0; added `scripts/check-deps.mjs` to `npm run check`.
 2. In-memory `addHoliday` silently overwrote an existing date, but the DB primary key errors. Now returns CONFLICT in both.
-3. Supabase advisors on the real project: RLS helper functions executable by `anon`, 4 trigger functions without pinned `search_path`, per-row `auth.uid()` in one policy. Fixed in `0004_advisor_fixes.sql` (tested locally; apply to Supabase is pending approval).
+3. Supabase advisors on the real project: RLS helper functions executable by `anon`, 4 trigger functions without pinned `search_path`, per-row `auth.uid()` in one policy. Fixed in `0004_advisor_fixes.sql` (applied to Supabase).
 4. `btree_gist` now created in the `extensions` schema (Supabase convention).
 
-## Open findings (need a product decision, not fixed)
-- `setWeekly` with a past `validFrom` deletes later rows (rewrites schedule history). Pinned by an `OPEN:` test.
-- No upper limit on geofence radius (50 km accepted) or on name length.
+## Decisions made on 2026-12-16 (implemented and tested)
+- Schedule changes start tomorrow at the earliest; earlier days are never rewritten; who made the change is logged (service audit + DB `created_by`).
+- Geofence radius max 1000 m (service, UI and DB check).
+- `rls_auto_enable()` anon/authenticated execute revoked on the Supabase project.
+
+## Open findings
+- No upper limit on name length.
 - MFA is a mock TOTP (not RFC 6238); real MFA comes from Supabase Auth.
 - `Mfa.tsx` calls `Date.now()` during render (lint warning); harmless but should move into an effect/state.
-- `public.rls_auto_enable()` exists on the Supabase project and is anon-executable; not created by us, left untouched.
 - 29 foreign keys lack covering indexes; add as later sprints query them.
-- A tracked `.env` at repo root is a leftover template; remove it from git.
+- Root `.env` was untracked from git (it was 1.7 KB, not empty); rotate anything real that was in it, it remains in git history.
 
 ## Not covered yet
 Supabase adapter (UI still runs on the in-memory services), Edge Functions for provisioning, real MFA, on-device mobile testing. A contract test running the same scenarios against mock and DB is the next step once the adapter exists.

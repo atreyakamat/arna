@@ -15,7 +15,7 @@ const asEmployee = () => s.auth.signIn(DEMO_ACCOUNTS.employee.phone, DEMO_ACCOUN
 const firstEmployeeId = async () => (await s.employees.list()).find((p) => p.role === 'employee')!.id;
 
 beforeEach(() => {
-  s = createInMemoryServices({ tempPassword: () => 'Temp-Pass-1' });
+  s = createInMemoryServices({ tempPassword: () => 'Temp-Pass-1', now: () => Date.UTC(2025, 11, 1, 6) });
 });
 
 describe('signed-out access (negative)', () => {
@@ -88,13 +88,32 @@ describe('weekly pattern', () => {
     expect(await code(s.schedules.setWeekly('nope', [], '2026-02-01'))).toBe('NOT_FOUND');
     expect(await code(s.schedules.setWeekly(e, [], '2026-02-30'))).toBe('VALIDATION');
   });
-  it('OPEN: setting a pattern with a PAST validFrom deletes later rows (rewrites history); product to decide whether to block it', async () => {
+  it('a change takes effect from tomorrow at the earliest; today and the past are rejected', async () => {
     await asAdmin();
     const e = await firstEmployeeId();
-    const shift = (await s.schedules.createShift({ name: 'Day', startTime: '09:00', endTime: '18:00' }));
-    await s.schedules.setWeekly(e, [{ weekday: 1, shiftId: shift.id }], '2026-03-01');
-    await s.schedules.setWeekly(e, [{ weekday: 2, shiftId: shift.id }], '2026-01-01');
-    expect(await s.schedules.resolve(e, '2026-03-09')).toMatchObject({ kind: 'off' }); // Monday: the March pattern is gone
+    const shift = await s.schedules.createShift({ name: 'Day', startTime: '09:00', endTime: '18:00' });
+    const entries = [{ weekday: 1, shiftId: shift.id }];
+    expect(await code(s.schedules.setWeekly(e, entries, '2025-11-30'))).toBe('VALIDATION'); // past
+    expect(await code(s.schedules.setWeekly(e, entries, '2025-12-01'))).toBe('VALIDATION'); // today
+    expect(await code(s.schedules.setWeekly(e, entries, '2025-12-02'))).toBe('OK'); // tomorrow
+  });
+  it('history is kept: earlier days still resolve to the old pattern after a change', async () => {
+    await asAdmin();
+    const e = await firstEmployeeId();
+    const old = await s.schedules.createShift({ name: 'Old', startTime: '09:00', endTime: '17:00' });
+    const next = await s.schedules.createShift({ name: 'New', startTime: '10:00', endTime: '18:00' });
+    await s.schedules.setWeekly(e, [{ weekday: 1, shiftId: old.id }], '2025-12-02');
+    await s.schedules.setWeekly(e, [{ weekday: 1, shiftId: next.id }], '2025-12-15');
+    expect(await s.schedules.resolve(e, '2025-12-08')).toMatchObject({ shiftId: old.id }); // Mon before change
+    expect(await s.schedules.resolve(e, '2025-12-15')).toMatchObject({ shiftId: next.id }); // Mon from change
+  });
+  it('the change is audited with who made it', async () => {
+    await asSuper();
+    const e = await firstEmployeeId();
+    await s.schedules.setWeekly(e, [], '2025-12-02');
+    const top = (await s.audit.list())[0]!;
+    expect(top.action).toBe('schedule.set_weekly');
+    expect(top.actorName).toBe('Demo Super User');
   });
   it('negative: super user may edit, employee may not', async () => {
     await asEmployee();
@@ -132,10 +151,16 @@ describe('workplace input limits', () => {
     expect(await code(s.workplaces.create({ ...base, geofenceRadiusM: 0 }))).toBe('VALIDATION');
     expect(await code(s.workplaces.create({ ...base, geofenceRadiusM: -50 }))).toBe('VALIDATION');
   });
-  it('OPEN: there is no upper limit on radius or name length (a 50 km "geofence" is accepted)', async () => {
+  it('radius is capped at 1 km (1000 m accepted, 1001 rejected)', async () => {
     await asAdmin();
-    expect(await code(s.workplaces.create({ ...base, geofenceRadiusM: 50_000 }))).toBe('OK');
-    expect(await code(s.workplaces.create({ ...base, name: 'x'.repeat(5000) }))).toBe('OK');
+    expect(await code(s.workplaces.create({ ...base, geofenceRadiusM: 1000 }))).toBe('OK');
+    expect(await code(s.workplaces.create({ ...base, geofenceRadiusM: 1001 }))).toBe('VALIDATION');
+    expect(await code(s.workplaces.create({ ...base, geofenceRadiusM: 50_000 }))).toBe('VALIDATION');
+  });
+  it('radius cap also applies when editing a workplace', async () => {
+    await asAdmin();
+    const w = await s.workplaces.create(base);
+    expect(await code(s.workplaces.update(w.id, { geofenceRadiusM: 5000 }))).toBe('VALIDATION');
   });
   it('boundary: coordinates exactly at the limits are accepted', async () => {
     await asAdmin();

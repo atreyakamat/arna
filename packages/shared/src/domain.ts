@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { APP_ROLES } from './enums';
-import { DEFAULT_GEOFENCE_RADIUS_M, LATE_GRACE_MINUTES } from './rules';
+import { DEFAULT_GEOFENCE_RADIUS_M, LATE_GRACE_MINUTES, MAX_GEOFENCE_RADIUS_M } from './rules';
 import { phoneE164Schema } from './schemas';
 
 /** Calendar date in Asia/Kolkata, as YYYY-MM-DD. */
@@ -39,7 +39,7 @@ export const workplaceInputSchema = z.object({
   address: z.string().trim().optional(),
   latitude: z.number().min(-90).max(90),
   longitude: z.number().min(-180).max(180),
-  geofenceRadiusM: z.number().int().positive().default(DEFAULT_GEOFENCE_RADIUS_M),
+  geofenceRadiusM: z.number().int().positive().max(MAX_GEOFENCE_RADIUS_M, 'Radius can be at most 1000 m').default(DEFAULT_GEOFENCE_RADIUS_M),
 });
 export type WorkplaceInput = z.input<typeof workplaceInputSchema>;
 export const workplaceSchema = workplaceInputSchema.extend({

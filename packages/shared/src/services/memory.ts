@@ -14,6 +14,7 @@ import {
   type Workplace,
 } from '../domain';
 import { isManagement, type AppRole } from '../enums';
+import { istDate } from '../rules';
 import { resolveDay } from '../schedule';
 import { createEmployeeSchema, normalisePhone } from '../schemas';
 import {
@@ -389,6 +390,10 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
       async setWeekly(employeeId, entries, validFrom) {
         const s = requireManagement();
         parse(() => isoDateSchema.parse(validFrom));
+        // Changes carry forward from tomorrow at the earliest; today and the past are never rewritten.
+        if (validFrom <= istDate(new Date(now()))) {
+          throw new ServiceError('VALIDATION', 'A schedule change takes effect from tomorrow at the earliest');
+        }
         mustFind(profiles.get(employeeId), 'Employee');
         const days = new Set<number>();
         for (const e of entries) {

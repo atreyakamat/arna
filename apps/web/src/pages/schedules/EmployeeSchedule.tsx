@@ -42,7 +42,8 @@ function Weekly({ employeeId, shifts }: { employeeId: string; shifts: Shift[] })
   const today = istDate()
   const weekly = useQuery({ queryKey: ['weekly', employeeId], queryFn: () => schedules.listWeekly(employeeId) })
   const [grid, setGrid] = useState<Record<number, string>>({})
-  const [from, setFrom] = useState(today)
+  const tomorrow = addDays(today, 1)
+  const [from, setFrom] = useState(tomorrow)
   const [error, setError] = useState<string | null>(null)
   const [saved, setSaved] = useState(false)
 
@@ -68,7 +69,7 @@ function Weekly({ employeeId, shifts }: { employeeId: string; shifts: Shift[] })
   return (
     <Card>
       <h2 className="mb-1 font-medium">Weekly pattern</h2>
-      <p className="mb-3 text-xs text-slate-500">Days set to “Off” are weekly offs. A new pattern applies from the chosen date; earlier days keep their old pattern.</p>
+      <p className="mb-3 text-xs text-slate-500">Days set to “Off” are weekly offs. A change applies from the chosen date, tomorrow at the earliest. Earlier days keep their old pattern, and every change is logged with who made it.</p>
       <ErrorBanner message={error} />
       <div className="grid gap-2 sm:grid-cols-2">
         {WEEKDAY_DISPLAY_ORDER.map((d) => (
@@ -83,7 +84,7 @@ function Weekly({ employeeId, shifts }: { employeeId: string; shifts: Shift[] })
         ))}
       </div>
       <div className="mt-4 flex flex-wrap items-end gap-3">
-        <div className="w-44"><Field label="Effective from" type="date" value={from} onChange={(e) => setFrom(e.target.value)} required /></div>
+        <div className="w-44"><Field label="Effective from" type="date" min={tomorrow} value={from} onChange={(e) => setFrom(e.target.value)} required /></div>
         <Button disabled={save.isPending || !from} onClick={() => { setError(null); save.mutate() }}>{save.isPending ? 'Saving…' : 'Save pattern'}</Button>
         {saved && <span role="status" className="text-sm text-green-700">Saved</span>}
       </div>

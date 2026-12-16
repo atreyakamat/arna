@@ -130,6 +130,28 @@ select test.check('super user reads all workplaces', (select count(*) from publi
 select test.check('super user reads audit log', (select count(*) from public.audit_logs) = 1);
 select test.check('super user creates a workplace', test.affected($$insert into public.workplaces(name, latitude, longitude) values ('New', 1, 1)$$) = 1);
 select test.check('super user creates a shift', test.affected($$insert into public.shifts(name, start_time, end_time) values ('Late', '12:00', '20:00')$$) = 1);
+-- decisions of 2026-12-16: radius cap, forward-only schedule changes, actor stamping
+select test.fails('radius over 1000 m rejected', $$insert into public.workplaces(name, latitude, longitude, geofence_radius_m) values ('Big', 1, 1, 1001)$$, '23514');
+select test.check('radius of exactly 1000 m accepted', test.affected($$insert into public.workplaces(name, latitude, longitude, geofence_radius_m) values ('Edge', 1, 1, 1000)$$) = 1);
+select test.check('created_by is stamped with the caller', (select created_by from public.workplaces where name = 'New') = '00000000-0000-0000-0000-0000000000b2');
+select test.check('forged created_by insert succeeds', test.affected($$insert into public.shifts(name, start_time, end_time, created_by) values ('Forge', '10:00', '11:00', '00000000-0000-0000-0000-0000000000b1')$$) = 1);
+select test.check('...but is overwritten with the caller', (select created_by from public.shifts where name = 'Forge') = '00000000-0000-0000-0000-0000000000b2');
+select test.fails('schedule starting today is rejected',
+  format($f$insert into public.employee_schedules(employee_id, weekday, shift_id, valid_from) values ('00000000-0000-0000-0000-0000000000b4', 2, '00000000-0000-0000-0000-0000000000d1', %L)$f$, (now() at time zone 'Asia/Kolkata')::date), '23514');
+select test.check('schedule starting tomorrow is accepted',
+  test.affected(format($f$insert into public.employee_schedules(employee_id, weekday, shift_id, valid_from) values ('00000000-0000-0000-0000-0000000000b4', 2, '00000000-0000-0000-0000-0000000000d1', %L)$f$, (now() at time zone 'Asia/Kolkata')::date + 1)) = 1);
+select test.check('...and stamped with who made it',
+  (select created_by from public.employee_schedules where employee_id = '00000000-0000-0000-0000-0000000000b4' and weekday = 2) = '00000000-0000-0000-0000-0000000000b2');
+select test.fails('started schedule row cannot be deleted',
+  $$delete from public.employee_schedules where employee_id = '00000000-0000-0000-0000-0000000000b4' and weekday = 1$$, '42501');
+select test.fails('started schedule row cannot be rewritten',
+  $$update public.employee_schedules set weekday = 3 where employee_id = '00000000-0000-0000-0000-0000000000b4' and weekday = 1$$, '42501');
+select test.fails('started schedule row cannot be closed in the past',
+  format($f$update public.employee_schedules set valid_to = %L where employee_id = '00000000-0000-0000-0000-0000000000b4' and weekday = 1$f$, (now() at time zone 'Asia/Kolkata')::date - 1), '42501');
+select test.check('a future row can still be removed',
+  test.affected($$delete from public.employee_schedules where employee_id = '00000000-0000-0000-0000-0000000000b4' and weekday = 2$$) = 1);
+select test.check('a started row can be closed from tomorrow on',
+  test.affected(format($f$update public.employee_schedules set valid_to = %L where employee_id = '00000000-0000-0000-0000-0000000000b4' and weekday = 1$f$, (now() at time zone 'Asia/Kolkata')::date)) = 1);
 select test.fails('client cannot insert audit rows', $$insert into public.audit_logs(action, entity_type) values ('forged', 'x')$$, '42501');
 select test.check('management cannot delete audit rows (0 rows affected)', test.affected($$delete from public.audit_logs$$) = 0);
 select test.check('management cannot promote anyone (0 rows affected)', test.affected($$update public.profiles set role = 'admin' where id = '00000000-0000-0000-0000-0000000000b3'$$) = 0);
