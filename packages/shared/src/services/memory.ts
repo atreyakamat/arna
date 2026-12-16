@@ -331,6 +331,13 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
         requireManagement();
         assignments.delete(`${employeeId}|${workplaceId}`);
       },
+      async listAssignments() {
+        requireManagement();
+        return [...assignments].map((k) => {
+          const [employeeId, workplaceId] = k.split('|') as [string, string];
+          return { employeeId, workplaceId };
+        });
+      },
       async listForEmployee(employeeId) {
         requireSelfOrManagement(employeeId);
         return clone([...workplaces.values()].filter((w) => assignments.has(`${employeeId}|${w.id}`)));

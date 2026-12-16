@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { distanceMetres, isInsideGeofence, isLate } from './rules';
+import { distanceMetres, isInsideGeofence, isLate, parseCoordinates } from './rules';
 import { createEmployeeSchema, normalisePhone, attachmentSchema } from './schemas';
 
 const shift = new Date('2026-01-12T03:30:00Z'); // 09:00 IST
@@ -45,5 +45,18 @@ describe('attachments', () => {
     expect(attachmentSchema.safeParse({ mimeType: 'application/pdf', sizeBytes: 10 * 1024 * 1024 }).success).toBe(true);
     expect(attachmentSchema.safeParse({ mimeType: 'application/pdf', sizeBytes: 10 * 1024 * 1024 + 1 }).success).toBe(false);
     expect(attachmentSchema.safeParse({ mimeType: 'image/gif', sizeBytes: 100 }).success).toBe(false);
+  });
+});
+
+describe('parseCoordinates', () => {
+  it('parses Google Maps style pairs', () => {
+    expect(parseCoordinates('15.5937, 73.8081')).toEqual({ latitude: 15.5937, longitude: 73.8081 });
+    expect(parseCoordinates(' -33.86 151.21 ')).toEqual({ latitude: -33.86, longitude: 151.21 });
+  });
+  it('rejects junk and out-of-range values', () => {
+    expect(parseCoordinates('hello')).toBeNull();
+    expect(parseCoordinates('95, 10')).toBeNull();
+    expect(parseCoordinates('10, 190')).toBeNull();
+    expect(parseCoordinates('15.5')).toBeNull();
   });
 });
