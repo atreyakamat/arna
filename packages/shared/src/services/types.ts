@@ -95,6 +95,8 @@ export interface ScheduleService {
   listHolidays(): Promise<Holiday[]>;
   addHoliday(holiday: Holiday): Promise<Holiday>;
   removeHoliday(date: string): Promise<void>;
+  /** Management: anyone. Employee: self only. */
+  listOverrides(employeeId: string): Promise<ScheduleOverride[]>;
   setOverride(override: ScheduleOverride): Promise<ScheduleOverride>;
   removeOverride(employeeId: string, date: string): Promise<void>;
   /** Management: anyone. Employee: self only. */

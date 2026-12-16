@@ -4,11 +4,24 @@ import { mobileTabsFor, type MobileTab } from '@arna/shared';
 import { Screen, colors } from '../components/ui';
 import { useSession } from '../session';
 import Employees from './Employees';
-import Placeholder from './Placeholder';
 import Profile from './Profile';
+import Today from './Today';
 import Workplaces from './Workplaces';
 
 const LABELS: Record<MobileTab, string> = { today: 'Today', employees: 'Employees', workplaces: 'Workplaces', profile: 'Profile' };
+
+function renderTab(tab: MobileTab) {
+  switch (tab) {
+    case 'employees':
+      return <Employees />;
+    case 'today':
+      return <Today />;
+    case 'workplaces':
+      return <Workplaces />;
+    case 'profile':
+      return <Profile />;
+  }
+}
 
 /** Role-based tabs. Which tabs exist comes from shared `mobileTabsFor`, so it is unit tested. */
 export default function Home() {
@@ -19,7 +32,7 @@ export default function Home() {
   return (
     <Screen>
       <View style={{ flex: 1 }}>
-        {tab === 'employees' ? <Employees /> : tab === 'profile' ? <Profile /> : tab === 'workplaces' ? <Workplaces /> : <Placeholder title={LABELS[tab]} />}
+        {renderTab(tab)}
       </View>
       <View accessibilityRole="tablist" style={{ flexDirection: 'row', borderTopWidth: 1, borderColor: colors.line, backgroundColor: '#fff' }}>
         {tabs.map((t) => (

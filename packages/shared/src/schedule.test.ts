@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { resolveDay, weekdayOf, type ScheduleInputs } from './schedule';
+import { addDays, resolveDay, weekdayOf, type ScheduleInputs } from './schedule';
 import { scheduleOverrideSchema, shiftInputSchema, isoDateSchema } from './domain';
 
 const base = (over: Partial<ScheduleInputs> = {}): ScheduleInputs => ({
@@ -71,5 +71,14 @@ describe('domain validation', () => {
   it('override must be off XOR have a shift', () => {
     expect(scheduleOverrideSchema.safeParse({ employeeId: 'e', date: '2026-01-01', isOff: true, shiftId: 's' }).success).toBe(false);
     expect(scheduleOverrideSchema.safeParse({ employeeId: 'e', date: '2026-01-01', isOff: false, shiftId: null }).success).toBe(false);
+  });
+});
+
+describe('addDays', () => {
+  it('crosses month and year boundaries and goes backwards', () => {
+    expect(addDays('2026-01-31', 1)).toBe('2026-02-01');
+    expect(addDays('2026-12-31', 1)).toBe('2027-01-01');
+    expect(addDays('2026-03-01', -1)).toBe('2026-02-28');
+    expect(addDays('2028-02-28', 1)).toBe('2028-02-29');
   });
 });

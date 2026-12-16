@@ -7,6 +7,7 @@ import Mfa from './pages/Mfa'
 import MobileOnly from './pages/MobileOnly'
 import Employees from './pages/Employees'
 import Placeholder from './pages/Placeholder'
+import Schedules from './pages/Schedules'
 import Workplaces from './pages/Workplaces'
 import SignIn from './pages/SignIn'
 
@@ -24,7 +25,7 @@ export default function App() {
         <Route index element={<Navigate to="/employees" replace />} />
         <Route path="employees" element={<Employees />} />
         <Route path="workplaces" element={<Workplaces />} />
-        <Route path="schedules" element={<Placeholder title="Schedules" />} />
+        <Route path="schedules" element={<Schedules />} />
         <Route path="audit" element={<Placeholder title="Audit log" />} />
         <Route path="*" element={<Navigate to="/employees" replace />} />
       </Route>
