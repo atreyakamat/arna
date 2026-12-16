@@ -55,3 +55,37 @@ export function addDays(date: string, days: number): string {
 export const WEEKDAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'] as const;
 /** Display order for weekly grids: Monday first. */
 export const WEEKDAY_DISPLAY_ORDER = [1, 2, 3, 4, 5, 6, 0] as const;
+
+/** The rule shapes of SOW 4.1. Kept structural so this package does not depend on the validation package's types. */
+export type RecurrenceRule =
+  | { kind: 'daily' }
+  | { kind: 'weekdays'; days: readonly number[] }
+  | { kind: 'weekly'; day: number }
+  | { kind: 'monthly'; day: number };
+
+/**
+ * Is a recurring item due on an IST calendar date? Mirrors checklist_due() in migration 0011.
+ * A monthly item on day 29-31 falls on the last day of shorter months, and only then.
+ */
+export function isChecklistDue(rule: RecurrenceRule, date: string): boolean {
+  const weekday = weekdayOf(date);
+  switch (rule.kind) {
+    case 'daily':
+      return true;
+    case 'weekdays':
+      return rule.days.includes(weekday);
+    case 'weekly':
+      return rule.day === weekday;
+    case 'monthly': {
+      const dom = Number(date.slice(8, 10));
+      const lastDom = lastDayOfMonth(date);
+      return rule.day === dom || (rule.day > lastDom && dom === lastDom);
+    }
+  }
+}
+
+/** Last day-of-month number of the month containing a YYYY-MM-DD date. */
+export function lastDayOfMonth(date: string): number {
+  const [y, m] = [Number(date.slice(0, 4)), Number(date.slice(5, 7))];
+  return new Date(Date.UTC(y, m, 0)).getUTCDate();
+}

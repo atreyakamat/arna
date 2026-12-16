@@ -10,14 +10,15 @@ const when = (iso: string) => new Date(iso).toLocaleString('en-IN', { timeZone: 
 
 /** Management: pending correction requests and flagged exceptions that need a review [SOW 3.4, 3.5]. */
 export default function Attendance() {
-  const { attendance, employees } = useServices();
+  const { attendance, employees, checklists } = useServices();
   const { data, error, loading, reload } = useAsync(async () => {
-    const [corrections, flagged, people] = await Promise.all([
+    const [corrections, flagged, people, exceptions] = await Promise.all([
       attendance.listCorrections({ status: 'pending' }),
       attendance.list({ reviewOnly: true }),
       employees.list(),
+      checklists.listExceptions(),
     ]);
-    return { corrections, flagged: flagged.filter((e) => !e.reviewedAt), people };
+    return { corrections, flagged: flagged.filter((e) => !e.reviewedAt), people, exceptions: exceptions.filter((x) => x.status === 'pending') };
   });
   const [notes, setNotes] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState<string | null>(null);
@@ -61,6 +62,16 @@ export default function Attendance() {
               <Text style={{ color: colors.muted }}>{when(e.occurredAt)} · {e.verification.replace(/_/g, ' ')}{e.distanceM !== null ? ` · ${Math.round(e.distanceM)} m away` : ''}</Text>
               {e.reason ? <Text style={{ color: colors.ink, marginVertical: 6 }}>Reason: {e.reason}</Text> : null}
               <Button title="Mark reviewed" variant="secondary" disabled={busy === e.id} onPress={() => void review(e)} />
+            </Card>
+          ))}
+          <Text style={{ fontWeight: '600', color: colors.ink, marginVertical: 8 }}>Check-outs with checklist items left ({data.exceptions.length})</Text>
+          {data.exceptions.length === 0 ? <Empty title="None" /> : null}
+          {data.exceptions.map((x) => (
+            <Card key={x.id}>
+              <Text style={{ color: colors.ink, fontWeight: '600' }}>{x.employeeName ?? name(x.employeeId)}</Text>
+              <Text style={{ color: colors.muted }}>{when(x.createdAt)}</Text>
+              <Text style={{ color: colors.ink, marginVertical: 6 }}>Reason: {x.reason}</Text>
+              <Text style={{ color: colors.muted }}>Not done: {x.blockedItems.map((b) => b.title).join(', ')}</Text>
             </Card>
           ))}
         </>

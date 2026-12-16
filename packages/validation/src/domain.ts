@@ -168,6 +168,8 @@ export const recordAttendanceSchema = z
     longitude: z.number().min(-180).max(180).nullable().default(null),
     accuracyM: z.number().min(0).max(100_000).nullable().default(null),
     reason: z.string().trim().max(500).nullable().default(null),
+    /** Needed only to check out while required checklist items are pending (an exception checkout). */
+    exceptionReason: z.string().trim().max(500).nullable().default(null),
     /** Generated once per tap and re-sent on retries, so a retry can never create a second record. */
     idempotencyKey: z.string().min(8).max(100),
   })
@@ -247,4 +249,85 @@ export interface AttendanceCorrection {
   decisionNote: string | null;
   decidedAt: string | null;
   createdAt: string;
+}
+
+// ---------- checklists [SOW 4.1, 4.2] ----------
+export const checklistRecurrenceSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('daily') }).strict(),
+  z
+    .object({
+      kind: z.literal('weekdays'),
+      days: z.array(z.number().int().min(0).max(6)).min(1).max(7),
+    })
+    .strict()
+    .refine((v) => new Set(v.days).size === v.days.length, { message: 'Each weekday can appear only once' }),
+  z.object({ kind: z.literal('weekly'), day: z.number().int().min(0).max(6) }).strict(),
+  z.object({ kind: z.literal('monthly'), day: z.number().int().min(1).max(31) }).strict(),
+]);
+export type ChecklistRecurrence = z.infer<typeof checklistRecurrenceSchema>;
+
+export const CHECKLIST_ITEM_STATUSES = ['active', 'paused', 'inactive'] as const;
+export type ChecklistItemStatus = (typeof CHECKLIST_ITEM_STATUSES)[number];
+
+export const checklistItemInputSchema = z.object({
+  /** Present when editing. Edits apply from the next generated day; past occurrences keep their snapshot. */
+  id: z.string().min(1).nullable().default(null),
+  title: z.string().trim().min(1, 'Please enter a title').max(120),
+  instructions: z.string().trim().max(500).nullable().default(null),
+  recurrence: checklistRecurrenceSchema,
+  targetTime: timeSchema.nullable().default(null),
+  isRequired: z.boolean().default(true),
+  status: z.enum(CHECKLIST_ITEM_STATUSES).default('active'),
+});
+export type ChecklistItemInput = z.input<typeof checklistItemInputSchema>;
+
+export interface ChecklistItem {
+  id: string;
+  title: string;
+  instructions: string | null;
+  recurrence: ChecklistRecurrence;
+  targetTime: string | null;
+  isRequired: boolean;
+  status: ChecklistItemStatus;
+  version: number;
+}
+
+export const CHECKLIST_OCCURRENCE_STATUSES = ['pending', 'completed', 'waived'] as const;
+export type ChecklistOccurrenceStatus = (typeof CHECKLIST_OCCURRENCE_STATUSES)[number];
+
+export interface ChecklistOccurrence {
+  id: string;
+  itemId: string;
+  employeeId: string;
+  employeeName: string | null;
+  /** IST calendar date. */
+  date: string;
+  /** Snapshots taken when the day was generated: later edits to the item never change these. */
+  title: string;
+  isRequired: boolean;
+  targetTime: string | null;
+  status: ChecklistOccurrenceStatus;
+  completedAt: string | null;
+}
+
+export interface BlockedItem {
+  type: 'checklist';
+  id: string;
+  title: string;
+}
+
+export interface CheckoutException {
+  id: string;
+  attendanceEventId: string;
+  employeeId: string;
+  employeeName: string | null;
+  reason: string;
+  blockedItems: BlockedItem[];
+  status: 'pending' | 'approved' | 'rejected';
+  createdAt: string;
+}
+
+export interface ChecklistAssignment {
+  itemId: string;
+  employeeId: string;
 }

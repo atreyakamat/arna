@@ -1,7 +1,8 @@
 import { useRef, useState } from 'react';
 import { Text, View } from 'react-native';
 import { decideGps, istDate } from '@arna/business-logic';
-import type { AttendanceEvent, Workplace } from '@arna/validation';
+import { ServiceError } from '@arna/services';
+import type { AttendanceEvent, BlockedItem, Workplace } from '@arna/validation';
 import { Button, Card, ErrorBanner, Field, colors } from '../components/ui';
 import { errorMessage } from '../errors';
 import { acquireFix, type Fix } from '../location';
@@ -24,6 +25,8 @@ interface Pending {
   workplaceId: string;
   eventType: 'check_in' | 'check_out';
   key: string;
+  /** Set after the server blocked a check-out because required checklist items are pending. */
+  blocked?: BlockedItem[];
 }
 
 /** Check in / out with GPS. The server makes the final decision; this screen only gathers the fix and the reason. */
@@ -45,13 +48,13 @@ export function CheckIn({ workplaces, onChanged }: { workplaces: Workplace[]; on
   const chosen = open && last?.workplaceId ? last.workplaceId : (workplaceId ?? workplaces[0]?.id ?? null);
   const place = workplaces.find((w) => w.id === chosen);
 
-  async function submit(fix: Fix, why: string | null, wpId: string, type: 'check_in' | 'check_out', key: string) {
+  async function submit(fix: Fix, why: string | null, wpId: string, type: 'check_in' | 'check_out', key: string, exceptionReason: string | null = null) {
     setBusy(true);
     setError(null);
     try {
       const ev = await attendance.record({
         workplaceId: wpId, eventType: type, gpsState: fix.gpsState, latitude: fix.latitude, longitude: fix.longitude,
-        accuracyM: fix.accuracyM, reason: why, idempotencyKey: key,
+        accuracyM: fix.accuracyM, reason: why, exceptionReason, idempotencyKey: key,
       });
       attemptKey.current = null;
       setPending(null);
@@ -60,7 +63,13 @@ export function CheckIn({ workplaces, onChanged }: { workplaces: Workplace[]; on
       await reload();
       onChanged?.();
     } catch (e) {
-      setError(errorMessage(e)); // the same key is kept, so tapping again is a safe retry
+      if (e instanceof ServiceError && e.blockedItems.length > 0) {
+        // Not an error to retry: ask the employee to finish the items, or check out as an exception with a reason.
+        setPending({ fix, why: '', workplaceId: wpId, eventType: type, key, blocked: e.blockedItems });
+        setReason('');
+      } else {
+        setError(errorMessage(e)); // the same key is kept, so tapping again is a safe retry
+      }
     } finally {
       setBusy(false);
     }
@@ -109,7 +118,23 @@ export function CheckIn({ workplaces, onChanged }: { workplaces: Workplace[]; on
         <Text style={{ fontWeight: '600', color: colors.ink, marginVertical: 6 }}>{place?.name}</Text>
       )}
       <ErrorBanner message={error} />
-      {pending ? (
+      {pending?.blocked ? (
+        <View>
+          <Text style={{ color: colors.danger, fontWeight: '600', marginBottom: 4 }}>Finish your checklist before checking out:</Text>
+          {pending.blocked.map((b) => (
+            <Text key={b.id} style={{ color: colors.ink }}>• {b.title}</Text>
+          ))}
+          <Text style={{ color: colors.ink, marginVertical: 8 }}>If you cannot finish them, check out anyway with a reason. Your manager will see it.</Text>
+          <Field label="Reason for leaving early" value={reason} onChangeText={setReason} maxLength={500} multiline />
+          <Button
+            title="Check out as an exception"
+            disabled={busy || reason.trim().length < 3}
+            onPress={() => void submit(pending.fix, null, pending.workplaceId, pending.eventType, pending.key, reason.trim())}
+          />
+          <View style={{ height: 8 }} />
+          <Button title="Go back to checklist" variant="secondary" disabled={busy} onPress={() => { setPending(null); attemptKey.current = null; }} />
+        </View>
+      ) : pending ? (
         <View>
           <Text style={{ color: colors.ink, marginBottom: 8 }}>{pending.why} Add a short reason and we will record it for your manager to review.</Text>
           <Field label="Reason" value={reason} onChangeText={setReason} maxLength={500} multiline />

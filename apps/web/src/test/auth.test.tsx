@@ -54,6 +54,6 @@ describe('web auth flows', () => {
     renderApp({ requireMfa: false })
     await signIn(DEMO_ACCOUNTS.admin.phone, DEMO_ACCOUNTS.admin.password)
     const nav = await screen.findByRole('navigation', { name: 'Main' })
-    expect(nav.querySelectorAll('a')).toHaveLength(5)
+    expect(nav.querySelectorAll('a')).toHaveLength(6)
   })
 })

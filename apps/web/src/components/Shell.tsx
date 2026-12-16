@@ -8,6 +8,7 @@ const LABELS: Record<WebArea, string> = {
   workplaces: 'Workplaces',
   schedules: 'Schedules',
   attendance: 'Attendance',
+  checklists: 'Checklists',
   audit: 'Audit log',
 }
 
