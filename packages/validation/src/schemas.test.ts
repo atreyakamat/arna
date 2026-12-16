@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { attachmentSchema, createEmployeeSchema, normalisePhone, passwordSchema, phoneE164Schema } from './index';
+import { attachmentSchema, createEmployeeSchema, normalisePhone, passwordChecks, passwordSchema, phoneE164Schema, validationMessage } from './index';
 
 describe('phone numbers', () => {
   it.each([
@@ -76,5 +76,19 @@ describe('password policy (min 6, uppercase, lowercase, symbol)', () => {
   ])('rejects %s', (_n, p) => expect(passwordSchema.safeParse(p).success).toBe(false));
   it('a space counts as a symbol (ambiguous, accepted)', () => {
     expect(passwordSchema.safeParse('Abc def').success).toBe(true);
+  });
+});
+
+describe('password UX helpers', () => {
+  it('ticks off each rule as the password improves', () => {
+    expect(passwordChecks('').every((c) => !c.ok)).toBe(true);
+    expect(passwordChecks('Abc!12').every((c) => c.ok)).toBe(true);
+    expect(passwordChecks('abcdef').map((c) => c.ok)).toEqual([true, false, true, false]);
+  });
+  it('turns a Zod failure into readable text, not JSON', () => {
+    const r = passwordSchema.safeParse('abcdef');
+    const msg = validationMessage(r.success ? null : r.error);
+    expect(msg).toBe('Include an uppercase letter. Include a symbol.');
+    expect(msg).not.toContain('{');
   });
 });

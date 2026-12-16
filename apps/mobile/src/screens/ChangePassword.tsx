@@ -1,7 +1,7 @@
 import { useState } from 'react';
-import { PASSWORD_RULES_HINT } from '@arna/validation';
+import { passwordChecks } from '@arna/validation';
 import { ScrollView, Text } from 'react-native';
-import { Button, ErrorBanner, Field, Screen, Title, colors } from '../components/ui';
+import { Button, ErrorBanner, PasswordField, Screen, Title, colors } from '../components/ui';
 import { errorMessage } from '../errors';
 import { useSession } from '../session';
 
@@ -12,8 +12,14 @@ export default function ChangePassword() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
+  const checks = passwordChecks(next);
+  const strong = checks.every((c) => c.ok);
+  const mismatch = confirm.length > 0 && next !== confirm;
+  const matches = confirm.length > 0 && next === confirm;
+
   async function submit() {
-    if (next !== confirm) return setError('Passwords do not match.');
+    if (!strong) return setError('Your new password does not meet all the rules below.');
+    if (next !== confirm) return setError('The two passwords do not match.');
     setBusy(true);
     setError(null);
     try {
@@ -31,9 +37,16 @@ export default function ChangePassword() {
         <Title>Set a new password</Title>
         <Text style={{ color: colors.muted, marginBottom: 16 }}>You must change your temporary password before continuing.</Text>
         <ErrorBanner message={error} />
-        <Field label="New password" secureTextEntry hint={PASSWORD_RULES_HINT} value={next} onChangeText={setNext} />
-        <Field label="Confirm new password" secureTextEntry value={confirm} onChangeText={setConfirm} />
-        <Button title="Save password" onPress={() => void submit()} disabled={busy || !next} />
+        <PasswordField label="New password" value={next} onChangeText={setNext} />
+        {checks.map((c) => (
+          <Text key={c.label} style={{ color: c.ok ? '#15803d' : colors.muted, marginBottom: 2, fontSize: 13 }}>
+            {c.ok ? '✓' : '○'} {c.label}
+          </Text>
+        ))}
+        <Text style={{ height: 12 }} />
+        <PasswordField label="Confirm new password" value={confirm} onChangeText={setConfirm} error={mismatch ? 'Passwords do not match yet.' : undefined} />
+        {matches ? <Text style={{ color: '#15803d', marginBottom: 8, fontSize: 13 }}>✓ Passwords match</Text> : null}
+        <Button title={busy ? 'Saving…' : 'Save password'} onPress={() => void submit()} disabled={busy || !strong || !matches} />
         <Button title="Sign out" variant="secondary" onPress={() => void signOut()} />
       </ScrollView>
     </Screen>

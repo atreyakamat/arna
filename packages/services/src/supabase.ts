@@ -14,6 +14,7 @@ import {
   type ScheduleOverride,
   type Shift,
   type Workplace,
+  validationMessage,
 } from '@arna/validation';
 import { isManagement, type AppRole } from '@arna/shared';
 import { istDate, resolveDay } from '@arna/business-logic';
@@ -60,7 +61,7 @@ const parse = <T>(fn: () => T): T => {
     return fn();
   } catch (e) {
     if (e instanceof ServiceError) throw e;
-    throw new ServiceError('VALIDATION', e instanceof Error ? e.message : 'Invalid input');
+    throw new ServiceError('VALIDATION', validationMessage(e));
   }
 };
 
