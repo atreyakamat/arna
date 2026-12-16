@@ -37,3 +37,8 @@ export function distanceMetres(
 export function isInsideGeofence(distanceM: number, radiusM: number = DEFAULT_GEOFENCE_RADIUS_M) {
   return distanceM <= radiusM;
 }
+
+/** Today's (or a given instant's) calendar date in Asia/Kolkata as YYYY-MM-DD. */
+export function istDate(at: Date = new Date()): string {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: APP_TIMEZONE }).format(at);
+}
