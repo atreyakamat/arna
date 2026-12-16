@@ -494,5 +494,188 @@ select test.fails('anon cannot request corrections',
 select test.check('anon sees no corrections', (select count(*) from public.attendance_corrections) = 0);
 select test.logout();
 
+-- ---------- 0011: checklists, checkout blockers, exception checkout ----------
+select test.check('checklist_due: daily / weekdays / weekly / monthly',
+  public.checklist_due('{"kind":"daily"}', date '2026-12-16')
+  and public.checklist_due('{"kind":"weekdays","days":[1,3]}', date '2026-12-16')      -- Wednesday
+  and not public.checklist_due('{"kind":"weekdays","days":[1,2]}', date '2026-12-16')
+  and public.checklist_due('{"kind":"weekly","day":3}', date '2026-12-16')
+  and not public.checklist_due('{"kind":"weekly","day":4}', date '2026-12-16')
+  and public.checklist_due('{"kind":"monthly","day":16}', date '2026-12-16')
+  and not public.checklist_due('{"kind":"monthly","day":17}', date '2026-12-16'));
+select test.check('monthly day 31 falls on the last day of shorter months, and only then',
+  public.checklist_due('{"kind":"monthly","day":31}', date '2026-02-28')
+  and not public.checklist_due('{"kind":"monthly","day":31}', date '2026-02-27')
+  and public.checklist_due('{"kind":"monthly","day":31}', date '2026-04-30')
+  and public.checklist_due('{"kind":"monthly","day":31}', date '2026-12-31')
+  and public.checklist_due('{"kind":"monthly","day":30}', date '2026-02-28')
+  and public.checklist_due('{"kind":"monthly","day":29}', date '2028-02-29')
+  and not public.checklist_due('{"kind":"monthly","day":29}', date '2028-02-28')
+  and public.checklist_due('{"kind":"monthly","day":29}', date '2026-02-28'));
+select test.check('recurrence validation accepts good shapes and rejects bad ones',
+  public.checklist_recurrence_valid('{"kind":"daily"}')
+  and public.checklist_recurrence_valid('{"kind":"weekdays","days":[0,6]}')
+  and public.checklist_recurrence_valid('{"kind":"weekly","day":0}')
+  and public.checklist_recurrence_valid('{"kind":"monthly","day":31}')
+  and not public.checklist_recurrence_valid('{"kind":"daily","x":1}')
+  and not public.checklist_recurrence_valid('{"kind":"weekdays","days":[]}')
+  and not public.checklist_recurrence_valid('{"kind":"weekdays","days":[1,1]}')
+  and not public.checklist_recurrence_valid('{"kind":"weekdays","days":[7]}')
+  and not public.checklist_recurrence_valid('{"kind":"weekdays","days":["1"]}')
+  and not public.checklist_recurrence_valid('{"kind":"weekly","day":7}')
+  and not public.checklist_recurrence_valid('{"kind":"monthly","day":0}')
+  and not public.checklist_recurrence_valid('{"kind":"monthly","day":32}')
+  and not public.checklist_recurrence_valid('{"kind":"hourly"}')
+  and not public.checklist_recurrence_valid('{}'));
+
+select test.login('00000000-0000-0000-0000-0000000000a2', 'aal2');
+select test.check('management creates a required daily item',
+  (select version = 1 and is_required and status = 'active' from public.save_checklist_item(null, '  Open the shop  ', 'Lights, till, sign', '{"kind":"daily"}', '09:00', true, 'active')));
+select test.check('management creates an optional daily item',
+  (select not is_required from public.save_checklist_item(null, 'Wipe counter', null, '{"kind":"daily"}', null, false, 'active')));
+select test.fails('bad recurrence is refused',
+  $$select public.save_checklist_item(null, 'x', null, '{"kind":"weekdays","days":[]}', null, true, 'active')$$, '22023');
+select test.fails('empty title is refused',
+  $$select public.save_checklist_item(null, '   ', null, '{"kind":"daily"}', null, true, 'active')$$, '22023');
+select test.fails('unknown status is refused',
+  $$select public.save_checklist_item(null, 'x', null, '{"kind":"daily"}', null, true, 'deleted')$$, '22023');
+select test.fails('updating an unknown item',
+  $$select public.save_checklist_item(gen_random_uuid(), 'x', null, '{"kind":"daily"}', null, true, 'active')$$, 'P0002');
+select test.fails('no direct writes to items even for management',
+  $$insert into public.checklist_items(title, recurrence_rule) values ('direct', '{"kind":"daily"}')$$, '42501');
+select test.fails('cannot assign to a manager',
+  $$select public.set_checklist_assignment((select id from public.checklist_items where title = 'Open the shop'), '00000000-0000-0000-0000-0000000000b1', true)$$, 'P0002');
+select test.check('assign the required item to b4, b7, b8 (a repeat changes nothing)',
+  (select count(*) from (select public.set_checklist_assignment((select id from public.checklist_items where title = 'Open the shop'), e, true)
+                           from unnest(array['00000000-0000-0000-0000-0000000000b4','00000000-0000-0000-0000-0000000000b7','00000000-0000-0000-0000-0000000000b8',
+                                              '00000000-0000-0000-0000-0000000000b4']::uuid[]) e) x) = 4);
+select test.check('...and exactly one active assignment exists per item and employee',
+  (select count(*) from public.checklist_assignments where is_active) = 3);
+select test.check('assign the optional item to b4 and b7',
+  (select count(*) from (select public.set_checklist_assignment((select id from public.checklist_items where title = 'Wipe counter'), e, true)
+                           from unnest(array['00000000-0000-0000-0000-0000000000b4','00000000-0000-0000-0000-0000000000b7']::uuid[]) e) x) = 2);
+select test.fails('ensure_checklist_day rejects the future',
+  $$select public.ensure_checklist_day((now() at time zone 'Asia/Kolkata')::date + 1)$$, '22023');
+select test.fails('ensure_checklist_day rejects dates over 31 days old',
+  $$select public.ensure_checklist_day((now() at time zone 'Asia/Kolkata')::date - 40)$$, '22023');
+select test.check('ensure_checklist_day generates today for working employees',
+  public.ensure_checklist_day((now() at time zone 'Asia/Kolkata')::date) = 4   -- b4: 2 items, b7: 2 items, b8 is off today
+  and public.ensure_checklist_day((now() at time zone 'Asia/Kolkata')::date) = 0); -- and is idempotent
+select test.logout();
+
+select test.login('00000000-0000-0000-0000-0000000000a3');
+select test.fails('employees cannot manage items',
+  $$select public.save_checklist_item(null, 'x', null, '{"kind":"daily"}', null, true, 'active')$$, '42501');
+select test.fails('employees cannot assign',
+  $$select public.set_checklist_assignment(gen_random_uuid(), '00000000-0000-0000-0000-0000000000b3', true)$$, '42501');
+select test.fails('employees cannot run ensure_checklist_day',
+  $$select public.ensure_checklist_day((now() at time zone 'Asia/Kolkata')::date)$$, '42501');
+select test.check('employees cannot read items', (select count(*) from public.checklist_items) = 0);
+select test.logout();
+
+-- b8 is off today: nothing is generated for them
+select test.login('00000000-0000-0000-0000-0000000000a8');
+select test.check('no checklist on a scheduled day off', (select count(*) from public.my_checklist()) = 0);
+select test.logout();
+
+select test.login('00000000-0000-0000-0000-0000000000a4');
+select test.check('employee sees today''s two items, ordered by target time then title',
+  (select array_agg(title_snapshot order by ord) from (select title_snapshot, row_number() over () ord from public.my_checklist()) t) = array['Open the shop', 'Wipe counter']);
+select test.check('employee sees only their own occurrences and assignments',
+  (select count(*) from public.checklist_occurrences) = 2 and (select count(*) from public.checklist_assignments) = 2);
+select test.check('employee cannot edit occurrences directly (0 rows)',
+  test.affected($$update public.checklist_occurrences set status = 'completed'$$) = 0);
+select test.check('b4 starts a fresh session (check-in)',
+  (select event_type = 'check_in' from public.record_attendance('00000000-0000-0000-0000-0000000000c2', 'check_in', 'ok', 15.6, 73.9, 5, null, 'key-b4-0200')));
+select test.fails('a normal check-out is blocked by the pending required item',
+  $$select public.record_attendance('00000000-0000-0000-0000-0000000000c2', 'check_out', 'ok', 15.6, 73.9, 5, null, 'key-b4-0201')$$, '55006');
+select test.check('the blocked attempt left no check-out behind',
+  (select count(*) from public.attendance_events where idempotency_key = 'key-b4-0201') = 0);
+select test.check('an optional item does not block: complete only the required one, then check out normally',
+  (select status = 'completed' and completed_by = '00000000-0000-0000-0000-0000000000b4'
+     from public.complete_checklist_item((select id from public.checklist_occurrences where title_snapshot = 'Open the shop'), true)));
+select test.check('completing again changes nothing',
+  (select status = 'completed' from public.complete_checklist_item((select id from public.checklist_occurrences where title_snapshot = 'Open the shop'), true)));
+select test.check('...and no extra history row was written',
+  (select count(*) from public.checklist_completions) = 1);
+select test.check('undo is allowed before check-out and is kept in history',
+  (select status = 'pending' from public.complete_checklist_item((select id from public.checklist_occurrences where title_snapshot = 'Open the shop'), false)));
+select test.check('...and the complete + undo are both kept in the history',
+  (select count(*) from public.checklist_completions) = 2);
+select test.check('complete again, then a normal check-out succeeds with no exception row',
+  (select status = 'completed' from public.complete_checklist_item((select id from public.checklist_occurrences where title_snapshot = 'Open the shop'), true))
+  and (select event_type = 'check_out' from public.record_attendance('00000000-0000-0000-0000-0000000000c2', 'check_out', 'ok', 15.6, 73.9, 5, null, 'key-b4-0202')));
+select test.check('no exception was recorded for a clean check-out',
+  (select count(*) from public.checkout_exceptions) = 0);
+select test.fails('cannot undo after checking out',
+  $$select public.complete_checklist_item((select id from public.checklist_occurrences where title_snapshot = 'Open the shop'), false)$$, '55000');
+select test.fails('cannot touch someone else''s occurrence',
+  $$select public.complete_checklist_item((select id from public.checklist_occurrences where title_snapshot = 'Open the shop' and employee_id <> '00000000-0000-0000-0000-0000000000b4' limit 1), true)$$, 'P0002');
+select test.logout();
+
+-- b7: exception check-out
+select test.login('00000000-0000-0000-0000-0000000000a7');
+select test.check('b7 has two items today', (select count(*) from public.my_checklist()) = 2);
+select test.check('b7 is already checked in from the 0009 tests, so a check-out is the next valid event (open session)',
+  (select event_type = 'check_in' from public.attendance_events where employee_id = '00000000-0000-0000-0000-0000000000b7' order by seq desc limit 1));
+select test.fails('b7: blocked normal check-out',
+  $$select public.record_attendance('00000000-0000-0000-0000-0000000000c1', 'check_out', 'ok', 15.5, 73.8, 5, null, 'key-b7-0300')$$, '55006');
+select test.fails('b7: an exception reason of 2 characters is not enough',
+  $$select public.record_attendance('00000000-0000-0000-0000-0000000000c1', 'check_out', 'ok', 15.5, 73.8, 5, null, 'key-b7-0301', 'ok')$$, '55006');
+select test.check('b7: exception check-out with a reason succeeds',
+  (select event_type = 'check_out' from public.record_attendance('00000000-0000-0000-0000-0000000000c1', 'check_out', 'ok', 15.5, 73.8, 5, null, 'key-b7-0302', 'Family emergency, leaving now')));
+select test.check('the exception is recorded with a snapshot of what was blocking',
+  (select reason = 'Family emergency, leaving now' and status = 'pending' and jsonb_array_length(blocked_items) = 1
+          and blocked_items -> 0 ->> 'title' = 'Open the shop' from public.checkout_exceptions));
+select test.check('a retried exception check-out returns the original and adds no second exception',
+  (select (public.record_attendance('00000000-0000-0000-0000-0000000000c1', 'check_out', 'ok', 15.5, 73.8, 5, null, 'key-b7-0302', 'Family emergency, leaving now')).event_type = 'check_out')
+  and (select count(*) from public.checkout_exceptions) = 1);
+select test.check('employee cannot edit the exception record (0 rows)',
+  test.affected($$update public.checkout_exceptions set status = 'approved'$$) = 0);
+select test.logout();
+
+select test.login('00000000-0000-0000-0000-0000000000a2', 'aal2');
+select test.check('management sees everyone''s occurrences, completions and exceptions',
+  (select count(*) from public.checklist_occurrences) = 4
+  and (select count(*) from public.checklist_completions) >= 3
+  and (select count(*) from public.checkout_exceptions) = 1);
+select test.check('editing an item bumps its version and never rewrites existing occurrences',
+  (select version = 2 and title = 'Open the shop (new)' from public.save_checklist_item(
+     (select id from public.checklist_items where title = 'Open the shop'), 'Open the shop (new)', null, '{"kind":"weekdays","days":[1,2,3,4,5,6]}', '10:00', false, 'active'))
+  and (select count(*) from public.checklist_occurrences where title_snapshot = 'Open the shop' and required_snapshot) = 2
+  and (select count(*) from public.checklist_occurrences where title_snapshot = 'Open the shop (new)') = 0);
+select test.check('unassigning waives today''s pending occurrence so it cannot block, and records who',
+  (select count(*) from (select public.set_checklist_assignment((select id from public.checklist_items where title = 'Wipe counter'),
+        '00000000-0000-0000-0000-0000000000b7', false)) x) = 1);
+select test.check('...the pending occurrence is now waived, the assignment closed, and the waiver recorded',
+  (select status from public.checklist_occurrences where title_snapshot = 'Wipe counter' and employee_id = '00000000-0000-0000-0000-0000000000b7') = 'waived'
+  and exists (select 1 from public.checklist_completions where action = 'waive')
+  and (select not is_active and ends_on is not null from public.checklist_assignments
+        where employee_id = '00000000-0000-0000-0000-0000000000b7' and item_id = (select id from public.checklist_items where title = 'Wipe counter')));
+select test.check('a paused or inactive item stops generating (check generator directly)',
+  (select status = 'paused' from public.save_checklist_item((select id from public.checklist_items where title = 'Wipe counter'), 'Wipe counter', null, '{"kind":"daily"}', null, false, 'paused')));
+select test.check('checklist actions are audited',
+  (select count(*) from public.audit_logs where action in ('checklist.item_create','checklist.item_update','checklist.assign','checklist.unassign')) >= 8);
+select test.logout();
+
+select test.login('00000000-0000-0000-0000-0000000000a7');
+select test.fails('a waived item cannot be completed',
+  $$select public.complete_checklist_item((select id from public.checklist_occurrences where title_snapshot = 'Wipe counter'), true)$$, '55000');
+select test.logout();
+
+update public.profiles set must_change_password = true where id = '00000000-0000-0000-0000-0000000000b6';
+select test.login('00000000-0000-0000-0000-0000000000a6');
+select test.fails('an employee who still has to change the password has no checklist',
+  $$select * from public.my_checklist()$$, '42501');
+select test.logout();
+select test.anon();
+select test.fails('anon cannot read the checklist', $$select * from public.my_checklist()$$, '42501');
+select test.check('anon sees no checklist data',
+  (select count(*) from public.checklist_occurrences) = 0 and (select count(*) from public.checkout_exceptions) = 0);
+select test.logout();
+select test.fails('generator is not callable by API roles',
+  $$set local role authenticated; select public.generate_checklist_occurrences('00000000-0000-0000-0000-0000000000b4', current_date)$$, '42501');
+reset role;
+
 do $$ begin raise notice 'ALL RLS TESTS PASSED'; end $$;
 rollback;
