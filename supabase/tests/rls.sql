@@ -127,7 +127,7 @@ select test.check('role unchanged after escalation attempt', (select role from p
 select test.login('00000000-0000-0000-0000-0000000000a2', 'aal2');
 select test.check('super user (MFA) reads all profiles', (select count(*) from public.profiles) = 6);
 select test.check('super user reads all workplaces', (select count(*) from public.workplaces) = 3);
-select test.check('super user reads audit log', (select count(*) from public.audit_logs) = 1);
+select test.check('super user reads audit log', (select count(*) from public.audit_logs) >= 1);
 select test.check('super user creates a workplace', test.affected($$insert into public.workplaces(name, latitude, longitude) values ('New', 1, 1)$$) = 1);
 select test.check('super user creates a shift', test.affected($$insert into public.shifts(name, start_time, end_time) values ('Late', '12:00', '20:00')$$) = 1);
 -- decisions of 2026-12-16: radius cap, forward-only schedule changes, actor stamping
@@ -203,6 +203,55 @@ select test.check('same idempotency key allowed for a different employee',
   test.affected($$insert into public.attendance_events(employee_id, event_type, verification, idempotency_key) values ('00000000-0000-0000-0000-0000000000b4','check_in','verified','k1')$$) = 1);
 select test.fails('duplicate idempotency key for the same employee rejected',
   $$insert into public.attendance_events(employee_id, event_type, verification, idempotency_key) values ('00000000-0000-0000-0000-0000000000b3','check_in','verified','k1')$$, '23505');
+
+-- ---------- 0006: audit triggers, password-change trigger, set_weekly_schedule ----------
+select test.login('00000000-0000-0000-0000-0000000000a2', 'aal2');
+select test.check('super user creates the audited workplace',
+  test.affected($$insert into public.workplaces(name, latitude, longitude, geofence_radius_m) values ('Audited', 1, 1, 300)$$) = 1);
+select test.check('creating a workplace audits it with the actor and a summary',
+  exists (select 1 from public.audit_logs where action = 'workplace.create'
+    and actor_id = '00000000-0000-0000-0000-0000000000b2' and summary = 'Created workplace Audited (300 m)'));
+select test.check('super user adds the holiday', test.affected($$insert into public.holidays(holiday_date, name) values ('2026-12-25', 'Christmas')$$) = 1);
+select test.check('adding a holiday audits it',
+  exists (select 1 from public.audit_logs where action = 'holiday.add' and summary like '%Christmas%2026-12-25'));
+select test.check('weekly change returns the two new rows',
+  (select count(*) from public.set_weekly_schedule('00000000-0000-0000-0000-0000000000b4',
+     '[{"weekday":2,"shiftId":"00000000-0000-0000-0000-0000000000d1"},{"weekday":3,"shiftId":"00000000-0000-0000-0000-0000000000d1"}]'::jsonb,
+     ((now() at time zone 'Asia/Kolkata')::date + 1))) = 2);
+select test.check('weekly change closes the old row',
+  (select count(*) from public.employee_schedules where employee_id = '00000000-0000-0000-0000-0000000000b4'
+       and valid_to = (now() at time zone 'Asia/Kolkata')::date) = 1);
+select test.check('weekly change is audited once, with the actor',
+  (select count(*) from public.audit_logs where action = 'schedule.set_weekly'
+       and entity_id = '00000000-0000-0000-0000-0000000000b4'
+       and actor_id = '00000000-0000-0000-0000-0000000000b2' and summary like '%(2 working day(s))') = 1);
+select test.fails('weekly change starting today is rejected',
+  $$select * from public.set_weekly_schedule('00000000-0000-0000-0000-0000000000b4', '[]'::jsonb, (now() at time zone 'Asia/Kolkata')::date)$$, '23514');
+select test.fails('duplicate weekday in one change is rejected',
+  $$select * from public.set_weekly_schedule('00000000-0000-0000-0000-0000000000b3',
+    '[{"weekday":4,"shiftId":"00000000-0000-0000-0000-0000000000d1"},{"weekday":4,"shiftId":"00000000-0000-0000-0000-0000000000d1"}]'::jsonb,
+    ((now() at time zone 'Asia/Kolkata')::date + 3))$$, '23P01');
+select test.logout();
+
+select test.login('00000000-0000-0000-0000-0000000000a3');
+select test.fails('employee cannot call set_weekly_schedule',
+  $$select * from public.set_weekly_schedule('00000000-0000-0000-0000-0000000000b3', '[]'::jsonb, ((now() at time zone 'Asia/Kolkata')::date + 3))$$, '42501');
+select test.fails('client cannot call audit trigger function directly', $$select public.audit_row()$$, '42501');
+select test.logout();
+select test.anon();
+select test.fails('anon cannot call set_weekly_schedule',
+  $$select * from public.set_weekly_schedule('00000000-0000-0000-0000-0000000000b3', '[]'::jsonb, ((now() at time zone 'Asia/Kolkata')::date + 3))$$, '42501');
+select test.logout();
+
+-- password trigger: only a real password change clears the flag
+update auth.users set email = 'new2@t' where id = '00000000-0000-0000-0000-0000000000a6';
+select test.check('changing something other than the password keeps must_change_password',
+  (select must_change_password from public.profiles where id = '00000000-0000-0000-0000-0000000000b6'));
+update auth.users set encrypted_password = 'hash-of-new-password' where id = '00000000-0000-0000-0000-0000000000a6';
+select test.check('a real password change clears must_change_password and audits it',
+  not (select must_change_password from public.profiles where id = '00000000-0000-0000-0000-0000000000b6')
+  and exists (select 1 from public.audit_logs where action = 'auth.password_changed'
+              and entity_id = '00000000-0000-0000-0000-0000000000b6'));
 
 do $$ begin raise notice 'ALL RLS TESTS PASSED'; end $$;
 rollback;
