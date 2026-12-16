@@ -12,6 +12,8 @@ import {
   type Holiday,
   type Profile,
   type ScheduleOverride,
+  type AttendanceEvent,
+  recordAttendanceSchema,
   type Shift,
   type Workplace,
   validationMessage,
@@ -20,7 +22,7 @@ import {
   type EmployeeDetails,
 } from '@arna/validation';
 import { isManagement, type AppRole } from '@arna/shared';
-import { istDate, resolveDay } from '@arna/business-logic';
+import { decideGps, istDate, isLate, resolveDay, shiftStartInstant } from '@arna/business-logic';
 import {
   ServiceError,
   type AuditEntry,
@@ -83,6 +85,9 @@ const randomTempPassword = () => {
   return `${out}-Ka7`; // guarantees symbol, uppercase, lowercase and digit; unique per call
 };
 
+type StoredAttendance = AttendanceEvent & { idempotencyKey: string };
+const stripKey = ({ idempotencyKey: _k, ...rest }: StoredAttendance): AttendanceEvent => rest;
+
 export function createInMemoryServices(opts: MemoryOptions = {}): Services {
   const newId = opts.idGen ?? DEFAULT_ID_GEN;
   const newTemp = opts.tempPassword ?? randomTempPassword;
@@ -100,6 +105,7 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
   const weekly: EmployeeScheduleRow[] = [];
   const holidays = new Map<string, Holiday>();
   const overrides: ScheduleOverride[] = [];
+  const attendance: StoredAttendance[] = [];
   let session: Session | null = null;
   const auditLog: AuditEntry[] = [];
 
@@ -409,6 +415,74 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
       async listForEmployee(employeeId) {
         requireSelfOrManagement(employeeId);
         return clone([...workplaces.values()].filter((w) => assignments.has(`${employeeId}|${w.id}`)));
+      },
+    },
+
+    attendance: {
+      async record(input) {
+        const s = requireSession();
+        if (s.role !== 'employee') throw new ServiceError('FORBIDDEN', 'Only employees record attendance');
+        const v = parse(() => recordAttendanceSchema.parse(input));
+        const mine = attendance.filter((e) => e.employeeId === s.profileId);
+        const again = mine.find((e) => e.idempotencyKey === v.idempotencyKey);
+        if (again) return clone(stripKey(again)); // a retried request returns the original
+        const w = workplaces.get(v.workplaceId);
+        if (!w || !w.isActive || !assignments.has(`${s.profileId}|${w.id}`)) {
+          throw new ServiceError('FORBIDDEN', 'You are not assigned to this workplace');
+        }
+        const nowMs = now();
+        const today = istDate(new Date(nowMs));
+        const last = mine[mine.length - 1];
+        if (v.eventType === 'check_in') {
+          if (last && last.eventType === 'check_in' && last.istDate === today) throw new ServiceError('CONFLICT', 'Already checked in');
+        } else {
+          if (!last || last.eventType !== 'check_in' || last.istDate !== today) throw new ServiceError('CONFLICT', 'No open check-in to close');
+          if (last.workplaceId !== null && last.workplaceId !== v.workplaceId) throw new ServiceError('CONFLICT', 'Check out at the workplace you checked in to');
+        }
+        const d = decideGps({ gpsState: v.gpsState, latitude: v.latitude, longitude: v.longitude, workplace: w });
+        const reason = v.reason && v.reason.trim().length > 0 ? v.reason.trim() : null;
+        if (d.reasonRequired && (!reason || reason.length < 3)) throw new ServiceError('VALIDATION', 'A reason is required');
+        let late = false;
+        let shift: Shift | undefined;
+        if (v.eventType === 'check_in' && !mine.some((e) => e.istDate === today && e.eventType === 'check_in')) {
+          const day = resolveDay(today, { employeeId: s.profileId, weekly, holidays: [...holidays.values()], overrides });
+          if (day.kind === 'working') {
+            shift = shifts.get(day.shiftId);
+            if (shift) late = isLate(new Date(nowMs), shiftStartInstant(today, shift.startTime), shift.graceMinutes);
+          }
+        }
+        const ev: StoredAttendance = {
+          id: newId(), employeeId: s.profileId, workplaceId: w.id, eventType: v.eventType,
+          occurredAt: new Date(nowMs).toISOString(), istDate: today,
+          latitude: v.gpsState === 'ok' ? v.latitude : null, longitude: v.gpsState === 'ok' ? v.longitude : null,
+          accuracyM: v.gpsState === 'ok' ? v.accuracyM : null, distanceM: d.distanceM,
+          verification: d.verification, reason: d.reviewRequired ? reason : null, reviewRequired: d.reviewRequired,
+          isLate: late, shiftId: shift?.id ?? null, shiftStart: shift?.startTime ?? null, shiftEnd: shift?.endTime ?? null,
+          graceMinutes: shift?.graceMinutes ?? null, idempotencyKey: v.idempotencyKey,
+        };
+        attendance.push(ev);
+        return clone(stripKey(ev));
+      },
+      async listMine(range) {
+        const s = requireSession();
+        return clone(
+          attendance
+            .filter((e) => e.employeeId === s.profileId && (!range?.from || e.istDate >= range.from) && (!range?.to || e.istDate <= range.to))
+            .map(stripKey).reverse(),
+        );
+      },
+      async list(filter = {}) {
+        requireManagement();
+        return clone(
+          attendance
+            .filter((e) =>
+              (!filter.employeeId || e.employeeId === filter.employeeId) &&
+              (!filter.workplaceId || e.workplaceId === filter.workplaceId) &&
+              (!filter.from || e.istDate >= filter.from) && (!filter.to || e.istDate <= filter.to) &&
+              (!filter.verification || e.verification === filter.verification) &&
+              (!filter.lateOnly || e.isLate) && (!filter.reviewOnly || e.reviewRequired))
+            .map(stripKey).reverse(),
+        );
       },
     },
 

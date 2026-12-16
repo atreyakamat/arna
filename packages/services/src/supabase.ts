@@ -12,6 +12,8 @@ import {
   type Holiday,
   type Profile,
   type ScheduleOverride,
+  type AttendanceEvent,
+  recordAttendanceSchema,
   type Shift,
   type Workplace,
   validationMessage,
@@ -51,6 +53,38 @@ export function mapDbError(error: NonNullable<DbError>): ServiceError {
       return new ServiceError('VALIDATION', error.message ?? 'Invalid input');
     default:
       return new ServiceError('UNAVAILABLE', 'Something went wrong. Please try again.');
+  }
+}
+
+interface AttendanceRow {
+  id: string; employee_id: string; workplace_id: string | null; event_type: AttendanceEvent['eventType']; occurred_at: string;
+  ist_date: string; latitude: number | null; longitude: number | null; location_accuracy_m: number | null;
+  distance_from_workplace_m: number | null; verification: AttendanceEvent['verification']; exception_reason: string | null;
+  review_required: boolean; is_late: boolean; shift_id: string | null; shift_start: string | null; shift_end: string | null;
+  shift_grace_minutes: number | null;
+}
+const ATTENDANCE_COLS = 'id, employee_id, workplace_id, event_type, occurred_at, ist_date, latitude, longitude, location_accuracy_m, distance_from_workplace_m, verification, exception_reason, review_required, is_late, shift_id, shift_start, shift_end, shift_grace_minutes, seq';
+const hhmm = (t: string | null) => (t ? t.slice(0, 5) : null);
+export const toAttendance = (r: AttendanceRow): AttendanceEvent => ({
+  id: r.id, employeeId: r.employee_id, workplaceId: r.workplace_id, eventType: r.event_type, occurredAt: r.occurred_at,
+  istDate: r.ist_date, latitude: r.latitude, longitude: r.longitude, accuracyM: r.location_accuracy_m,
+  distanceM: r.distance_from_workplace_m, verification: r.verification, reason: r.exception_reason,
+  reviewRequired: r.review_required, isLate: r.is_late, shiftId: r.shift_id, shiftStart: hhmm(r.shift_start),
+  shiftEnd: hhmm(r.shift_end), graceMinutes: r.shift_grace_minutes,
+});
+/** record_attendance raises its own plain-language messages; show them (they never contain secrets). */
+export function mapAttendanceError(error: NonNullable<DbError>): ServiceError {
+  switch (error.code) {
+    case '23505':
+    case '55000':
+      return new ServiceError('CONFLICT', error.message ?? 'That is not possible right now');
+    case '23514':
+    case '22023':
+      return new ServiceError('VALIDATION', error.message ?? 'Invalid input');
+    case '42501':
+      return new ServiceError('FORBIDDEN', error.message?.includes('assigned') ? error.message : 'You do not have permission to do that');
+    default:
+      return mapDbError(error);
   }
 }
 
@@ -371,6 +405,39 @@ export function createSupabaseServices(client: SupabaseClient, opts: SupabaseSer
         return check<WorkplaceRow[]>(
           await client.from('workplaces').select(WORKPLACE_COLS).in('id', links.map((l) => l.workplace_id)),
         ).map(toWorkplace);
+      },
+    },
+
+    attendance: {
+      async record(input) {
+        requireReady();
+        const v = parse(() => recordAttendanceSchema.parse(input));
+        const res = await client.rpc('record_attendance', {
+          p_workplace_id: v.workplaceId, p_event_type: v.eventType, p_gps_state: v.gpsState,
+          p_latitude: v.latitude, p_longitude: v.longitude, p_accuracy_m: v.accuracyM,
+          p_reason: v.reason, p_idempotency_key: v.idempotencyKey,
+        });
+        if (res.error) throw mapAttendanceError(res.error);
+        return toAttendance(res.data as AttendanceRow);
+      },
+      async listMine(range) {
+        const s = requireReady();
+        let q = client.from('attendance_events').select(ATTENDANCE_COLS).eq('employee_id', s.profileId);
+        if (range?.from) q = q.gte('ist_date', range.from);
+        if (range?.to) q = q.lte('ist_date', range.to);
+        return check<AttendanceRow[]>(await q.order('seq', { ascending: false }).limit(500)).map(toAttendance);
+      },
+      async list(filter = {}) {
+        requireManagement();
+        let q = client.from('attendance_events').select(ATTENDANCE_COLS);
+        if (filter.employeeId) q = q.eq('employee_id', filter.employeeId);
+        if (filter.workplaceId) q = q.eq('workplace_id', filter.workplaceId);
+        if (filter.from) q = q.gte('ist_date', filter.from);
+        if (filter.to) q = q.lte('ist_date', filter.to);
+        if (filter.verification) q = q.eq('verification', filter.verification);
+        if (filter.lateOnly) q = q.eq('is_late', true);
+        if (filter.reviewOnly) q = q.eq('review_required', true);
+        return check<AttendanceRow[]>(await q.order('seq', { ascending: false }).limit(1000)).map(toAttendance);
       },
     },
 

@@ -10,6 +10,9 @@ import type {
   WorkplaceInput,
   EmployeeDetails,
   EmployeeDetailsInput,
+  AttendanceEvent,
+  AttendanceFilter,
+  RecordAttendanceInput,
 } from '@arna/validation';
 import type { AppRole } from '@arna/shared';
 import type { ResolvedDay } from '@arna/business-logic';
@@ -133,10 +136,23 @@ export interface AuditService {
   list(): Promise<AuditEntry[]>;
 }
 
+export interface AttendanceService {
+  /**
+   * Employee only. The server decides time, distance, outcome and late flag. Re-sending the same
+   * idempotencyKey returns the original record. CONFLICT = already checked in / nothing to close.
+   */
+  record(input: RecordAttendanceInput): Promise<AttendanceEvent>;
+  /** Own records, newest first. Optional inclusive IST date range. */
+  listMine(range?: { from?: string; to?: string }): Promise<AttendanceEvent[]>;
+  /** Management only. Newest first, filterable. */
+  list(filter?: AttendanceFilter): Promise<AttendanceEvent[]>;
+}
+
 export interface Services {
   auth: AuthService;
   employees: EmployeeService;
   workplaces: WorkplaceService;
   schedules: ScheduleService;
+  attendance: AttendanceService;
   audit: AuditService;
 }

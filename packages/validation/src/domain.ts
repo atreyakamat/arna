@@ -143,3 +143,71 @@ export type EmployeeDetails = z.output<typeof employeeDetailsSchema>;
 export const EMPTY_EMPLOYEE_DETAILS: EmployeeDetails = {
   employeeCode: null, jobTitle: null, department: null, joinedOn: null, employmentStatus: 'working',
 };
+
+// ---------- attendance [SOW 3.1-3.5] ----------
+/** What the phone observed: coordinates obtained, GPS off / no fix after the retry, or permission refused. */
+export const GPS_STATES = ['ok', 'unavailable', 'denied'] as const;
+export type GpsState = (typeof GPS_STATES)[number];
+export const ATTENDANCE_EVENT_TYPES = ['check_in', 'check_out'] as const;
+export type AttendanceEventType = (typeof ATTENDANCE_EVENT_TYPES)[number];
+export const ATTENDANCE_VERIFICATIONS = [
+  'verified',
+  'unverified_gps_unavailable',
+  'outside_geofence',
+  'permission_denied',
+  'manual_correction',
+] as const;
+export type AttendanceVerification = (typeof ATTENDANCE_VERIFICATIONS)[number];
+
+export const recordAttendanceSchema = z
+  .object({
+    workplaceId: z.string().min(1),
+    eventType: z.enum(ATTENDANCE_EVENT_TYPES),
+    gpsState: z.enum(GPS_STATES),
+    latitude: z.number().min(-90).max(90).nullable().default(null),
+    longitude: z.number().min(-180).max(180).nullable().default(null),
+    accuracyM: z.number().min(0).max(100_000).nullable().default(null),
+    reason: z.string().trim().max(500).nullable().default(null),
+    /** Generated once per tap and re-sent on retries, so a retry can never create a second record. */
+    idempotencyKey: z.string().min(8).max(100),
+  })
+  .refine((v) => v.gpsState !== 'ok' || (v.latitude !== null && v.longitude !== null), {
+    message: 'Coordinates are required when GPS is available',
+    path: ['latitude'],
+  });
+export type RecordAttendanceInput = z.input<typeof recordAttendanceSchema>;
+
+export interface AttendanceEvent {
+  id: string;
+  employeeId: string;
+  workplaceId: string | null;
+  eventType: AttendanceEventType;
+  /** ISO 8601 UTC instant, set by the server. */
+  occurredAt: string;
+  /** IST calendar date of the event. */
+  istDate: string;
+  latitude: number | null;
+  longitude: number | null;
+  accuracyM: number | null;
+  distanceM: number | null;
+  verification: AttendanceVerification;
+  reason: string | null;
+  reviewRequired: boolean;
+  isLate: boolean;
+  /** Snapshot of the shift in force when the employee checked in (null on a day off / non-first check-in). */
+  shiftId: string | null;
+  shiftStart: string | null;
+  shiftEnd: string | null;
+  graceMinutes: number | null;
+}
+
+export interface AttendanceFilter {
+  employeeId?: string;
+  workplaceId?: string;
+  /** Inclusive IST dates, YYYY-MM-DD. */
+  from?: string;
+  to?: string;
+  verification?: AttendanceVerification;
+  lateOnly?: boolean;
+  reviewOnly?: boolean;
+}
