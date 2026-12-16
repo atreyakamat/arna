@@ -14,6 +14,9 @@ import {
   type ScheduleOverride,
   type AttendanceEvent,
   recordAttendanceSchema,
+  requestCorrectionSchema,
+  decideCorrectionSchema,
+  type AttendanceCorrection,
   type Shift,
   type Workplace,
   validationMessage,
@@ -106,6 +109,7 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
   const holidays = new Map<string, Holiday>();
   const overrides: ScheduleOverride[] = [];
   const attendance: StoredAttendance[] = [];
+  const corrections: AttendanceCorrection[] = [];
   let session: Session | null = null;
   const auditLog: AuditEntry[] = [];
 
@@ -432,11 +436,12 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
         }
         const nowMs = now();
         const today = istDate(new Date(nowMs));
-        const last = mine[mine.length - 1];
+        // only today's events decide the open session (an approved correction for another day cannot change it)
+        const last = mine.filter((e) => e.istDate === today).at(-1);
         if (v.eventType === 'check_in') {
-          if (last && last.eventType === 'check_in' && last.istDate === today) throw new ServiceError('CONFLICT', 'Already checked in');
+          if (last && last.eventType === 'check_in') throw new ServiceError('CONFLICT', 'Already checked in');
         } else {
-          if (!last || last.eventType !== 'check_in' || last.istDate !== today) throw new ServiceError('CONFLICT', 'No open check-in to close');
+          if (!last || last.eventType !== 'check_in') throw new ServiceError('CONFLICT', 'No open check-in to close');
           if (last.workplaceId !== null && last.workplaceId !== v.workplaceId) throw new ServiceError('CONFLICT', 'Check out at the workplace you checked in to');
         }
         const d = decideGps({ gpsState: v.gpsState, latitude: v.latitude, longitude: v.longitude, workplace: w });
@@ -458,7 +463,7 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
           accuracyM: v.gpsState === 'ok' ? v.accuracyM : null, distanceM: d.distanceM,
           verification: d.verification, reason: d.reviewRequired ? reason : null, reviewRequired: d.reviewRequired,
           isLate: late, shiftId: shift?.id ?? null, shiftStart: shift?.startTime ?? null, shiftEnd: shift?.endTime ?? null,
-          graceMinutes: shift?.graceMinutes ?? null, idempotencyKey: v.idempotencyKey,
+          graceMinutes: shift?.graceMinutes ?? null, reviewedAt: null, reviewNote: null, idempotencyKey: v.idempotencyKey,
         };
         attendance.push(ev);
         return clone(stripKey(ev));
@@ -483,6 +488,77 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
               (!filter.lateOnly || e.isLate) && (!filter.reviewOnly || e.reviewRequired))
             .map(stripKey).reverse(),
         );
+      },
+
+      async requestCorrection(input) {
+        const s = requireSession();
+        if (s.role !== 'employee') throw new ServiceError('FORBIDDEN', 'Only employees request corrections');
+        const v = parse(() => requestCorrectionSchema.parse(input));
+        const when = Date.parse(v.requestedTime);
+        const nowMs = now();
+        if (when > nowMs + 5 * 60_000 || when < nowMs - 30 * 86_400_000) {
+          throw new ServiceError('VALIDATION', 'The time must be within the last 30 days and not in the future');
+        }
+        if (v.attendanceEventId && !attendance.some((e) => e.id === v.attendanceEventId && e.employeeId === s.profileId)) {
+          throw new ServiceError('FORBIDDEN', 'That record is not yours');
+        }
+        const mineC = corrections.filter((c) => c.employeeId === s.profileId && c.status === 'pending');
+        if (mineC.length >= 10) throw new ServiceError('CONFLICT', 'You already have 10 requests waiting');
+        const same = mineC.some((c) => v.attendanceEventId
+          ? c.attendanceEventId === v.attendanceEventId
+          : c.attendanceEventId === null && c.requestedEventType === v.eventType && Date.parse(c.requestedTime) === when);
+        if (same) throw new ServiceError('CONFLICT', 'You already asked for this correction');
+        const c: AttendanceCorrection = {
+          id: newId(), employeeId: s.profileId, employeeName: profiles.get(s.profileId)?.fullName ?? null,
+          attendanceEventId: v.attendanceEventId, requestedEventType: v.eventType,
+          requestedTime: new Date(when).toISOString(), reason: v.reason, status: 'pending', decisionNote: null,
+          decidedAt: null, createdAt: new Date(nowMs).toISOString(),
+        };
+        corrections.push(c);
+        audit(s.profileId, 'attendance.correction_requested', 'attendance_correction', c.id, `Requested ${v.eventType} at ${c.requestedTime}`);
+        return clone(c);
+      },
+      async listMyCorrections() {
+        const s = requireSession();
+        return clone(corrections.filter((c) => c.employeeId === s.profileId).reverse());
+      },
+      async listCorrections(filter = {}) {
+        requireManagement();
+        return clone(corrections.filter((c) => !filter.status || c.status === filter.status).reverse());
+      },
+      async decideCorrection(input) {
+        const s = requireManagement();
+        const v = parse(() => decideCorrectionSchema.parse(input));
+        const note = v.note && v.note.length > 0 ? v.note : null;
+        if (!v.approve && !note) throw new ServiceError('VALIDATION', 'Say why it was rejected');
+        const c = mustFind(corrections.find((x) => x.id === v.id), 'Request');
+        if (c.status !== 'pending') throw new ServiceError('CONFLICT', 'Already decided');
+        if (v.approve) {
+          const src = c.attendanceEventId ? attendance.find((e) => e.id === c.attendanceEventId) : undefined;
+          const wp = src?.workplaceId ?? [...assignments].find((k) => k.startsWith(`${c.employeeId}|`))?.split('|')[1] ?? null;
+          attendance.push({
+            id: newId(), employeeId: c.employeeId, workplaceId: wp, eventType: c.requestedEventType, occurredAt: c.requestedTime,
+            istDate: istDate(new Date(c.requestedTime)), latitude: null, longitude: null, accuracyM: null, distanceM: null,
+            verification: 'manual_correction', reason: c.reason, reviewRequired: false, isLate: false, shiftId: null,
+            shiftStart: null, shiftEnd: null, graceMinutes: null, reviewedAt: new Date(now()).toISOString(), reviewNote: note,
+            idempotencyKey: `correction:${c.id}`,
+          });
+        }
+        c.status = v.approve ? 'approved' : 'rejected';
+        c.decisionNote = note;
+        c.decidedAt = new Date(now()).toISOString();
+        audit(s.profileId, v.approve ? 'attendance.correction_approved' : 'attendance.correction_rejected', 'attendance_correction', c.id,
+          `${v.approve ? 'Approved' : 'Rejected'} ${c.requestedEventType} correction for ${c.employeeName ?? c.employeeId}`);
+        return clone(c);
+      },
+      async reviewEvent(eventId, note) {
+        const s = requireManagement();
+        const e = attendance.find((x) => x.id === eventId);
+        if (!e || !e.reviewRequired || e.reviewedAt) throw new ServiceError('CONFLICT', 'Nothing to review (unknown, not flagged, or already reviewed)');
+        e.reviewedAt = new Date(now()).toISOString();
+        e.reviewNote = note && note.trim() ? note.trim().slice(0, 500) : null;
+        audit(s.profileId, 'attendance.reviewed', 'attendance_event', e.id, `Reviewed ${e.verification} of ${profiles.get(e.employeeId)?.fullName ?? e.employeeId}`);
+        return clone(stripKey(e));
       },
     },
 

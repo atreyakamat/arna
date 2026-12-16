@@ -199,6 +199,9 @@ export interface AttendanceEvent {
   shiftStart: string | null;
   shiftEnd: string | null;
   graceMinutes: number | null;
+  /** Set when management has reviewed an exception. */
+  reviewedAt: string | null;
+  reviewNote: string | null;
 }
 
 export interface AttendanceFilter {
@@ -210,4 +213,38 @@ export interface AttendanceFilter {
   verification?: AttendanceVerification;
   lateOnly?: boolean;
   reviewOnly?: boolean;
+}
+
+export const CORRECTION_STATUSES = ['pending', 'approved', 'rejected'] as const;
+export type CorrectionStatus = (typeof CORRECTION_STATUSES)[number];
+
+export const requestCorrectionSchema = z.object({
+  /** The record being corrected, or null for a missed punch. */
+  attendanceEventId: z.string().min(1).nullable().default(null),
+  eventType: z.enum(ATTENDANCE_EVENT_TYPES),
+  /** ISO 8601 instant the employee says it should have been. */
+  requestedTime: z.string().datetime({ offset: true }),
+  reason: z.string().trim().min(3, 'Please give a short reason').max(500),
+});
+export type RequestCorrectionInput = z.input<typeof requestCorrectionSchema>;
+
+export const decideCorrectionSchema = z.object({
+  id: z.string().min(1),
+  approve: z.boolean(),
+  note: z.string().trim().max(500).nullable().default(null),
+});
+export type DecideCorrectionInput = z.input<typeof decideCorrectionSchema>;
+
+export interface AttendanceCorrection {
+  id: string;
+  employeeId: string;
+  employeeName: string | null;
+  attendanceEventId: string | null;
+  requestedEventType: AttendanceEventType;
+  requestedTime: string;
+  reason: string;
+  status: CorrectionStatus;
+  decisionNote: string | null;
+  decidedAt: string | null;
+  createdAt: string;
 }

@@ -14,6 +14,9 @@ import {
   type ScheduleOverride,
   type AttendanceEvent,
   recordAttendanceSchema,
+  requestCorrectionSchema,
+  decideCorrectionSchema,
+  type AttendanceCorrection,
   type Shift,
   type Workplace,
   validationMessage,
@@ -61,9 +64,9 @@ interface AttendanceRow {
   ist_date: string; latitude: number | null; longitude: number | null; location_accuracy_m: number | null;
   distance_from_workplace_m: number | null; verification: AttendanceEvent['verification']; exception_reason: string | null;
   review_required: boolean; is_late: boolean; shift_id: string | null; shift_start: string | null; shift_end: string | null;
-  shift_grace_minutes: number | null;
+  shift_grace_minutes: number | null; reviewed_at?: string | null; review_note?: string | null;
 }
-const ATTENDANCE_COLS = 'id, employee_id, workplace_id, event_type, occurred_at, ist_date, latitude, longitude, location_accuracy_m, distance_from_workplace_m, verification, exception_reason, review_required, is_late, shift_id, shift_start, shift_end, shift_grace_minutes, seq';
+const ATTENDANCE_COLS = 'id, employee_id, workplace_id, event_type, occurred_at, ist_date, latitude, longitude, location_accuracy_m, distance_from_workplace_m, verification, exception_reason, review_required, is_late, shift_id, shift_start, shift_end, shift_grace_minutes, reviewed_at, review_note, seq';
 const hhmm = (t: string | null) => (t ? t.slice(0, 5) : null);
 export const toAttendance = (r: AttendanceRow): AttendanceEvent => ({
   id: r.id, employeeId: r.employee_id, workplaceId: r.workplace_id, eventType: r.event_type, occurredAt: r.occurred_at,
@@ -71,13 +74,26 @@ export const toAttendance = (r: AttendanceRow): AttendanceEvent => ({
   distanceM: r.distance_from_workplace_m, verification: r.verification, reason: r.exception_reason,
   reviewRequired: r.review_required, isLate: r.is_late, shiftId: r.shift_id, shiftStart: hhmm(r.shift_start),
   shiftEnd: hhmm(r.shift_end), graceMinutes: r.shift_grace_minutes,
+  reviewedAt: r.reviewed_at ?? null, reviewNote: r.review_note ?? null,
 });
+interface CorrectionRow {
+  id: string; employee_id: string; attendance_event_id: string | null; requested_event_type: AttendanceCorrection['requestedEventType'];
+  requested_time: string; reason: string; status: AttendanceCorrection['status']; decision_note: string | null;
+  decided_at: string | null; created_at: string; employee?: { full_name: string } | null;
+}
+export const toCorrection = (r: CorrectionRow): AttendanceCorrection => ({
+  id: r.id, employeeId: r.employee_id, employeeName: r.employee?.full_name ?? null, attendanceEventId: r.attendance_event_id,
+  requestedEventType: r.requested_event_type, requestedTime: r.requested_time, reason: r.reason, status: r.status,
+  decisionNote: r.decision_note, decidedAt: r.decided_at, createdAt: r.created_at,
+});
+const CORRECTION_COLS = 'id, employee_id, attendance_event_id, requested_event_type, requested_time, reason, status, decision_note, decided_at, created_at, employee:profiles!attendance_corrections_employee_id_fkey(full_name)';
 /** record_attendance raises its own plain-language messages; show them (they never contain secrets). */
 export function mapAttendanceError(error: NonNullable<DbError>): ServiceError {
   switch (error.code) {
     case '23505':
     case '55000':
-      return new ServiceError('CONFLICT', error.message ?? 'That is not possible right now');
+    case 'P0002':
+      return new ServiceError(error.code === 'P0002' ? 'NOT_FOUND' : 'CONFLICT', error.message ?? 'That is not possible right now');
     case '23514':
     case '22023':
       return new ServiceError('VALIDATION', error.message ?? 'Invalid input');
@@ -438,6 +454,42 @@ export function createSupabaseServices(client: SupabaseClient, opts: SupabaseSer
         if (filter.lateOnly) q = q.eq('is_late', true);
         if (filter.reviewOnly) q = q.eq('review_required', true);
         return check<AttendanceRow[]>(await q.order('seq', { ascending: false }).limit(1000)).map(toAttendance);
+      },
+
+      async requestCorrection(input) {
+        requireReady();
+        const v = parse(() => requestCorrectionSchema.parse(input));
+        const res = await client.rpc('request_correction', {
+          p_event_id: v.attendanceEventId, p_event_type: v.eventType, p_requested_time: v.requestedTime, p_reason: v.reason,
+        });
+        if (res.error) throw mapAttendanceError(res.error);
+        return toCorrection(res.data as CorrectionRow);
+      },
+      async listMyCorrections() {
+        const s = requireReady();
+        return check<CorrectionRow[]>(
+          (await client.from('attendance_corrections').select(CORRECTION_COLS).eq('employee_id', s.profileId)
+            .order('created_at', { ascending: false }).limit(200)) as never,
+        ).map(toCorrection);
+      },
+      async listCorrections(filter = {}) {
+        requireManagement();
+        let q = client.from('attendance_corrections').select(CORRECTION_COLS);
+        if (filter.status) q = q.eq('status', filter.status);
+        return check<CorrectionRow[]>((await q.order('created_at', { ascending: false }).limit(500)) as never).map(toCorrection);
+      },
+      async decideCorrection(input) {
+        requireManagement();
+        const v = parse(() => decideCorrectionSchema.parse(input));
+        const res = await client.rpc('decide_correction', { p_id: v.id, p_approve: v.approve, p_note: v.note });
+        if (res.error) throw mapAttendanceError(res.error);
+        return toCorrection(res.data as CorrectionRow);
+      },
+      async reviewEvent(eventId, note) {
+        requireManagement();
+        const res = await client.rpc('review_attendance', { p_event_id: eventId, p_note: note ?? null });
+        if (res.error) throw mapAttendanceError(res.error);
+        return toAttendance(res.data as AttendanceRow);
       },
     },
 

@@ -13,6 +13,10 @@ import type {
   AttendanceEvent,
   AttendanceFilter,
   RecordAttendanceInput,
+  AttendanceCorrection,
+  CorrectionStatus,
+  RequestCorrectionInput,
+  DecideCorrectionInput,
 } from '@arna/validation';
 import type { AppRole } from '@arna/shared';
 import type { ResolvedDay } from '@arna/business-logic';
@@ -146,6 +150,16 @@ export interface AttendanceService {
   listMine(range?: { from?: string; to?: string }): Promise<AttendanceEvent[]>;
   /** Management only. Newest first, filterable. */
   list(filter?: AttendanceFilter): Promise<AttendanceEvent[]>;
+  /** Employee only [SOW 3.4]. Time within the last 30 days, not in the future; 3-500 character reason. */
+  requestCorrection(input: RequestCorrectionInput): Promise<AttendanceCorrection>;
+  /** Own requests, newest first. */
+  listMyCorrections(): Promise<AttendanceCorrection[]>;
+  /** Management only. Newest first. */
+  listCorrections(filter?: { status?: CorrectionStatus }): Promise<AttendanceCorrection[]>;
+  /** Admin or Super User. Approving appends a manual_correction record; rejecting needs a note. */
+  decideCorrection(input: DecideCorrectionInput): Promise<AttendanceCorrection>;
+  /** Management only: marks a flagged exception as reviewed. */
+  reviewEvent(eventId: string, note?: string | null): Promise<AttendanceEvent>;
 }
 
 export interface Services {

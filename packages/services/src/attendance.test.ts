@@ -130,7 +130,7 @@ describe('supabase adapter mapping', () => {
     const e = toAttendance({
       id: '1', employee_id: 'e', workplace_id: 'w', event_type: 'check_in', occurred_at: '2026-12-16T04:00:00Z', ist_date: '2026-12-16',
       latitude: 1, longitude: 2, location_accuracy_m: 5, distance_from_workplace_m: 12, verification: 'verified', exception_reason: null,
-      review_required: false, is_late: true, shift_id: 's', shift_start: '09:00:00', shift_end: '18:00:00', shift_grace_minutes: 10,
+      review_required: false, is_late: true, reviewed_at: null, review_note: null, shift_id: 's', shift_start: '09:00:00', shift_end: '18:00:00', shift_grace_minutes: 10,
     });
     expect(e).toMatchObject({ shiftStart: '09:00', shiftEnd: '18:00', isLate: true, distanceM: 12 });
   });
@@ -193,4 +193,90 @@ describe('attendance fuzz (seeded)', () => {
       for (const n of lateByDay.values()) expect(n).toBeLessThanOrEqual(1);
     });
   }
+});
+
+
+describe('corrections and review', () => {
+  const ago = (hours: number, t: number) => new Date(t - hours * 3_600_000).toISOString();
+  async function twoRoles() {
+    const ctx = await setup('18:30');
+    const t = at('18:30');
+    await ctx.go(ctx.s); // checked in, never checked out
+    return { ...ctx, t };
+  }
+  const asManager = async (s: Services) => {
+    await s.auth.signOut();
+    await s.auth.signIn(DEMO_ACCOUNTS.superUser.phone, DEMO_ACCOUNTS.superUser.password);
+  };
+  const asEmployee = async (s: Services) => {
+    await s.auth.signOut();
+    await s.auth.signIn(DEMO_ACCOUNTS.employee.phone, DEMO_ACCOUNTS.employee.password);
+  };
+
+  it('request -> approve appends a manual_correction event and keeps the original', async () => {
+    const { s, t } = await twoRoles();
+    const [orig] = await s.attendance.listMine();
+    const c = await s.attendance.requestCorrection({ attendanceEventId: orig!.id, eventType: 'check_out', requestedTime: ago(1, t), reason: 'Forgot to check out' });
+    expect(c).toMatchObject({ status: 'pending', employeeName: 'Demo Employee' });
+    await asManager(s);
+    expect(await s.attendance.listCorrections({ status: 'pending' })).toHaveLength(1);
+    const done = await s.attendance.decideCorrection({ id: c.id, approve: true, note: 'Confirmed' });
+    expect(done).toMatchObject({ status: 'approved', decisionNote: 'Confirmed' });
+    const all = await s.attendance.list();
+    expect(all).toHaveLength(2);
+    expect(all[0]).toMatchObject({ verification: 'manual_correction', eventType: 'check_out', reason: 'Forgot to check out', reviewRequired: false });
+    expect(all.find((e) => e.id === orig!.id)).toMatchObject({ eventType: 'check_in', verification: 'verified' });
+    expect((await s.audit.list()).map((a) => a.action)).toEqual(expect.arrayContaining(['attendance.correction_requested', 'attendance.correction_approved']));
+  });
+  it('rejecting needs a note and adds no event; a decided request cannot be decided again', async () => {
+    const { s, t } = await twoRoles();
+    const c = await s.attendance.requestCorrection({ attendanceEventId: null, eventType: 'check_out', requestedTime: ago(2, t), reason: 'Phone died' });
+    await asManager(s);
+    await expect(s.attendance.decideCorrection({ id: c.id, approve: false })).rejects.toMatchObject({ code: 'VALIDATION' });
+    await s.attendance.decideCorrection({ id: c.id, approve: false, note: 'No evidence' });
+    expect(await s.attendance.list()).toHaveLength(1);
+    await expect(s.attendance.decideCorrection({ id: c.id, approve: true })).rejects.toMatchObject({ code: 'CONFLICT' });
+    await expect(s.attendance.decideCorrection({ id: 'nope', approve: true })).rejects.toMatchObject({ code: 'NOT_FOUND' });
+  });
+  it('validates time window, reason and ownership; no duplicates; max 10 pending', async () => {
+    const { s, t } = await twoRoles();
+    const base = { attendanceEventId: null, eventType: 'check_out' as const, reason: 'Missed it' };
+    await expect(s.attendance.requestCorrection({ ...base, requestedTime: new Date(t + 3_600_000).toISOString() })).rejects.toMatchObject({ code: 'VALIDATION' });
+    await expect(s.attendance.requestCorrection({ ...base, requestedTime: ago(24 * 31, t) })).rejects.toMatchObject({ code: 'VALIDATION' });
+    await expect(s.attendance.requestCorrection({ ...base, reason: 'x', requestedTime: ago(1, t) })).rejects.toMatchObject({ code: 'VALIDATION' });
+    await expect(s.attendance.requestCorrection({ ...base, attendanceEventId: 'someone-elses', requestedTime: ago(1, t) })).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    await s.attendance.requestCorrection({ ...base, requestedTime: ago(1, t) });
+    await expect(s.attendance.requestCorrection({ ...base, requestedTime: ago(1, t) })).rejects.toMatchObject({ code: 'CONFLICT' });
+    for (let i = 2; i <= 10; i++) await s.attendance.requestCorrection({ ...base, requestedTime: ago(i, t) });
+    await expect(s.attendance.requestCorrection({ ...base, requestedTime: ago(11, t) })).rejects.toMatchObject({ code: 'CONFLICT' });
+  });
+  it('an approved correction for another day does not change today\'s open session', async () => {
+    const { s, go, t } = await twoRoles();
+    const c = await s.attendance.requestCorrection({ attendanceEventId: null, eventType: 'check_out', requestedTime: ago(48, t), reason: 'Left late that day' });
+    await asManager(s); await s.attendance.decideCorrection({ id: c.id, approve: true });
+    await asEmployee(s);
+    expect((await go(s, { eventType: 'check_out' })).eventType).toBe('check_out'); // still checked in today
+  });
+  it('only management decides or reviews; employees see only their own requests', async () => {
+    const { s, t } = await twoRoles();
+    const c = await s.attendance.requestCorrection({ attendanceEventId: null, eventType: 'check_out', requestedTime: ago(1, t), reason: 'Forgot' });
+    await expect(s.attendance.decideCorrection({ id: c.id, approve: true })).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    await expect(s.attendance.listCorrections()).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    await expect(s.attendance.reviewEvent('x')).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    expect(await s.attendance.listMyCorrections()).toHaveLength(1);
+    await asManager(s);
+    await expect(s.attendance.requestCorrection({ attendanceEventId: null, eventType: 'check_out', requestedTime: ago(1, t), reason: 'Mgmt' })).rejects.toMatchObject({ code: 'FORBIDDEN' });
+  });
+  it('review marks a flagged exception once; unflagged or repeat reviews are refused', async () => {
+    const { s, go } = await setup();
+    const ok = await go(s);
+    await s.auth.signOut(); await s.auth.signIn(DEMO_ACCOUNTS.employee.phone, DEMO_ACCOUNTS.employee.password);
+    await go(s, { eventType: 'check_out', ...FAR, reason: 'Supplier run' });
+    const flagged = (await (async () => { await asManager(s); return s.attendance.list({ reviewOnly: true }); })())[0]!;
+    const r = await s.attendance.reviewEvent(flagged.id, '  Confirmed  ');
+    expect(r).toMatchObject({ reviewNote: 'Confirmed' });
+    expect(r.reviewedAt).not.toBeNull();
+    await expect(s.attendance.reviewEvent(flagged.id)).rejects.toMatchObject({ code: 'CONFLICT' });
+    await expect(s.attendance.reviewEvent(ok.id)).rejects.toMatchObject({ code: 'CONFLICT' });
+  });
 });
