@@ -1,0 +1,20 @@
+# Web dashboard (apps/web). Build from the repo root so npm workspaces resolve.
+[build]
+  command = "npm run build -w @arna/web"
+  publish = "apps/web/dist"
+
+[build.environment]
+  NODE_VERSION = "24"
+
+# Single-page app: every path serves index.html so refreshes and deep links work.
+[[redirects]]
+  from = "/*"
+  to = "/index.html"
+  status = 200
+
+[[headers]]
+  for = "/*"
+  [headers.values]
+    X-Content-Type-Options = "nosniff"
+    X-Frame-Options = "DENY"
+    Referrer-Policy = "strict-origin-when-cross-origin"
