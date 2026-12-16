@@ -279,3 +279,22 @@ describe('audit integrity', () => {
     expect((await s.employees.get(original.id)).role).toBe('employee');
   });
 });
+
+describe('reset password', () => {
+  it('issues a new temporary password and forces a change at next sign-in', async () => {
+    const s = createInMemoryServices({ seed: true });
+    await s.auth.signIn(DEMO_ACCOUNTS.admin.phone, DEMO_ACCOUNTS.admin.password);
+    const emp = (await s.employees.list()).find((p) => p.role === 'employee')!;
+    const { temporaryPassword, profile } = await s.employees.resetPassword(emp.id);
+    expect(profile.mustChangePassword).toBe(true);
+    await s.auth.signOut();
+    await expect(s.auth.signIn(DEMO_ACCOUNTS.employee.phone, DEMO_ACCOUNTS.employee.password)).rejects.toMatchObject({ code: 'INVALID_CREDENTIALS' });
+    const sess = await s.auth.signIn(DEMO_ACCOUNTS.employee.phone, temporaryPassword);
+    expect(sess.mustChangePassword).toBe(true);
+  });
+  it('is management only', async () => {
+    const s = createInMemoryServices({ seed: true });
+    await s.auth.signIn(DEMO_ACCOUNTS.employee.phone, DEMO_ACCOUNTS.employee.password);
+    await expect(s.employees.resetPassword('x')).rejects.toMatchObject({ code: 'FORBIDDEN' });
+  });
+});

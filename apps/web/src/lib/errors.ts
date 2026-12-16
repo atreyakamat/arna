@@ -9,6 +9,7 @@ const MESSAGES: Record<ServiceErrorCode, string> = {
   NOT_FOUND: 'That item no longer exists.',
   VALIDATION: 'Please check the details and try again.',
   CONFLICT: 'That already exists.',
+  UNAVAILABLE: 'Something went wrong. Please try again.',
 }
 
 export function errorMessage(e: unknown): string {

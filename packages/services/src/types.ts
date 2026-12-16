@@ -20,7 +20,8 @@ export type ServiceErrorCode =
   | 'FORBIDDEN'
   | 'NOT_FOUND'
   | 'VALIDATION'
-  | 'CONFLICT';
+  | 'CONFLICT'
+  | 'UNAVAILABLE';
 
 export class ServiceError extends Error {
   readonly code: ServiceErrorCode;
@@ -48,8 +49,12 @@ export interface ProvisionEmployeeInput {
 }
 
 export interface AuthService {
+  /** True when credentials survive a reload (real backend); the UI then calls restore() on start. */
+  readonly persistsSession: boolean;
   signIn(phone: string, password: string): Promise<Session>;
   signOut(): Promise<void>;
+  /** Rebuilds the session from stored credentials (page reload / app start). Null when signed out. */
+  restore(): Promise<Session | null>;
   getSession(): Session | null;
   /** Clears must_change_password. Allowed while the change is still required. */
   changePassword(newPassword: string): Promise<Session>;
@@ -69,6 +74,8 @@ export interface EmployeeService {
   /** Management only. Only an admin may create admin/super_user accounts. */
   provision(input: ProvisionEmployeeInput): Promise<{ profile: Profile; temporaryPassword: string }>;
   setActive(id: string, active: boolean): Promise<Profile>;
+  /** Management. New one-time temporary password (shown once); the user must change it at next sign-in. */
+  resetPassword(id: string): Promise<{ profile: Profile; temporaryPassword: string }>;
   /** Admin only. Forces re-enrolment at next sign-in (lost phone). */
   resetMfa(id: string): Promise<Profile>;
 }

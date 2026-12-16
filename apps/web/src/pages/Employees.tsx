@@ -16,7 +16,7 @@ export default function Employees() {
   const qc = useQueryClient()
   const [search, setSearch] = useState('')
   const [adding, setAdding] = useState(false)
-  const [issued, setIssued] = useState<{ name: string; phone: string; password: string } | null>(null)
+  const [issued, setIssued] = useState<{ name: string; phone: string; password: string; reset?: boolean } | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
 
   const list = useQuery({ queryKey: ['employees'], queryFn: () => employees.list() })
@@ -30,6 +30,15 @@ export default function Employees() {
   const resetMfa = useMutation({
     mutationFn: (p: Profile) => employees.resetMfa(p.id),
     onSuccess: refresh,
+    onError: (e) => setActionError(errorMessage(e)),
+  })
+
+  const resetPassword = useMutation({
+    mutationFn: (p: Profile) => employees.resetPassword(p.id),
+    onSuccess: ({ profile, temporaryPassword }) => {
+      setIssued({ name: profile.fullName, phone: profile.phone, password: temporaryPassword, reset: true })
+      void refresh()
+    },
     onError: (e) => setActionError(errorMessage(e)),
   })
 
@@ -48,7 +57,7 @@ export default function Employees() {
       <ErrorBanner message={actionError} />
       {issued && (
         <Card className="mb-4 border-green-300 bg-green-50">
-          <p className="font-medium">Account created for {issued.name}</p>
+          <p className="font-medium">{issued.reset ? `New temporary password for ${issued.name}` : `Account created for ${issued.name}`}</p>
           <p className="mt-1 text-sm">Phone: <b>{issued.phone}</b> · Temporary password: <code className="rounded bg-white px-1.5 py-0.5 font-mono text-base">{issued.password}</code></p>
           <p className="mt-1 text-xs text-slate-600">Share this securely. It is shown only once and must be changed at first sign-in.</p>
           <Button variant="secondary" className="mt-3" onClick={() => setIssued(null)}>Done</Button>
@@ -86,6 +95,10 @@ export default function Employees() {
                           onClick={() => { setActionError(null); toggle.mutate(p) }}>
                           {p.isActive ? 'Deactivate' : 'Reactivate'}
                         </Button>
+                      )}
+                      {canAct(p) && p.isActive && (
+                        <Button variant="secondary" disabled={resetPassword.isPending}
+                          onClick={() => { setActionError(null); setIssued(null); resetPassword.mutate(p) }}>Reset password</Button>
                       )}
                       {isAdmin && isManagement(p.role) && (
                         <Button variant="secondary" disabled={resetMfa.isPending} onClick={() => { setActionError(null); resetMfa.mutate(p) }}>Reset MFA</Button>

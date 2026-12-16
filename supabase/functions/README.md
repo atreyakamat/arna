@@ -1,1 +1,16 @@
-Create trusted Edge Functions for employee provisioning, attendance recording, correction review, recurring occurrence generation, task review and monthly reporting. Validate inputs, authorize server-side, add idempotency and audit logging. Do not deploy until policies and tests exist.
+# Edge Functions (trusted, service-role)
+
+| Function | Who may call | What it does |
+|---|---|---|
+| `provision-user` | MFA-verified Admin / Super User (only Admin may create management accounts) | Creates the Auth user (internal login ID `91XXXXXXXXXX@phone.arna.internal`, one-time temporary password) and its profile; audit entry |
+| `admin-user-ops` | Same | `set_active` (also bans the Auth user), `reset_password` (new temporary password, change forced), `reset_mfa` (Admin only) |
+
+Rules (ADR-002/004): public sign-up is off, so these are the only way an account exists; the service-role key is
+injected by Supabase and never appears in the repo or any client; nothing secret is logged; every action writes an audit row.
+Shared code is in `_shared/common.ts`. Both are deployed to staging (`verify_jwt = true`).
+
+## First Admin (one-time bootstrap)
+Nobody can create the first Admin through the functions (no one is signed in). The project owner creates it once, in the
+Supabase dashboard (Authentication → Users → Add user: email `91XXXXXXXXXX@phone.arna.internal`, a temporary password,
+auto-confirm), then inserts the matching `profiles` row with role `admin` and `must_change_password = true`
+(SQL editor). The Admin signs in, is forced to change the password, then enrols TOTP MFA.

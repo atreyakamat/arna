@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react'
+import { lazy, Suspense, useState, type FormEvent } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { DEFAULT_GEOFENCE_RADIUS_M } from '@arna/shared'
 import { parseCoordinates } from '@arna/business-logic'
@@ -92,6 +92,8 @@ export default function Workplaces() {
   )
 }
 
+const MapPicker = lazy(() => import('../components/MapPicker'))
+
 function WorkplaceForm({ workplace, onCancel, onSaved }: { workplace: Workplace | null; onCancel(): void; onSaved(): void }) {
   const { workplaces } = useServices()
   const [name, setName] = useState(workplace?.name ?? '')
@@ -101,6 +103,15 @@ function WorkplaceForm({ workplace, onCancel, onSaved }: { workplace: Workplace 
   const [error, setError] = useState<string | null>(null)
   const [coordError, setCoordError] = useState<string | undefined>()
   const [busy, setBusy] = useState(false)
+
+  function useMyLocation() {
+    if (!navigator.geolocation) return setCoordError('This browser cannot share your location. Click the map instead.')
+    navigator.geolocation.getCurrentPosition(
+      (pos) => { setCoords(`${pos.coords.latitude.toFixed(6)}, ${pos.coords.longitude.toFixed(6)}`); setCoordError(undefined) },
+      () => setCoordError('Location permission was denied. Click the map instead.'),
+      { enableHighAccuracy: true, timeout: 10000 },
+    )
+  }
 
   async function submit(e: FormEvent) {
     e.preventDefault()
@@ -128,9 +139,19 @@ function WorkplaceForm({ workplace, onCancel, onSaved }: { workplace: Workplace 
       <form onSubmit={submit} className="grid gap-3 sm:grid-cols-2">
         <Field label="Name" value={name} onChange={(e) => setName(e.target.value)} required />
         <Field label="Address" value={address} onChange={(e) => setAddress(e.target.value)} />
-        <Field label="Coordinates" placeholder="15.5937, 73.8081" hint="Right-click a spot in Google Maps and copy the coordinates." error={coordError}
+        <Field label="Coordinates" placeholder="15.5937, 73.8081" hint="Click the map below, use your current location, or paste coordinates." error={coordError}
           value={coords} onChange={(e) => setCoords(e.target.value)} required />
         <Field label="Geofence radius (metres)" type="number" min={1} step={1} hint={`Default ${DEFAULT_GEOFENCE_RADIUS_M} m`} value={radius} onChange={(e) => setRadius(e.target.value)} required />
+        <div className="sm:col-span-2">
+          <div className="mb-2 flex flex-wrap items-center gap-2">
+            <span className="text-sm font-medium">Pick on the map</span>
+            <Button type="button" variant="secondary" onClick={useMyLocation}>Use my current location</Button>
+          </div>
+          <Suspense fallback={<p className="text-sm text-slate-500">Loading map…</p>}>
+            <MapPicker value={parseCoordinates(coords)} radiusM={Number(radius)}
+              onChange={(c) => { setCoords(`${c.latitude.toFixed(6)}, ${c.longitude.toFixed(6)}`); setCoordError(undefined) }} />
+          </Suspense>
+        </div>
         <div className="flex gap-2 sm:col-span-2">
           <Button type="submit" disabled={busy}>{busy ? 'Saving…' : 'Save workplace'}</Button>
           <Button type="button" variant="secondary" onClick={onCancel}>Cancel</Button>
