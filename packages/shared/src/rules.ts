@@ -37,3 +37,21 @@ export function distanceMetres(
 export function isInsideGeofence(distanceM: number, radiusM: number = DEFAULT_GEOFENCE_RADIUS_M) {
   return distanceM <= radiusM;
 }
+
+/** Today's (or a given instant's) calendar date in Asia/Kolkata as YYYY-MM-DD. */
+export function istDate(at: Date = new Date()): string {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: APP_TIMEZONE }).format(at);
+}
+
+/**
+ * Parses "15.5937, 73.8081" (as copied from Google Maps) into coordinates.
+ * Returns null if it is not two in-range numbers.
+ */
+export function parseCoordinates(input: string): { latitude: number; longitude: number } | null {
+  const m = input.trim().match(/^(-?\d+(?:\.\d+)?)\s*[,\s]\s*(-?\d+(?:\.\d+)?)$/);
+  if (!m) return null;
+  const latitude = Number(m[1]);
+  const longitude = Number(m[2]);
+  if (latitude < -90 || latitude > 90 || longitude < -180 || longitude > 180) return null;
+  return { latitude, longitude };
+}

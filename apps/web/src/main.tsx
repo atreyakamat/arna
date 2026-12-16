@@ -1,10 +1,27 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { BrowserRouter } from 'react-router'
 import './index.css'
-import App from './App.tsx'
+import App from './App'
+import ErrorBoundary from './components/ErrorBoundary'
+import { ServicesProvider } from './lib/services'
+import { SessionProvider } from './lib/session'
+
+const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, refetchOnWindowFocus: false } } })
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <App />
+    <ServicesProvider>
+      <QueryClientProvider client={queryClient}>
+        <SessionProvider>
+          <BrowserRouter>
+            <ErrorBoundary>
+              <App />
+            </ErrorBoundary>
+          </BrowserRouter>
+        </SessionProvider>
+      </QueryClientProvider>
+    </ServicesProvider>
   </StrictMode>,
 )

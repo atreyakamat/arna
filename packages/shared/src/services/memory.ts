@@ -18,6 +18,7 @@ import { resolveDay } from '../schedule';
 import { createEmployeeSchema, normalisePhone } from '../schemas';
 import {
   ServiceError,
+  type AuditEntry,
   type ProvisionEmployeeInput,
   type Services,
   type Session,
@@ -29,11 +30,34 @@ import {
  * ported to pgTAP later. NOT for production: passwords are held in plain text in memory.
  */
 export interface MemoryOptions {
-  /** Seed demo data (DEMO ONLY accounts, see DEMO_ACCOUNTS). Default true. */
-  seed?: boolean;
+  /**
+   * Seed demo data. true = demo accounts only (default); 'full' = accounts plus a sample
+   * workplace, shift, weekly schedule and holidays; false = empty. DEMO ONLY.
+   */
+  seed?: boolean | 'full';
   idGen?: () => string;
   /** Temp-password generator, injectable for tests. */
   tempPassword?: () => string;
+  /** Enforce TOTP MFA for Admin/Super User. Default false (unit tests); the apps turn it on. */
+  requireMfa?: boolean;
+  /** Clock, injectable for tests (ms since epoch). */
+  now?: () => number;
+}
+
+const MFA_MAX_FAILURES = 5;
+
+/**
+ * MOCK TOTP: a deterministic 6-digit code from secret + 30 s window. It is NOT RFC 6238 and must
+ * be replaced by Supabase MFA. It exists so the enrol/verify flow can be built and tested.
+ */
+export function mockTotpCode(secret: string, nowMs: number, stepSeconds = 30): string {
+  const counter = Math.floor(nowMs / 1000 / stepSeconds);
+  let h = 2166136261;
+  for (const c of `${secret}:${counter}`) {
+    h ^= c.charCodeAt(0);
+    h = Math.imul(h, 16777619) >>> 0;
+  }
+  return String(h % 1_000_000).padStart(6, '0');
 }
 
 export const DEMO_ACCOUNTS = {
@@ -57,6 +81,11 @@ const randomTempPassword = () => {
 export function createInMemoryServices(opts: MemoryOptions = {}): Services {
   const newId = opts.idGen ?? DEFAULT_ID_GEN;
   const newTemp = opts.tempPassword ?? randomTempPassword;
+  const now = opts.now ?? (() => Date.now());
+  const requireMfa = opts.requireMfa ?? false;
+  const mfaSecrets = new Map<string, string>(); // confirmed enrolments
+  const pendingMfa = new Map<string, string>(); // enrolment started, not confirmed
+  const mfaFailures = new Map<string, number>();
 
   const profiles = new Map<string, Profile>();
   const passwords = new Map<string, string>();
@@ -67,6 +96,16 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
   const holidays = new Map<string, Holiday>();
   const overrides: ScheduleOverride[] = [];
   let session: Session | null = null;
+  const auditLog: AuditEntry[] = [];
+
+  /** Append an audit entry. Never include secrets (passwords, MFA keys) in `summary`. */
+  const audit = (actorId: string, action: string, entityType: string, entityId: string | null, summary: string) => {
+    const actor = profiles.get(actorId);
+    auditLog.push({
+      id: newId(), at: new Date(now()).toISOString(), actorId,
+      actorName: actor?.fullName ?? 'Unknown', action, entityType, entityId, summary,
+    });
+  };
 
   const addProfile = (p: Omit<Profile, 'id'>, password: string) => {
     const profile = { ...p, id: newId() };
@@ -79,6 +118,9 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
   const requireSession = (): Session => {
     if (!session) throw new ServiceError('UNAUTHENTICATED');
     if (session.mustChangePassword) throw new ServiceError('PASSWORD_CHANGE_REQUIRED');
+    if (session.mfa === 'enrol_required' || session.mfa === 'verify_required') {
+      throw new ServiceError('MFA_REQUIRED');
+    }
     const p = profiles.get(session.profileId);
     if (!p || !p.isActive) {
       session = null;
@@ -119,11 +161,45 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
       { phone: DEMO_ACCOUNTS.superUser.phone, fullName: 'Demo Super User', role: 'super_user', mustChangePassword: false, isActive: true },
       DEMO_ACCOUNTS.superUser.password,
     );
-    addProfile(
+    const emp = addProfile(
       { phone: DEMO_ACCOUNTS.employee.phone, fullName: 'Demo Employee', role: 'employee', mustChangePassword: false, isActive: true },
       DEMO_ACCOUNTS.employee.password,
     );
+    if (opts.seed === 'full') {
+      const w: Workplace = {
+        id: newId(), name: 'Demo Shop (sample)', address: 'Sample address, Goa',
+        latitude: 15.5937, longitude: 73.8081, geofenceRadiusM: 200, isActive: true,
+      };
+      workplaces.set(w.id, w);
+      assignments.add(`${emp.id}|${w.id}`);
+      const day: Shift = { id: newId(), name: 'Day', startTime: '09:00', endTime: '18:00', graceMinutes: 10 };
+      shifts.set(day.id, day);
+      for (const weekday of [1, 2, 3, 4, 5, 6]) {
+        weekly.push({ employeeId: emp.id, weekday, shiftId: day.id, validFrom: '2026-01-01', validTo: null });
+      }
+      for (const h of [
+        { date: '2026-01-26', name: 'Republic Day' },
+        { date: '2026-08-15', name: 'Independence Day' },
+        { date: '2026-12-19', name: 'Goa Liberation Day' },
+      ]) holidays.set(h.date, h);
+    }
   }
+
+  const mfaCodeOk = (profileId: string, secret: string, code: string): boolean => {
+    if ((mfaFailures.get(profileId) ?? 0) >= MFA_MAX_FAILURES) {
+      throw new ServiceError('FORBIDDEN', 'Too many incorrect codes. Sign in again.');
+    }
+    const t = now();
+    const ok = [0, -30_000].some((drift) => mockTotpCode(secret, t + drift) === code.trim());
+    mfaFailures.set(profileId, ok ? 0 : (mfaFailures.get(profileId) ?? 0) + 1);
+    return ok;
+  };
+  const mfaSession = (): Session => {
+    if (!session) throw new ServiceError('UNAUTHENTICATED');
+    if (session.mustChangePassword) throw new ServiceError('PASSWORD_CHANGE_REQUIRED');
+    if (!isManagement(session.role)) throw new ServiceError('FORBIDDEN', 'MFA applies to management accounts');
+    return session;
+  };
 
   return {
     auth: {
@@ -134,7 +210,11 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
         if (!p || !p.isActive || passwords.get(p.id) !== password) {
           throw new ServiceError('INVALID_CREDENTIALS');
         }
-        session = { profileId: p.id, role: p.role, mustChangePassword: p.mustChangePassword };
+        mfaFailures.set(p.id, 0);
+        const mfa: Session['mfa'] =
+          requireMfa && isManagement(p.role) ? (mfaSecrets.has(p.id) ? 'verify_required' : 'enrol_required') : 'not_required';
+        session = { profileId: p.id, role: p.role, mustChangePassword: p.mustChangePassword, mfa };
+        audit(p.id, 'auth.sign_in', 'profile', p.id, 'Signed in');
         return { ...session };
       },
       async signOut() {
@@ -151,6 +231,36 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
         passwords.set(p.id, newPassword);
         profiles.set(p.id, { ...p, mustChangePassword: false });
         session = { ...session, mustChangePassword: false };
+        audit(p.id, 'auth.password_changed', 'profile', p.id, 'Changed password');
+        return { ...session };
+      },
+      async startMfaEnrolment() {
+        const sess = mfaSession();
+        if (sess.mfa !== 'enrol_required') throw new ServiceError('CONFLICT', 'MFA is already set up');
+        const p = mustFind(profiles.get(sess.profileId), 'Profile');
+        const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+        let secret = '';
+        for (let i = 0; i < 16; i++) secret += alphabet[Math.floor(Math.random() * alphabet.length)];
+        pendingMfa.set(p.id, secret);
+        return { secret, otpauthUri: `otpauth://totp/Arna:${encodeURIComponent(p.phone)}?secret=${secret}&issuer=Arna` };
+      },
+      async confirmMfaEnrolment(code) {
+        const sess = mfaSession();
+        const secret = pendingMfa.get(sess.profileId);
+        if (sess.mfa !== 'enrol_required' || !secret) throw new ServiceError('VALIDATION', 'Start MFA enrolment first');
+        if (!mfaCodeOk(sess.profileId, secret, code)) throw new ServiceError('VALIDATION', 'That code is incorrect');
+        mfaSecrets.set(sess.profileId, secret);
+        pendingMfa.delete(sess.profileId);
+        audit(sess.profileId, 'auth.mfa_enrolled', 'profile', sess.profileId, 'Enrolled two-factor authentication');
+        session = { ...sess, mfa: 'verified' };
+        return { ...session };
+      },
+      async verifyMfa(code) {
+        const sess = mfaSession();
+        const secret = mfaSecrets.get(sess.profileId);
+        if (sess.mfa !== 'verify_required' || !secret) throw new ServiceError('VALIDATION', 'MFA verification is not pending');
+        if (!mfaCodeOk(sess.profileId, secret, code)) throw new ServiceError('VALIDATION', 'That code is incorrect');
+        session = { ...sess, mfa: 'verified' };
         return { ...session };
       },
     },
@@ -178,6 +288,7 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
           { phone: parsed.phone, fullName: parsed.fullName, role: parsed.role as AppRole, mustChangePassword: true, isActive: true },
           temporaryPassword,
         );
+        audit(s.profileId, 'employee.create', 'profile', profile.id, `Created ${parsed.role} account for ${profile.fullName}`);
         return { profile: clone(profile), temporaryPassword };
       },
       async setActive(id, active) {
@@ -189,7 +300,17 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
         }
         const next = { ...p, isActive: active };
         profiles.set(id, next);
+        audit(s.profileId, active ? 'employee.reactivate' : 'employee.deactivate', 'profile', id, `${active ? 'Reactivated' : 'Deactivated'} ${p.fullName}`);
         return clone(next);
+      },
+      async resetMfa(id) {
+        const s = requireManagement();
+        if (s.role !== 'admin') throw new ServiceError('FORBIDDEN', 'Only an admin can reset MFA');
+        const p = mustFind(profiles.get(id), 'Employee');
+        mfaSecrets.delete(id);
+        pendingMfa.delete(id);
+        audit(s.profileId, 'employee.reset_mfa', 'profile', id, `Reset two-factor authentication for ${p.fullName}`);
+        return clone(p);
       },
     },
 
@@ -201,35 +322,54 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
         return clone(all.filter((w) => w.isActive && assignments.has(`${s.profileId}|${w.id}`)));
       },
       async create(input) {
-        requireManagement();
+        const s = requireManagement();
         const parsed = parse(() => workplaceInputSchema.parse(input));
         const w: Workplace = { ...parsed, id: newId(), isActive: true };
         workplaces.set(w.id, w);
+        audit(s.profileId, 'workplace.create', 'workplace', w.id, `Created workplace ${w.name} (${w.geofenceRadiusM} m)`);
         return clone(w);
       },
       async update(id, patch) {
-        requireManagement();
+        const s = requireManagement();
         const cur = mustFind(workplaces.get(id), 'Workplace');
         const { isActive, ...rest } = patch;
         const merged = parse(() => workplaceInputSchema.parse({ ...cur, ...rest }));
         const next: Workplace = { ...merged, id, isActive: isActive ?? cur.isActive };
         workplaces.set(id, next);
+        audit(s.profileId, 'workplace.update', 'workplace', id, `Updated workplace ${next.name} (${next.geofenceRadiusM} m${next.isActive ? '' : ', inactive'})`);
         return clone(next);
       },
       async assign(employeeId, workplaceId) {
-        requireManagement();
+        const s = requireManagement();
         const e = mustFind(profiles.get(employeeId), 'Employee');
         if (e.role !== 'employee') throw new ServiceError('VALIDATION', 'Only employees are assigned to workplaces');
         mustFind(workplaces.get(workplaceId), 'Workplace');
         assignments.add(`${employeeId}|${workplaceId}`);
+        audit(s.profileId, 'workplace.assign', 'workplace', workplaceId, `Assigned ${e.fullName} to ${mustFind(workplaces.get(workplaceId), 'Workplace').name}`);
       },
       async unassign(employeeId, workplaceId) {
+        const s = requireManagement();
+        if (assignments.delete(`${employeeId}|${workplaceId}`)) {
+          audit(s.profileId, 'workplace.unassign', 'workplace', workplaceId, `Unassigned ${profiles.get(employeeId)?.fullName ?? employeeId} from ${workplaces.get(workplaceId)?.name ?? workplaceId}`);
+        }
+      },
+      async listAssignments() {
         requireManagement();
-        assignments.delete(`${employeeId}|${workplaceId}`);
+        return [...assignments].map((k) => {
+          const [employeeId, workplaceId] = k.split('|') as [string, string];
+          return { employeeId, workplaceId };
+        });
       },
       async listForEmployee(employeeId) {
         requireSelfOrManagement(employeeId);
         return clone([...workplaces.values()].filter((w) => assignments.has(`${employeeId}|${w.id}`)));
+      },
+    },
+
+    audit: {
+      async list() {
+        requireManagement();
+        return clone([...auditLog].reverse());
       },
     },
 
@@ -239,14 +379,15 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
         return clone([...shifts.values()]);
       },
       async createShift(input) {
-        requireManagement();
+        const s = requireManagement();
         const parsed = parse(() => shiftInputSchema.parse(input));
         const shift: Shift = { ...parsed, id: newId() };
         shifts.set(shift.id, shift);
+        audit(s.profileId, 'shift.create', 'shift', shift.id, `Created shift ${shift.name} ${shift.startTime}-${shift.endTime}`);
         return clone(shift);
       },
       async setWeekly(employeeId, entries, validFrom) {
-        requireManagement();
+        const s = requireManagement();
         parse(() => isoDateSchema.parse(validFrom));
         mustFind(profiles.get(employeeId), 'Employee');
         const days = new Set<number>();
@@ -270,6 +411,7 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
           parse(() => employeeScheduleRowSchema.parse({ ...e, employeeId, validFrom, validTo: null })),
         );
         weekly.push(...created);
+        audit(s.profileId, 'schedule.set_weekly', 'profile', employeeId, `Set weekly pattern for ${profiles.get(employeeId)?.fullName} from ${validFrom} (${created.length} working day(s))`);
         return clone(created);
       },
       async listWeekly(employeeId) {
@@ -281,29 +423,42 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
         return clone([...holidays.values()].sort((a, b) => (a.date < b.date ? -1 : 1)));
       },
       async addHoliday(holiday) {
-        requireManagement();
+        const s = requireManagement();
         const h = parse(() => holidaySchema.parse(holiday));
+        // Matches the DB primary key on holiday_date: a second holiday on one date is a conflict.
+        if (holidays.has(h.date)) throw new ServiceError('CONFLICT', 'A holiday already exists on that date');
         holidays.set(h.date, h);
+        audit(s.profileId, 'holiday.add', 'holiday', null, `Added holiday ${h.name} on ${h.date}`);
         return clone(h);
       },
       async removeHoliday(date) {
-        requireManagement();
+        const s = requireManagement();
+        const h = holidays.get(date);
         holidays.delete(date);
+        if (h) audit(s.profileId, 'holiday.remove', 'holiday', null, `Removed holiday ${h.name} on ${h.date}`);
+      },
+      async listOverrides(employeeId) {
+        requireSelfOrManagement(employeeId);
+        return clone(overrides.filter((o) => o.employeeId === employeeId).sort((a, b) => (a.date < b.date ? -1 : 1)));
       },
       async setOverride(override) {
-        requireManagement();
+        const s = requireManagement();
         const o = parse(() => scheduleOverrideSchema.parse(override));
         mustFind(profiles.get(o.employeeId), 'Employee');
         if (o.shiftId) mustFind(shifts.get(o.shiftId), 'Shift');
         const i = overrides.findIndex((x) => x.employeeId === o.employeeId && x.date === o.date);
         if (i >= 0) overrides[i] = o;
         else overrides.push(o);
+        audit(s.profileId, 'schedule.set_override', 'profile', o.employeeId, `${profiles.get(o.employeeId)?.fullName}: ${o.date} ${o.isOff ? 'day off' : `works ${shifts.get(o.shiftId as string)?.name}`}`);
         return clone(o);
       },
       async removeOverride(employeeId, date) {
-        requireManagement();
+        const s = requireManagement();
         const i = overrides.findIndex((x) => x.employeeId === employeeId && x.date === date);
-        if (i >= 0) overrides.splice(i, 1);
+        if (i >= 0) {
+          overrides.splice(i, 1);
+          audit(s.profileId, 'schedule.remove_override', 'profile', employeeId, `${profiles.get(employeeId)?.fullName}: removed change for ${date}`);
+        }
       },
       async resolve(employeeId, date) {
         requireSelfOrManagement(employeeId);

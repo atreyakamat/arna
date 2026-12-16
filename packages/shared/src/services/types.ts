@@ -16,6 +16,7 @@ export type ServiceErrorCode =
   | 'UNAUTHENTICATED'
   | 'INVALID_CREDENTIALS'
   | 'PASSWORD_CHANGE_REQUIRED'
+  | 'MFA_REQUIRED'
   | 'FORBIDDEN'
   | 'NOT_FOUND'
   | 'VALIDATION'
@@ -30,10 +31,14 @@ export class ServiceError extends Error {
   }
 }
 
+/** Management accounts must enrol and verify TOTP MFA; employees do not. */
+export type MfaStatus = 'not_required' | 'enrol_required' | 'verify_required' | 'verified';
+
 export interface Session {
   profileId: string;
   role: AppRole;
   mustChangePassword: boolean;
+  mfa: MfaStatus;
 }
 
 export interface ProvisionEmployeeInput {
@@ -48,6 +53,12 @@ export interface AuthService {
   getSession(): Session | null;
   /** Clears must_change_password. Allowed while the change is still required. */
   changePassword(newPassword: string): Promise<Session>;
+  /** Management only, after the password change. Returns the secret to add to an authenticator app. */
+  startMfaEnrolment(): Promise<{ secret: string; otpauthUri: string }>;
+  /** Confirms enrolment with a first code; the session becomes verified. */
+  confirmMfaEnrolment(code: string): Promise<Session>;
+  /** Verifies a code at sign-in for an already-enrolled account. */
+  verifyMfa(code: string): Promise<Session>;
 }
 
 export interface EmployeeService {
@@ -58,6 +69,8 @@ export interface EmployeeService {
   /** Management only. Only an admin may create admin/super_user accounts. */
   provision(input: ProvisionEmployeeInput): Promise<{ profile: Profile; temporaryPassword: string }>;
   setActive(id: string, active: boolean): Promise<Profile>;
+  /** Admin only. Forces re-enrolment at next sign-in (lost phone). */
+  resetMfa(id: string): Promise<Profile>;
 }
 
 export interface WorkplaceService {
@@ -69,6 +82,8 @@ export interface WorkplaceService {
   unassign(employeeId: string, workplaceId: string): Promise<void>;
   /** Management: anyone. Employee: self only. */
   listForEmployee(employeeId: string): Promise<Workplace[]>;
+  /** Management only: every employee-workplace assignment. */
+  listAssignments(): Promise<{ employeeId: string; workplaceId: string }[]>;
 }
 
 export interface ScheduleService {
@@ -80,10 +95,29 @@ export interface ScheduleService {
   listHolidays(): Promise<Holiday[]>;
   addHoliday(holiday: Holiday): Promise<Holiday>;
   removeHoliday(date: string): Promise<void>;
+  /** Management: anyone. Employee: self only. */
+  listOverrides(employeeId: string): Promise<ScheduleOverride[]>;
   setOverride(override: ScheduleOverride): Promise<ScheduleOverride>;
   removeOverride(employeeId: string, date: string): Promise<void>;
   /** Management: anyone. Employee: self only. */
   resolve(employeeId: string, date: string): Promise<ResolvedDay>;
+}
+
+export interface AuditEntry {
+  id: string;
+  /** ISO 8601 UTC instant. */
+  at: string;
+  actorId: string;
+  actorName: string;
+  action: string;
+  entityType: string;
+  entityId: string | null;
+  summary: string;
+}
+
+export interface AuditService {
+  /** Management only. Newest first. Entries are append-only; there is no edit or delete. */
+  list(): Promise<AuditEntry[]>;
 }
 
 export interface Services {
@@ -91,4 +125,5 @@ export interface Services {
   employees: EmployeeService;
   workplaces: WorkplaceService;
   schedules: ScheduleService;
+  audit: AuditService;
 }

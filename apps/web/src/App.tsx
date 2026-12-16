@@ -1,12 +1,34 @@
-import { APP_TIMEZONE, DEFAULT_GEOFENCE_RADIUS_M } from '@arna/shared'
+import { Navigate, Route, Routes } from 'react-router'
+import { canUseWeb } from '@arna/shared'
+import Shell from './components/Shell'
+import { useSession } from './lib/session'
+import ChangePassword from './pages/ChangePassword'
+import Mfa from './pages/Mfa'
+import MobileOnly from './pages/MobileOnly'
+import Audit from './pages/Audit'
+import Employees from './pages/Employees'
+import Schedules from './pages/Schedules'
+import Workplaces from './pages/Workplaces'
+import SignIn from './pages/SignIn'
 
 export default function App() {
+  const { session } = useSession()
+
+  if (!session) return <SignIn />
+  if (session.mustChangePassword) return <ChangePassword />
+  if (!canUseWeb(session.role)) return <MobileOnly />
+  if (session.mfa === 'enrol_required' || session.mfa === 'verify_required') return <Mfa />
+
   return (
-    <main className="mx-auto max-w-2xl p-8">
-      <h1 className="text-2xl font-semibold">Arna — Workforce Management</h1>
-      <p className="mt-2 text-slate-600">
-        Sprint 0 foundation. Timezone {APP_TIMEZONE}, default geofence {DEFAULT_GEOFENCE_RADIUS_M} m.
-      </p>
-    </main>
+    <Routes>
+      <Route element={<Shell />}>
+        <Route index element={<Navigate to="/employees" replace />} />
+        <Route path="employees" element={<Employees />} />
+        <Route path="workplaces" element={<Workplaces />} />
+        <Route path="schedules" element={<Schedules />} />
+        <Route path="audit" element={<Audit />} />
+        <Route path="*" element={<Navigate to="/employees" replace />} />
+      </Route>
+    </Routes>
   )
 }

@@ -1,6 +1,13 @@
-# RLS Policy Plan (draft — no policies written yet)
+# RLS Policies (implemented in migration 0003)
 
-`0001_initial_schema.sql` enables RLS on every table but adds **no policies**, so clients can read and write nothing until policies exist. Write and test these before connecting any client.
+Status: policies for the Sprint 1 tables (profiles, workplaces, employee_workplaces, shifts, employee_schedules,
+holidays, schedule_overrides, audit_logs) are in `supabase/migrations/0003_security.sql` and tested by
+`supabase/tests/rls.sql` (run `npm run db:test`). Tables for later sprints (attendance, checklists, tasks, reports,
+notifications) keep RLS on with **no policies**, so clients cannot touch them until their sprint.
+
+Differences from the first draft below: clients get no write access to `profiles` or `audit_logs` at all (trusted
+Edge Functions do those writes); management access requires an MFA-verified JWT (`aal2`); a user who still owes a
+first-login password change can read only their own profile; and the migration order is `0002` schedules, `0003` security.
 
 Roles: `admin`, `super_user` (together "management"), `employee`. Identity comes from `profiles.auth_user_id = auth.uid()`; never trust a role sent by the client.
 

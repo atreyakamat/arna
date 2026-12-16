@@ -1,18 +1,32 @@
 import { StatusBar } from 'expo-status-bar';
-import { StyleSheet, Text, View } from 'react-native';
-import { APP_TIMEZONE } from '@arna/shared';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
+import ErrorBoundary from './src/components/ErrorBoundary';
+import ChangePassword from './src/screens/ChangePassword';
+import Home from './src/screens/Home';
+import Mfa from './src/screens/Mfa';
+import SignIn from './src/screens/SignIn';
+import { ServicesProvider } from './src/services';
+import { SessionProvider, useSession } from './src/session';
+
+function Root() {
+  const { session } = useSession();
+  if (!session) return <SignIn />;
+  if (session.mustChangePassword) return <ChangePassword />;
+  if (session.mfa === 'enrol_required' || session.mfa === 'verify_required') return <Mfa />;
+  return <Home />;
+}
 
 export default function App() {
   return (
-    <View style={styles.container}>
-      <Text style={styles.title}>Arna</Text>
-      <Text>Sprint 0 foundation · {APP_TIMEZONE}</Text>
-      <StatusBar style="auto" />
-    </View>
+    <SafeAreaProvider>
+      <ServicesProvider>
+        <SessionProvider>
+          <ErrorBoundary>
+            <Root />
+          </ErrorBoundary>
+          <StatusBar style="auto" />
+        </SessionProvider>
+      </ServicesProvider>
+    </SafeAreaProvider>
   );
 }
-
-const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#fff', alignItems: 'center', justifyContent: 'center' },
-  title: { fontSize: 24, fontWeight: '600', marginBottom: 8 },
-});
