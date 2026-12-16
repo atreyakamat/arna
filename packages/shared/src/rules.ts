@@ -1,6 +1,7 @@
 // Confirmed business rules (docs/product-scope.md, docs/decisions-and-open-items.md).
 export const APP_TIMEZONE = 'Asia/Kolkata';
 export const DEFAULT_GEOFENCE_RADIUS_M = 200;
+export const MAX_GEOFENCE_RADIUS_M = 1000;
 export const GPS_RETRY_COUNT = 1;
 export const LATE_GRACE_MINUTES = 10;
 export const MAX_REPORT_ATTACHMENTS = 5;

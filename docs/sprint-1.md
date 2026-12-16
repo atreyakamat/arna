@@ -55,11 +55,14 @@ npm run check          # lint + typecheck + tests
 - `scripts/db.sh` runs an **isolated local Postgres 16** (Unix socket only, no network) with
   `supabase/dev/bootstrap.sql` emulating Supabase's roles and `auth.uid()`. `npm run db:test` applies everything and
   runs 54 RLS/integrity checks. The same script runs in CI against a Postgres service container.
-- The migrations have NOT been applied to any Supabase project, and the Supabase adapter for `Services` is not
-  written. The apps still run on the in-memory backend.
+- Migrations 0001-0005 are applied to the Supabase project "Arna Workforce" and the RLS suite (about 68 checks) passes there
+  (run inside a rolled-back transaction, nothing persisted). The Supabase adapter for `Services` is not written;
+  the apps still run on the in-memory backend.
+- `0004` closes advisor findings; `0005` adds the 1 km radius cap, forward-only schedule changes (from tomorrow,
+  history never rewritten) and database-stamped `created_by` on every management write.
 
 ## Known limits and decisions
-- Backend is in memory; the Supabase adapter, RLS migration and Edge Functions are the next step.
+- Backend is in memory; the Supabase adapter and Edge Functions (provisioning, deactivate, MFA reset) are the first Sprint 2 task.
 - Mobile uses simple state navigation (no Expo Router); verified by a Metro bundle, not on a device.
 - Temporary passwords are shown to the manager once; delivery to the employee is manual for now.
 - No map picker; coordinates are pasted from Google Maps.
