@@ -16,6 +16,43 @@ unchanged. Each sprint ends with a short demo on staging and a merged, reviewed 
 Distribution: employees and management get the Android APK (EAS internal distribution); management also uses the
 web dashboard on Netlify. Staging = Supabase project "Arna Workforce". Production = a new project owned by Atreya.
 
+## Overview: 4 sprints, 5 reviews
+
+| # | Sprint (SOW name) | Dates | Review gate (you review) | What you check |
+|---|---|---|---|---|
+| S0 | Discovery and prototype | 15-19 Dec | **Review 0 · Fri 19 Dec** | Real sign-in on a phone, onboarding, web dashboard foundations |
+| S1 | Foundation and attendance | 20-24 Dec | **Review 1 · Wed 24 Dec** | GPS attendance, corrections, checklists, mobile management |
+| S2 | Tasks and management operations | 25-28 Dec | **Review 2 · Sun 28 Dec** | Tasks, reminders, reports, approvals, monthly report |
+| - | Client demo | 29 Dec | **Review 3 · Tue 29 Dec** (with Arpan) | Whole first release end to end |
+| S3 | Stabilisation and release | 30 Dec-2 Jan | **Review 4 · Fri 2 Jan** (release go/no-go) | UAT results, production readiness |
+| - | Target deployment | 3 Jan | - | Production live |
+
+How each review works: I publish a build (web on Netlify staging, Android APK via EAS) and a short demo script with
+the SOW 10.2 rows to tick. You try it, list findings in one message, and I fix them in the next sprint (blocking
+defects first). Scope changes go to change control [SOW 9.3]. Every sprint's work lands as small draft PRs
+you merge; nothing reaches `main` without your merge.
+
+## Where each SOW area lands
+
+Legend: W = web dashboard, M = mobile app, DB = database/server. "Mgmt" = Admin and Super User.
+
+| SOW area | S0 | S1 | S2 | S3 |
+|---|---|---|---|---|
+| 2 Employees, accounts, workplaces [W+M mgmt] | Real sign-in, provisioning, forced password change, MFA, map picker (W) | Mobile mgmt screens polished | - | UAT fixes |
+| 3 Attendance + GPS [M employee, W+M mgmt review] | - | Check-in/out, 4 GPS outcomes, late flag, corrections, history, review filters | Correction approvals | Device testing |
+| 4 Checklists [M employee, W+M mgmt setup] | - | Items, shared templates, assignment, daily generator, completion, checkout blockers | - | - |
+| 5 Tasks, reminders, follow-ups [M employee, W+M mgmt] | - | - | One-time + recurring, statuses, carry-forward, reminders, push, follow-up tasks | Tuning |
+| 6 Daily reports + approvals [M employee, W+M mgmt] | - | - | Reports, attachments, approvals | - |
+| 7 Dashboards + monthly report [W+M mgmt] | Dashboard shell + audit (W) | Attendance + checklist panels | Task, approval and monthly report panels | Polish |
+| 8.4 Security | RLS live, real MFA | RLS tests for each new table | RLS tests, storage policies | Advisors clean, full regression |
+| 10-11 Acceptance, handover | - | - | - | UAT, production, runbook |
+
+## Web dashboard (management) build order
+1. S0: shell, role gate, employees, workplaces (map picker), schedules, audit (exists on mock; moves to live data).
+2. S1: attendance review (filters by employee, date, workplace, verification status), correction queue, checklist setup.
+3. S2: task board (statuses, overdue, follow-ups), approval queue, daily reports with attachments, monthly report.
+4. S3: polish, empty/error states, performance, UAT fixes.
+
 ## Sprint 0 — Discovery and prototype (15-19 Dec)
 Done (15-16 Dec):
 - [x] Monorepo, CI, lint/typecheck/tests, web + Expo scaffolds.
@@ -28,7 +65,7 @@ Done (15-16 Dec):
 
 To do (17-19 Dec):
 - [x] Package split `shared` / `validation` / `business-logic` / `services` (ADR-005), 16 Dec.
-- [ ] Mobile on Expo Router with `(auth)`, `(employee)`, `(management)` groups (ADR-003).
+- [x] Mobile on Expo Router with `(auth)`, `(employee)`, `(management)` groups and tested role guards (ADR-003), 16 Dec.
 - [ ] Supabase adapter for `Services`; contract tests run against both adapters.
 - [ ] Edge Functions `provision-user`, `admin-user-ops` (deactivate, reset password, reset MFA); public sign-up off.
 - [ ] Real TOTP MFA (web + mobile).

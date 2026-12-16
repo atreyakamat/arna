@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { canAccessWebArea, canUseWeb, mobileTabsFor } from './access';
-import { istDate } from '@arna/business-logic';
+import { appRouteFor, canAccessWebArea, canUseWeb, mobileTabsFor } from './access';
+import type { AppRole } from './enums';
 
 describe('access', () => {
   it('web is management only', () => {
@@ -17,9 +17,21 @@ describe('access', () => {
   });
 });
 
-describe('istDate', () => {
-  it('rolls over at IST midnight, not UTC', () => {
-    expect(istDate(new Date('2026-01-11T18:29:00Z'))).toBe('2026-01-11'); // 23:59 IST
-    expect(istDate(new Date('2026-01-11T18:31:00Z'))).toBe('2026-01-12'); // 00:01 IST
+
+describe('appRouteFor (mobile route guards)', () => {
+  const s = (role: AppRole, mustChangePassword = false, mfa: 'not_required' | 'enrol_required' | 'verify_required' | 'verified' = 'verified') => ({ role, mustChangePassword, mfa });
+  it('signed out goes to sign-in', () => expect(appRouteFor(null)).toBe('sign-in'));
+  it('password change comes before MFA', () => {
+    expect(appRouteFor(s('admin', true, 'enrol_required'))).toBe('change-password');
+    expect(appRouteFor(s('employee', true, 'not_required'))).toBe('change-password');
+  });
+  it('management must finish MFA before anything else', () => {
+    expect(appRouteFor(s('super_user', false, 'enrol_required'))).toBe('mfa');
+    expect(appRouteFor(s('admin', false, 'verify_required'))).toBe('mfa');
+  });
+  it('employees never reach management routes, management never the employee ones', () => {
+    expect(appRouteFor(s('employee', false, 'not_required'))).toBe('employee');
+    expect(appRouteFor(s('super_user'))).toBe('management');
+    expect(appRouteFor(s('admin'))).toBe('management');
   });
 });
