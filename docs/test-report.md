@@ -49,3 +49,8 @@ Supabase adapter (UI still runs on the in-memory services), Edge Functions for p
 - Totals after this step: web 34, business-logic 83, services 126, shared 6, validation 37. Android export passes.
 - Found while testing: `ensureDay` expectation (4, not 5), undo-after-check-out rule, unassign must waive today's item. All fixed with tests.
 - Not yet done: apply 0011 to staging, real-device script (see `sprint-1-test-strategy.md`).
+
+## Sprint 1 UX increment
+- New pure helpers with tests: `summarizeDay` (open sessions, several sessions, stray check-out, clock skew, reviewed flags), `formatDuration`, `dayLabel` (year and leap-day boundaries), `groupByDate`; `loadTeamToday` on the in-memory adapter (working day, Sunday, holiday, work on a day off, employee refused).
+- Web: Attendance opens on Today; one UI test for counts, rows and the shortcut button.
+- Totals: web 35, business-logic 92, services 130, shared 6, validation 37. Android export passes.

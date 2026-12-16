@@ -85,7 +85,8 @@ To do (17-19 Dec):
 - [x] Recurring checklist: items, per-employee assignment, recurrence, pause/deactivate, on-demand daily
       generation, completion + history, prospective edits [4.1]. Nightly pg_cron generation moves to Sprint 2.
 - [x] Checkout blockers for required items + Exception Checkout with reason [4.2] (0011; apply to staging, then device test).
-- [ ] Mobile management: employees, workplaces, schedules, attendance review, checklist setup.
+- [x] Mobile management: employees, workplaces, attendance review (Today overview), checklist setup (basic).
+- [x] UX pass: simpler employee home, grouped history, Super User Today overview on web and mobile (`docs/ux-plan.md`). Task-management UX criteria recorded for Sprint 2.
 - **Demo 24 Dec** — SOW 10.2 rows: Access control, Employee onboarding, Workplaces, Attendance, Recurring checklist.
 
 ## Sprint 2 — Tasks and management operations (25-28 Dec)
