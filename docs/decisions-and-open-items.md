@@ -8,18 +8,22 @@ overnight shifts in v1; schedule changes apply from tomorrow, history kept, acto
 Corrections and exceptions: decided by Admin or Super User; task/submission approvals: Super User primary, Admin
 oversight (ADR-008). Employee picks the workplace at check-in, nearest in range pre-selected (ADR-008).
 
-## Needs a decision from Atreya
-1. Auth mode if Phone provider needs an SMS account: option A or B in ADR-002.
-2. Web host: Netlify (recommended) or Vercel.
-3. Approve ADR-003 (Expo Router) and ADR-005 (package split) before Sprint 1 starts.
+## Decided by Atreya on 16 Dec 2026
+- Auth: zero cost, phone mapped to an internal login ID, no SMS (ADR-002). Not provisioned = cannot sign in.
+- Password policy: at least 6 characters, uppercase, lowercase and a symbol. Temporary passwords are unique per
+  employee and must be changed at first sign-in.
+- Hosting: Netlify for the web dashboard (final host confirmed with the client); Android APK for everyone.
+- Expo Router and the package split approved (ADR-003, ADR-005).
+- Full first release demonstrable on 29 Dec 2026 (`sprint-plan.md`).
+- Supabase is the backend; a free Firebase project only for Android push keys (ADR-009).
+- Atreya owns production (Supabase, Netlify, EAS, Firebase).
 
-## Client inputs needed now [SOW 11.1] (block Sprint 1-2)
+## Client inputs [SOW 11.1] (staging uses fake test data until these arrive)
 1. Employee list (names, +91 numbers), workplaces with addresses and coordinates, assignments, shifts.
 2. Checklist items per employee with recurrence; recurring task definitions, priorities, due-time conventions.
 3. Reminder/follow-up preferences per task; quiet hours confirmation (proposed 21:00-08:00 IST).
 4. Daily report fields confirmation; which submissions need approval; named approvers.
-5. Accounts: Supabase org ownership for production, Expo/EAS account, Firebase project (FCM v1 key), web host,
-   optional Google Maps key for an in-app mobile map.
+5. Confirm the web host; optional Google Maps key for an in-app mobile map.
 6. UAT participants and Android devices; branding assets.
 
 ## Commercial

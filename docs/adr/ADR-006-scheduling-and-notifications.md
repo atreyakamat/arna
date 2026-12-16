@@ -1,6 +1,6 @@
 # ADR-006: pg_cron for occurrences and reminders; in-app + Expo Push for delivery
 
-**Status:** Proposed · **Date:** 2026-12-16 · **Deciders:** Atreya Kamat
+**Status:** Accepted · **Date:** 2026-12-16 · **Deciders:** Atreya Kamat
 
 ## Context
 Recurring checklist items and tasks need dated occurrences [4.1, 5.2]. Each task has its own reminders, overdue

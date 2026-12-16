@@ -1,6 +1,6 @@
 # ADR-008: Earlier internal decisions corrected to match the SOW
 
-**Status:** Proposed · **Date:** 2026-12-16 · **Deciders:** Atreya Kamat
+**Status:** Accepted · **Date:** 2026-12-16 · **Deciders:** Atreya Kamat
 
 | Topic | Earlier internal decision | SOW says | Now |
 |---|---|---|---|
@@ -11,4 +11,4 @@
 | Schedule changes | Forward-only from tomorrow | Management configures schedules [3.3] | Kept (consistent with "history never overwritten"). |
 | Radius max | 1000 m | Configurable, default 200 m [2.4] | Kept. |
 | Overnight shifts, offline | Not supported | Offline excluded [11.2]; overnight not mentioned | Kept; overnight listed as a change request if needed. |
-| Hosting | Netlify | Vercel or agreed host [8.1] | Netlify, to be agreed with the client. |
+| Hosting | Netlify | Vercel or agreed host [8.1] | Netlify (owner choice; final host confirmed with the client). Employees get the Android APK; management uses the web dashboard and the same APK. |

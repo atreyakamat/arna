@@ -1,6 +1,6 @@
 # ADR-001: SOW v1.1 is the baseline; internal sprints re-aligned to SOW sprints
 
-**Status:** Proposed · **Date:** 2026-12-16 · **Deciders:** Atreya Kamat (Arpan Gupta informed)
+**Status:** Accepted · **Date:** 2026-12-16 · **Deciders:** Atreya Kamat (Arpan Gupta informed)
 
 ## Context
 The repo backlog had six internal sprints (identity, attendance, checklists, tasks, reports). The SOW plans four
@@ -8,7 +8,7 @@ cycles ending in deployment on 3 Jan 2027. "Sprint 1 complete" in the repo meant
 backend. In SOW terms that is part of Sprint 0 and part of Sprint 1.
 
 ## Decision
-Use the SOW cycles and dates as the only plan. `docs/backlog.md` is rewritten to SOW Sprint 0-3. Anything not in
+Use the SOW cycles as the only plan, pulled forward so the full first release can be demonstrated on **29 Dec 2026** (owner decision, 16 Dec); SOW Sprint 3 and the 3 Jan target are unchanged. `docs/sprint-plan.md` replaces the old backlog. Anything not in
 the SOW goes to a "later / change request" list [9.3].
 
 ## Options considered

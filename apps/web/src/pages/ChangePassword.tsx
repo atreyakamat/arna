@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from 'react'
+import { PASSWORD_RULES_HINT } from '@arna/shared'
 import { Button, Card, ErrorBanner, Field } from '../components/ui'
 import { errorMessage } from '../lib/errors'
 import { useSession } from '../lib/session'
@@ -31,7 +32,7 @@ export default function ChangePassword() {
         <p className="mb-4 text-sm text-slate-500">You must change your temporary password before continuing.</p>
         <ErrorBanner message={error} />
         <form onSubmit={submit} className="space-y-3">
-          <Field label="New password" type="password" autoComplete="new-password" hint="At least 8 characters, with a letter and a digit."
+          <Field label="New password" type="password" autoComplete="new-password" hint={PASSWORD_RULES_HINT}
             value={next} onChange={(e) => setNext(e.target.value)} required />
           <Field label="Confirm new password" type="password" autoComplete="new-password"
             value={confirm} onChange={(e) => setConfirm(e.target.value)} required />

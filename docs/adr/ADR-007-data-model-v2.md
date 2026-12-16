@@ -1,6 +1,6 @@
 # ADR-007: Reshape checklist, task, reminder, approval and exception tables to the SOW (migration 0006)
 
-**Status:** Proposed · **Date:** 2026-12-16 · **Deciders:** Atreya Kamat
+**Status:** Accepted · **Date:** 2026-12-16 · **Deciders:** Atreya Kamat
 
 ## Context
 The starter schema does not meet four SOW rules:

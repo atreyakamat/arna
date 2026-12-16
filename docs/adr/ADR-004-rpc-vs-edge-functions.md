@@ -1,6 +1,6 @@
 # ADR-004: Business transactions as Postgres RPC functions; Edge Functions only for secrets and external calls
 
-**Status:** Proposed · **Date:** 2026-12-16 · **Deciders:** Atreya Kamat
+**Status:** Accepted · **Date:** 2026-12-16 · **Deciders:** Atreya Kamat
 
 ## Context
 SOW 8.1 lists "PostgreSQL functions / Supabase Edge Functions" for trusted operations. Check-in, checkout blockers,

@@ -1,6 +1,6 @@
 # ADR-003: Move the mobile app to Expo Router before adding Sprint 1 screens
 
-**Status:** Proposed · **Date:** 2026-12-16 · **Deciders:** Atreya Kamat
+**Status:** Accepted · **Date:** 2026-12-16 · **Deciders:** Atreya Kamat
 
 ## Context
 The SOW gives Admin and Super User the full management experience on mobile [1.2, 7.1]: about 20 screens on top of

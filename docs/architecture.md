@@ -5,7 +5,7 @@ This is the binding technical design for the first release described in
 Traceability for every SOW requirement is in [`sow-traceability.md`](sow-traceability.md); decisions are in [`adr/`](adr/).
 
 ## 1. Goals and constraints
-- Target deployment **3 Jan 2027** [9.2]. Every design choice below favours fewer moving parts.
+- Full release demonstrable **29 Dec 2026**; target deployment **3 Jan 2027** [9.2]; plan in `sprint-plan.md`. Every design choice below favours fewer moving parts.
 - Android first; iOS later [11.2]. Employees: mobile only. Admin and Super User: web **and** mobile [1.2].
 - Backend is authoritative: permissions and business rules live in Postgres (RLS, constraints, RPC functions),
   never only in the UI [1.2, 8.2, 8.4].
@@ -47,14 +47,14 @@ flowchart LR
 | Mobile | Expo SDK 58, React Native, TypeScript, **Expo Router** | ADR-003. Management screens live in the same app, gated by role. |
 | Web | React 19 + Vite + TypeScript + Tailwind + TanStack Query | Management only; employees get "use the mobile app" and the backend denies them anyway. |
 | Shared code | `packages/shared` (types, constants), `packages/validation` (Zod), `packages/business-logic` (pure rules) | ADR-005; matches SOW 8.2. |
-| Auth | Supabase Auth, +91 phone + password, forced first-login change, TOTP MFA (aal2) for management | ADR-002. |
+| Auth | Supabase Auth; +91 phone mapped to an internal login ID (no SMS, zero cost); password 6+ chars with upper, lower, symbol; forced first-login change; TOTP MFA (aal2) for management; public sign-up off | ADR-002. |
 | Authorisation | RLS on every table and the storage bucket; role helpers; aal2 required for management | Already live (migrations 0003-0005). |
 | Server operations | **Postgres RPC functions** for business transactions; **Edge Functions** only where a secret or external call is needed | ADR-004. |
 | Scheduling | pg_cron: daily occurrence generation (00:05 IST), reminder scan every 5 min | ADR-006. |
-| Notifications | `notifications` table (in-app) + Expo Push → FCM for Android | ADR-006. FCM v1 credentials are a client input. |
+| Notifications | `notifications` table (in-app) + Expo Push → FCM for Android | ADR-006, ADR-009: free Firebase project used only for the FCM key. |
 | Files | Private bucket `report-attachments`, path `{employee_id}/{report_id}/{uuid}`; signed URLs after RLS check | [6.1] |
 | Location | `expo-location`, foreground only, at check-in/out, one retry [3.1, 3.2] | No background permission requested. |
-| Deployment | EAS Build (Android internal distribution); web on Netlify (SOW: "Vercel or agreed host") | Two Supabase projects: staging, production. |
+| Deployment | Android APK via EAS internal distribution for employees and management; web dashboard on Netlify | Two Supabase projects: staging, production (owned by Atreya). |
 
 ## 3. Where logic runs
 
@@ -93,7 +93,7 @@ reshapes the checklist, task, reminder, approval and checkout-exception tables t
 |---|---|---|---|
 | Local / CI | Isolated Postgres 16 + `supabase/dev/bootstrap.sql`; in-memory services for UI tests | Vite dev | Expo dev build |
 | Staging | Project "Arna Workforce" (current) | Netlify preview | EAS internal build (staging profile) |
-| Production | New project at release, client-owned [11.3] | Netlify production | EAS internal build (production profile) |
+| Production | New project at release, owned by Atreya [11.3] | Netlify production | EAS internal build (production profile) |
 
 Acceptance [10.2] is run on staging. Migrations are applied to staging first, then production, from the repo only.
 

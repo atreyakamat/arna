@@ -20,9 +20,12 @@ export const weekdaySchema = z.number().int().min(0).max(6);
 
 export const passwordSchema = z
   .string()
-  .min(8, 'At least 8 characters')
-  .regex(/[A-Za-z]/, 'Include a letter')
-  .regex(/[0-9]/, 'Include a digit');
+  .min(6, 'At least 6 characters')
+  .max(72, 'At most 72 characters')
+  .regex(/[A-Z]/, 'Include an uppercase letter')
+  .regex(/[a-z]/, 'Include a lowercase letter')
+  .regex(/[^A-Za-z0-9]/, 'Include a symbol');
+export const PASSWORD_RULES_HINT = 'At least 6 characters, with an uppercase letter, a lowercase letter and a symbol.';
 
 export const profileSchema = z.object({
   id: z.string().min(1),

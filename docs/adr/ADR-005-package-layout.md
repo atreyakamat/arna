@@ -1,6 +1,6 @@
 # ADR-005: Split `packages/shared` into the three packages named in the SOW
 
-**Status:** Proposed · **Date:** 2026-12-16 · **Deciders:** Atreya Kamat
+**Status:** Accepted · **Date:** 2026-12-16 · **Deciders:** Atreya Kamat
 
 ## Context
 SOW 8.2 recommends `packages/shared` (types, constants, interfaces), `packages/validation` (Zod schemas) and

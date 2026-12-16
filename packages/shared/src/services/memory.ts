@@ -76,7 +76,7 @@ const randomTempPassword = () => {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789';
   let out = '';
   for (let i = 0; i < 10; i++) out += chars[Math.floor(Math.random() * chars.length)];
-  return `${out}7a`; // guarantees letter + digit
+  return `${out}-Ka7`; // guarantees symbol, uppercase, lowercase and digit; unique per call
 };
 
 export function createInMemoryServices(opts: MemoryOptions = {}): Services {

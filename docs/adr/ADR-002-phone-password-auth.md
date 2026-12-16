@@ -1,6 +1,6 @@
 # ADR-002: +91 phone + password on Supabase Auth
 
-**Status:** Proposed · **Date:** 2026-12-16 · **Deciders:** Atreya Kamat
+**Status:** Accepted (option B, zero cost) · **Date:** 2026-12-16 · **Deciders:** Atreya Kamat
 
 ## Context
 SOW 8.1: "Supabase Auth: +91 phone number and password". No SMS OTP is in scope [11.2], but Supabase's Phone
@@ -20,9 +20,15 @@ provider normally expects an SMS provider to be configured. Users are created by
 | Fit | User experience is still phone + password; the profile keeps the E.164 phone; email confirmations and email sign-up are disabled |
 
 ## Decision
-Try **A** on staging first (create one user with `phone_confirm: true` and sign in with `signInWithPassword({ phone })`).
-If the project cannot enable the Phone provider without a live SMS account, use **B**. Both sit behind
-`AuthService.signIn(phone, password)`, so screens do not change.
+**B**, decided 16 Dec 2026: zero cost, no SMS provider. The login identifier is derived from the normalised +91
+number (`91XXXXXXXXXX@phone.arna.internal`), created only by the `provision-user` Edge Function with the admin API
+(email confirmed by the admin call, no email is ever sent). Users type phone + password only. Public sign-up is
+disabled, so anyone who was not provisioned has no account and cannot sign in.
+
+Password policy (owner decision): at least 6 characters with an uppercase letter, a lowercase letter and a symbol;
+the same rule is set in Supabase Auth password settings, `@arna/validation` and the UI hint. Temporary passwords are
+generated per employee by the Edge Function (unique, meet the policy), shown once to the manager, and must be
+changed at first sign-in (SOW 2.2: not one shared default).
 
 ## Consequences
 - `provision-user` Edge Function: validate +91, generate a unique temporary password, create the Auth user and
