@@ -1,0 +1,77 @@
+import { screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { describe, expect, it } from 'vitest'
+import { DEMO_ACCOUNTS } from '@arna/shared'
+import { renderApp } from './render'
+
+async function signInAs(account: { phone: string; password: string }) {
+  const user = userEvent.setup()
+  await user.type(screen.getByLabelText('Phone number'), account.phone)
+  await user.type(screen.getByLabelText('Password'), account.password)
+  await user.click(screen.getByRole('button', { name: 'Sign in' }))
+  await screen.findByRole('heading', { name: 'Employees' })
+  return user
+}
+const opts = { requireMfa: false, tempPassword: () => 'Temp-Pass-1' }
+
+describe('Employees page', () => {
+  it('lists seeded accounts and filters by search', async () => {
+    renderApp(opts)
+    const user = await signInAs(DEMO_ACCOUNTS.superUser)
+    expect(await screen.findByText('Demo Employee')).toBeTruthy()
+    await user.type(screen.getByLabelText('Search'), 'zzz')
+    expect(await screen.findByText('No matches')).toBeTruthy()
+  })
+
+  it('creates an employee and shows the temporary password once', async () => {
+    renderApp(opts)
+    const user = await signInAs(DEMO_ACCOUNTS.superUser)
+    await user.click(screen.getByRole('button', { name: 'Add employee' }))
+    await user.type(screen.getByLabelText('Full name'), 'Riya Naik')
+    await user.type(screen.getByLabelText('Phone (+91)'), '98765 43210')
+    await user.click(screen.getByRole('button', { name: 'Create account' }))
+    expect(await screen.findByText('Account created for Riya Naik')).toBeTruthy()
+    expect(screen.getByText('Temp-Pass-1')).toBeTruthy()
+    expect((await screen.findAllByText('+919876543210')).length).toBe(2) // success card + new table row
+    await user.click(screen.getByRole('button', { name: 'Done' }))
+    expect(screen.queryByText('Temp-Pass-1')).toBeNull()
+  })
+
+  it('rejects an invalid phone with a clear message', async () => {
+    renderApp(opts)
+    const user = await signInAs(DEMO_ACCOUNTS.superUser)
+    await user.click(screen.getByRole('button', { name: 'Add employee' }))
+    await user.type(screen.getByLabelText('Full name'), 'Bad Phone')
+    await user.type(screen.getByLabelText('Phone (+91)'), '12345')
+    await user.click(screen.getByRole('button', { name: 'Create account' }))
+    expect((await screen.findByRole('alert')).textContent).toMatch(/\+91/)
+  })
+
+  it('super user cannot create management roles; admin can', async () => {
+    const { unmount } = renderApp(opts)
+    let user = await signInAs(DEMO_ACCOUNTS.superUser)
+    await user.click(screen.getByRole('button', { name: 'Add employee' }))
+    expect(screen.queryByRole('option', { name: 'Admin' })).toBeNull()
+    unmount()
+
+    renderApp(opts)
+    user = await signInAs(DEMO_ACCOUNTS.admin)
+    await user.click(screen.getByRole('button', { name: 'Add employee' }))
+    expect(screen.getByRole('option', { name: 'Admin' })).toBeTruthy()
+  })
+
+  it('deactivates an employee; they cannot be deactivated by themselves (no button on own row)', async () => {
+    const { services } = renderApp(opts)
+    const user = await signInAs(DEMO_ACCOUNTS.superUser)
+    const row = (await screen.findByText('Demo Employee')).closest('tr')!
+    await user.click(within(row).getByRole('button', { name: 'Deactivate' }))
+    await waitFor(() => expect(within(row).getByText('Deactivated')).toBeTruthy())
+    const own = screen.getByText('Demo Super User').closest('tr')!
+    expect(within(own).queryByRole('button', { name: 'Deactivate' })).toBeNull()
+    // the admin row has no action for a super user either
+    const admin = screen.getByText('Demo Admin').closest('tr')!
+    expect(within(admin).queryByRole('button', { name: 'Deactivate' })).toBeNull()
+    await services.auth.signOut()
+    await expect(services.auth.signIn(DEMO_ACCOUNTS.employee.phone, DEMO_ACCOUNTS.employee.password)).rejects.toThrow()
+  })
+})
