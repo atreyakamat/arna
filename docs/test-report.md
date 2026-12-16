@@ -42,3 +42,10 @@ Supabase adapter (UI still runs on the in-memory services), Edge Functions for p
 - Found while testing: "last event" ordering by timestamp can tie within a transaction; fixed with a strict `seq` identity column.
 - Corrections/review (0010): 38 more SQL assertions (request rules, one pending per event, 30-day window, approve appends an event and keeps the original, reject needs a note, decided requests immutable, audit, session isolation, anon/employee refusals). Found while testing: an approved correction for another day would have become the "last event" and broken the open session; session rules now look at today only.
 - Services: attendance + corrections 33 tests incl. seeded fuzz; web Attendance page 2 UI tests; toIstInstant boundary tests. Totals: web 31, business-logic 78, services 106, shared 6, validation 37.
+
+## Sprint 1 checklists (0011)
+- SQL: about 60 new assertions (recurrence validation, due rules incl. month ends, versioned edits, assignment/unassignment and waiving, generation only on working days and idempotent, completion/undo rules, blocked check-out with 55006, exception check-out with reason, RLS reads per role, anon refusal).
+- Services: `checklist.test.ts` (memory adapter behaviour, 5-seed fuzz of the blocker invariant, Supabase row and error mappers); business-logic: `isChecklistDue` parity and an exhaustive "due exactly once per month" test; web: Checklists page flows.
+- Totals after this step: web 34, business-logic 83, services 126, shared 6, validation 37. Android export passes.
+- Found while testing: `ensureDay` expectation (4, not 5), undo-after-check-out rule, unassign must waive today's item. All fixed with tests.
+- Not yet done: apply 0011 to staging, real-device script (see `sprint-1-test-strategy.md`).

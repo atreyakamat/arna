@@ -84,7 +84,7 @@ To do (17-19 Dec):
 - [x] Attendance history (employee) and review with filters (management, web + mobile) [3.5].
 - [ ] Recurring checklist: items, shared templates, per-employee assignment, recurrence, pause/deactivate,
       daily generator, completion + history, prospective edits [4.1].
-- [ ] Checkout blockers for required items + Exception Checkout with reason [4.2].
+- [x] Checkout blockers for required items + Exception Checkout with reason [4.2] (0011; apply to staging, then device test).
 - [ ] Mobile management: employees, workplaces, schedules, attendance review, checklist setup.
 - **Demo 24 Dec** — SOW 10.2 rows: Access control, Employee onboarding, Workplaces, Attendance, Recurring checklist.
 

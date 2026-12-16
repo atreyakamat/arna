@@ -15,8 +15,8 @@ the database side exists. Not started = nothing yet. "Sprint" = SOW cycle that d
 | 3.3 | Shifts, weekly offs, holidays, overrides, 10-min grace, IST | Done | Live DB + UI + tests; late flag with shift snapshot in 0009 | 0-1 |
 | 3.4 | Correction requests, review, traceable history | Done (S1) | 0010 RPCs + RLS tests; mobile request form; web + mobile decision inbox | 1 |
 | 3.5 | Attendance history and management filters | Done (S1) | Employee History tab; web Attendance page with filters + review; mobile review | 1 |
-| 4.1 | Employee-specific recurring checklist, shared templates, recurrence, prospective edits | Partial | Tables exist (reshape in 0006); generator, UI missing | 1 |
-| 4.2 | Required items block checkout; exception checkout with reason | Not started | `checkout_blockers` + `checkout_exceptions` | 1 |
+| 4.1 | Employee-specific recurring checklist, shared templates, recurrence, prospective edits | Done in code; 0011 pending on staging | 0011, `ChecklistService`, web Checklists page, mobile Today checklist | 1 |
+| 4.2 | Required items block checkout; exception checkout with reason | Done in code; 0011 pending on staging; device test pending | `record_attendance` (55006), `checkout_exceptions`, mobile blocked prompt, web Early check-outs | 1 |
 | 5.1-5.3 | One-time and recurring tasks, per-employee occurrences, six statuses | Not started | Data model fix in 0006 (ADR-007) | 2 |
 | 5.4 | Carry-forward and Due Today checkout rules | Not started | `checkout_blockers` | 2 |
 | 5.5 | Per-task reminders, overdue repeats, follow-up, escalation, safeguards; in-app + Android push | Not started | ADR-006 | 2 |
