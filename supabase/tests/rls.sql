@@ -253,6 +253,40 @@ select test.check('a real password change clears must_change_password and audits
   and exists (select 1 from public.audit_logs where action = 'auth.password_changed'
               and entity_id = '00000000-0000-0000-0000-0000000000b6'));
 
+-- ---------- 0007: employee_details ----------
+select test.login('00000000-0000-0000-0000-0000000000a2', 'aal2');
+select test.check('super user saves details for an employee',
+  test.affected($$insert into public.employee_details(employee_id, employee_code, job_title) values ('00000000-0000-0000-0000-0000000000b3', 'E-001', 'Cashier')$$) = 1);
+select test.check('saving details is audited',
+  exists (select 1 from public.audit_logs where action = 'employee.update_details' and entity_id = '00000000-0000-0000-0000-0000000000b3'));
+select test.fails('duplicate employee code (any case) is rejected',
+  $$insert into public.employee_details(employee_id, employee_code) values ('00000000-0000-0000-0000-0000000000b4', 'e-001')$$, '23505');
+select test.fails('invalid employee code is rejected',
+  $$insert into public.employee_details(employee_id, employee_code) values ('00000000-0000-0000-0000-0000000000b4', 'bad code!')$$, '23514');
+select test.fails('super user cannot write details for a manager',
+  $$insert into public.employee_details(employee_id, job_title) values ('00000000-0000-0000-0000-0000000000b1', 'Boss')$$, '42501');
+select test.check('no delete policy: delete affects 0 rows',
+  test.affected($$delete from public.employee_details where employee_id = '00000000-0000-0000-0000-0000000000b3'$$) = 0);
+select test.logout();
+
+select test.login('00000000-0000-0000-0000-0000000000a1', 'aal2');
+select test.check('admin can write details for a manager',
+  test.affected($$insert into public.employee_details(employee_id, job_title) values ('00000000-0000-0000-0000-0000000000b2', 'Owner')$$) = 1);
+select test.logout();
+
+select test.login('00000000-0000-0000-0000-0000000000a3');
+select test.check('employee reads their own details', (select count(*) from public.employee_details) = 1);
+select test.check('employee reads only their own row',
+  (select count(*) from public.employee_details where employee_id <> '00000000-0000-0000-0000-0000000000b3') = 0);
+select test.check('employee cannot edit their own details',
+  test.affected($$update public.employee_details set job_title = 'CEO' where employee_id = '00000000-0000-0000-0000-0000000000b3'$$) = 0);
+select test.fails('employee cannot insert details',
+  $$insert into public.employee_details(employee_id, job_title) values ('00000000-0000-0000-0000-0000000000b3', 'x')$$, '42501');
+select test.logout();
+select test.anon();
+select test.check('anon sees no details', (select count(*) from public.employee_details) = 0);
+select test.logout();
+
 -- ---------- 0008: only provisioned accounts can be created once an Admin exists ----------
 select test.fails('self sign-up style insert (no provisioned marker) is rejected',
   $$insert into auth.users(id, email, raw_app_meta_data) values (gen_random_uuid(), 'attacker@x', '{"provider":"email"}')$$, '42501');

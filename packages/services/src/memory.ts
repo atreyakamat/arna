@@ -15,6 +15,9 @@ import {
   type Shift,
   type Workplace,
   validationMessage,
+  employeeDetailsSchema,
+  EMPTY_EMPLOYEE_DETAILS,
+  type EmployeeDetails,
 } from '@arna/validation';
 import { isManagement, type AppRole } from '@arna/shared';
 import { istDate, resolveDay } from '@arna/business-logic';
@@ -153,6 +156,7 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
     }
   };
   const clone = <T>(v: T): T => structuredClone(v);
+  const details = new Map<string, EmployeeDetails>();
 
   if (opts.seed !== false) {
     addProfile(
@@ -321,6 +325,29 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
         profiles.set(id, next);
         audit(s.profileId, 'employee.reset_password', 'profile', id, `Reset password for ${p.fullName}`);
         return { profile: clone(next), temporaryPassword };
+      },
+      async getDetails(id) {
+        requireSelfOrManagement(id);
+        mustFind(profiles.get(id), 'Employee');
+        return clone(details.get(id) ?? EMPTY_EMPLOYEE_DETAILS);
+      },
+      async saveDetails(id, input) {
+        const s = requireManagement();
+        const p = mustFind(profiles.get(id), 'Employee');
+        if (p.role !== 'employee' && s.role !== 'admin') {
+          throw new ServiceError('FORBIDDEN', 'Only an admin can change management accounts');
+        }
+        const parsed = parse(() => employeeDetailsSchema.parse(input));
+        if (parsed.employeeCode) {
+          for (const [other, d] of details) {
+            if (other !== id && d.employeeCode?.toLowerCase() === parsed.employeeCode.toLowerCase()) {
+              throw new ServiceError('CONFLICT', 'That employee code is already used');
+            }
+          }
+        }
+        details.set(id, parsed);
+        audit(s.profileId, 'employee.update_details', 'profile', id, `Updated work details for ${p.fullName}`);
+        return clone(parsed);
       },
       async resetMfa(id) {
         const s = requireManagement();

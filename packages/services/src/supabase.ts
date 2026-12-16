@@ -15,6 +15,9 @@ import {
   type Shift,
   type Workplace,
   validationMessage,
+  employeeDetailsSchema,
+  EMPTY_EMPLOYEE_DETAILS,
+  type EmployeeDetails,
 } from '@arna/validation';
 import { isManagement, type AppRole } from '@arna/shared';
 import { istDate, resolveDay } from '@arna/business-logic';
@@ -70,6 +73,10 @@ interface ProfileRow { id: string; phone_e164: string; full_name: string; role: 
 export const toProfile = (r: ProfileRow): Profile => ({
   id: r.id, phone: r.phone_e164, fullName: r.full_name, role: r.role,
   mustChangePassword: r.must_change_password, isActive: r.is_active,
+});
+interface DetailsRow { employee_code: string | null; job_title: string | null; department: string | null; joined_on: string | null; employment_status: EmployeeDetails['employmentStatus'] }
+export const toDetails = (r: DetailsRow): EmployeeDetails => ({
+  employeeCode: r.employee_code, jobTitle: r.job_title, department: r.department, joinedOn: r.joined_on, employmentStatus: r.employment_status,
 });
 interface WorkplaceRow { id: string; name: string; address: string | null; latitude: number; longitude: number; geofence_radius_m: number; is_active: boolean }
 export const toWorkplace = (r: WorkplaceRow): Workplace => ({
@@ -273,6 +280,33 @@ export function createSupabaseServices(client: SupabaseClient, opts: SupabaseSer
       async resetPassword(id) {
         requireManagement();
         return callFunction<{ profile: Profile; temporaryPassword: string }>('admin-user-ops', { action: 'reset_password', id });
+      },
+      async getDetails(id) {
+        requireReady();
+        const { data, error } = await client
+          .from('employee_details')
+          .select('employee_code, job_title, department, joined_on, employment_status')
+          .eq('employee_id', id)
+          .maybeSingle();
+        if (error) throw mapDbError(error);
+        return data ? toDetails(data as DetailsRow) : { ...EMPTY_EMPLOYEE_DETAILS };
+      },
+      async saveDetails(id, input) {
+        requireManagement();
+        const p = parse(() => employeeDetailsSchema.parse(input));
+        const { data, error } = await client
+          .from('employee_details')
+          .upsert(
+            { employee_id: id, employee_code: p.employeeCode, job_title: p.jobTitle, department: p.department, joined_on: p.joinedOn, employment_status: p.employmentStatus },
+            { onConflict: 'employee_id' },
+          )
+          .select('employee_code, job_title, department, joined_on, employment_status')
+          .single();
+        if (error) {
+          if (error.code === '23505') throw new ServiceError('CONFLICT', 'That employee code is already used');
+          throw mapDbError(error);
+        }
+        return toDetails(data as DetailsRow);
       },
       async resetMfa(id) {
         const s = requireManagement();

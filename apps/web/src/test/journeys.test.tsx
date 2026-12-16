@@ -118,3 +118,24 @@ describe('negative scenarios through the UI', () => {
     await waitFor(() => expect(screen.queryByRole('navigation', { name: 'Main' })).toBeNull())
   })
 })
+
+describe('employee details page', () => {
+  it('opens from the list, saves work details, and shows a readable error for a bad code', async () => {
+    renderApp(opts)
+    const admin = await signIn(DEMO_ACCOUNTS.admin.phone, DEMO_ACCOUNTS.admin.password)
+    await admin.click(await screen.findByRole('link', { name: 'Demo Employee' }))
+    expect(await screen.findByRole('heading', { name: 'Work details' })).toBeTruthy()
+
+    await admin.type(screen.getByLabelText('Employee code'), 'bad code!')
+    await admin.click(screen.getByRole('button', { name: 'Save details' }))
+    const alert = await screen.findByRole('alert')
+    expect(alert.textContent).toContain('Use letters, numbers')
+    expect(alert.textContent).not.toContain('{')
+
+    await admin.clear(screen.getByLabelText('Employee code'))
+    await admin.type(screen.getByLabelText('Employee code'), 'E-001')
+    await admin.type(screen.getByLabelText('Job title'), 'Cashier')
+    await admin.click(screen.getByRole('button', { name: 'Save details' }))
+    expect(await screen.findByText('Saved.')).toBeTruthy()
+  })
+})

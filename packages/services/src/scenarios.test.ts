@@ -298,3 +298,38 @@ describe('reset password', () => {
     await expect(s.employees.resetPassword('x')).rejects.toMatchObject({ code: 'FORBIDDEN' });
   });
 });
+
+describe('employee work details', () => {
+  const sign = async (who: 'admin' | 'superUser' | 'employee') => {
+    const s = createInMemoryServices({ seed: true });
+    await s.auth.signIn(DEMO_ACCOUNTS[who].phone, DEMO_ACCOUNTS[who].password);
+    return s;
+  };
+  it('management saves and reads details; blanks become null; the change is audited', async () => {
+    const s = await sign('admin');
+    const emp = (await s.employees.list()).find((p) => p.role === 'employee')!;
+    expect((await s.employees.getDetails(emp.id)).employmentStatus).toBe('working');
+    const saved = await s.employees.saveDetails(emp.id, { employeeCode: 'E-001', jobTitle: ' Cashier ', department: '', joinedOn: '2026-12-01', employmentStatus: 'working' });
+    expect(saved).toMatchObject({ employeeCode: 'E-001', jobTitle: 'Cashier', department: null, joinedOn: '2026-12-01' });
+    expect((await s.audit.list()).some((a) => a.action === 'employee.update_details')).toBe(true);
+  });
+  it('rejects a duplicate code (any case) and a bad code with readable messages', async () => {
+    const s = await sign('admin');
+    const [a, b] = (await s.employees.list()).filter((p) => p.role !== 'employee' || true).slice(0, 2);
+    await s.employees.saveDetails(a!.id, { employeeCode: 'X1', jobTitle: '', department: '', joinedOn: '', employmentStatus: 'working' });
+    await expect(s.employees.saveDetails(b!.id, { employeeCode: 'x1', jobTitle: '', department: '', joinedOn: '', employmentStatus: 'working' })).rejects.toMatchObject({ code: 'CONFLICT' });
+    await expect(s.employees.saveDetails(b!.id, { employeeCode: 'bad code!', jobTitle: '', department: '', joinedOn: '', employmentStatus: 'working' })).rejects.toMatchObject({ code: 'VALIDATION', message: expect.not.stringContaining('{') });
+  });
+  it('an employee reads only their own details and cannot save', async () => {
+    const s = await sign('employee');
+    const me = s.auth.getSession()!.profileId;
+    await expect(s.employees.getDetails(me)).resolves.toBeTruthy();
+    await expect(s.employees.getDetails('someone-else')).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    await expect(s.employees.saveDetails(me, { employeeCode: '', jobTitle: 'CEO', department: '', joinedOn: '', employmentStatus: 'working' })).rejects.toMatchObject({ code: 'FORBIDDEN' });
+  });
+  it('a super user cannot edit an admin', async () => {
+    const s = await sign('superUser');
+    const admin = (await s.employees.list()).find((p) => p.role === 'admin')!;
+    await expect(s.employees.saveDetails(admin.id, { employeeCode: '', jobTitle: 'x', department: '', joinedOn: '', employmentStatus: 'working' })).rejects.toMatchObject({ code: 'FORBIDDEN' });
+  });
+});
