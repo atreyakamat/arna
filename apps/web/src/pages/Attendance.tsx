@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { addDays, istDate } from '@arna/business-logic'
+import { addDays, formatDuration, istDate } from '@arna/business-logic'
+import { loadTeamToday, type TeamStatus } from '@arna/services'
 import { ATTENDANCE_VERIFICATIONS, type AttendanceEvent, type AttendanceFilter, type AttendanceVerification } from '@arna/validation'
 import { Badge, Button, Card, Empty, ErrorBanner, Field, Loading, PageHeader } from '../components/ui'
 import { errorMessage } from '../lib/errors'
@@ -18,6 +19,72 @@ const TONE: Record<AttendanceVerification, 'green' | 'red' | 'amber' | 'slate'> 
   verified: 'green', outside_geofence: 'red', unverified_gps_unavailable: 'amber', permission_denied: 'amber', manual_correction: 'slate',
 }
 const selectClass = 'mt-1 block w-full rounded-md border border-slate-300 px-3 py-2 text-sm'
+
+const STATUS_TEXT: Record<TeamStatus, string> = { working: 'Working', done: 'Finished', not_in: 'Not in yet', off: 'Day off' }
+const STATUS_TONE: Record<TeamStatus, 'green' | 'red' | 'amber' | 'slate'> = { working: 'green', done: 'slate', not_in: 'amber', off: 'slate' }
+const timeOnly = new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit' })
+
+function Tile({ value, label, tone }: { value: number; label: string; tone: 'green' | 'amber' | 'red' | 'blue' | 'slate' }) {
+  const cls = { green: 'bg-green-50 text-green-800', amber: 'bg-amber-50 text-amber-800', red: 'bg-red-50 text-red-800', blue: 'bg-sky-50 text-sky-800', slate: 'bg-slate-100 text-slate-600' }[tone]
+  return (
+    <div className={`rounded-xl p-4 ${cls}`} role="group" aria-label={`${label}: ${value}`}>
+      <div className="text-3xl font-extrabold">{value}</div>
+      <div className="text-sm">{label}</div>
+    </div>
+  )
+}
+
+/** The first thing a Super User needs: who is in, who is not, and what needs a decision. Refreshes every minute. */
+function TodayOverview({ onOpen }: { onOpen: (tab: 'records' | 'corrections') => void }) {
+  const services = useServices()
+  const q = useQuery({ queryKey: ['team-today'], queryFn: () => loadTeamToday(services), refetchInterval: 60_000 })
+  const pending = useQuery({ queryKey: ['corrections'], queryFn: () => services.attendance.listCorrections({ status: 'pending' }) })
+  const c = q.data?.counts
+  const rows = q.data?.rows ?? []
+  return (
+    <>
+      <ErrorBanner message={q.isError ? errorMessage(q.error) : null} />
+      {q.isPending && <Loading />}
+      {c && (
+        <>
+          <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-5">
+            <Tile value={c.working} label="Working now" tone="green" />
+            <Tile value={c.notIn} label="Not in yet" tone={c.notIn > 0 ? 'amber' : 'slate'} />
+            <Tile value={c.late} label="Late today" tone={c.late > 0 ? 'red' : 'slate'} />
+            <Tile value={c.review} label="Exceptions to review" tone={c.review > 0 ? 'blue' : 'slate'} />
+            <Tile value={pending.data?.length ?? 0} label="Correction requests" tone={(pending.data?.length ?? 0) > 0 ? 'blue' : 'slate'} />
+          </div>
+          <div className="mb-4 flex flex-wrap gap-2">
+            {c.review > 0 && <Button variant="secondary" onClick={() => onOpen('records')}>Review exceptions</Button>}
+            {(pending.data?.length ?? 0) > 0 && <Button variant="secondary" onClick={() => onOpen('corrections')}>Decide corrections</Button>}
+          </div>
+          {rows.length === 0 ? <Empty title="No employees yet" hint="Add employees first." /> : (
+            <Card className="overflow-x-auto p-0">
+              <table className="w-full text-left text-sm">
+                <caption className="sr-only">Today's attendance</caption>
+                <thead className="border-b border-slate-200 text-xs uppercase text-slate-500">
+                  <tr><th className="px-4 py-2">Employee</th><th className="px-4 py-2">Status</th><th className="px-4 py-2">In</th><th className="px-4 py-2">Out</th><th className="px-4 py-2">Worked</th><th className="px-4 py-2">Flags</th></tr>
+                </thead>
+                <tbody>
+                  {rows.map((r) => (
+                    <tr key={r.employee.id} className="border-b border-slate-100 last:border-0">
+                      <td className="px-4 py-3 font-medium">{r.employee.fullName}</td>
+                      <td className="px-4 py-3"><Badge tone={STATUS_TONE[r.status]}>{STATUS_TEXT[r.status]}</Badge></td>
+                      <td className="px-4 py-3">{r.summary.firstIn ? timeOnly.format(new Date(r.summary.firstIn)) : '—'}</td>
+                      <td className="px-4 py-3">{r.summary.lastOut && r.status === 'done' ? timeOnly.format(new Date(r.summary.lastOut)) : '—'}</td>
+                      <td className="px-4 py-3">{r.summary.firstIn ? formatDuration(r.summary.workedMinutes) : '—'}</td>
+                      <td className="px-4 py-3 space-x-1">{r.summary.late && <Badge tone="red">Late</Badge>}{r.summary.needsReview && <Badge tone="amber">Review</Badge>}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </Card>
+          )}
+        </>
+      )}
+    </>
+  )
+}
 
 function Records() {
   const { attendance, employees, workplaces } = useServices()
@@ -137,7 +204,7 @@ function Corrections() {
 }
 
 export default function Attendance() {
-  const [tab, setTab] = useState<'records' | 'corrections'>('records')
+  const [tab, setTab] = useState<'today' | 'records' | 'corrections'>('today')
   const { attendance } = useServices()
   const pending = useQuery({ queryKey: ['corrections'], queryFn: () => attendance.listCorrections() })
   const count = pending.data?.filter((c) => c.status === 'pending').length ?? 0
@@ -145,12 +212,13 @@ export default function Attendance() {
     <>
       <PageHeader title="Attendance" />
       <div role="tablist" aria-label="Attendance sections" className="mb-4 flex gap-2">
+        <Button role="tab" aria-selected={tab === 'today'} variant={tab === 'today' ? 'primary' : 'secondary'} onClick={() => setTab('today')}>Today</Button>
         <Button role="tab" aria-selected={tab === 'records'} variant={tab === 'records' ? 'primary' : 'secondary'} onClick={() => setTab('records')}>Records</Button>
         <Button role="tab" aria-selected={tab === 'corrections'} variant={tab === 'corrections' ? 'primary' : 'secondary'} onClick={() => setTab('corrections')}>
           Corrections{count > 0 ? ` (${count})` : ''}
         </Button>
       </div>
-      {tab === 'records' ? <Records /> : <Corrections />}
+      {tab === 'today' ? <TodayOverview onOpen={setTab} /> : tab === 'records' ? <Records /> : <Corrections />}
     </>
   )
 }

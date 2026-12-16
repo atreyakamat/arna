@@ -1,24 +1,31 @@
 import { useState } from 'react';
 import { ScrollView, Text, View } from 'react-native';
+import { formatDuration } from '@arna/business-logic';
+import { loadTeamToday, type TeamStatus } from '@arna/services';
 import type { AttendanceCorrection, AttendanceEvent } from '@arna/validation';
-import { Button, Card, Empty, ErrorBanner, Field, Loading, Title, colors } from '../components/ui';
+import { Badge, Button, Card, Empty, ErrorBanner, Field, Loading, StatTile, Title, colors } from '../components/ui';
 import { errorMessage } from '../errors';
 import { useServices } from '../services';
 import { useAsync } from '../useAsync';
 
 const when = (iso: string) => new Date(iso).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short' });
 
+const STATUS_TEXT: Record<TeamStatus, string> = { working: 'Working', done: 'Finished', not_in: 'Not in yet', off: 'Day off' };
+const STATUS_TONE = { working: 'ok', done: 'info', not_in: 'warn', off: 'neutral' } as const;
+
 /** Management: pending correction requests and flagged exceptions that need a review [SOW 3.4, 3.5]. */
 export default function Attendance() {
-  const { attendance, employees, checklists } = useServices();
+  const services = useServices();
+  const { attendance, employees, checklists } = services;
   const { data, error, loading, reload } = useAsync(async () => {
-    const [corrections, flagged, people, exceptions] = await Promise.all([
+    const [corrections, flagged, people, exceptions, team] = await Promise.all([
       attendance.listCorrections({ status: 'pending' }),
       attendance.list({ reviewOnly: true }),
       employees.list(),
       checklists.listExceptions(),
+      loadTeamToday(services),
     ]);
-    return { corrections, flagged: flagged.filter((e) => !e.reviewedAt), people, exceptions: exceptions.filter((x) => x.status === 'pending') };
+    return { corrections, flagged: flagged.filter((e) => !e.reviewedAt), people, exceptions: exceptions.filter((x) => x.status === 'pending'), team };
   });
   const [notes, setNotes] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState<string | null>(null);
@@ -41,6 +48,26 @@ export default function Attendance() {
       {loading && !data ? <Loading /> : null}
       {data ? (
         <>
+          <Text style={{ fontWeight: '700', fontSize: 16, color: colors.ink, marginBottom: 8 }}>Today</Text>
+          <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap', marginBottom: 8 }}>
+            <StatTile value={data.team.counts.working} label="Working now" tone="ok" />
+            <StatTile value={data.team.counts.notIn} label="Not in yet" tone={data.team.counts.notIn > 0 ? 'warn' : 'neutral'} />
+            <StatTile value={data.team.counts.late} label="Late" tone={data.team.counts.late > 0 ? 'bad' : 'neutral'} />
+            <StatTile value={data.team.counts.review} label="To review" tone={data.team.counts.review > 0 ? 'info' : 'neutral'} />
+          </View>
+          {data.team.rows.length === 0 ? <Empty title="No employees yet" /> : null}
+          {data.team.rows.map((r) => (
+            <Card key={r.employee.id}>
+              <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                <Text style={{ color: colors.ink, fontWeight: '600' }}>{r.employee.fullName}</Text>
+                <Badge text={STATUS_TEXT[r.status]} tone={STATUS_TONE[r.status]} />
+              </View>
+              <Text style={{ color: colors.muted, marginTop: 4 }}>
+                {r.summary.firstIn ? `In ${new Date(r.summary.firstIn).toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit' })} · ${formatDuration(r.summary.workedMinutes)}` : r.status === 'off' ? 'Day off' : 'No check-in yet'}
+                {r.summary.late ? ' · Late' : ''}{r.summary.needsReview ? ' · Needs review' : ''}
+              </Text>
+            </Card>
+          ))}
           <Text style={{ fontWeight: '600', color: colors.ink, marginVertical: 8 }}>Correction requests ({data.corrections.length})</Text>
           {data.corrections.length === 0 ? <Empty title="No requests waiting" /> : null}
           {data.corrections.map((c) => (

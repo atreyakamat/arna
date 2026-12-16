@@ -30,6 +30,7 @@ describe('Attendance page', () => {
     const user = userEvent.setup()
     await signInManager(user)
     await user.click(await screen.findByRole('link', { name: 'Attendance' }))
+    await user.click(await screen.findByRole('tab', { name: 'Records' }))
     const table = await screen.findByRole('table')
     expect(within(table).getByText('Exception: outside area')).toBeTruthy()
     expect(within(table).getAllByText('Verified').length).toBeGreaterThan(0)
@@ -53,5 +54,19 @@ describe('Attendance page', () => {
     expect(await screen.findByText('approved')).toBeTruthy()
     await user.click(screen.getByRole('tab', { name: 'Records' }))
     expect(within(await screen.findByRole('table')).getByText('Manual correction')).toBeTruthy()
+  })
+})
+
+describe('Attendance Today overview', () => {
+  it('opens on Today with counts and one row per employee', async () => {
+    const { services } = renderApp({ requireMfa: false, now: () => Date.now() })
+    await seed(services)
+    const user = userEvent.setup()
+    await signInManager(user)
+    await user.click(await screen.findByRole('link', { name: 'Attendance' }))
+    const table = await screen.findByRole('table')
+    expect(within(table).getByText('Demo Employee')).toBeTruthy()
+    expect(screen.getByRole('group', { name: /Correction requests: 1/ })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Decide corrections' })).toBeTruthy()
   })
 })

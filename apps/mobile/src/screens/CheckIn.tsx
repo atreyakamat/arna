@@ -1,9 +1,9 @@
 import { useRef, useState } from 'react';
 import { Text, View } from 'react-native';
-import { decideGps, istDate } from '@arna/business-logic';
+import { decideGps, formatDuration, istDate, summarizeDay } from '@arna/business-logic';
 import { ServiceError } from '@arna/services';
 import type { AttendanceEvent, BlockedItem, Workplace } from '@arna/validation';
-import { Button, Card, ErrorBanner, Field, colors } from '../components/ui';
+import { Badge, Button, Card, ErrorBanner, Field, colors } from '../components/ui';
 import { errorMessage } from '../errors';
 import { acquireFix, type Fix } from '../location';
 import { useServices } from '../services';
@@ -35,6 +35,7 @@ export function CheckIn({ workplaces, onChanged }: { workplaces: Workplace[]; on
   const today = istDate();
   const { data: mine, reload } = useAsync(() => attendance.listMine({ from: today, to: today }));
   const last = mine?.[0]; // newest first
+  const summary = mine ? summarizeDay(mine, Date.now()) : null;
   const open = last?.eventType === 'check_in';
   const [workplaceId, setWorkplaceId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -107,7 +108,17 @@ export function CheckIn({ workplaces, onChanged }: { workplaces: Workplace[]; on
 
   return (
     <Card>
-      <Text style={{ color: colors.muted }}>{open ? `Checked in at ${new Date(last!.occurredAt).toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit' })}` : 'Not checked in'}</Text>
+      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 4 }}>
+        <Badge text={open ? 'Checked in' : mine && mine.length > 0 ? 'Checked out' : 'Not checked in'} tone={open ? 'ok' : 'neutral'} />
+        {summary && summary.workedMinutes > 0 ? <Text style={{ color: colors.ink, fontWeight: '700' }}>{formatDuration(summary.workedMinutes)} today</Text> : null}
+      </View>
+      {summary?.firstIn ? (
+        <Text style={{ color: colors.muted }}>
+          In {new Date(summary.firstIn).toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit' })}
+          {summary.lastOut && !open ? ` · Out ${new Date(summary.lastOut).toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit' })}` : ''}
+          {summary.late ? ' · Late' : ''}
+        </Text>
+      ) : null}
       {!open && workplaces.length > 1 ? (
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginVertical: 8 }}>
           {workplaces.map((w) => (
@@ -147,7 +158,7 @@ export function CheckIn({ workplaces, onChanged }: { workplaces: Workplace[]; on
           <Button title="Cancel" variant="secondary" disabled={busy} onPress={() => { setPending(null); attemptKey.current = null; }} />
         </View>
       ) : (
-        <Button title={busy ? 'Working…' : open ? 'Check out' : 'Check in'} disabled={busy} onPress={() => void tap()} />
+        <Button large variant={open ? 'danger' : 'success'} title={busy ? 'Getting your location…' : open ? 'Check out' : 'Check in'} disabled={busy} onPress={() => void tap()} />
       )}
       {result ? (
         <View style={{ marginTop: 10 }}>
