@@ -48,6 +48,16 @@ npm run check          # lint + typecheck + tests
 6. Mobile: sign in as Riya with the temporary password. Change the password. See Today, Workplaces, Profile.
 7. Web: sign in as the Employee demo account; see "Use the Arna mobile app".
 
+## Database (increment 8)
+- `supabase/migrations/0002_schedules.sql`: shifts, weekly patterns (no overlap), holidays, overrides.
+- `supabase/migrations/0003_security.sql`: role helpers, RLS policies, append-only audit log, immutable attendance,
+  per-employee idempotency keys.
+- `scripts/db.sh` runs an **isolated local Postgres 16** (Unix socket only, no network) with
+  `supabase/dev/bootstrap.sql` emulating Supabase's roles and `auth.uid()`. `npm run db:test` applies everything and
+  runs 54 RLS/integrity checks. The same script runs in CI against a Postgres service container.
+- The migrations have NOT been applied to any Supabase project, and the Supabase adapter for `Services` is not
+  written. The apps still run on the in-memory backend.
+
 ## Known limits and decisions
 - Backend is in memory; the Supabase adapter, RLS migration and Edge Functions are the next step.
 - Mobile uses simple state navigation (no Expo Router); verified by a Metro bundle, not on a device.

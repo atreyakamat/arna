@@ -38,6 +38,7 @@ Requires Node 22+ and npm 11+ (`npm i -g npm@latest`; npm 10 fails on the Expo d
 npm install
 cp .env.example .env.local   # fill in the dev Supabase URL + anon key only
 npm run check                # lint + typecheck + tests
+npm run db:test              # RLS tests on an isolated local Postgres 16 (see docs/sprint-1.md)
 npm run dev:web              # Vite dashboard
 npm run dev:mobile           # Expo (Android first)
 ```
