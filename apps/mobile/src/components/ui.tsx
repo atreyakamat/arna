@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View, type TextInputProps } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -77,3 +77,23 @@ export const styles = StyleSheet.create({
   empty: { alignItems: 'center', justifyContent: 'center', paddingVertical: 40, paddingHorizontal: 16, borderWidth: 1, borderStyle: 'dashed', borderColor: '#cbd5e1', borderRadius: 8 },
   card: { backgroundColor: colors.card, borderRadius: 10, borderWidth: 1, borderColor: colors.line, padding: 14, marginBottom: 10 },
 });
+
+/** Password input with a show/hide toggle. */
+export function PasswordField({ label, error, hint, ...p }: TextInputProps & { label: string; error?: string; hint?: string }) {
+  const [shown, setShown] = useState(false);
+  return (
+    <View style={{ marginBottom: 12 }}>
+      <Text style={styles.label}>{label}</Text>
+      <View>
+        <TextInput {...p} secureTextEntry={!shown} autoCapitalize="none" autoCorrect={false} accessibilityLabel={label}
+          placeholderTextColor={colors.muted} style={[styles.input, { paddingRight: 64 }]} />
+        <Pressable onPress={() => setShown((v) => !v)} accessibilityRole="button" accessibilityLabel={shown ? `Hide ${label}` : `Show ${label}`}
+          style={{ position: 'absolute', right: 0, top: 0, bottom: 0, justifyContent: 'center', paddingHorizontal: 14 }}>
+          <Text style={{ color: colors.muted, fontWeight: '600' }}>{shown ? 'Hide' : 'Show'}</Text>
+        </Pressable>
+      </View>
+      {hint && !error ? <Text style={styles.hint}>{hint}</Text> : null}
+      {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
+    </View>
+  );
+}

@@ -31,19 +31,25 @@ describe('onboarding journey', () => {
     expect(await screen.findByLabelText('New password')).toBeTruthy()
     expect(screen.queryByRole('navigation', { name: 'Main' })).toBeNull()
 
-    // negative: weak and mismatched passwords
+    // negative: a weak password cannot be submitted; the rules show what is missing
+    const save = screen.getByRole('button', { name: 'Save password' }) as HTMLButtonElement
     await emp.type(screen.getByLabelText('New password'), 'short')
     await emp.type(screen.getByLabelText('Confirm new password'), 'short')
-    await emp.click(screen.getByRole('button', { name: 'Save password' }))
-    expect(await screen.findByRole('alert')).toBeTruthy()
+    expect(save.disabled).toBe(true)
+    expect(screen.getByText(/An uppercase letter/).textContent).toContain('not met')
 
+    // negative: mismatched passwords show an inline message and cannot be submitted
     await emp.clear(screen.getByLabelText('New password'))
     await emp.clear(screen.getByLabelText('Confirm new password'))
     await emp.type(screen.getByLabelText('New password'), 'Strong-Pass-9')
     await emp.type(screen.getByLabelText('Confirm new password'), 'Different-Pass-9')
-    await emp.click(screen.getByRole('button', { name: 'Save password' }))
-    expect(await screen.findByRole('alert')).toBeTruthy()
+    expect(await screen.findByText('Passwords do not match yet.')).toBeTruthy()
+    expect(save.disabled).toBe(true)
     expect(services.auth.getSession()?.mustChangePassword).toBe(true)
+
+    // show/hide toggle reveals the typed password
+    await emp.click(screen.getAllByRole('button', { name: /^Show/ })[0]!)
+    expect((screen.getByLabelText('New password') as HTMLInputElement).type).toBe('text')
 
     await emp.clear(screen.getByLabelText('Confirm new password'))
     await emp.type(screen.getByLabelText('Confirm new password'), 'Strong-Pass-9')

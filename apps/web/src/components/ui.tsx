@@ -1,4 +1,4 @@
-import { useId, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode } from 'react'
+import { useId, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode } from 'react'
 
 export function Button({
   variant = 'primary',
@@ -82,4 +82,25 @@ export const Badge = ({ children, tone = 'slate' }: { children: ReactNode; tone?
     amber: 'bg-amber-100 text-amber-800',
   }[tone]
   return <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${t}`}>{children}</span>
+}
+
+/** Password input with a show/hide toggle. */
+export function PasswordField({ label, error, hint, id, ...p }: Omit<InputHTMLAttributes<HTMLInputElement>, 'type'> & { label: string; error?: string; hint?: string }) {
+  const auto = useId()
+  const inputId = id ?? auto
+  const [shown, setShown] = useState(false)
+  return (
+    <div className="text-sm">
+      <label htmlFor={inputId} className="font-medium text-slate-700">{label}</label>
+      <div className="relative mt-1">
+        <input {...p} id={inputId} type={shown ? 'text' : 'password'} aria-invalid={error ? true : undefined}
+          className="block w-full rounded-md border border-slate-300 py-2 pl-3 pr-16 text-slate-900 focus:border-slate-900 focus:outline-none" />
+        <button type="button" onClick={() => setShown((v) => !v)} aria-pressed={shown}
+          className="absolute inset-y-0 right-0 px-3 text-xs font-medium text-slate-600 hover:text-slate-900">
+          {shown ? 'Hide' : 'Show'}<span className="sr-only"> {label.toLowerCase()}</span>
+        </button>
+      </div>
+      {error ? <span role="alert" className="mt-1 block text-xs text-red-600">{error}</span> : hint ? <span className="mt-1 block text-xs text-slate-500">{hint}</span> : null}
+    </div>
+  )
 }
