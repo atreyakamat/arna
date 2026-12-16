@@ -109,7 +109,7 @@ select test.check('employee sees only assigned workplaces', (select count(*) fro
 select test.check('employee sees own workplace assignments only', (select count(*) from public.employee_workplaces) = 1);
 select test.check('employee can read shifts and holidays', (select count(*) from public.shifts) = 1 and (select count(*) from public.holidays) = 1);
 select test.check('employee cannot read the audit log', (select count(*) from public.audit_logs) = 0);
-select test.check('employee cannot read attendance (no policy yet)', (select count(*) from public.attendance_events) = 0);
+select test.check('employee cannot read other people''s attendance', (select count(*) from public.attendance_events where employee_id <> '00000000-0000-0000-0000-0000000000b3') = 0);
 select test.fails('employee cannot create a shift', $$insert into public.shifts(name, start_time, end_time) values ('x','09:00','10:00')$$, '42501');
 select test.fails('employee cannot create a workplace', $$insert into public.workplaces(name, latitude, longitude) values ('x',1,1)$$, '42501');
 select test.fails('employee cannot self-assign a workplace',
@@ -200,7 +200,7 @@ select test.fails('attendance cannot be deleted', $$delete from public.attendanc
 select test.check('attendance review fields can be updated',
   test.affected($$update public.attendance_events set review_note = 'looked fine', reviewed_by = '00000000-0000-0000-0000-0000000000b2', reviewed_at = now()$$) = 1);
 select test.check('same idempotency key allowed for a different employee',
-  test.affected($$insert into public.attendance_events(employee_id, event_type, verification, idempotency_key) values ('00000000-0000-0000-0000-0000000000b4','check_in','verified','k1')$$) = 1);
+  test.affected($$insert into public.attendance_events(employee_id, event_type, verification, idempotency_key) values ('00000000-0000-0000-0000-0000000000b4','check_out','verified','k1')$$) = 1);
 select test.fails('duplicate idempotency key for the same employee rejected',
   $$insert into public.attendance_events(employee_id, event_type, verification, idempotency_key) values ('00000000-0000-0000-0000-0000000000b3','check_in','verified','k1')$$, '23505');
 
@@ -294,6 +294,114 @@ select test.fails('forged user_metadata does not help',
   $$insert into auth.users(id, email, raw_app_meta_data, raw_user_meta_data) values (gen_random_uuid(), 'attacker2@x', '{}', '{"arna_provisioned":"true"}')$$, '42501');
 select test.check('provision-user style insert (service role marker) is accepted',
   test.affected($$insert into auth.users(id, email, raw_app_meta_data) values (gen_random_uuid(), 'ok@x', '{"arna_provisioned":true}')$$) = 1);
+
+-- ---------- 0009: attendance ----------
+insert into auth.users(id, email, raw_app_meta_data) values
+  ('00000000-0000-0000-0000-0000000000a7', 'e7@t', '{"arna_provisioned":true}'),
+  ('00000000-0000-0000-0000-0000000000a8', 'e8@t', '{"arna_provisioned":true}');
+insert into public.profiles(id, auth_user_id, phone_e164, full_name, role, must_change_password, is_active) values
+  ('00000000-0000-0000-0000-0000000000b7', '00000000-0000-0000-0000-0000000000a7', '+919000000007', 'Emp Seven', 'employee', false, true),
+  ('00000000-0000-0000-0000-0000000000b8', '00000000-0000-0000-0000-0000000000a8', '+919000000008', 'Emp Eight', 'employee', false, true);
+insert into public.employee_workplaces(employee_id, workplace_id) values
+  ('00000000-0000-0000-0000-0000000000b7', '00000000-0000-0000-0000-0000000000c1'),
+  ('00000000-0000-0000-0000-0000000000b8', '00000000-0000-0000-0000-0000000000c1');
+insert into public.shifts(id, name, start_time, end_time, grace_minutes) values
+  ('00000000-0000-0000-0000-0000000000d2', 'All day, no grace', '00:00', '23:59', 0),
+  ('00000000-0000-0000-0000-0000000000d3', 'Late evening, long grace', '23:00', '23:59', 60);
+insert into public.schedule_overrides(employee_id, override_date, is_off, shift_id) values
+  ('00000000-0000-0000-0000-0000000000b4', (now() at time zone 'Asia/Kolkata')::date, false, '00000000-0000-0000-0000-0000000000d2'),
+  ('00000000-0000-0000-0000-0000000000b7', (now() at time zone 'Asia/Kolkata')::date, false, '00000000-0000-0000-0000-0000000000d3'),
+  ('00000000-0000-0000-0000-0000000000b8', (now() at time zone 'Asia/Kolkata')::date, true, null);
+
+select test.check('distance_m matches the TS haversine (Goa to Mumbai 411,205 m)',
+  abs(public.distance_m(15.4909, 73.8278, 19.0760, 72.8777) - 411204.87) < 1);
+
+select test.login('00000000-0000-0000-0000-0000000000a4');
+select test.check('verified check-in inside the fence; first check-in of the day is late for a 00:00 shift with no grace',
+  (select verification = 'verified' and is_late and not review_required and distance_from_workplace_m < 5
+          and shift_id = '00000000-0000-0000-0000-0000000000d2' and shift_start = '00:00' and shift_grace_minutes = 0
+     from public.record_attendance('00000000-0000-0000-0000-0000000000c2', 'check_in', 'ok', 15.6, 73.9, 12, null, 'key-b4-0001')));
+select test.check('a retried request (same key) returns the original and adds no row',
+  (select (public.record_attendance('00000000-0000-0000-0000-0000000000c2', 'check_in', 'ok', 15.6, 73.9, 12, null, 'key-b4-0001')).id)
+   = (select id from public.attendance_events where idempotency_key = 'key-b4-0001')
+  and (select count(*) from public.attendance_events where idempotency_key = 'key-b4-0001') = 1);
+select test.fails('cannot check in twice in a row',
+  $$select public.record_attendance('00000000-0000-0000-0000-0000000000c2', 'check_in', 'ok', 15.6, 73.9, 12, null, 'key-b4-0002')$$, '23505');
+select test.fails('outside the geofence needs a reason',
+  $$select public.record_attendance('00000000-0000-0000-0000-0000000000c2', 'check_out', 'ok', 15.7, 73.9, 12, null, 'key-b4-0003')$$, '23514');
+select test.check('outside the fence with a reason is recorded as an exception for review',
+  (select verification = 'outside_geofence' and review_required and exception_reason = 'Left for supplier'
+          and distance_from_workplace_m > 10000 and event_type = 'check_out'
+     from public.record_attendance('00000000-0000-0000-0000-0000000000c2', 'check_out', 'ok', 15.7, 73.9, 12, 'Left for supplier', 'key-b4-0004')));
+select test.fails('cannot check out without an open check-in',
+  $$select public.record_attendance('00000000-0000-0000-0000-0000000000c2', 'check_out', 'ok', 15.6, 73.9, 12, null, 'key-b4-0005')$$, '55000');
+select test.check('second check-in of the day is never flagged late',
+  (select not is_late and shift_id is null from public.record_attendance('00000000-0000-0000-0000-0000000000c2', 'check_in', 'ok', 15.6, 73.9, 12, null, 'key-b4-0006')));
+select test.fails('permission denied needs a reason',
+  $$select public.record_attendance('00000000-0000-0000-0000-0000000000c2', 'check_out', 'denied', null, null, null, '  ', 'key-b4-0007')$$, '23514');
+select test.check('permission denied with a reason: unverified, no coordinates stored, flagged',
+  (select verification = 'permission_denied' and latitude is null and longitude is null and review_required
+     from public.record_attendance('00000000-0000-0000-0000-0000000000c2', 'check_out', 'denied', 15.6, 73.9, 5, 'Phone asked every time and I tapped no', 'key-b4-0008')));
+select test.check('GPS unavailable with a reason is recorded as unverified',
+  (select verification = 'unverified_gps_unavailable' and review_required
+     from public.record_attendance('00000000-0000-0000-0000-0000000000c2', 'check_in', 'unavailable', null, null, null, 'No GPS signal in the basement', 'key-b4-0009')));
+select test.fails('cannot check out at a workplace they were not checked in to / not assigned to',
+  $$select public.record_attendance('00000000-0000-0000-0000-0000000000c1', 'check_out', 'ok', 15.5, 73.8, 5, null, 'key-b4-0010')$$, '42501');
+select test.fails('unassigned workplace is refused',
+  $$select public.record_attendance('00000000-0000-0000-0000-0000000000c3', 'check_in', 'ok', 15.7, 74.0, 5, null, 'key-b4-0011')$$, '42501');
+select test.fails('unknown GPS state is rejected',
+  $$select public.record_attendance('00000000-0000-0000-0000-0000000000c2', 'check_out', 'maybe', null, null, null, 'x', 'key-b4-0012')$$, '22023');
+select test.fails('too-short request key is rejected',
+  $$select public.record_attendance('00000000-0000-0000-0000-0000000000c2', 'check_out', 'ok', 15.6, 73.9, 1, null, 'short')$$, '22023');
+select test.fails('impossible coordinates are rejected',
+  $$select public.record_attendance('00000000-0000-0000-0000-0000000000c2', 'check_out', 'ok', 95, 73.9, 1, null, 'key-b4-0013')$$, '22023');
+select test.check('employee sees only their own attendance',
+  (select count(*) from public.attendance_events where employee_id <> '00000000-0000-0000-0000-0000000000b4') = 0
+  and (select count(*) from public.attendance_events) = 6);
+select test.check('employee cannot edit history (no update policy: 0 rows)',
+  test.affected($$update public.attendance_events set is_late = false$$) = 0);
+select test.check('employee cannot delete history (0 rows)',
+  test.affected($$delete from public.attendance_events$$) = 0);
+select test.logout();
+
+select test.login('00000000-0000-0000-0000-0000000000a7');
+select test.check('on time within the grace window; shift snapshot kept',
+  (select not is_late and shift_grace_minutes = 60 and shift_start = '23:00'
+     from public.record_attendance('00000000-0000-0000-0000-0000000000c1', 'check_in', 'ok', 15.5, 73.8, 5, null, 'key-b7-0001')));
+select test.logout();
+
+select test.login('00000000-0000-0000-0000-0000000000a8');
+select test.check('day off by override: attendance still recorded, never late, no shift',
+  (select not is_late and shift_id is null from public.record_attendance('00000000-0000-0000-0000-0000000000c1', 'check_in', 'ok', 15.5, 73.8, 5, null, 'key-b8-0001')));
+select test.logout();
+
+update public.profiles set must_change_password = true where id = '00000000-0000-0000-0000-0000000000b6';
+select test.login('00000000-0000-0000-0000-0000000000a6');
+select test.fails('an employee who has not changed the first-login password cannot record attendance',
+  $$select public.record_attendance('00000000-0000-0000-0000-0000000000c1', 'check_in', 'ok', 15.5, 73.8, 5, null, 'key-b6-0001')$$, '42501');
+select test.logout();
+
+select test.login('00000000-0000-0000-0000-0000000000a2', 'aal2');
+select test.fails('management accounts do not record attendance',
+  $$select public.record_attendance('00000000-0000-0000-0000-0000000000c1', 'check_in', 'ok', 15.5, 73.8, 5, null, 'key-b2-0001')$$, '42501');
+select test.check('management reads everyone''s attendance', (select count(*) from public.attendance_events) >= 7);
+select test.check('management cannot rewrite history either (0 rows)',
+  test.affected($$update public.attendance_events set is_late = not is_late$$) = 0);
+select test.logout();
+
+select test.login('00000000-0000-0000-0000-0000000000a2', 'aal1');
+select test.check('management without MFA reads no attendance of others',
+  (select count(*) from public.attendance_events where employee_id <> '00000000-0000-0000-0000-0000000000b2') = 0);
+select test.logout();
+
+select test.anon();
+select test.fails('anon cannot call record_attendance',
+  $$select public.record_attendance('00000000-0000-0000-0000-0000000000c1', 'check_in', 'ok', 15.5, 73.8, 5, null, 'key-anon-0001')$$, '42501');
+select test.check('anon sees no attendance', (select count(*) from public.attendance_events) = 0);
+select test.logout();
+select test.fails('shift_for is not callable by API roles',
+  $$set local role authenticated; select public.shift_for('00000000-0000-0000-0000-0000000000b4', current_date)$$, '42501');
+reset role;
 
 do $$ begin raise notice 'ALL RLS TESTS PASSED'; end $$;
 rollback;

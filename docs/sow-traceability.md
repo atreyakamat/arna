@@ -10,11 +10,11 @@ the database side exists. Not started = nothing yet. "Sprint" = SOW cycle that d
 | 2.2 | Unique temp password, forced change, never stored | Partial | Flow + tests on mock; Edge Function + Auth pending (ADR-002) | 1 |
 | 2.3 | +91 normalisation | Done | `normalisePhone`, DB check, ambiguous-input tests | 0 |
 | 2.4 | Workplaces: map or coordinates, radius default 200, multi-assign | Partial | Coordinates + radius done; map picker missing (ADR-008) | 1 |
-| 3.1 | Foreground check-in/out with server timestamp, accuracy, verification | Not started | `record_attendance` RPC + mobile screen | 1 |
-| 3.2 | Four GPS outcomes, one retry, mandatory reason | Partial | Rules + enum exist; flow not built | 1 |
-| 3.3 | Shifts, weekly offs, holidays, overrides, 10-min grace, IST | Done | Live DB + UI + tests; late flag snapshot in 0006 | 0-1 |
+| 3.1 | Foreground check-in/out with server timestamp, accuracy, verification | Partial | `record_attendance` RPC + tests done (0009); mobile screen next | 1 |
+| 3.2 | Four GPS outcomes, one retry, mandatory reason | Partial | Outcomes + mandatory reason enforced in the RPC (0009); retry + screens next | 1 |
+| 3.3 | Shifts, weekly offs, holidays, overrides, 10-min grace, IST | Done | Live DB + UI + tests; late flag with shift snapshot in 0009 | 0-1 |
 | 3.4 | Correction requests, review, traceable history | Partial | Table exists; RPCs, UI, policies missing | 1 |
-| 3.5 | Attendance history and management filters | Not started | | 1 |
+| 3.5 | Attendance history and management filters | Partial | Read policies (own / management) in 0009; screens next | 1 |
 | 4.1 | Employee-specific recurring checklist, shared templates, recurrence, prospective edits | Partial | Tables exist (reshape in 0006); generator, UI missing | 1 |
 | 4.2 | Required items block checkout; exception checkout with reason | Not started | `checkout_blockers` + `checkout_exceptions` | 1 |
 | 5.1-5.3 | One-time and recurring tasks, per-employee occurrences, six statuses | Not started | Data model fix in 0006 (ADR-007) | 2 |

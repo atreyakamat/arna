@@ -77,7 +77,7 @@ To do (17-19 Dec):
 
 ## Sprint 1 — Foundation and attendance (20-24 Dec)
 - [ ] Migration 0006 (ADR-007) with RLS policies and tests for every new table.
-- [ ] `record_attendance` RPC: server time, geofence distance, one GPS retry, the four outcomes [3.2], late flag
+- [x] (0009, DB + tests) `record_attendance` RPC: server time, geofence distance, one GPS retry, the four outcomes [3.2], late flag
       with shift snapshot [3.3], idempotency key, session rules (no double check-in).
 - [ ] Mobile check-in/out: pick workplace (nearest in range pre-selected), GPS states, mandatory reasons.
 - [ ] Corrections: employee request → Admin/Super User decision → history [3.4].

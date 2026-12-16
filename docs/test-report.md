@@ -35,3 +35,8 @@ Date: 2026-12-16. Branch `test/sprint1-verification` (all 8 increments + fixes b
 
 ## Not covered yet
 Supabase adapter (UI still runs on the in-memory services), Edge Functions for provisioning, real MFA, on-device mobile testing. A contract test running the same scenarios against mock and DB is the next step once the adapter exists.
+
+## Sprint 0 close-out (16 Dec) and Sprint 1 attendance core
+- Sprint 0 verified on merged `main`: CI green, `npm run check` (web 29, business-logic 59, services 79, shared 6, validation 37), local RLS suite, staging black-box probe (sign-up disabled, no account probing, anon reads/writes refused).
+- Migration 0009 (attendance): 28 new SQL assertions — four GPS outcomes, mandatory reasons, idempotent retries, session rules (no double check-in, no checkout without check-in), late flag with shift snapshot and grace, day-off, unassigned workplace, forced-password-change employees, management accounts, history immutability, RLS reads, anon/API-role refusal.
+- Found while testing: "last event" ordering by timestamp can tie within a transaction; fixed with a strict `seq` identity column.
