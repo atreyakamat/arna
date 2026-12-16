@@ -111,3 +111,35 @@ export const scheduleOverrideSchema = z
     message: 'An override is either a day off (no shift) or a working day (with a shift)',
   });
 export type ScheduleOverride = z.infer<typeof scheduleOverrideSchema>;
+
+export const EMPLOYMENT_STATUSES = ['working', 'on_leave', 'left'] as const;
+export const EMPLOYMENT_STATUS_LABEL: Record<(typeof EMPLOYMENT_STATUSES)[number], string> = {
+  working: 'Working',
+  on_leave: 'On leave',
+  left: 'Left the company',
+};
+/** Optional text: blank becomes null so the database never stores empty strings. */
+const optionalText = (max: number) =>
+  z.string().trim().max(max, `At most ${max} characters`).transform((v) => (v === '' ? null : v)).nullable();
+
+/** Work details kept per employee. Access is still controlled by is_active, not by this status. */
+export const employeeDetailsSchema = z.object({
+  employeeCode: z
+    .string()
+    .trim()
+    .regex(/^[A-Za-z0-9._-]{1,30}$|^$/, 'Use letters, numbers, dot, dash or underscore (max 30)')
+    .transform((v) => (v === '' ? null : v))
+    .nullable(),
+  jobTitle: optionalText(80),
+  department: optionalText(80),
+  joinedOn: z
+    .union([isoDateSchema, z.literal('')])
+    .transform((v) => (v === '' ? null : v))
+    .nullable(),
+  employmentStatus: z.enum(EMPLOYMENT_STATUSES),
+});
+export type EmployeeDetailsInput = z.input<typeof employeeDetailsSchema>;
+export type EmployeeDetails = z.output<typeof employeeDetailsSchema>;
+export const EMPTY_EMPLOYEE_DETAILS: EmployeeDetails = {
+  employeeCode: null, jobTitle: null, department: null, joinedOn: null, employmentStatus: 'working',
+};
