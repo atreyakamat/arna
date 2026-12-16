@@ -82,8 +82,8 @@ To do (17-19 Dec):
 - [x] Mobile check-in/out: pick workplace (nearest in range pre-selected), GPS states, mandatory reasons.
 - [x] Corrections: employee request → Admin/Super User decision → history [3.4].
 - [x] Attendance history (employee) and review with filters (management, web + mobile) [3.5].
-- [ ] Recurring checklist: items, shared templates, per-employee assignment, recurrence, pause/deactivate,
-      daily generator, completion + history, prospective edits [4.1].
+- [x] Recurring checklist: items, per-employee assignment, recurrence, pause/deactivate, on-demand daily
+      generation, completion + history, prospective edits [4.1]. Nightly pg_cron generation moves to Sprint 2.
 - [x] Checkout blockers for required items + Exception Checkout with reason [4.2] (0011; apply to staging, then device test).
 - [ ] Mobile management: employees, workplaces, schedules, attendance review, checklist setup.
 - **Demo 24 Dec** — SOW 10.2 rows: Access control, Employee onboarding, Workplaces, Attendance, Recurring checklist.
