@@ -1,4 +1,4 @@
-import type { EmployeeScheduleRow, Holiday, ScheduleOverride } from './domain';
+import type { EmployeeScheduleRow, Holiday, ScheduleOverride } from '@arna/validation';
 
 export type ResolvedDay =
   | { kind: 'working'; shiftId: string; source: 'override' | 'weekly' }

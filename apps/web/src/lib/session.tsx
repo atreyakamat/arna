@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import type { Session } from '@arna/shared'
+import type { Session } from '@arna/services'
 import { useServices } from './services'
 
 interface SessionCtx {

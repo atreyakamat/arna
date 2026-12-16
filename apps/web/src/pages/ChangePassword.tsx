@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react'
-import { PASSWORD_RULES_HINT } from '@arna/shared'
+import { PASSWORD_RULES_HINT } from '@arna/validation'
 import { Button, Card, ErrorBanner, Field } from '../components/ui'
 import { errorMessage } from '../lib/errors'
 import { useSession } from '../lib/session'

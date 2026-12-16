@@ -27,7 +27,7 @@ Done (15-16 Dec):
 - [x] Architecture v2 + SOW traceability + ADR-001…009.
 
 To do (17-19 Dec):
-- [ ] Package split `shared` / `validation` / `business-logic` (ADR-005).
+- [x] Package split `shared` / `validation` / `business-logic` / `services` (ADR-005), 16 Dec.
 - [ ] Mobile on Expo Router with `(auth)`, `(employee)`, `(management)` groups (ADR-003).
 - [ ] Supabase adapter for `Services`; contract tests run against both adapters.
 - [ ] Edge Functions `provision-user`, `admin-user-ops` (deactivate, reset password, reset MFA); public sign-up off.

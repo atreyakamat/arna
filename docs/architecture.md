@@ -46,7 +46,7 @@ flowchart LR
 |---|---|---|
 | Mobile | Expo SDK 58, React Native, TypeScript, **Expo Router** | ADR-003. Management screens live in the same app, gated by role. |
 | Web | React 19 + Vite + TypeScript + Tailwind + TanStack Query | Management only; employees get "use the mobile app" and the backend denies them anyway. |
-| Shared code | `packages/shared` (types, constants), `packages/validation` (Zod), `packages/business-logic` (pure rules) | ADR-005; matches SOW 8.2. |
+| Shared code | `@arna/shared` (enums, constants), `@arna/validation` (Zod), `@arna/business-logic` (pure rules), `@arna/services` (interface + adapters) | ADR-005; SOW 8.2 plus the services package. |
 | Auth | Supabase Auth; +91 phone mapped to an internal login ID (no SMS, zero cost); password 6+ chars with upper, lower, symbol; forced first-login change; TOTP MFA (aal2) for management; public sign-up off | ADR-002. |
 | Authorisation | RLS on every table and the storage bucket; role helpers; aal2 required for management | Already live (migrations 0003-0005). |
 | Server operations | **Postgres RPC functions** for business transactions; **Edge Functions** only where a secret or external call is needed | ADR-004. |

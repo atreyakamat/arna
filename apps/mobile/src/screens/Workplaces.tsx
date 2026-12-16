@@ -1,5 +1,6 @@
 import { FlatList, Linking, RefreshControl, Text, View } from 'react-native';
-import { isManagement, type Workplace } from '@arna/shared';
+import { isManagement } from '@arna/shared';
+import { type Workplace } from '@arna/validation';
 import { Button, Card, Empty, ErrorBanner, Loading, Title, colors } from '../components/ui';
 import { errorMessage } from '../errors';
 import { useServices } from '../services';

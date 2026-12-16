@@ -1,8 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import {
-  WEEKDAY_DISPLAY_ORDER, WEEKDAY_NAMES, addDays, istDate, type ResolvedDay, type Shift,
-} from '@arna/shared'
+import { WEEKDAY_DISPLAY_ORDER, WEEKDAY_NAMES, addDays, istDate, type ResolvedDay } from '@arna/business-logic'
+import { type Shift } from '@arna/validation'
 import { Badge, Button, Card, Empty, ErrorBanner, Field, Loading } from '../../components/ui'
 import { errorMessage } from '../../lib/errors'
 import { useServices } from '../../lib/services'

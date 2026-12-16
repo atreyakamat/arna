@@ -1,7 +1,8 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it } from 'vitest'
-import { DEMO_ACCOUNTS, WEEKDAY_NAMES, addDays, istDate } from '@arna/shared'
+import { DEMO_ACCOUNTS } from '@arna/services'
+import { WEEKDAY_NAMES, addDays, istDate } from '@arna/business-logic'
 import { renderApp } from './render'
 
 async function open(tab?: string) {

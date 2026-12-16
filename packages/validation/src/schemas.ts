@@ -1,9 +1,5 @@
 import { z } from 'zod';
-import {
-  ALLOWED_ATTACHMENT_MIME,
-  MAX_ATTACHMENT_BYTES,
-} from './rules';
-import { APP_ROLES } from './enums';
+import { ALLOWED_ATTACHMENT_MIME, APP_ROLES, MAX_ATTACHMENT_BYTES } from '@arna/shared';
 
 /** +91 followed by exactly 10 digits, matching the DB check constraint. */
 export const phoneE164Schema = z.string().regex(/^\+91[0-9]{10}$/, 'Enter a valid +91 phone number');

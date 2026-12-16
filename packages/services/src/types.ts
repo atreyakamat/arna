@@ -8,9 +8,9 @@ import type {
   WeeklyEntry,
   Workplace,
   WorkplaceInput,
-} from '../domain';
-import type { AppRole } from '../enums';
-import type { ResolvedDay } from '../schedule';
+} from '@arna/validation';
+import type { AppRole } from '@arna/shared';
+import type { ResolvedDay } from '@arna/business-logic';
 
 export type ServiceErrorCode =
   | 'UNAUTHENTICATED'

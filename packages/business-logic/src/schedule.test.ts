@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { addDays, resolveDay, weekdayOf, type ScheduleInputs } from './schedule';
-import { scheduleOverrideSchema, shiftInputSchema, isoDateSchema } from './domain';
+import { scheduleOverrideSchema, shiftInputSchema, isoDateSchema } from '@arna/validation';
 
 const base = (over: Partial<ScheduleInputs> = {}): ScheduleInputs => ({
   employeeId: 'e1',

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { canAccessWebArea, canUseWeb, mobileTabsFor } from './access';
-import { istDate } from './rules';
+import { istDate } from '@arna/business-logic';
 
 describe('access', () => {
   it('web is management only', () => {

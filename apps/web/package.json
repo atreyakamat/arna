@@ -12,7 +12,10 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@arna/business-logic": "*",
+    "@arna/services": "*",
     "@arna/shared": "*",
+    "@arna/validation": "*",
     "@supabase/supabase-js": "^2.0.0",
     "@tanstack/react-query": "^5.108.7",
     "qrcode.react": "^4.2.0",

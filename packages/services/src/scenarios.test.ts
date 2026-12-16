@@ -3,7 +3,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { createInMemoryServices, DEMO_ACCOUNTS } from './memory';
 import { ServiceError, type Services } from './types';
-import { passwordSchema } from '../domain';
+import { passwordSchema } from '@arna/validation';
 
 const code = async (p: Promise<unknown>) => {
   try { await p; return 'OK'; } catch (e) { return e instanceof ServiceError ? e.code : `OTHER:${String(e)}`; }

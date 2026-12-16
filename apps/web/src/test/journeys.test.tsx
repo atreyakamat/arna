@@ -2,7 +2,7 @@
 import { fireEvent, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it } from 'vitest'
-import { DEMO_ACCOUNTS } from '@arna/shared'
+import { DEMO_ACCOUNTS } from '@arna/services'
 import { renderApp } from './render'
 
 const TEMP = 'Temp-Pass-1'

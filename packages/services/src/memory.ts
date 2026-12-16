@@ -6,17 +6,17 @@ import {
   scheduleOverrideSchema,
   shiftInputSchema,
   workplaceInputSchema,
+  createEmployeeSchema,
+  normalisePhone,
   type EmployeeScheduleRow,
   type Holiday,
   type Profile,
   type ScheduleOverride,
   type Shift,
   type Workplace,
-} from '../domain';
-import { isManagement, type AppRole } from '../enums';
-import { istDate } from '../rules';
-import { resolveDay } from '../schedule';
-import { createEmployeeSchema, normalisePhone } from '../schemas';
+} from '@arna/validation';
+import { isManagement, type AppRole } from '@arna/shared';
+import { istDate, resolveDay } from '@arna/business-logic';
 import {
   ServiceError,
   type AuditEntry,

@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
-import { createInMemoryServices, type MemoryOptions, type Services } from '@arna/shared'
+import { createInMemoryServices, type MemoryOptions, type Services } from '@arna/services'
 import App from '../App'
 import { ServicesProvider } from '../lib/services'
 import { SessionProvider } from '../lib/session'

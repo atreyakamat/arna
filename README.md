@@ -12,7 +12,7 @@ Starter repository for the agreed first release: attendance, recurring employee 
 ## Structure
 - `apps/web` — management dashboard
 - `apps/mobile` — employee and management mobile app
-- `packages/shared` — shared types, schemas, enums and business rules
+- `packages/shared` (enums, constants), `validation` (Zod), `business-logic` (pure rules), `services` (interface + adapters); see docs/adr/ADR-005-package-layout.md
 - `supabase/migrations` — database migrations
 - `supabase/functions` — trusted server-side operations
 - `docs` — product, architecture, workflows, backlog and QA

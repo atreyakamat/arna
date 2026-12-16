@@ -3,7 +3,10 @@
   "version": "1.0.0",
   "main": "index.ts",
   "dependencies": {
+    "@arna/business-logic": "*",
+    "@arna/services": "*",
     "@arna/shared": "*",
+    "@arna/validation": "*",
     "@supabase/supabase-js": "^2.0.0",
     "expo": "~58.1.3",
     "expo-status-bar": "~58.0.6",

@@ -1,7 +1,7 @@
 import { screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it } from 'vitest'
-import { DEMO_ACCOUNTS } from '@arna/shared'
+import { DEMO_ACCOUNTS } from '@arna/services'
 import { renderApp } from './render'
 
 describe('Audit page', () => {
