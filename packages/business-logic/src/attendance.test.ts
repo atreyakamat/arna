@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { decideGps, shiftStartInstant } from './attendance';
+import { decideGps, shiftStartInstant, toIstInstant } from './attendance';
 import { isLate } from './rules';
 
 const W = { latitude: 15.5, longitude: 73.8, geofenceRadiusM: 200 };
@@ -40,4 +40,13 @@ describe('shiftStartInstant + isLate (10 minute grace, IST)', () => {
   it('accepts HH:MM:SS from the database', () => {
     expect(shiftStartInstant('2026-12-16', '09:00:00').getTime()).toBe(start.getTime());
   });
+});
+
+describe('toIstInstant', () => {
+  it('converts IST wall time to a UTC instant', () => expect(toIstInstant('2026-12-16', '18:30')).toBe('2026-12-16T13:00:00.000Z'));
+  it('handles midnight boundaries', () => {
+    expect(toIstInstant('2026-12-16', '00:00')).toBe('2026-12-15T18:30:00.000Z');
+    expect(toIstInstant('2026-12-16', '23:59')).toBe('2026-12-16T18:29:00.000Z');
+  });
+  it.each([['2026-02-31', '10:00'], ['2026-13-01', '10:00'], ['2026-12-16', '24:00'], ['2026-12-16', '9:00'], ['2026-12-16', '10:60'], ['16-12-2026', '10:00'], ['', ''], ['2026-12-16', '10:00 '], ['2026-12-16T', '10:00']])('rejects %s %s', (d, t) => expect(toIstInstant(d, t)).toBeNull());
 });

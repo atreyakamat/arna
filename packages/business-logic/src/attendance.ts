@@ -1,5 +1,5 @@
 import type { AttendanceVerification, GpsState } from '@arna/validation';
-import { distanceMetres, isInsideGeofence } from './rules';
+import { distanceMetres, isInsideGeofence, istDate } from './rules';
 
 export interface GpsDecision {
   verification: AttendanceVerification;
@@ -41,4 +41,12 @@ export function decideGps(input: {
 export function shiftStartInstant(istDateStr: string, startTime: string): Date {
   const hhmmss = startTime.length === 5 ? `${startTime}:00` : startTime;
   return new Date(`${istDateStr}T${hhmmss}+05:30`);
+}
+
+/** Instant (ISO, UTC) for an IST date 'YYYY-MM-DD' and 24-hour time 'HH:MM'. Null for anything that is not a real date/time. */
+export function toIstInstant(date: string, time: string): string | null {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) return null;
+  const d = new Date(`${date}T${time}:00+05:30`);
+  if (Number.isNaN(d.getTime()) || istDate(d) !== date) return null; // rejects 2026-02-31 style dates
+  return d.toISOString();
 }
