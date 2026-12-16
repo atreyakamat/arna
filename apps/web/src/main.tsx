@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { BrowserRouter } from 'react-router'
 import './index.css'
 import App from './App'
+import ErrorBoundary from './components/ErrorBoundary'
 import { ServicesProvider } from './lib/services'
 import { SessionProvider } from './lib/session'
 
@@ -15,7 +16,9 @@ createRoot(document.getElementById('root')!).render(
       <QueryClientProvider client={queryClient}>
         <SessionProvider>
           <BrowserRouter>
-            <App />
+            <ErrorBoundary>
+              <App />
+            </ErrorBoundary>
           </BrowserRouter>
         </SessionProvider>
       </QueryClientProvider>

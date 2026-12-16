@@ -1,5 +1,6 @@
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
+import ErrorBoundary from './src/components/ErrorBoundary';
 import ChangePassword from './src/screens/ChangePassword';
 import Home from './src/screens/Home';
 import Mfa from './src/screens/Mfa';
@@ -20,7 +21,9 @@ export default function App() {
     <SafeAreaProvider>
       <ServicesProvider>
         <SessionProvider>
-          <Root />
+          <ErrorBoundary>
+            <Root />
+          </ErrorBoundary>
           <StatusBar style="auto" />
         </SessionProvider>
       </ServicesProvider>

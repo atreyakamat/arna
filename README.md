@@ -45,5 +45,5 @@ npm run dev:mobile           # Expo (Android first)
 Packages: `@arna/web`, `@arna/mobile`, `@arna/shared` (enums, Zod schemas, attendance/geofence rules with tests).
 
 ## Status
-Sprint 0 scaffold only. No Supabase project is connected and no RLS policies exist yet — see `docs/rls-plan.md`.
+Sprint 1 (identity, employees, workplaces, schedules) runs on an in-memory backend; see `docs/sprint-1.md` for how it works and a demo script. No Supabase project is connected yet — see `docs/rls-plan.md`.
 `project.md` is the earlier brief (mentions Firebase and a fixed six-item checklist); the starter pack in `docs/` supersedes it (Supabase, no fixed item count).
