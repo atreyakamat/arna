@@ -8,6 +8,8 @@ import type {
   WeeklyEntry,
   Workplace,
   WorkplaceInput,
+  EmployeeDetails,
+  EmployeeDetailsInput,
 } from '@arna/validation';
 import type { AppRole } from '@arna/shared';
 import type { ResolvedDay } from '@arna/business-logic';
@@ -78,6 +80,10 @@ export interface EmployeeService {
   resetPassword(id: string): Promise<{ profile: Profile; temporaryPassword: string }>;
   /** Admin only. Forces re-enrolment at next sign-in (lost phone). */
   resetMfa(id: string): Promise<Profile>;
+  /** Work details. Management: anyone. Employee: own only. Empty defaults when never saved. */
+  getDetails(id: string): Promise<EmployeeDetails>;
+  /** Management. Super User: employees only. Employee code must be unique. */
+  saveDetails(id: string, input: EmployeeDetailsInput): Promise<EmployeeDetails>;
 }
 
 export interface WorkplaceService {
