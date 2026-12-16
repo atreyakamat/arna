@@ -6,6 +6,7 @@ import { errorMessage } from '../errors';
 import { useServices } from '../services';
 import { useSession } from '../session';
 import { useAsync } from '../useAsync';
+import { CheckIn } from './CheckIn';
 
 const DAYS = 7;
 const OFF = { override: 'Day off', holiday: 'Holiday', weekly_off: 'Weekly off' } as const;
@@ -23,17 +24,18 @@ function describe(day: ResolvedDay, shifts: Shift[]): string {
 
 /** Employee home: today's shift (Asia/Kolkata date) and the next week. */
 export default function Today() {
-  const { schedules } = useServices();
+  const { schedules, workplaces: workplacesSvc } = useServices();
   const { session } = useSession();
   const { data, error, loading, reload } = useAsync(async () => {
     const start = istDate();
     const dates = Array.from({ length: DAYS }, (_, i) => addDays(start, i));
-    const [shifts, days] = await Promise.all([
+    const [shifts, workplaces, days] = await Promise.all([
       schedules.listShifts(),
+      workplacesSvc.listForEmployee(session!.profileId),
       Promise.all(dates.map((d) => schedules.resolve(session!.profileId, d))),
     ]);
     const rows: Row[] = dates.map((date, i) => ({ date, day: days[i] as ResolvedDay }));
-    return { shifts, rows };
+    return { shifts, workplaces, rows };
   });
 
   const today = data?.rows[0];
@@ -50,6 +52,7 @@ export default function Today() {
           <Text style={{ fontSize: 20, fontWeight: '700', color: colors.ink, marginTop: 4 }}>{describe(today.day, data.shifts)}</Text>
         </Card>
       ) : null}
+      {data ? <CheckIn workplaces={data.workplaces} /> : null}
       {data ? (
         <>
           <Text style={{ fontWeight: '600', marginVertical: 8, color: colors.ink }}>This week</Text>

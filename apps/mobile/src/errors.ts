@@ -14,7 +14,8 @@ const MESSAGES: Record<ServiceErrorCode, string> = {
 
 export function errorMessage(e: unknown): string {
   if (e instanceof ServiceError) {
-    return e.code === 'VALIDATION' && e.message !== 'VALIDATION' ? e.message : MESSAGES[e.code];
+    const own = e.message !== e.code && (e.code === 'VALIDATION' || e.code === 'CONFLICT' || e.code === 'FORBIDDEN');
+    return own ? e.message : MESSAGES[e.code];
   }
   return 'Something went wrong. Please try again.';
 }
