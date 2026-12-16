@@ -1,0 +1,447 @@
+import type { SupabaseClient } from '@supabase/supabase-js';
+import {
+  holidaySchema,
+  isoDateSchema,
+  normalisePhone,
+  passwordSchema,
+  scheduleOverrideSchema,
+  shiftInputSchema,
+  workplaceInputSchema,
+  createEmployeeSchema,
+  type EmployeeScheduleRow,
+  type Holiday,
+  type Profile,
+  type ScheduleOverride,
+  type Shift,
+  type Workplace,
+} from '@arna/validation';
+import { isManagement, type AppRole } from '@arna/shared';
+import { istDate, resolveDay } from '@arna/business-logic';
+import { ServiceError, type AuditEntry, type ProvisionEmployeeInput, type Services, type Session } from './types';
+
+/**
+ * Supabase-backed Services. The browser/app only ever holds the public (publishable) key: every
+ * read and write below runs as the signed-in user and is enforced by RLS and the database triggers.
+ * Account creation and other service-role work goes through the Edge Functions.
+ */
+
+/** Internal login ID for a phone number (ADR-002 option B). Never shown to users. */
+export const loginIdFor = (phoneE164: string) => `${phoneE164.replace('+', '')}@phone.arna.internal`;
+
+type DbError = { code?: string; message?: string; status?: number } | null | undefined;
+
+/** Maps a Postgres/PostgREST/Auth error to a ServiceError without leaking internals. */
+export function mapDbError(error: NonNullable<DbError>): ServiceError {
+  switch (error.code) {
+    case '42501':
+      return new ServiceError('FORBIDDEN', 'You do not have permission to do that');
+    case 'PGRST116':
+      return new ServiceError('NOT_FOUND', 'Not found');
+    case '23505':
+    case '23P01':
+      return new ServiceError('CONFLICT', 'That conflicts with something that already exists');
+    case '23514':
+    case '22023':
+    case '22P02':
+    case '23503':
+      return new ServiceError('VALIDATION', error.message ?? 'Invalid input');
+    default:
+      return new ServiceError('UNAVAILABLE', 'Something went wrong. Please try again.');
+  }
+}
+
+const check = <T>(res: { data: T | null; error: DbError }): T => {
+  if (res.error) throw mapDbError(res.error);
+  return res.data as T;
+};
+
+const parse = <T>(fn: () => T): T => {
+  try {
+    return fn();
+  } catch (e) {
+    if (e instanceof ServiceError) throw e;
+    throw new ServiceError('VALIDATION', e instanceof Error ? e.message : 'Invalid input');
+  }
+};
+
+// ---- row mappers (snake_case rows -> domain types) ----
+interface ProfileRow { id: string; phone_e164: string; full_name: string; role: AppRole; must_change_password: boolean; is_active: boolean }
+export const toProfile = (r: ProfileRow): Profile => ({
+  id: r.id, phone: r.phone_e164, fullName: r.full_name, role: r.role,
+  mustChangePassword: r.must_change_password, isActive: r.is_active,
+});
+interface WorkplaceRow { id: string; name: string; address: string | null; latitude: number; longitude: number; geofence_radius_m: number; is_active: boolean }
+export const toWorkplace = (r: WorkplaceRow): Workplace => ({
+  id: r.id, name: r.name, ...(r.address ? { address: r.address } : {}),
+  latitude: r.latitude, longitude: r.longitude, geofenceRadiusM: r.geofence_radius_m, isActive: r.is_active,
+});
+interface ShiftRow { id: string; name: string; start_time: string; end_time: string; grace_minutes: number }
+export const toShift = (r: ShiftRow): Shift => ({
+  id: r.id, name: r.name, startTime: r.start_time.slice(0, 5), endTime: r.end_time.slice(0, 5), graceMinutes: r.grace_minutes,
+});
+interface WeeklyRow { employee_id: string; weekday: number; shift_id: string; valid_from: string; valid_to: string | null }
+export const toWeekly = (r: WeeklyRow): EmployeeScheduleRow => ({
+  employeeId: r.employee_id, weekday: r.weekday, shiftId: r.shift_id, validFrom: r.valid_from, validTo: r.valid_to,
+});
+interface OverrideRow { employee_id: string; override_date: string; is_off: boolean; shift_id: string | null }
+export const toOverride = (r: OverrideRow): ScheduleOverride => ({
+  employeeId: r.employee_id, date: r.override_date, isOff: r.is_off, shiftId: r.shift_id,
+});
+
+const PROFILE_COLS = 'id, phone_e164, full_name, role, must_change_password, is_active';
+const WORKPLACE_COLS = 'id, name, address, latitude, longitude, geofence_radius_m, is_active';
+const SHIFT_COLS = 'id, name, start_time, end_time, grace_minutes';
+
+export interface SupabaseServicesOptions {
+  /** Clock, injectable for tests (ms since epoch). */
+  now?: () => number;
+}
+
+export function createSupabaseServices(client: SupabaseClient, opts: SupabaseServicesOptions = {}): Services {
+  const now = opts.now ?? (() => Date.now());
+  let session: Session | null = null;
+  let pendingFactorId: string | null = null;
+
+  /** Builds our Session from the Auth session + profile + MFA assurance level. */
+  const buildSession = async (): Promise<Session | null> => {
+    const { data } = await client.auth.getSession();
+    const user = data.session?.user;
+    if (!user) return (session = null);
+    const { data: p } = await client.from('profiles').select(PROFILE_COLS).eq('auth_user_id', user.id).maybeSingle();
+    // No active profile = not provisioned (or deactivated): nobody outside the database gets in.
+    if (!p || !p.is_active) {
+      await client.auth.signOut();
+      return (session = null);
+    }
+    let mfa: Session['mfa'] = 'not_required';
+    if (isManagement(p.role as AppRole)) {
+      const { data: aal } = await client.auth.mfa.getAuthenticatorAssuranceLevel();
+      mfa = aal?.currentLevel === 'aal2' ? 'verified' : aal?.nextLevel === 'aal2' ? 'verify_required' : 'enrol_required';
+    }
+    return (session = { profileId: p.id, role: p.role as AppRole, mustChangePassword: p.must_change_password, mfa });
+  };
+
+  /** Calls an Edge Function and turns its JSON error body into a ServiceError. */
+  const callFunction = async <T>(name: string, body: Record<string, unknown>): Promise<T> => {
+    const { data, error } = await client.functions.invoke(name, { body });
+    if (error) {
+      let code = 'INTERNAL';
+      let message: string | undefined;
+      const ctx = (error as { context?: Response }).context;
+      if (ctx && typeof ctx.json === 'function') {
+        const b = (await ctx.json().catch(() => null)) as { error?: string; message?: string } | null;
+        code = b?.error ?? code;
+        message = b?.message;
+      }
+      switch (code) {
+        case 'UNAUTHENTICATED': throw new ServiceError('UNAUTHENTICATED');
+        case 'PASSWORD_CHANGE_REQUIRED': throw new ServiceError('PASSWORD_CHANGE_REQUIRED');
+        case 'MFA_REQUIRED': throw new ServiceError('MFA_REQUIRED');
+        case 'FORBIDDEN': throw new ServiceError('FORBIDDEN', message);
+        case 'NOT_FOUND': throw new ServiceError('NOT_FOUND', message);
+        case 'CONFLICT': throw new ServiceError('CONFLICT', message);
+        case 'VALIDATION': throw new ServiceError('VALIDATION', message);
+        default: throw new ServiceError('UNAVAILABLE', 'Something went wrong. Please try again.');
+      }
+    }
+    return data as T;
+  };
+
+  const requireReady = (): Session => {
+    if (!session) throw new ServiceError('UNAUTHENTICATED');
+    if (session.mustChangePassword) throw new ServiceError('PASSWORD_CHANGE_REQUIRED');
+    if (session.mfa === 'enrol_required' || session.mfa === 'verify_required') throw new ServiceError('MFA_REQUIRED');
+    return session;
+  };
+  const requireManagement = (): Session => {
+    const s = requireReady();
+    if (!isManagement(s.role)) throw new ServiceError('FORBIDDEN', 'Management only');
+    return s;
+  };
+
+  const loadScheduleInputs = async (employeeId: string) => {
+    const [w, h, o] = await Promise.all([
+      client.from('employee_schedules').select('employee_id, weekday, shift_id, valid_from, valid_to').eq('employee_id', employeeId),
+      client.from('holidays').select('holiday_date, name'),
+      client.from('schedule_overrides').select('employee_id, override_date, is_off, shift_id').eq('employee_id', employeeId),
+    ]);
+    return {
+      weekly: check<WeeklyRow[]>(w).map(toWeekly),
+      holidays: check<{ holiday_date: string; name: string }[]>(h).map((x) => ({ date: x.holiday_date, name: x.name })),
+      overrides: check<OverrideRow[]>(o).map(toOverride),
+    };
+  };
+
+  return {
+    auth: {
+      persistsSession: true,
+      async signIn(phone, password) {
+        const { error } = await client.auth.signInWithPassword({ email: loginIdFor(normalisePhone(phone)), password });
+        // Same error for unknown phone, wrong password and deactivated users: no account probing.
+        if (error) throw new ServiceError('INVALID_CREDENTIALS');
+        const s = await buildSession();
+        if (!s) throw new ServiceError('INVALID_CREDENTIALS');
+        return { ...s };
+      },
+      async signOut() {
+        session = null;
+        pendingFactorId = null;
+        await client.auth.signOut();
+      },
+      async restore() {
+        const s = await buildSession();
+        return s ? { ...s } : null;
+      },
+      getSession: () => (session ? { ...session } : null),
+      async changePassword(newPassword) {
+        if (!session) throw new ServiceError('UNAUTHENTICATED');
+        parse(() => passwordSchema.parse(newPassword));
+        const { error } = await client.auth.updateUser({ password: newPassword });
+        if (error) {
+          // Auth rejects re-using the current password and weak passwords.
+          throw new ServiceError('VALIDATION', 'Choose a different password that follows the rules');
+        }
+        // The database clears must_change_password when the password really changes.
+        const s = await buildSession();
+        if (!s) throw new ServiceError('UNAUTHENTICATED');
+        return { ...s };
+      },
+      async startMfaEnrolment() {
+        if (!session) throw new ServiceError('UNAUTHENTICATED');
+        if (session.mustChangePassword) throw new ServiceError('PASSWORD_CHANGE_REQUIRED');
+        if (!isManagement(session.role)) throw new ServiceError('FORBIDDEN', 'MFA applies to management accounts');
+        if (session.mfa !== 'enrol_required') throw new ServiceError('CONFLICT', 'MFA is already set up');
+        // Drop any half-finished enrolment so the user can start again cleanly.
+        const { data: factors } = await client.auth.mfa.listFactors();
+        for (const f of factors?.all ?? []) {
+          if (f.factor_type === 'totp' && f.status === 'unverified') await client.auth.mfa.unenroll({ factorId: f.id });
+        }
+        const { data, error } = await client.auth.mfa.enroll({ factorType: 'totp', friendlyName: `Arna ${now()}`, issuer: 'Arna' });
+        if (error || !data) throw new ServiceError('UNAVAILABLE', 'Could not start two-factor setup');
+        pendingFactorId = data.id;
+        return { secret: data.totp.secret, otpauthUri: data.totp.uri };
+      },
+      async confirmMfaEnrolment(code) {
+        if (!session) throw new ServiceError('UNAUTHENTICATED');
+        if (!pendingFactorId) throw new ServiceError('VALIDATION', 'Start MFA enrolment first');
+        const { error } = await client.auth.mfa.challengeAndVerify({ factorId: pendingFactorId, code: code.trim() });
+        if (error) throw new ServiceError('VALIDATION', 'That code is incorrect');
+        pendingFactorId = null;
+        const s = await buildSession();
+        if (!s) throw new ServiceError('UNAUTHENTICATED');
+        return { ...s };
+      },
+      async verifyMfa(code) {
+        if (!session) throw new ServiceError('UNAUTHENTICATED');
+        const { data: factors } = await client.auth.mfa.listFactors();
+        const factor = factors?.totp?.find((f) => f.status === 'verified');
+        if (!factor) throw new ServiceError('VALIDATION', 'MFA verification is not pending');
+        const { error } = await client.auth.mfa.challengeAndVerify({ factorId: factor.id, code: code.trim() });
+        if (error) throw new ServiceError('VALIDATION', 'That code is incorrect');
+        const s = await buildSession();
+        if (!s) throw new ServiceError('UNAUTHENTICATED');
+        return { ...s };
+      },
+    },
+
+    employees: {
+      async list() {
+        requireManagement();
+        return check<ProfileRow[]>(await client.from('profiles').select(PROFILE_COLS).order('full_name')).map(toProfile);
+      },
+      async get(id) {
+        requireReady();
+        return toProfile(check<ProfileRow>(await client.from('profiles').select(PROFILE_COLS).eq('id', id).single()));
+      },
+      async provision(input: ProvisionEmployeeInput) {
+        const s = requireManagement();
+        const parsed = parse(() => createEmployeeSchema.parse(input));
+        if (parsed.role !== 'employee' && s.role !== 'admin') {
+          throw new ServiceError('FORBIDDEN', 'Only an admin can create management accounts');
+        }
+        const out = await callFunction<{ profile: Profile; temporaryPassword: string }>('provision-user', {
+          fullName: parsed.fullName, phone: parsed.phone, role: parsed.role,
+        });
+        return out;
+      },
+      async setActive(id, active) {
+        const s = requireManagement();
+        if (id === s.profileId && !active) throw new ServiceError('VALIDATION', 'You cannot deactivate yourself');
+        return (await callFunction<{ profile: Profile }>('admin-user-ops', { action: 'set_active', id, active })).profile;
+      },
+      async resetPassword(id) {
+        requireManagement();
+        return callFunction<{ profile: Profile; temporaryPassword: string }>('admin-user-ops', { action: 'reset_password', id });
+      },
+      async resetMfa(id) {
+        const s = requireManagement();
+        if (s.role !== 'admin') throw new ServiceError('FORBIDDEN', 'Only an admin can reset MFA');
+        return (await callFunction<{ profile: Profile }>('admin-user-ops', { action: 'reset_mfa', id })).profile;
+      },
+    },
+
+    workplaces: {
+      async list() {
+        requireReady();
+        return check<WorkplaceRow[]>(await client.from('workplaces').select(WORKPLACE_COLS).order('name')).map(toWorkplace);
+      },
+      async create(input) {
+        requireManagement();
+        const p = parse(() => workplaceInputSchema.parse(input));
+        const row = check<WorkplaceRow>(
+          await client.from('workplaces')
+            .insert({ name: p.name, address: p.address ?? null, latitude: p.latitude, longitude: p.longitude, geofence_radius_m: p.geofenceRadiusM })
+            .select(WORKPLACE_COLS).single(),
+        );
+        return toWorkplace(row);
+      },
+      async update(id, patch) {
+        requireManagement();
+        const cur = check<WorkplaceRow>(await client.from('workplaces').select(WORKPLACE_COLS).eq('id', id).single());
+        const { isActive, ...rest } = patch;
+        const merged = parse(() => workplaceInputSchema.parse({ ...toWorkplace(cur), ...rest }));
+        const row = check<WorkplaceRow>(
+          await client.from('workplaces')
+            .update({
+              name: merged.name, address: merged.address ?? null, latitude: merged.latitude, longitude: merged.longitude,
+              geofence_radius_m: merged.geofenceRadiusM, is_active: isActive ?? cur.is_active,
+            })
+            .eq('id', id).select(WORKPLACE_COLS).single(),
+        );
+        return toWorkplace(row);
+      },
+      async assign(employeeId, workplaceId) {
+        requireManagement();
+        const { error } = await client.from('employee_workplaces').insert({ employee_id: employeeId, workplace_id: workplaceId });
+        // Assigning twice is harmless.
+        if (error && error.code !== '23505') throw mapDbError(error);
+      },
+      async unassign(employeeId, workplaceId) {
+        requireManagement();
+        const { error } = await client.from('employee_workplaces').delete().eq('employee_id', employeeId).eq('workplace_id', workplaceId);
+        if (error) throw mapDbError(error);
+      },
+      async listAssignments() {
+        requireManagement();
+        return check<{ employee_id: string; workplace_id: string }[]>(
+          await client.from('employee_workplaces').select('employee_id, workplace_id'),
+        ).map((r) => ({ employeeId: r.employee_id, workplaceId: r.workplace_id }));
+      },
+      async listForEmployee(employeeId) {
+        requireReady();
+        const links = check<{ workplace_id: string }[]>(
+          await client.from('employee_workplaces').select('workplace_id').eq('employee_id', employeeId),
+        );
+        if (links.length === 0) return [];
+        return check<WorkplaceRow[]>(
+          await client.from('workplaces').select(WORKPLACE_COLS).in('id', links.map((l) => l.workplace_id)),
+        ).map(toWorkplace);
+      },
+    },
+
+    audit: {
+      async list() {
+        requireManagement();
+        const rows = check<
+          { id: string; created_at: string; actor_id: string | null; action: string; entity_type: string; entity_id: string | null; summary: string | null; actor: { full_name: string } | null }[]
+        >(
+          (await client.from('audit_logs')
+            .select('id, created_at, actor_id, action, entity_type, entity_id, summary, actor:profiles(full_name)')
+            .order('created_at', { ascending: false }).limit(500)) as never,
+        );
+        return rows.map<AuditEntry>((r) => ({
+          id: r.id, at: r.created_at, actorId: r.actor_id ?? '', actorName: r.actor?.full_name ?? 'System',
+          action: r.action, entityType: r.entity_type, entityId: r.entity_id, summary: r.summary ?? r.action,
+        }));
+      },
+    },
+
+    schedules: {
+      async listShifts() {
+        requireReady();
+        return check<ShiftRow[]>(await client.from('shifts').select(SHIFT_COLS).eq('is_active', true).order('start_time')).map(toShift);
+      },
+      async createShift(input) {
+        requireManagement();
+        const p = parse(() => shiftInputSchema.parse(input));
+        return toShift(
+          check<ShiftRow>(
+            await client.from('shifts')
+              .insert({ name: p.name, start_time: p.startTime, end_time: p.endTime, grace_minutes: p.graceMinutes })
+              .select(SHIFT_COLS).single(),
+          ),
+        );
+      },
+      async setWeekly(employeeId, entries, validFrom) {
+        requireManagement();
+        parse(() => isoDateSchema.parse(validFrom));
+        if (validFrom <= istDate(new Date(now()))) {
+          throw new ServiceError('VALIDATION', 'A schedule change takes effect from tomorrow at the earliest');
+        }
+        const days = new Set<number>();
+        for (const e of entries) {
+          if (days.has(e.weekday)) throw new ServiceError('VALIDATION', 'Duplicate weekday');
+          days.add(e.weekday);
+        }
+        const rows = check<WeeklyRow[]>(
+          await client.rpc('set_weekly_schedule', { p_employee: employeeId, p_entries: entries, p_valid_from: validFrom }),
+        );
+        return rows.map(toWeekly);
+      },
+      async listWeekly(employeeId) {
+        requireReady();
+        return check<WeeklyRow[]>(
+          await client.from('employee_schedules').select('employee_id, weekday, shift_id, valid_from, valid_to').eq('employee_id', employeeId),
+        ).map(toWeekly);
+      },
+      async listHolidays() {
+        requireReady();
+        return check<{ holiday_date: string; name: string }[]>(
+          await client.from('holidays').select('holiday_date, name').order('holiday_date'),
+        ).map((r) => ({ date: r.holiday_date, name: r.name }));
+      },
+      async addHoliday(holiday) {
+        requireManagement();
+        const h = parse(() => holidaySchema.parse(holiday));
+        const { error } = await client.from('holidays').insert({ holiday_date: h.date, name: h.name });
+        if (error) {
+          if (error.code === '23505') throw new ServiceError('CONFLICT', 'A holiday already exists on that date');
+          throw mapDbError(error);
+        }
+        return h as Holiday;
+      },
+      async removeHoliday(date) {
+        requireManagement();
+        const { error } = await client.from('holidays').delete().eq('holiday_date', date);
+        if (error) throw mapDbError(error);
+      },
+      async listOverrides(employeeId) {
+        requireReady();
+        return check<OverrideRow[]>(
+          await client.from('schedule_overrides').select('employee_id, override_date, is_off, shift_id').eq('employee_id', employeeId).order('override_date'),
+        ).map(toOverride);
+      },
+      async setOverride(override) {
+        requireManagement();
+        const o = parse(() => scheduleOverrideSchema.parse(override));
+        const { error } = await client.from('schedule_overrides').upsert(
+          { employee_id: o.employeeId, override_date: o.date, is_off: o.isOff, shift_id: o.shiftId },
+          { onConflict: 'employee_id,override_date' },
+        );
+        if (error) throw mapDbError(error);
+        return o;
+      },
+      async removeOverride(employeeId, date) {
+        requireManagement();
+        const { error } = await client.from('schedule_overrides').delete().eq('employee_id', employeeId).eq('override_date', date);
+        if (error) throw mapDbError(error);
+      },
+      async resolve(employeeId, date) {
+        requireReady();
+        parse(() => isoDateSchema.parse(date));
+        const inputs = await loadScheduleInputs(employeeId);
+        return resolveDay(date, { employeeId, ...inputs });
+      },
+    },
+  };
+}

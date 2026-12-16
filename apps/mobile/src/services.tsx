@@ -1,8 +1,28 @@
 import { createContext, useContext, type ReactNode } from 'react';
-import { createInMemoryServices, type Services } from '@arna/services';
+import { createClient } from '@supabase/supabase-js';
+import * as SecureStore from 'expo-secure-store';
+import { createInMemoryServices, createSupabaseServices, type Services } from '@arna/services';
 
-// Sprint 1 runs on the in-memory adapter (demo data). A Supabase adapter replaces this later.
-const defaultServices = createInMemoryServices({ seed: 'full', requireMfa: true });
+// Expo inlines EXPO_PUBLIC_* only when referenced statically. Public (publishable) values only.
+const url = process.env.EXPO_PUBLIC_SUPABASE_URL;
+const key = process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY;
+export const usingSupabase = Boolean(url && key);
+
+// Auth tokens live in the device's secure storage, not plain AsyncStorage.
+const secureStorage = {
+  getItem: (k: string) => SecureStore.getItemAsync(k),
+  setItem: (k: string, v: string) => SecureStore.setItemAsync(k, v),
+  removeItem: (k: string) => SecureStore.deleteItemAsync(k),
+};
+
+const defaultServices: Services =
+  url && key
+    ? createSupabaseServices(
+        createClient(url, key, {
+          auth: { storage: secureStorage, persistSession: true, autoRefreshToken: true, detectSessionInUrl: false },
+        }),
+      )
+    : createInMemoryServices({ seed: 'full', requireMfa: true });
 
 const Ctx = createContext<Services>(defaultServices);
 export const ServicesProvider = ({ value, children }: { value?: Services; children: ReactNode }) => (

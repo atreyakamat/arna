@@ -3,7 +3,7 @@ import { ScrollView, Text, View } from 'react-native';
 import { mockTotpCode } from '@arna/services';
 import { Button, ErrorBanner, Field, Screen, Title, colors } from '../components/ui';
 import { errorMessage } from '../errors';
-import { useServices } from '../services';
+import { useServices, usingSupabase } from '../services';
 import { useSession } from '../session';
 
 /** Enrol (first management sign-in) or verify (later sign-ins) a TOTP code. */
@@ -51,7 +51,9 @@ export default function Mfa() {
           <View style={{ marginBottom: 16 }}>
             <Text selectable style={{ fontFamily: 'monospace', fontSize: 16, color: colors.ink }}>{secret}</Text>
             {/* TEST BUILD ONLY: the mock backend cannot be used with a real authenticator app. */}
-            <Text style={{ marginTop: 8, color: '#92400e', fontSize: 12 }}>Test build: current code is {mockTotpCode(secret, Date.now())}</Text>
+            {!usingSupabase ? (
+              <Text style={{ marginTop: 8, color: '#92400e', fontSize: 12 }}>Test build: current code is {mockTotpCode(secret, Date.now())}</Text>
+            ) : null}
           </View>
         ) : null}
         <Field label="6-digit code" keyboardType="number-pad" maxLength={6} autoComplete="one-time-code" value={code}

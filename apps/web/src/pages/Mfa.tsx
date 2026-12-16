@@ -3,7 +3,7 @@ import { QRCodeSVG } from 'qrcode.react'
 import { mockTotpCode } from '@arna/services'
 import { Button, Card, ErrorBanner, Field } from '../components/ui'
 import { errorMessage } from '../lib/errors'
-import { useServices } from '../lib/services'
+import { useServices, usingSupabase } from '../lib/services'
 import { useSession } from '../lib/session'
 
 /** Enrol (first management sign-in) or verify (every later sign-in) a TOTP code. */
@@ -54,9 +54,11 @@ export default function Mfa() {
             <p className="text-xs text-slate-500">Or enter this key manually:</p>
             <code className="break-all rounded bg-slate-100 px-2 py-1 text-sm">{setup.secret}</code>
             {/* TEST BUILD ONLY: the mock backend cannot be scanned by a real authenticator app. */}
-            <p className="rounded bg-amber-50 px-2 py-1 text-xs text-amber-800">
-              Test build: current code is <b>{mockTotpCode(setup.secret, Date.now())}</b> (refreshes every 30 s; reopen to update)
-            </p>
+            {!usingSupabase && (
+              <p className="rounded bg-amber-50 px-2 py-1 text-xs text-amber-800">
+                Test build: current code is <b>{mockTotpCode(setup.secret, Date.now())}</b> (refreshes every 30 s; reopen to update)
+              </p>
+            )}
           </div>
         )}
         <form onSubmit={submit} className="space-y-3">

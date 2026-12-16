@@ -204,6 +204,7 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
 
   return {
     auth: {
+      persistsSession: false,
       async signIn(phone, password) {
         const normalised = normalisePhone(phone);
         const p = [...profiles.values()].find((x) => x.phone === normalised);
@@ -220,6 +221,9 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
       },
       async signOut() {
         session = null;
+      },
+      async restore() {
+        return session ? { ...session } : null;
       },
       getSession: () => (session ? { ...session } : null),
       async changePassword(newPassword) {
@@ -303,6 +307,19 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
         profiles.set(id, next);
         audit(s.profileId, active ? 'employee.reactivate' : 'employee.deactivate', 'profile', id, `${active ? 'Reactivated' : 'Deactivated'} ${p.fullName}`);
         return clone(next);
+      },
+      async resetPassword(id) {
+        const s = requireManagement();
+        const p = mustFind(profiles.get(id), 'Employee');
+        if (p.role !== 'employee' && s.role !== 'admin') {
+          throw new ServiceError('FORBIDDEN', 'Only an admin can change management accounts');
+        }
+        const temporaryPassword = newTemp();
+        passwords.set(id, temporaryPassword);
+        const next = { ...p, mustChangePassword: true };
+        profiles.set(id, next);
+        audit(s.profileId, 'employee.reset_password', 'profile', id, `Reset password for ${p.fullName}`);
+        return { profile: clone(next), temporaryPassword };
       },
       async resetMfa(id) {
         const s = requireManagement();

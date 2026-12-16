@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from 'react'
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import type { Session } from '@arna/services'
 import { useServices } from './services'
@@ -18,6 +18,14 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const { auth } = useServices()
   const queryClient = useQueryClient()
   const [session, setSession] = useState<Session | null>(() => auth.getSession())
+  // With a real backend, wait until any stored sign-in has been restored before choosing a screen.
+  const [ready, setReady] = useState(!auth.persistsSession)
+  useEffect(() => {
+    if (ready) return
+    let live = true
+    auth.restore().then((s) => live && setSession(s)).catch(() => {}).finally(() => live && setReady(true))
+    return () => { live = false }
+  }, [auth, ready])
   const refresh = useCallback(() => setSession(auth.getSession()), [auth])
 
   const value = useMemo<SessionCtx>(
@@ -42,6 +50,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     }),
     [auth, session, refresh, queryClient],
   )
+  if (!ready) return null
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>
 }
 
