@@ -1,16 +1,31 @@
-# Confirm Before Production
+# Decisions and open items
 
-Confirmed: 200m default configurable geofence; one GPS retry; 10-minute late grace; Asia/Kolkata; recurring checklist has no fixed count; daily/selected weekdays/weekly/monthly task recurrence; 5 attachments/report at 10 MB each; Android first; management web+mobile; employees mobile-only.
+## Confirmed (SOW v1.1 + client/owner decisions)
+200 m default radius, max 1000 m; one GPS retry; 10-minute grace; Asia/Kolkata; +91 only; no fixed checklist
+count; recurrence daily / selected weekdays / weekly / monthly; 5 attachments × 10 MB (JPG, PNG, PDF); Android
+first; management on web + mobile, employees mobile only; online-only attendance with idempotency keys; no
+overnight shifts in v1; schedule changes apply from tomorrow, history kept, actor recorded; Expo Push for Android.
+Corrections and exceptions: decided by Admin or Super User; task/submission approvals: Super User primary, Admin
+oversight (ADR-008). Employee picks the workplace at check-in, nearest in range pre-selected (ADR-008).
 
-Open:
-1. Who can authorize exception checkout for incomplete checklist items?
-2. Which management roles approve attendance exceptions and corrections?
-3. Are task approvals selected per task or determined by category?
-4. Exact push notification provider and reminder timing?
-5. How to choose workplace when employee has multiple nearby assignments?
-6. How are overnight shifts and midnight-crossing attendance handled?
-7. What happens if connectivity drops during attendance submission?
-8. How are schedule changes handled after attendance is recorded?
-9. What is the final production deployment/support arrangement?
+## Decided by Atreya on 16 Dec 2026
+- Auth: zero cost, phone mapped to an internal login ID, no SMS (ADR-002). Not provisioned = cannot sign in.
+- Password policy: at least 6 characters, uppercase, lowercase and a symbol. Temporary passwords are unique per
+  employee and must be changed at first sign-in.
+- Hosting: Netlify for the web dashboard (final host confirmed with the client); Android APK for everyone.
+- Expo Router and the package split approved (ADR-003, ADR-005).
+- Full first release demonstrable on 29 Dec 2026 (`sprint-plan.md`).
+- Supabase is the backend; a free Firebase project only for Android push keys (ADR-009).
+- Atreya owns production (Supabase, Netlify, EAS, Firebase).
 
-The conditional fast-track fee also needs a written definition of “successfully delivered”; do not assume store approval is included or excluded without agreement.
+## Client inputs [SOW 11.1] (staging uses fake test data until these arrive)
+1. Employee list (names, +91 numbers), workplaces with addresses and coordinates, assignments, shifts.
+2. Checklist items per employee with recurrence; recurring task definitions, priorities, due-time conventions.
+3. Reminder/follow-up preferences per task; quiet hours confirmation (proposed 21:00-08:00 IST).
+4. Daily report fields confirmation; which submissions need approval; named approvers.
+5. Confirm the web host; optional Google Maps key for an in-app mobile map.
+6. UAT participants and Android devices; branding assets.
+
+## Commercial
+Retainer and fast-track fee per SOW 11.4 are confirmed separately; "successfully delivered" for the fast-track fee
+still needs a written definition.

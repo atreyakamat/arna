@@ -38,7 +38,7 @@ Requires Node 22+ and npm 11+ (`npm i -g npm@latest`; npm 10 fails on the Expo d
 npm install
 cp .env.example .env.local   # fill in the dev Supabase URL + anon key only
 npm run check                # lint + typecheck + tests
-npm run db:test              # RLS tests on an isolated local Postgres 16 (see docs/sprint-1.md)
+npm run db:test              # RLS tests on an isolated local Postgres 16 (see docs/prototype-increments.md)
 npm run dev:web              # Vite dashboard
 npm run dev:mobile           # Expo (Android first)
 ```
@@ -46,5 +46,5 @@ npm run dev:mobile           # Expo (Android first)
 Packages: `@arna/web`, `@arna/mobile`, `@arna/shared` (enums, Zod schemas, attendance/geofence rules with tests).
 
 ## Status
-Sprint 1 (identity, employees, workplaces, schedules) runs on an in-memory backend; see `docs/sprint-1.md` for how it works and a demo script. No Supabase project is connected yet — see `docs/rls-plan.md`.
+Status and plan: see `docs/sprint-plan.md` (SOW-aligned sprints, demo on 29 Dec 2026). The prototype increments are described in `docs/prototype-increments.md`.
 `project.md` is the earlier brief (mentions Firebase and a fixed six-item checklist); the starter pack in `docs/` supersedes it (Supabase, no fixed item count).

@@ -1,6 +1,6 @@
-# Sprint 1: status, how it works, demo script
+# Prototype increments 1-8 (built 15-16 Dec 2026): status, how it works, demo script
 
-Sprint 1 scope: identity, roles, employees, workplaces, shifts and schedules. Everything runs on an
+Internal increment plan (identity, roles, employees, workplaces, shifts and schedules). In SOW terms this is Sprint 0 plus part of SOW Sprint 1; see `sprint-plan.md`. Everything runs on an
 **in-memory backend** (`createInMemoryServices` in `packages/shared`). No database is connected yet.
 
 ## How it is built

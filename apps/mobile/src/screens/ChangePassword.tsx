@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { PASSWORD_RULES_HINT } from '@arna/shared';
 import { ScrollView, Text } from 'react-native';
 import { Button, ErrorBanner, Field, Screen, Title, colors } from '../components/ui';
 import { errorMessage } from '../errors';
@@ -30,7 +31,7 @@ export default function ChangePassword() {
         <Title>Set a new password</Title>
         <Text style={{ color: colors.muted, marginBottom: 16 }}>You must change your temporary password before continuing.</Text>
         <ErrorBanner message={error} />
-        <Field label="New password" secureTextEntry hint="At least 8 characters, with a letter and a digit." value={next} onChangeText={setNext} />
+        <Field label="New password" secureTextEntry hint={PASSWORD_RULES_HINT} value={next} onChangeText={setNext} />
         <Field label="Confirm new password" secureTextEntry value={confirm} onChangeText={setConfirm} />
         <Button title="Save password" onPress={() => void submit()} disabled={busy || !next} />
         <Button title="Sign out" variant="secondary" onPress={() => void signOut()} />

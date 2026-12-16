@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { addDays, resolveDay, weekdayOf } from './schedule';
 import { attachmentSchema, createEmployeeSchema, normalisePhone, phoneE164Schema } from './schemas';
 import { distanceMetres, isInsideGeofence, isLate, istDate, parseCoordinates } from './rules';
+import { passwordSchema } from './domain';
 
 describe('phone numbers', () => {
   it.each([
@@ -168,4 +169,21 @@ describe('attachments', () => {
     ['executable', { ...ok, mimeType: 'application/x-msdownload' }],
     ['mime in odd case', { ...ok, mimeType: 'IMAGE/JPEG' }],
   ])('negative: %s', (_n, v) => expect(attachmentSchema.safeParse(v).success).toBe(false));
+});
+
+describe('password policy (min 6, uppercase, lowercase, symbol)', () => {
+  it.each(['Aa-bcd', 'Strong-Pass-9', 'Abc!def', 'Zz@123'])('accepts %s', (p) => {
+    expect(passwordSchema.safeParse(p).success).toBe(true);
+  });
+  it.each([
+    ['too short', 'Aa-bc'],
+    ['no uppercase', 'aa-bcd'],
+    ['no lowercase', 'AA-BCD'],
+    ['no symbol', 'Abcdef1'],
+    ['empty', ''],
+    ['over 72 characters', `Aa-${'x'.repeat(70)}`],
+  ])('rejects %s', (_n, p) => expect(passwordSchema.safeParse(p).success).toBe(false));
+  it('a space counts as a symbol (ambiguous, accepted)', () => {
+    expect(passwordSchema.safeParse('Abc def').success).toBe(true);
+  });
 });

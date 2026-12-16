@@ -1,5 +1,7 @@
 # Product Scope — First Release
 
+> Superseded where it differs by the SOW v1.1 and `architecture.md` v2; see `sow-traceability.md`.
+
 ## Roles and platforms
 | Role | Web | Mobile |
 |---|---|---|
@@ -43,7 +45,7 @@ Admin has overall configuration/access. Super User handles operations and approv
 - One-time ticket tasks and recurring tasks: daily, selected weekdays, weekly, monthly.
 - Multiple assignees.
 - Title, description, priority, optional deadline, instructions, approval requirement, reminders/follow-ups.
-- Statuses: Open, In Progress, Submitted for Approval, Completed, Changes Requested, Closed, Cancelled.
+- Statuses (SOW 5.3): Open, In Progress, Submitted for Approval, Completed, Rejected / Changes Requested, Closed by Management.
 - Track assignment, status history, comments, completion time and approvals.
 - No-deadline tasks carry forward and never block checkout.
 - Same-day deadline task blocks normal checkout if incomplete; exception checkout with reason.

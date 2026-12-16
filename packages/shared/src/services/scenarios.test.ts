@@ -3,6 +3,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { createInMemoryServices, DEMO_ACCOUNTS } from './memory';
 import { ServiceError, type Services } from './types';
+import { passwordSchema } from '../domain';
 
 const code = async (p: Promise<unknown>) => {
   try { await p; return 'OK'; } catch (e) { return e instanceof ServiceError ? e.code : `OTHER:${String(e)}`; }
@@ -189,9 +190,20 @@ describe('accounts', () => {
     await s.employees.provision({ fullName: 'New Hire', phone: '9876543210' });
     await s.auth.signOut();
     await s.auth.signIn('9876543210', 'Temp-Pass-1');
-    for (const weak of ['', 'short', '12345678', 'Temp-Pass-1'])
+    for (const weak of ['', 'short', '12345678', 'abc-def', 'ABC-DEF', 'Abcdefg', 'Temp-Pass-1'])
       expect(await code(s.auth.changePassword(weak))).toBe('VALIDATION');
     expect((await s.auth.changePassword('Strong-Pass-9')).mustChangePassword).toBe(false);
+  });
+  it('generated temporary passwords meet the policy and are unique per employee', async () => {
+    const real = createInMemoryServices({ now: () => Date.UTC(2025, 11, 1, 6) });
+    await real.auth.signIn(DEMO_ACCOUNTS.admin.phone, DEMO_ACCOUNTS.admin.password);
+    const a = await real.employees.provision({ fullName: 'One', phone: '9876543220' });
+    const b = await real.employees.provision({ fullName: 'Two', phone: '9876543221' });
+    expect(a.temporaryPassword).not.toBe(b.temporaryPassword);
+    for (const p of [a.temporaryPassword, b.temporaryPassword]) expect(passwordSchema.safeParse(p).success).toBe(true);
+  });
+  it('an outsider who was never provisioned cannot sign in', async () => {
+    expect(await code(s.auth.signIn('9988776655', 'Any-Pass-1'))).toBe('INVALID_CREDENTIALS');
   });
   it('negative: the temporary password stops working once changed', async () => {
     await asAdmin();
