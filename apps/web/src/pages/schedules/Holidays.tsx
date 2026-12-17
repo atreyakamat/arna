@@ -1,12 +1,15 @@
 import { useState, type FormEvent } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { ImportHolidays } from '../../components/ImportHolidays'
 import { Button, Card, Empty, ErrorBanner, Field, Loading } from '../../components/ui'
 import { errorMessage } from '../../lib/errors'
 import { useServices } from '../../lib/services'
+import { useSession } from '../../lib/session'
 
 export default function Holidays() {
   const { schedules } = useServices()
   const qc = useQueryClient()
+  const { session } = useSession()
   const holidays = useQuery({ queryKey: ['holidays'], queryFn: () => schedules.listHolidays() })
   const [date, setDate] = useState('')
   const [name, setName] = useState('')
@@ -41,6 +44,7 @@ export default function Holidays() {
           <div className="flex items-end"><Button type="submit" disabled={add.isPending}>Add holiday</Button></div>
         </form>
       </Card>
+      {session?.role === 'admin' && <ImportHolidays existingDates={(holidays.data ?? []).map((h) => h.date)} />}
       {holidays.isPending && <Loading />}
       {holidays.isSuccess && holidays.data.length === 0 && <Empty title="No holidays yet" />}
       {holidays.isSuccess && holidays.data.length > 0 && (

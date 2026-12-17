@@ -74,6 +74,8 @@ data, new employees showed "missed days", a time-of-day dependent test, tab bar 
 | Shifts: create | Yes | Not yet |
 | Holidays and one-off schedule changes | Yes | Not yet |
 | Audit log | Yes | Not yet |
+| Holiday CSV import (Admin only: check, then import) | Yes | No (web only) |
+| Bulk people import from JSON (Admin only: check, then create; passwords shown once) | Yes | No (web only) |
 | Insights (date range, CSV) | Yes | Reports tab (no CSV) |
 
 Not verified: Realtime delivery on staging with a real signed-in session (needs a phone/browser session; the 30 s poll covers it
