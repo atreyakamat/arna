@@ -64,3 +64,24 @@ export async function loadInsights(services: Services, q: InsightQuery): Promise
     },
   });
 }
+
+/** The signed-in employee's own statistics for a range (same rules as the management dashboard). */
+export async function loadMyInsights(services: Services, q: { from: string; to: string; nowMs?: number }): Promise<Insights> {
+  const nowMs = q.nowMs ?? Date.now();
+  const me = services.auth.getSession();
+  if (!me) throw new ServiceError('UNAUTHENTICATED', 'Not signed in');
+  if (datesBetween(q.from, q.to).length > MAX_INSIGHT_DAYS || q.from > q.to) throw new ServiceError('VALIDATION', 'Choose a valid date range');
+  const today = istDate(new Date(nowMs));
+  const [events, holidays, weekly, overrides] = await Promise.all([
+    services.attendance.listMine({ from: q.from, to: q.to > today ? today : q.to }),
+    services.schedules.listHolidays(),
+    services.schedules.listWeekly(me.profileId),
+    services.schedules.listOverrides(me.profileId),
+  ]);
+  return computeInsights({
+    from: q.from, to: q.to, today, nowMs,
+    events: events.map((e) => ({ ...e, workplaceId: e.workplaceId ?? null })),
+    employees: [{ id: me.profileId, name: 'Me' }],
+    isScheduled: (employeeId, date) => resolveDay(date, { employeeId, weekly, holidays, overrides }).kind === 'working',
+  });
+}

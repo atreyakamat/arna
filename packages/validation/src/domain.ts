@@ -17,19 +17,46 @@ export const timeSchema = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Use HH:
 /** 0 = Sunday ... 6 = Saturday. */
 export const weekdaySchema = z.number().int().min(0).max(6);
 
+const COMMON = new Set((
+  'password passw0rd pass123 password1 password12 password123 admin admin123 administrator welcome welcome1 welcome123 ' +
+  'letmein login qwerty qwerty123 qwertyuiop asdfgh asdfghjkl zxcvbn zxcvbnm iloveyou monkey dragon football cricket ' +
+  'india india123 goa goa123 arna arna123 abc123 abcd1234 changeme changeme1 secret secret1 test test123 ' +
+  'temp temp123 user user123 employee employee1 manager master shadow sunshine princess superman batman hello hello123 ' +
+  'holiday freedom whatever trustno1 starwars computer internet mobile phone111 phone123'
+).split(' '));
+const LEET: Record<string, string> = { '@': 'a', '0': 'o', '1': 'i', '3': 'e', '4': 'a', '5': 's', '$': 's', '!': 'i', '7': 't' };
+
+/**
+ * Stand-in for "leaked password protection", which the free Supabase plan does not offer: refuses the most common
+ * passwords (also with obvious letter-to-symbol swaps and trailing digits), and repeated characters.
+ * It is a floor, not a breach check; the real check needs the paid plan.
+ */
+export function isCommonPassword(password: string): boolean {
+  const lower = password.toLowerCase();
+  const swapped = [...lower].map((c) => LEET[c] ?? c).join('').replace(/[^a-z0-9]/g, '');
+  const letters = lower.replace(/[^a-z0-9]/g, '');
+  const trimmed = (x: string) => x.replace(/\d+$/, '');
+  const candidates = [letters, swapped, trimmed(letters), trimmed(swapped)];
+  if (candidates.some((c) => c.length > 0 && COMMON.has(c))) return true;
+  if (/^(.)\1+$/.test(letters)) return true;
+  return false;
+}
+
 export const passwordSchema = z
   .string()
   .min(6, 'At least 6 characters')
   .max(72, 'At most 72 characters')
   .regex(/[A-Z]/, 'Include an uppercase letter')
   .regex(/[a-z]/, 'Include a lowercase letter')
-  .regex(/[^A-Za-z0-9]/, 'Include a symbol');
+  .regex(/[^A-Za-z0-9]/, 'Include a symbol')
+  .refine((p) => !isCommonPassword(p), 'That password is too easy to guess. Choose something less common');
 /** The same rules as passwordSchema, as a checklist the UI can tick off while the user types. */
 export const passwordChecks = (password: string): { label: string; ok: boolean }[] => [
   { label: 'At least 6 characters', ok: password.length >= 6 },
   { label: 'An uppercase letter', ok: /[A-Z]/.test(password) },
   { label: 'A lowercase letter', ok: /[a-z]/.test(password) },
   { label: 'A symbol (for example ! @ # -)', ok: /[^A-Za-z0-9]/.test(password) },
+  { label: 'Not a common password', ok: password.length > 0 && !isCommonPassword(password) },
 ];
 
 /** Turns a validation failure into one readable sentence instead of a raw JSON dump. */

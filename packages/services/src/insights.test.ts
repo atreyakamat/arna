@@ -58,3 +58,16 @@ describe('loadInsights (in-memory adapter)', () => {
     await expect(loadInsights(w.s, { from: '2026-12-01', to: '2026-12-02', nowMs: w.now() })).rejects.toMatchObject({ code: 'FORBIDDEN' });
   });
 });
+
+describe('loadMyInsights', () => {
+  it('employee sees own rates; signed-out is refused', async () => {
+    const { loadMyInsights } = await import('./insights');
+    const w = await world();
+    await w.day('2026-12-14', '09:00', '18:00');
+    const r = await loadMyInsights(w.s, { from: '2026-12-14', to: '2026-12-17', nowMs: w.now() });
+    expect(r.perEmployee[0]).toMatchObject({ presentDays: 1, absentDays: 2, scheduledDays: 3, name: 'Me' });
+    expect(r.perEmployee[0]!.attendanceRate).toBeCloseTo(1 / 3);
+    await w.s.auth.signOut();
+    await expect(loadMyInsights(w.s, { from: '2026-12-14', to: '2026-12-17' })).rejects.toBeTruthy();
+  });
+});

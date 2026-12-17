@@ -1,8 +1,9 @@
 import { useState } from 'react';
 import { FlatList, RefreshControl, Text, View } from 'react-native';
-import { addDays, dayLabel, formatDuration, groupByDate, istDate, summarizeDay } from '@arna/business-logic';
+import { addDays, dayLabel, formatDuration, formatPercent, groupByDate, istDate, summarizeDay } from '@arna/business-logic';
 import type { AttendanceEvent } from '@arna/validation';
-import { Badge, Button, Card, Empty, ErrorBanner, Loading, Title, colors } from '../components/ui';
+import { loadMyInsights } from '@arna/services';
+import { Badge, Button, Card, Empty, ErrorBanner, Loading, ProgressBar, StatTile, Title, colors } from '../components/ui';
 import { CorrectionForm } from './CorrectionForm';
 import { errorMessage } from '../errors';
 import { useServices } from '../services';
@@ -19,11 +20,13 @@ const REQUEST_TONE = { pending: 'warn', approved: 'ok', rejected: 'bad' } as con
 
 /** Employee: own attendance for the last 30 days, one card per day [SOW 3.5]. */
 export default function History() {
-  const { attendance } = useServices();
+  const services = useServices();
+  const { attendance } = services;
   const { data, error, loading, reload } = useAsync(() => attendance.listMine({ from: addDays(istDate(), -30) }));
   const requests = useAsync(() => attendance.listMyCorrections());
+  const month = useAsync(() => loadMyInsights(services, { from: `${istDate().slice(0, 7)}-01`, to: istDate() }));
   const [form, setForm] = useState<{ event?: AttendanceEvent } | null>(null);
-  const done = () => { setForm(null); void reload(); void requests.reload(); };
+  const done = () => { setForm(null); void reload(); void requests.reload(); void month.reload(); };
   const today = istDate();
   const days = groupByDate(data ?? []);
   const waiting = requests.data?.filter((c) => c.status === 'pending').length ?? 0;
@@ -43,6 +46,23 @@ export default function History() {
           ) : null}
         </View>
       )}
+      {month.data && month.data.perEmployee[0] && month.data.perEmployee[0].scheduledDays + month.data.perEmployee[0].extraDays > 0 ? (() => {
+        const m = month.data.perEmployee[0]!;
+        return (
+          <Card>
+            <Text style={{ fontWeight: '700', color: colors.ink }}>This month</Text>
+            <Text style={{ color: colors.muted, marginBottom: 6 }}>
+              {m.presentDays} of {m.scheduledDays} working days attended
+            </Text>
+            <ProgressBar done={m.presentDays} total={m.scheduledDays} label="Attendance this month" />
+            <View style={{ flexDirection: 'row', gap: 8, marginTop: 10 }}>
+              <StatTile value={formatPercent(m.punctualityRate)} label="On time" tone={m.punctualityRate !== null && m.punctualityRate < 0.8 ? 'warn' : 'ok'} />
+              <StatTile value={m.absentDays} label="Missed days" tone={m.absentDays > 0 ? 'bad' : 'neutral'} />
+              <StatTile value={m.presentDays + m.extraDays > 0 ? formatDuration(m.avgMinutesPerPresentDay).replace(' min', 'm').replace(' h ', 'h ') : '–'} label="Avg day" tone="info" />
+            </View>
+          </Card>
+        );
+      })() : null}
       <ErrorBanner message={error ? errorMessage(error) : null} />
       {loading && !data ? <Loading /> : null}
       {data && data.length === 0 ? <Empty title="No attendance yet" hint="Your check-ins and check-outs appear here, one card per day." /> : null}

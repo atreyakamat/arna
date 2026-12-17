@@ -54,3 +54,10 @@ Supabase adapter (UI still runs on the in-memory services), Edge Functions for p
 - New pure helpers with tests: `summarizeDay` (open sessions, several sessions, stray check-out, clock skew, reviewed flags), `formatDuration`, `dayLabel` (year and leap-day boundaries), `groupByDate`; `loadTeamToday` on the in-memory adapter (working day, Sunday, holiday, work on a day off, employee refused).
 - Web: Attendance opens on Today; one UI test for counts, rows and the shortcut button.
 - Totals: web 35, business-logic 92, services 130, shared 6, validation 37. Android export passes.
+
+## Sprint 1 insights and dashboard
+- `computeInsights`: present/absent/late/extra/pending rules, future days ignored, empty and reversed ranges, review flags, 25-run randomized invariant (present + absent = scheduled, rates within 0..1, series sums match totals); `toCsv` quoting and formula neutralisation; `formatPercent`; `datesBetween` bound.
+- `loadInsights` / `loadMyInsights` on the in-memory adapter: real schedule data, holiday and Sunday not absences, employee and workplace filters, range validation, employee refused.
+- Web: Dashboard landing, presets, problems-only filter, employee filter and sorting. Existing tests updated for the new landing page.
+- Password floor: common passwords and swaps rejected, ordinary strong passwords accepted.
+- Totals: web 38, business-logic 101, services 135, shared 6, validation 39. Android export passes.

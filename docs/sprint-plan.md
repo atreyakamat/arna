@@ -86,6 +86,8 @@ To do (17-19 Dec):
       generation, completion + history, prospective edits [4.1]. Nightly pg_cron generation moves to Sprint 2.
 - [x] Checkout blockers for required items + Exception Checkout with reason [4.2] (0011; apply to staging, then device test).
 - [x] Mobile management: employees, workplaces, attendance review (Today overview), checklist setup (basic).
+- [x] Dashboard with attendance analytics, filters, CSV export; employee "This month" summary; metric definitions in `docs/attendance-ui-analysis.md`.
+- [x] Common-password floor in place of leaked-password protection (not on free plan), ADR-010.
 - [x] UX pass: simpler employee home, grouped history, Super User Today overview on web and mobile (`docs/ux-plan.md`). Task-management UX criteria recorded for Sprint 2.
 - **Demo 24 Dec** — SOW 10.2 rows: Access control, Employee onboarding, Workplaces, Attendance, Recurring checklist.
 
