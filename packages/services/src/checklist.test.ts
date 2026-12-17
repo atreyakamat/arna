@@ -23,7 +23,12 @@ async function world(start = at('2026-12-16', '09:05')) {
     const [shop] = await s.workplaces.listForEmployee(empId);
     return s.attendance.record({ workplaceId: shop!.id, eventType, gpsState: 'ok', ...NEAR, idempotencyKey: `chk-key-${++n}-pad`, ...extra } as never);
   };
-  return { s, empId, item, asEmployee, asAdmin, punch, setTime: (x: number) => { t = x; } };
+  /** Assignments start tomorrow; these tests want them already in force, so assign "yesterday". */
+  const assign = async (itemId: string, employeeId: string) => {
+    const back = t; t -= 86_400_000;
+    try { await s.checklists.setAssignment({ itemId, employeeId, assigned: true }); } finally { t = back; }
+  };
+  return { s, empId, item, asEmployee, asAdmin, punch, assign, setTime: (x: number) => { t = x; } };
 }
 
 describe('checklists (in-memory adapter mirrors 0011)', () => {
@@ -44,10 +49,21 @@ describe('checklists (in-memory adapter mirrors 0011)', () => {
     await expect(w.item()).rejects.toMatchObject({ code: 'FORBIDDEN' });
   });
 
-  it('generates today on demand for assigned employees, idempotently, with snapshots', async () => {
+  it('an assignment made today starts tomorrow, not today', async () => {
     const w = await world();
     const a = await w.item();
     await w.s.checklists.setAssignment({ itemId: a.id, employeeId: w.empId, assigned: true });
+    expect(await w.s.checklists.listAssignments()).toHaveLength(1);
+    await w.asEmployee();
+    expect(await w.s.checklists.myChecklist()).toHaveLength(0);
+    w.setTime(at('2026-12-17', '09:05'));
+    expect(await w.s.checklists.myChecklist()).toHaveLength(1);
+  });
+
+  it('generates today on demand for assigned employees, idempotently, with snapshots', async () => {
+    const w = await world();
+    const a = await w.item();
+    await w.assign(a.id, w.empId);
     await w.item({ id: a.id, title: 'Renamed later' }); // before generation: snapshot takes the new title
     await w.asEmployee();
     const first = await w.s.checklists.myChecklist();
@@ -66,14 +82,14 @@ describe('checklists (in-memory adapter mirrors 0011)', () => {
     for (const [date, label] of [['2026-12-19', 'holiday'], ['2026-12-20', 'sunday']] as const) {
       const w = await world(at(date, '10:00'));
       const a = await w.item();
-      await w.s.checklists.setAssignment({ itemId: a.id, employeeId: w.empId, assigned: true });
+      await w.assign(a.id, w.empId);
       await w.asEmployee();
       expect(await w.s.checklists.myChecklist(), label).toEqual([]);
     }
     const w = await world();
     const paused = await w.item({ status: 'paused' });
     const notDue = await w.item({ title: 'Mondays', recurrence: { kind: 'weekly', day: 1 } });
-    for (const i of [paused, notDue]) await w.s.checklists.setAssignment({ itemId: i.id, employeeId: w.empId, assigned: true });
+    for (const i of [paused, notDue]) await w.assign(i.id, w.empId);
     await w.asEmployee();
     expect(await w.s.checklists.myChecklist()).toEqual([]);
   });
@@ -81,7 +97,7 @@ describe('checklists (in-memory adapter mirrors 0011)', () => {
   it('a required pending item blocks check-out; completing it unblocks', async () => {
     const w = await world();
     const a = await w.item();
-    await w.s.checklists.setAssignment({ itemId: a.id, employeeId: w.empId, assigned: true });
+    await w.assign(a.id, w.empId);
     await w.asEmployee();
     await w.punch('check_in');
     const err = await w.punch('check_out').catch((e) => e);
@@ -96,7 +112,7 @@ describe('checklists (in-memory adapter mirrors 0011)', () => {
   it('optional items never block', async () => {
     const w = await world();
     const a = await w.item({ isRequired: false });
-    await w.s.checklists.setAssignment({ itemId: a.id, employeeId: w.empId, assigned: true });
+    await w.assign(a.id, w.empId);
     await w.asEmployee();
     await w.punch('check_in');
     expect(await w.punch('check_out')).toMatchObject({ eventType: 'check_out' });
@@ -106,7 +122,7 @@ describe('checklists (in-memory adapter mirrors 0011)', () => {
     const w = await world();
     const a = await w.item();
     const b = await w.item({ title: 'Count the till' });
-    for (const i of [a, b]) await w.s.checklists.setAssignment({ itemId: i.id, employeeId: w.empId, assigned: true });
+    for (const i of [a, b]) await w.assign(i.id, w.empId);
     await w.asEmployee();
     await w.punch('check_in');
     await expect(w.punch('check_out', { exceptionReason: 'ab' })).rejects.toMatchObject({ code: 'CONFLICT' });
@@ -142,7 +158,7 @@ describe('checklists (in-memory adapter mirrors 0011)', () => {
   it('undo works until the check-out, then is refused; waived and other days are protected', async () => {
     const w = await world();
     const a = await w.item();
-    await w.s.checklists.setAssignment({ itemId: a.id, employeeId: w.empId, assigned: true });
+    await w.assign(a.id, w.empId);
     await w.asEmployee();
     const [occ] = await w.s.checklists.myChecklist();
     await w.s.checklists.complete(occ!.id, true);
@@ -159,8 +175,8 @@ describe('checklists (in-memory adapter mirrors 0011)', () => {
   it('unassigning waives today\'s pending item so it no longer blocks; assignment is idempotent', async () => {
     const w = await world();
     const a = await w.item();
-    await w.s.checklists.setAssignment({ itemId: a.id, employeeId: w.empId, assigned: true });
-    await w.s.checklists.setAssignment({ itemId: a.id, employeeId: w.empId, assigned: true });
+    await w.assign(a.id, w.empId);
+    await w.assign(a.id, w.empId);
     expect(await w.s.checklists.listAssignments()).toHaveLength(1);
     await w.asEmployee();
     await w.s.checklists.myChecklist();
@@ -178,7 +194,7 @@ describe('checklists (in-memory adapter mirrors 0011)', () => {
   it('ensureDay generates for everyone scheduled, only within 31 days back; management only', async () => {
     const w = await world();
     const a = await w.item();
-    await w.s.checklists.setAssignment({ itemId: a.id, employeeId: w.empId, assigned: true });
+    await w.assign(a.id, w.empId);
     expect(await w.s.checklists.ensureDay('2026-12-16')).toBe(1);
     expect(await w.s.checklists.ensureDay('2026-12-16')).toBe(0);
     expect(await w.s.checklists.ensureDay('2026-12-14')).toBe(0); // before the assignment started: nothing is back-filled
@@ -202,7 +218,7 @@ describe('checklists (in-memory adapter mirrors 0011)', () => {
   it('returned data is a copy: mutating it cannot change stored state', async () => {
     const w = await world();
     const a = await w.item();
-    await w.s.checklists.setAssignment({ itemId: a.id, employeeId: w.empId, assigned: true });
+    await w.assign(a.id, w.empId);
     await w.asEmployee();
     const [occ] = await w.s.checklists.myChecklist();
     occ!.status = 'completed';
@@ -221,7 +237,7 @@ describe('seeded fuzz: checklist invariants', () => {
       for (let i = 0; i < 4; i++) {
         const it = await w.item({ title: `Item ${i}`, isRequired: r() < 0.6 });
         items.push(it);
-        await w.s.checklists.setAssignment({ itemId: it.id, employeeId: w.empId, assigned: true });
+        await w.assign(it.id, w.empId);
       }
       await w.asEmployee();
       const occ = await w.s.checklists.myChecklist();

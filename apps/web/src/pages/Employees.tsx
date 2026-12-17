@@ -1,9 +1,9 @@
-import { useMemo, useState, type FormEvent } from 'react'
+import { useMemo, useState } from 'react'
 import { Link } from 'react-router'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { isManagement, type AppRole } from '@arna/shared'
+import { canManageAccount, isManagement, type AppRole } from '@arna/shared'
 import { type Profile } from '@arna/validation'
-import { DepartmentPicker } from '../components/DepartmentPicker'
+import { AddEmployeeDialog, type Issued } from '../components/AddEmployeeDialog'
 import { Badge, Button, Card, Empty, ErrorBanner, Field, Loading, PageHeader } from '../components/ui'
 import { errorMessage } from '../lib/errors'
 import { useServices } from '../lib/services'
@@ -14,11 +14,10 @@ const ROLE_LABEL: Record<AppRole, string> = { admin: 'Admin', super_user: 'Super
 export default function Employees() {
   const { employees } = useServices()
   const { session } = useSession()
-  const isAdmin = session?.role === 'admin'
   const qc = useQueryClient()
   const [search, setSearch] = useState('')
   const [adding, setAdding] = useState(false)
-  const [issued, setIssued] = useState<{ name: string; phone: string; password: string; reset?: boolean; warning?: string } | null>(null)
+  const [issued, setIssued] = useState<(Issued & { reset?: boolean }) | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
 
   const list = useQuery({ queryKey: ['employees'], queryFn: () => employees.list() })
@@ -49,8 +48,8 @@ export default function Employees() {
     return (list.data ?? []).filter((p) => !q || p.fullName.toLowerCase().includes(q) || p.phone.includes(q.replace(/\s/g, '')))
   }, [list.data, search])
 
-  // A Super User may only act on employees; an Admin may act on everyone (service layer enforces too).
-  const canAct = (p: Profile) => isAdmin || p.role === 'employee'
+  // Admin and Super Users have the same powers; only the Admin account is protected (service layer enforces too).
+  const canAct = (p: Profile) => !!session && canManageAccount(session.role, p.role)
   const canToggle = (p: Profile) => canAct(p) && p.id !== session?.profileId
 
   return (
@@ -60,13 +59,14 @@ export default function Employees() {
       {issued && (
         <Card className="mb-4 border-green-300 bg-green-50">
           <p className="font-medium">{issued.reset ? `New temporary password for ${issued.name}` : `Account created for ${issued.name}`}</p>
-          <p className="mt-1 text-sm">Phone: <b>{issued.phone}</b> · Temporary password: <code className="rounded bg-white px-1.5 py-0.5 font-mono text-base">{issued.password}</code></p>
+          <p className="mt-1 text-sm">Phone: <b>{issued.phone}</b>{issued.employeeCode && <> · ID: <b>{issued.employeeCode}</b></>} · Temporary password: <code className="rounded bg-white px-1.5 py-0.5 font-mono text-base">{issued.password}</code></p>
           {issued.warning && <p role="alert" className="mt-1 text-sm text-amber-800">{issued.warning}</p>}
+          {issued.effectiveFrom && <p className="mt-1 text-xs text-slate-600">Work days and duties start on {issued.effectiveFrom}.</p>}
           <p className="mt-1 text-xs text-slate-600">Share this securely. It is shown only once and must be changed at first sign-in.</p>
           <Button variant="secondary" className="mt-3" onClick={() => setIssued(null)}>Done</Button>
         </Card>
       )}
-      {adding && <AddEmployee isAdmin={isAdmin} onCancel={() => setAdding(false)} onCreated={(i) => { setAdding(false); setIssued(i); void refresh() }} />}
+      {adding && <AddEmployeeDialog onCancel={() => setAdding(false)} onCreated={(i) => { setAdding(false); setIssued(i); void qc.invalidateQueries(); }} />}
 
       <div className="mb-3">
         <Field label="Search" placeholder="Name or phone" value={search} onChange={(e) => setSearch(e.target.value)} />
@@ -103,7 +103,7 @@ export default function Employees() {
                         <Button variant="secondary" disabled={resetPassword.isPending}
                           onClick={() => { setActionError(null); setIssued(null); resetPassword.mutate(p) }}>Reset password</Button>
                       )}
-                      {isAdmin && isManagement(p.role) && (
+                      {canAct(p) && isManagement(p.role) && (
                         <Button variant="secondary" disabled={resetMfa.isPending} onClick={() => { setActionError(null); resetMfa.mutate(p) }}>Reset MFA</Button>
                       )}
                     </div>
@@ -115,72 +115,5 @@ export default function Employees() {
         </Card>
       )}
     </>
-  )
-}
-
-function AddEmployee({ isAdmin, onCancel, onCreated }: {
-  isAdmin: boolean
-  onCancel(): void
-  onCreated(i: { name: string; phone: string; password: string; warning?: string }): void
-}) {
-  const { employees } = useServices()
-  const [fullName, setFullName] = useState('')
-  const [phone, setPhone] = useState('')
-  const [role, setRole] = useState<AppRole>('employee')
-  const [employeeCode, setEmployeeCode] = useState('')
-  const [jobTitle, setJobTitle] = useState('')
-  const [department, setDepartment] = useState('')
-  const [joinedOn, setJoinedOn] = useState('')
-  const [error, setError] = useState<string | null>(null)
-  const [busy, setBusy] = useState(false)
-
-  async function submit(e: FormEvent) {
-    e.preventDefault()
-    setBusy(true)
-    setError(null)
-    try {
-      const { profile, temporaryPassword } = await employees.provision({ fullName, phone, role })
-      let warning: string | undefined
-      if (employeeCode || jobTitle || department || joinedOn) {
-        try {
-          await employees.saveDetails(profile.id, { employeeCode, jobTitle, department, joinedOn, employmentStatus: 'working' })
-        } catch (err) {
-          warning = `The account was created, but the work details were not saved (${errorMessage(err)}). Open the person and save them again.`
-        }
-      }
-      onCreated({ name: profile.fullName, phone: profile.phone, password: temporaryPassword, warning })
-    } catch (err) {
-      setError(errorMessage(err))
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  return (
-    <Card className="mb-4">
-      <h2 className="mb-3 font-medium">New account</h2>
-      <ErrorBanner message={error} />
-      <form onSubmit={submit} className="grid gap-3 sm:grid-cols-3">
-        <Field label="Full name" value={fullName} onChange={(e) => setFullName(e.target.value)} required />
-        <Field label="Phone (+91)" inputMode="tel" placeholder="98765 43210" hint="10-digit Indian mobile number" value={phone} onChange={(e) => setPhone(e.target.value)} required />
-        <label className="block text-sm">
-          <span className="font-medium text-slate-700">Role</span>
-          <select value={role} onChange={(e) => setRole(e.target.value as AppRole)} disabled={!isAdmin}
-            className="mt-1 block w-full rounded-md border border-slate-300 px-3 py-2">
-            <option value="employee">Employee</option>
-            {isAdmin && <option value="super_user">Super User</option>}
-          </select>
-          <span className="mt-1 block text-xs text-slate-500">There is one Admin. Super Users can be added, all with the same access.</span>
-        </label>
-        <Field label="Job title" value={jobTitle} onChange={(e) => setJobTitle(e.target.value)} maxLength={80} />
-        <DepartmentPicker value={department} onChange={setDepartment} />
-        <Field label="Employee code" hint="Optional, must be unique, e.g. E-001" value={employeeCode} onChange={(e) => setEmployeeCode(e.target.value)} maxLength={30} />
-        <Field label="Date of joining" type="date" value={joinedOn} onChange={(e) => setJoinedOn(e.target.value)} />
-        <div className="flex gap-2 sm:col-span-3">
-          <Button type="submit" disabled={busy}>{busy ? 'Creating…' : 'Create account'}</Button>
-          <Button type="button" variant="secondary" onClick={onCancel}>Cancel</Button>
-        </div>
-      </form>
-    </Card>
   )
 }

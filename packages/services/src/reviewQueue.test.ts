@@ -25,7 +25,9 @@ async function busyDay() {
   await w.s.attendance.requestCorrection({ attendanceEventId: null, eventType: 'check_out', requestedTime: '2026-12-15T18:00:00+05:30', reason: 'Phone died' } as never);
   await w.asAdmin();
   const item = await w.s.checklists.saveItem({ title: 'Lock up', recurrence: { kind: 'daily' } } as never);
+  w.at('2026-12-15T10:00:00+05:30'); // assignments start the next day
   await w.s.checklists.setAssignment({ itemId: item.id, employeeId: w.me, assigned: true });
+  w.at('2026-12-16T09:05:00+05:30');
   await w.asEmp();
   await w.s.checklists.myChecklist();
   w.at('2026-12-16T16:00:00+05:30');

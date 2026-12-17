@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { Link, useParams } from 'react-router'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import type { AppRole } from '@arna/shared'
+import { canManageAccount, type AppRole } from '@arna/shared'
 import { EMPLOYMENT_STATUSES, EMPLOYMENT_STATUS_LABEL, type EmployeeDetails as Details } from '@arna/validation'
 import { DepartmentPicker } from '../components/DepartmentPicker'
 import { Badge, Button, Card, ErrorBanner, Field, Loading, PageHeader } from '../components/ui'
@@ -37,7 +37,7 @@ export default function EmployeeDetails() {
     return profile.isError || details.isError ? <ErrorBanner message={errorMessage(profile.error ?? details.error)} /> : <Loading />
   }
   const p = profile.data!
-  const canEdit = session?.role === 'admin' || (session?.role === 'super_user' && p.role === 'employee')
+  const canEdit = !!session && canManageAccount(session.role, p.role)
   const set = (k: keyof Form) => (e: { target: { value: string } }) => { setSaved(false); setForm({ ...form, [k]: e.target.value } as Form) }
 
   function submit(e: FormEvent) {
@@ -67,7 +67,7 @@ export default function EmployeeDetails() {
         <ErrorBanner message={save.isError ? errorMessage(save.error) : null} />
         {saved && <p role="status" className="mb-3 rounded bg-green-50 px-3 py-2 text-sm text-green-800">Saved.</p>}
         <form onSubmit={submit} className="grid gap-3 sm:grid-cols-2" noValidate>
-          <Field label="Employee code" hint="Must be unique, e.g. E-001" value={form.employeeCode} onChange={set('employeeCode')} disabled={!canEdit} maxLength={30} />
+          <Field label="Employee code" hint="Assigned automatically; change only if you must. Must be unique." value={form.employeeCode} onChange={set('employeeCode')} disabled={!canEdit} maxLength={30} />
           <Field label="Job title" value={form.jobTitle} onChange={set('jobTitle')} disabled={!canEdit} maxLength={80} />
           <DepartmentPicker value={form.department} onChange={(v) => { setSaved(false); setForm({ ...form, department: v }) }} disabled={!canEdit} />
           <Field label="Date of joining" type="date" value={form.joinedOn} onChange={set('joinedOn')} disabled={!canEdit} />
@@ -82,7 +82,7 @@ export default function EmployeeDetails() {
           {canEdit ? (
             <div className="sm:col-span-2"><Button type="submit" disabled={save.isPending}>{save.isPending ? 'Saving…' : 'Save details'}</Button></div>
           ) : (
-            <p className="text-sm text-slate-500 sm:col-span-2">Only an Admin can edit details for management accounts.</p>
+            <p className="text-sm text-slate-500 sm:col-span-2">Only the Admin can edit the Admin account.</p>
           )}
         </form>
       </Card>

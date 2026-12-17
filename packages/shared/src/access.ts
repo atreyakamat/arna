@@ -18,6 +18,14 @@ export function canAccessWebArea(role: AppRole, area: WebArea): boolean {
   return canUseWeb(role) && WEB_AREAS.includes(area);
 }
 
+/**
+ * Admin and Super Users have the same powers over accounts. The one protected account is the Admin (the owner):
+ * only the Admin can change it. Employees manage nobody.
+ */
+export function canManageAccount(caller: AppRole, target: AppRole): boolean {
+  return (caller === 'admin' || caller === 'super_user') && (caller === 'admin' || target !== 'admin');
+}
+
 export type AppRoute = 'sign-in' | 'change-password' | 'mfa' | 'employee' | 'management';
 
 /**

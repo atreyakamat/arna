@@ -90,7 +90,7 @@ export interface EmployeeService {
   list(): Promise<Profile[]>;
   /** Management: anyone. Employee: self only. */
   get(id: string): Promise<Profile>;
-  /** Management only. Only an admin may create admin/super_user accounts. */
+  /** Management only. Admin and Super Users alike can create employees and Super Users; there is only one Admin. */
   provision(input: ProvisionEmployeeInput): Promise<{ profile: Profile; temporaryPassword: string }>;
   setActive(id: string, active: boolean): Promise<Profile>;
   /** Management. New one-time temporary password (shown once); the user must change it at next sign-in. */

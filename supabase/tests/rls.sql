@@ -173,15 +173,24 @@ select test.check('a real password change clears must_change_password and audits
 
 -- ---------- 0007: employee_details ----------
 select test.login('00000000-0000-0000-0000-0000000000a2', 'aal2');
+select test.check('every employee got an ID automatically',
+  (select count(*) from public.employee_details where employee_code ~ '^E-[0-9]{3}$') >= 3);
 select test.check('super user saves details for an employee',
-  test.affected($$insert into public.employee_details(employee_id, employee_code, job_title) values ('00000000-0000-0000-0000-0000000000b3', 'E-001', 'Cashier')$$) = 1);
+  test.affected($$update public.employee_details set employee_code = 'E-001', job_title = 'Cashier' where employee_id = '00000000-0000-0000-0000-0000000000b3'$$) = 1);
 select test.check('saving details is audited',
   exists (select 1 from public.audit_logs where action = 'employee.update_details' and entity_id = '00000000-0000-0000-0000-0000000000b3'));
 select test.fails('duplicate employee code (any case) is rejected',
-  $$insert into public.employee_details(employee_id, employee_code) values ('00000000-0000-0000-0000-0000000000b4', 'e-001')$$, '23505');
+  $$update public.employee_details set employee_code = 'e-001' where employee_id = '00000000-0000-0000-0000-0000000000b4'$$, '23505');
 select test.fails('invalid employee code is rejected',
-  $$insert into public.employee_details(employee_id, employee_code) values ('00000000-0000-0000-0000-0000000000b4', 'bad code!')$$, '23514');
-select test.fails('super user cannot write details for a manager',
+  $$update public.employee_details set employee_code = 'bad code!' where employee_id = '00000000-0000-0000-0000-0000000000b4'$$, '23514');
+select test.check('clearing a code gives a new automatic one',
+  test.affected($$update public.employee_details set employee_code = null where employee_id = '00000000-0000-0000-0000-0000000000b4'$$) = 1
+  and true);
+select test.check('...and it is a fresh E- number',
+  (select employee_code from public.employee_details where employee_id = '00000000-0000-0000-0000-0000000000b4') ~ '^E-[0-9]{3}$');
+select test.check('super user can write details for another Super User (same powers)',
+  test.affected($$insert into public.employee_details(employee_id, job_title) values ('00000000-0000-0000-0000-0000000000b2', 'Manager')$$) = 1);
+select test.fails('super user cannot write details for the Admin account',
   $$insert into public.employee_details(employee_id, job_title) values ('00000000-0000-0000-0000-0000000000b1', 'Boss')$$, '42501');
 select test.check('no delete policy: delete affects 0 rows',
   test.affected($$delete from public.employee_details where employee_id = '00000000-0000-0000-0000-0000000000b3'$$) = 0);
@@ -189,7 +198,7 @@ select test.logout();
 
 select test.login('00000000-0000-0000-0000-0000000000a1', 'aal2');
 select test.check('admin can write details for a manager',
-  test.affected($$insert into public.employee_details(employee_id, job_title) values ('00000000-0000-0000-0000-0000000000b2', 'Owner')$$) = 1);
+  test.affected($$update public.employee_details set job_title = 'Owner' where employee_id = '00000000-0000-0000-0000-0000000000b2'$$) = 1);
 select test.logout();
 
 select test.login('00000000-0000-0000-0000-0000000000a3');
@@ -489,6 +498,14 @@ select test.check('...and exactly one active assignment exists per item and empl
 select test.check('assign the optional item to b4 and b7',
   (select count(*) from (select public.set_checklist_assignment((select id from public.checklist_items where title = 'Wipe counter'), e, true)
                            from unnest(array['00000000-0000-0000-0000-0000000000b4','00000000-0000-0000-0000-0000000000b7']::uuid[]) e) x) = 2);
+select test.check('a duty assigned today starts tomorrow (IST)',
+  (select count(*) from public.checklist_assignments where is_active and starts_on = (now() at time zone 'Asia/Kolkata')::date + 1) = 5);
+select test.check('...so nothing is generated for today yet',
+  public.ensure_checklist_day((now() at time zone 'Asia/Kolkata')::date) = 0);
+-- time passes: it is now "tomorrow" for these assignments (test setup runs as the table owner)
+select test.logout();
+update public.checklist_assignments set starts_on = starts_on - 1 where is_active;
+select test.login('00000000-0000-0000-0000-0000000000a2', 'aal2');
 select test.fails('ensure_checklist_day rejects the future',
   $$select public.ensure_checklist_day((now() at time zone 'Asia/Kolkata')::date + 1)$$, '22023');
 select test.fails('ensure_checklist_day rejects dates over 31 days old',

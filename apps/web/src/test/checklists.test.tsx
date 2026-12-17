@@ -6,6 +6,7 @@ import { renderApp } from './render'
 import { describeRecurrence } from '../lib/recurrence'
 
 const NOW = Date.parse('2026-12-16T09:05:00+05:30') // a Wednesday working day for the demo employee
+const DAY = 86_400_000
 const NEAR = { latitude: 15.594, longitude: 73.8081 }
 
 async function signInManager(user: ReturnType<typeof userEvent.setup>) {
@@ -25,7 +26,8 @@ describe('describeRecurrence', () => {
 
 describe('Checklists page', () => {
   it('creates an item, assigns it, and generates the daily view', async () => {
-    const { services } = renderApp({ requireMfa: false, now: () => NOW })
+    let clock = NOW - DAY // duties assigned "today" start tomorrow, so assign a day before the day we look at
+    const { services } = renderApp({ requireMfa: false, now: () => clock })
     const user = userEvent.setup()
     await signInManager(user)
     await user.click(await screen.findByRole('link', { name: 'Checklists' }))
@@ -35,6 +37,7 @@ describe('Checklists page', () => {
     expect(await screen.findByText('Every working day')).toBeTruthy()
     await user.click(await screen.findByLabelText('Demo Employee'))
     await vi_waitFor(async () => expect(await services.checklists.listAssignments()).toHaveLength(1))
+    clock = NOW
     await user.click(screen.getByRole('tab', { name: 'Daily view' }))
     fireEvent.change(screen.getByLabelText('Date'), { target: { value: '2026-12-16' } })
     await user.click(screen.getByRole('button', { name: 'Generate this day' }))
@@ -44,11 +47,13 @@ describe('Checklists page', () => {
   })
 
   it('shows an early check-out with its reason and the items left undone', async () => {
-    const { services } = renderApp({ requireMfa: false, now: () => NOW })
+    let clock = NOW - DAY
+    const { services } = renderApp({ requireMfa: false, now: () => clock })
     await services.auth.signIn(DEMO_ACCOUNTS.superUser.phone, DEMO_ACCOUNTS.superUser.password)
     const empId = (await services.employees.list()).find((p) => p.role === 'employee')!.id
     const item = await services.checklists.saveItem({ title: 'Count the till', recurrence: { kind: 'daily' } } as never)
     await services.checklists.setAssignment({ itemId: item.id, employeeId: empId, assigned: true })
+    clock = NOW
     await services.auth.signOut()
     await services.auth.signIn(DEMO_ACCOUNTS.employee.phone, DEMO_ACCOUNTS.employee.password)
     const [shop] = await services.workplaces.listForEmployee(empId)

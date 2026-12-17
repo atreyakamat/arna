@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
 import { Text, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { WEEKDAY_DISPLAY_ORDER, WEEKDAY_NAMES } from '@arna/business-logic';
-import { isManagement } from '@arna/shared';
+import { WEEKDAY_DISPLAY_ORDER, WEEKDAY_NAMES, addDays, istDate } from '@arna/business-logic';
+import { canManageAccount, isManagement } from '@arna/shared';
 import { EMPLOYMENT_STATUSES, EMPLOYMENT_STATUS_LABEL, type EmployeeDetails } from '@arna/validation';
 import { Badge, Button, Card, Chip, ChipRow, ErrorBanner, Field, Loading, Page, SectionTitle, Title, colors, mono } from '../../components/ui';
 import { DepartmentPicker } from '../../components/DepartmentPicker';
@@ -22,11 +22,11 @@ export default function Person() {
   const router = useRouter();
   const { session } = useSession();
   const { data, error, loading, reload } = useAsync(async () => {
-    const [profile, details, mine, all, shifts, weekly] = await Promise.all([
+    const [profile, details, mine, all, shifts, weekly, items, assigned] = await Promise.all([
       services.employees.get(id), services.employees.getDetails(id), services.workplaces.listForEmployee(id), services.workplaces.list(),
-      services.schedules.listShifts(), services.schedules.listWeekly(id),
+      services.schedules.listShifts(), services.schedules.listWeekly(id), services.checklists.listItems(), services.checklists.listAssignments(),
     ]);
-    return { profile, details, mine: mine.map((w) => w.id), all, shifts, weekly: weekly.filter((r) => r.validTo === null) };
+    return { profile, details, mine: mine.map((w) => w.id), all, shifts, weekly: weekly.filter((r) => r.validTo === null), items: items.filter((i) => i.status === 'active'), duties: assigned.filter((a) => a.employeeId === id).map((a) => a.itemId) };
   }, [id]);
   useReloadOnFocus(reload);
 
@@ -54,7 +54,7 @@ export default function Person() {
 
   if (!data || !form) return <Page>{error ? <ErrorBanner message={errorMessage(error)} /> : loading ? <Loading /> : null}</Page>;
   const p = data.profile;
-  const canEdit = session?.role === 'admin' || (session?.role === 'super_user' && p.role === 'employee');
+  const canEdit = !!session && canManageAccount(session.role, p.role);
   const isSelf = p.id === session?.profileId;
   const set = (k: keyof Form) => (v: string) => setForm({ ...form, [k]: v } as Form);
 
@@ -79,7 +79,7 @@ export default function Person() {
       <ChipRow>
         {EMPLOYMENT_STATUSES.map((s) => <Chip key={s} label={EMPLOYMENT_STATUS_LABEL[s]} selected={form.employmentStatus === s} onPress={() => canEdit && set('employmentStatus')(s)} />)}
       </ChipRow>
-      {canEdit ? <Button title="Save details" onPress={() => void run('details', () => services.employees.saveDetails(id, form), 'Details saved')} busy={busy === 'details'} /> : <Text style={{ color: colors.muted }}>Only the Admin can edit management accounts.</Text>}
+      {canEdit ? <Button title="Save details" onPress={() => void run('details', () => services.employees.saveDetails(id, form), 'Details saved')} busy={busy === 'details'} /> : <Text style={{ color: colors.muted }}>Only the Admin can edit the Admin account.</Text>}
 
       {p.role === 'employee' ? (
         <>
@@ -92,7 +92,7 @@ export default function Person() {
           </ChipRow>
 
           <SectionTitle>Work days</SectionTitle>
-          <Text style={{ color: colors.muted, marginBottom: 8 }}>Pick the shift for each day, or Off. Applies from today.</Text>
+          <Text style={{ color: colors.muted, marginBottom: 8 }}>Pick the shift for each day, or Off. Applies from tomorrow.</Text>
           {WEEKDAY_DISPLAY_ORDER.map((wd) => (
             <View key={wd} style={{ marginBottom: 4 }}>
               <Text style={{ fontWeight: '600', color: colors.ink }}>{WEEKDAY_NAMES[wd]}</Text>
@@ -103,10 +103,19 @@ export default function Person() {
             </View>
           ))}
           {data.shifts.length === 0 ? <Text style={{ color: colors.muted }}>No shifts yet. Create one under More, Workplaces and shifts on the web dashboard.</Text> : null}
-          {canEdit ? <Button title="Save work days" onPress={() => void run('days', () => services.schedules.setWeekly(id, Object.entries(days).map(([w, shiftId]) => ({ weekday: Number(w), shiftId })), new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' })), 'Work days saved')} busy={busy === 'days'} /> : null}
+          {canEdit ? <Button title="Save work days" onPress={() => void run('days', () => services.schedules.setWeekly(id, Object.entries(days).map(([w, shiftId]) => ({ weekday: Number(w), shiftId })), addDays(istDate(), 1)), 'Work days saved (from tomorrow)')} busy={busy === 'days'} /> : null}
 
           <SectionTitle>Daily duties</SectionTitle>
-          <Button title="Open checklists" variant="secondary" icon="checkbox-outline" onPress={() => router.push('/more/checklists')} />
+          <Text style={{ color: colors.muted, marginBottom: 8 }}>Tap to give or take away a duty. Changes made today apply from tomorrow.</Text>
+          {data.items.length === 0 ? <Text style={{ color: colors.muted }}>No duties yet. Create them under Checklists.</Text> : (
+            <ChipRow>
+              {data.items.map((i) => {
+                const on = data.duties.includes(i.id);
+                return <Chip key={i.id} label={i.title} selected={on} onPress={() => canEdit && void run('duty', () => services.checklists.setAssignment({ itemId: i.id, employeeId: id, assigned: !on }), on ? 'Duty removed' : 'Duty added (from tomorrow)')} />;
+              })}
+            </ChipRow>
+          )}
+          <Button title="Manage checklists" variant="secondary" icon="checkbox-outline" onPress={() => router.push('/more/checklists')} />
         </>
       ) : null}
 
@@ -120,7 +129,7 @@ export default function Person() {
             </Card>
           ) : null}
           {p.isActive ? <Button title="Reset password" variant="secondary" icon="key-outline" busy={busy === 'pw'} onPress={() => void run('pw', async () => { setTemp((await services.employees.resetPassword(id)).temporaryPassword); }, 'New password created')} /> : null}
-          {session?.role === 'admin' && isManagement(p.role) ? <Button title="Reset two-step sign-in" variant="secondary" icon="phone-portrait-outline" busy={busy === 'mfa'} onPress={() => void run('mfa', () => services.employees.resetMfa(id), 'They will set up two-step sign-in again')} /> : null}
+          {isManagement(p.role) ? <Button title="Reset two-step sign-in" variant="secondary" icon="phone-portrait-outline" busy={busy === 'mfa'} onPress={() => void run('mfa', () => services.employees.resetMfa(id), 'They will set up two-step sign-in again')} /> : null}
           <Button title={p.isActive ? 'Deactivate' : 'Reactivate'} variant={p.isActive ? 'dangerOutline' : 'primary'} busy={busy === 'active'} onPress={() => void run('active', () => services.employees.setActive(id, !p.isActive), p.isActive ? 'Deactivated' : 'Reactivated')} />
         </>
       ) : null}

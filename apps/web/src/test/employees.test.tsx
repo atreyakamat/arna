@@ -51,7 +51,8 @@ describe('Employees page', () => {
     await waitFor(() => expect((screen.getByLabelText('Department') as HTMLSelectElement).value).toBe('Housekeeping'))
     await user.click(screen.getByRole('button', { name: 'Create account' }))
     expect(await screen.findByText('Account created for Arpan Gupta')).toBeTruthy()
-    expect(screen.queryByText(/work details were not saved/)).toBeNull()
+    expect(screen.queryByText(/The account was created, but/)).toBeNull()
+    expect(screen.getByText(/ID:/)).toBeTruthy()
   })
 
   it('rejects an invalid phone with a clear message', async () => {
@@ -64,10 +65,11 @@ describe('Employees page', () => {
     expect((await screen.findByRole('alert')).textContent).toMatch(/\+91/)
   })
 
-  it('super user cannot create management roles; admin can', async () => {
+  it('super user and admin can both add Super Users; nobody can add a second Admin', async () => {
     const { unmount } = renderApp(opts)
     let user = await signInAs(DEMO_ACCOUNTS.superUser)
     await user.click(screen.getByRole('button', { name: 'Add employee' }))
+    expect(screen.getByRole('option', { name: 'Super User' })).toBeTruthy()
     expect(screen.queryByRole('option', { name: 'Admin' })).toBeNull()
     unmount()
 
@@ -91,5 +93,28 @@ describe('Employees page', () => {
     expect(within(admin).queryByRole('button', { name: 'Deactivate' })).toBeNull()
     await services.auth.signOut()
     await expect(services.auth.signIn(DEMO_ACCOUNTS.employee.phone, DEMO_ACCOUNTS.employee.password)).rejects.toThrow()
+  })
+
+  it('the pop-up sets work days, workplace and duties at creation; they start tomorrow and the ID is automatic', async () => {
+    const { services } = renderApp(opts)
+    const user = await signInAs(DEMO_ACCOUNTS.superUser)
+    await services.schedules.createShift({ name: 'Day', startTime: '09:00', endTime: '17:00' } as never)
+    const shift = (await services.schedules.listShifts())[0]! // the pop-up pre-selects the first shift
+    const item = await services.checklists.saveItem({ title: 'Open the shop', recurrence: { kind: 'daily' } } as never)
+    await user.click(screen.getByRole('button', { name: 'Add employee' }))
+    await user.type(screen.getByLabelText('Full name'), 'Meera Shah')
+    await user.type(screen.getByLabelText('Phone (+91)'), '98111 22233')
+    expect(screen.getAllByText(/assigned automatically/).length).toBeGreaterThan(0)
+    await user.click(await screen.findByLabelText('Open the shop'))
+    await user.click(screen.getByLabelText('Sunday')) // work Sundays too
+    await user.click(screen.getByRole('button', { name: 'Create account' }))
+    expect(await screen.findByText('Account created for Meera Shah')).toBeTruthy()
+    expect(screen.getByText(/ID:/)).toBeTruthy()
+    expect(screen.getByText(/start on 20/)).toBeTruthy()
+    const meera = (await services.employees.list()).find((p) => p.fullName === 'Meera Shah')!
+    const rows = await services.schedules.listWeekly(meera.id)
+    expect(rows.map((r) => r.weekday).sort()).toEqual([0, 1, 2, 3, 4, 5, 6])
+    expect(rows.every((r) => r.shiftId === shift.id)).toBe(true)
+    expect((await services.checklists.listAssignments()).some((a) => a.employeeId === meera.id && a.itemId === item.id)).toBe(true)
   })
 })

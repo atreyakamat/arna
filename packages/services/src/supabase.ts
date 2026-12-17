@@ -33,7 +33,7 @@ import {
   type AppNotification,
   type BlockedItem,
 } from '@arna/validation';
-import { isManagement, type AppRole } from '@arna/shared';
+import { canManageAccount, isManagement, type AppRole } from '@arna/shared';
 import { istDate, resolveDay } from '@arna/business-logic';
 import { ServiceError, type AuditEntry, type ProvisionEmployeeInput, type Services, type Session } from './types';
 
@@ -420,12 +420,9 @@ export function createSupabaseServices(client: SupabaseClient, opts: SupabaseSer
         return toProfile(check<ProfileRow>(await client.from('profiles').select(PROFILE_COLS).eq('id', id).single()));
       },
       async provision(input: ProvisionEmployeeInput) {
-        const s = requireManagement();
+        requireManagement();
         const parsed = parse(() => createEmployeeSchema.parse(input));
         if (parsed.role === 'admin') throw new ServiceError('VALIDATION', 'There is only one Admin account');
-        if (parsed.role !== 'employee' && s.role !== 'admin') {
-          throw new ServiceError('FORBIDDEN', 'Only an admin can create management accounts');
-        }
         const out = await callFunction<{ profile: Profile; temporaryPassword: string }>('provision-user', {
           fullName: parsed.fullName, phone: parsed.phone, role: parsed.role,
         });
@@ -477,7 +474,8 @@ export function createSupabaseServices(client: SupabaseClient, opts: SupabaseSer
       },
       async resetMfa(id) {
         const s = requireManagement();
-        if (s.role !== 'admin') throw new ServiceError('FORBIDDEN', 'Only an admin can reset MFA');
+        const target = toProfile(check<ProfileRow>(await client.from('profiles').select(PROFILE_COLS).eq('id', id).single()));
+        if (!canManageAccount(s.role, target.role)) throw new ServiceError('FORBIDDEN', 'Only the Admin can change the Admin account');
         return (await callFunction<{ profile: Profile }>('admin-user-ops', { action: 'reset_mfa', id })).profile;
       },
     },
