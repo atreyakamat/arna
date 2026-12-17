@@ -152,7 +152,7 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
   };
 
   const addProfile = (p: Omit<Profile, 'id'>, password: string) => {
-    const profile = { ...p, id: newId() };
+    const profile = { ...p, id: newId(), createdAt: p.createdAt ?? new Date(now()).toISOString() };
     profiles.set(profile.id, profile);
     passwords.set(profile.id, password);
     return profile;

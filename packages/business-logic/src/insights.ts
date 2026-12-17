@@ -14,7 +14,8 @@ export interface InsightInput {
   /** Today in IST. Days after today are ignored; today counts as present or pending, never absent. */
   today: string;
   nowMs: number;
-  employees: { id: string; name: string }[];
+  /** startDate (IST) = first day the person can be expected to work; earlier days are never counted as absent. */
+  employees: { id: string; name: string; startDate?: string | null }[];
   events: InsightEvent[];
   /** Is the employee scheduled to work that date (override > holiday > weekly)? */
   isScheduled: (employeeId: string, date: string) => boolean;
@@ -96,7 +97,7 @@ export function computeInsights(input: InsightInput): Insights {
   const series: DayPoint[] = dates.map((date) => ({ date, scheduled: 0, present: 0, late: 0, absent: 0 }));
   const perEmployee: EmployeeStats[] = input.employees.map((emp) => {
     const days: EmployeeDay[] = dates.map((date) => {
-      const scheduled = input.isScheduled(emp.id, date);
+      const scheduled = (!emp.startDate || date >= emp.startDate) && input.isScheduled(emp.id, date);
       const summary = summarizeDay(byEmpDate.get(`${emp.id}|${date}`) ?? [], input.nowMs);
       const punched = summary.status !== 'not_in';
       const outcome: DayOutcome = punched

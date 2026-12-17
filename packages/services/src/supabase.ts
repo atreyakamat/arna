@@ -182,10 +182,11 @@ const parse = <T>(fn: () => T): T => {
 };
 
 // ---- row mappers (snake_case rows -> domain types) ----
-interface ProfileRow { id: string; phone_e164: string; full_name: string; role: AppRole; must_change_password: boolean; is_active: boolean }
+interface ProfileRow { id: string; phone_e164: string; full_name: string; role: AppRole; must_change_password: boolean; is_active: boolean; created_at?: string }
 export const toProfile = (r: ProfileRow): Profile => ({
   id: r.id, phone: r.phone_e164, fullName: r.full_name, role: r.role,
   mustChangePassword: r.must_change_password, isActive: r.is_active,
+  ...(r.created_at ? { createdAt: r.created_at } : {}),
 });
 interface DetailsRow { employee_code: string | null; job_title: string | null; department: string | null; joined_on: string | null; employment_status: EmployeeDetails['employmentStatus'] }
 export const toDetails = (r: DetailsRow): EmployeeDetails => ({
@@ -209,7 +210,7 @@ export const toOverride = (r: OverrideRow): ScheduleOverride => ({
   employeeId: r.employee_id, date: r.override_date, isOff: r.is_off, shiftId: r.shift_id,
 });
 
-const PROFILE_COLS = 'id, phone_e164, full_name, role, must_change_password, is_active';
+const PROFILE_COLS = 'id, phone_e164, full_name, role, must_change_password, is_active, created_at';
 const WORKPLACE_COLS = 'id, name, address, latitude, longitude, geofence_radius_m, is_active';
 const SHIFT_COLS = 'id, name, start_time, end_time, grace_minutes';
 

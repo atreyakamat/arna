@@ -11,6 +11,9 @@ export interface InsightQuery {
   nowMs?: number;
 }
 
+/** IST calendar day the account was created, or null when unknown. */
+const startOf = (createdAt?: string): string | null => (createdAt ? istDate(new Date(createdAt)) : null);
+
 const CHUNK_DAYS = 7; // each request stays well under the API's 1000-row page limit
 
 /**
@@ -57,7 +60,7 @@ export async function loadInsights(services: Services, q: InsightQuery): Promise
   const sched = new Map(staff.map((p, i) => [p.id, { weekly: weekly[i]!, overrides: overrides[i]! }]));
   return computeInsights({
     from: q.from, to: q.to, today, nowMs, events,
-    employees: staff.map((p) => ({ id: p.id, name: p.fullName })),
+    employees: staff.map((p) => ({ id: p.id, name: p.fullName, startDate: startOf(p.createdAt) })),
     isScheduled: (employeeId, date) => {
       const s = sched.get(employeeId);
       return !!s && resolveDay(date, { employeeId, weekly: s.weekly, holidays, overrides: s.overrides }).kind === 'working';
@@ -72,7 +75,8 @@ export async function loadMyInsights(services: Services, q: { from: string; to: 
   if (!me) throw new ServiceError('UNAUTHENTICATED', 'Not signed in');
   if (datesBetween(q.from, q.to).length > MAX_INSIGHT_DAYS || q.from > q.to) throw new ServiceError('VALIDATION', 'Choose a valid date range');
   const today = istDate(new Date(nowMs));
-  const [events, holidays, weekly, overrides] = await Promise.all([
+  const [mine, events, holidays, weekly, overrides] = await Promise.all([
+    services.employees.get(me.profileId),
     services.attendance.listMine({ from: q.from, to: q.to > today ? today : q.to }),
     services.schedules.listHolidays(),
     services.schedules.listWeekly(me.profileId),
@@ -81,7 +85,7 @@ export async function loadMyInsights(services: Services, q: { from: string; to: 
   return computeInsights({
     from: q.from, to: q.to, today, nowMs,
     events: events.map((e) => ({ ...e, workplaceId: e.workplaceId ?? null })),
-    employees: [{ id: me.profileId, name: 'Me' }],
+    employees: [{ id: me.profileId, name: 'Me', startDate: startOf(mine.createdAt) }],
     isScheduled: (employeeId, date) => resolveDay(date, { employeeId, weekly, holidays, overrides }).kind === 'working',
   });
 }

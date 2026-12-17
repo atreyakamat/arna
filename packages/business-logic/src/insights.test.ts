@@ -10,6 +10,19 @@ const people = [{ id: 'a', name: 'Asha' }, { id: 'b', name: 'Bala' }];
 const sched = (_e: string, d: string) => d !== '2026-12-20';
 const base = { from: '2026-12-14', to: '2026-12-20', today: '2026-12-18', nowMs: Date.parse('2026-12-18T12:00:00+05:30'), employees: people, isScheduled: sched };
 
+describe('computeInsights start date', () => {
+  it('days before a person started are not scheduled, so never absent; from the start day they count', () => {
+    const r = computeInsights({ ...base, events: [], employees: [{ id: 'a', name: 'Asha', startDate: '2026-12-17' }, { id: 'b', name: 'Bala' }] });
+    // a: 14..16 skipped; 17 is over and unpunched => absent; 18 (today) pending. b has no start date => 14..17 absent.
+    expect(r.perEmployee[0]).toMatchObject({ scheduledDays: 1, absentDays: 1 });
+    expect(r.perEmployee[1]).toMatchObject({ scheduledDays: 4, absentDays: 4 });
+  });
+  it('a null start date means counted from the beginning of the range', () => {
+    const r = computeInsights({ ...base, events: [], employees: [{ id: 'a', name: 'Asha', startDate: null }] });
+    expect(r.perEmployee[0]).toMatchObject({ scheduledDays: 4, absentDays: 4 });
+  });
+});
+
 describe('computeInsights', () => {
   it('counts present, absent, late, hours and rates; today without a punch is pending, not absent', () => {
     const events = [
