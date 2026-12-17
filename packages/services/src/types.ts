@@ -103,6 +103,13 @@ export interface EmployeeService {
   saveDetails(id: string, input: EmployeeDetailsInput): Promise<EmployeeDetails>;
 }
 
+export interface DepartmentService {
+  /** Management. Names, A to Z. */
+  list(): Promise<string[]>;
+  /** Management. Returns the canonical name; an existing one (any letter case) is returned, not duplicated. */
+  create(name: string): Promise<string>;
+}
+
 export interface WorkplaceService {
   /** Management: all. Employee: only assigned workplaces. */
   list(): Promise<Workplace[]>;
@@ -211,6 +218,7 @@ export interface Services {
   auth: AuthService;
   employees: EmployeeService;
   workplaces: WorkplaceService;
+  departments: DepartmentService;
   schedules: ScheduleService;
   attendance: AttendanceService;
   checklists: ChecklistService;

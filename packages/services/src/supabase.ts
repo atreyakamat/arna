@@ -21,6 +21,7 @@ import {
   type Workplace,
   validationMessage,
   employeeDetailsSchema,
+  departmentNameSchema,
   EMPTY_EMPLOYEE_DETAILS,
   type EmployeeDetails,
   checklistItemInputSchema,
@@ -47,8 +48,27 @@ export const loginIdFor = (phoneE164: string) => `${phoneE164.replace('+', '')}@
 
 type DbError = { code?: string; message?: string; details?: string | null; status?: number } | null | undefined;
 
+/** Plain-language text for constraints a person can realistically hit. Anything else gets a generic line, never raw SQL. */
+const CONSTRAINT_TEXT: Record<string, string> = {
+  profiles_phone_e164_key: 'That phone number is already registered',
+  profiles_single_admin: 'There is only one Admin account',
+  employee_details_code_uniq: 'That employee code is already used',
+  employee_details_employee_code_check: 'Use letters, numbers, dot, dash or underscore for the employee code (max 30)',
+  departments_name_ci: 'That department already exists',
+  departments_pkey: 'That department already exists',
+  employee_details_department_fk: 'That department could not be saved. Choose it again from the list.',
+  holidays_pkey: 'A holiday already exists on that date',
+  shifts_same_day: 'The shift must end after it starts',
+  workplaces_geofence_radius_m_check: 'The allowed distance must be between 1 and 1000 metres',
+  workplaces_radius_max: 'The allowed distance must be between 1 and 1000 metres',
+};
+const constraintOf = (message?: string) => message?.match(/constraint "([^"]+)"/)?.[1];
+/** A raw Postgres message ("violates ... constraint") must never reach a screen; our own RAISE messages are written for people. */
+const isRawPostgres = (message?: string) => !message || /violates .*constraint|duplicate key|invalid input syntax|null value in column/i.test(message);
+
 /** Maps a Postgres/PostgREST/Auth error to a ServiceError without leaking internals. */
 export function mapDbError(error: NonNullable<DbError>): ServiceError {
+  const known = CONSTRAINT_TEXT[constraintOf(error.message) ?? ''];
   switch (error.code) {
     case '42501':
       return new ServiceError('FORBIDDEN', 'You do not have permission to do that');
@@ -56,12 +76,12 @@ export function mapDbError(error: NonNullable<DbError>): ServiceError {
       return new ServiceError('NOT_FOUND', 'Not found');
     case '23505':
     case '23P01':
-      return new ServiceError('CONFLICT', 'That conflicts with something that already exists');
+      return new ServiceError('CONFLICT', known ?? 'That conflicts with something that already exists');
     case '23514':
     case '22023':
     case '22P02':
     case '23503':
-      return new ServiceError('VALIDATION', error.message ?? 'Invalid input');
+      return new ServiceError('VALIDATION', known ?? (isRawPostgres(error.message) ? 'Some of that information is not valid. Check the fields and try again.' : error.message!));
     default:
       return new ServiceError('UNAVAILABLE', 'Something went wrong. Please try again.');
   }
@@ -159,7 +179,7 @@ export function mapAttendanceError(error: NonNullable<DbError>): ServiceError {
       return new ServiceError(error.code === 'P0002' ? 'NOT_FOUND' : 'CONFLICT', error.message ?? 'That is not possible right now');
     case '23514':
     case '22023':
-      return new ServiceError('VALIDATION', error.message ?? 'Invalid input');
+      return mapDbError(error);
     case '42501':
       return new ServiceError('FORBIDDEN', error.message?.includes('assigned') ? error.message : 'You do not have permission to do that');
     default:
@@ -378,6 +398,7 @@ export function createSupabaseServices(client: SupabaseClient, opts: SupabaseSer
       async provision(input: ProvisionEmployeeInput) {
         const s = requireManagement();
         const parsed = parse(() => createEmployeeSchema.parse(input));
+        if (parsed.role === 'admin') throw new ServiceError('VALIDATION', 'There is only one Admin account');
         if (parsed.role !== 'employee' && s.role !== 'admin') {
           throw new ServiceError('FORBIDDEN', 'Only an admin can create management accounts');
         }
@@ -418,6 +439,7 @@ export function createSupabaseServices(client: SupabaseClient, opts: SupabaseSer
           .single();
         if (error) {
           if (error.code === '23505') throw new ServiceError('CONFLICT', 'That employee code is already used');
+          if (error.code === '23503') throw new ServiceError('VALIDATION', 'Could not save the department');
           throw mapDbError(error);
         }
         return toDetails(data as DetailsRow);
@@ -426,6 +448,22 @@ export function createSupabaseServices(client: SupabaseClient, opts: SupabaseSer
         const s = requireManagement();
         if (s.role !== 'admin') throw new ServiceError('FORBIDDEN', 'Only an admin can reset MFA');
         return (await callFunction<{ profile: Profile }>('admin-user-ops', { action: 'reset_mfa', id })).profile;
+      },
+    },
+
+    departments: {
+      async list() {
+        requireManagement();
+        return check<{ name: string }[]>(await client.from('departments').select('name').order('name')).map((r) => r.name);
+      },
+      async create(name) {
+        const s = requireManagement();
+        const clean = parse(() => departmentNameSchema.parse(name));
+        const { error } = await client.from('departments').insert({ name: clean, created_by: s.profileId });
+        if (error && error.code !== '23505') throw mapDbError(error);
+        // already there under another letter case: hand back the stored spelling
+        const row = check<{ name: string }[]>(await client.from('departments').select('name').ilike('name', clean.replace(/[%_\\]/g, '\\$&')));
+        return row[0]?.name ?? clean;
       },
     },
 

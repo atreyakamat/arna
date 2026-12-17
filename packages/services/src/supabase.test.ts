@@ -26,3 +26,20 @@ describe('supabase adapter helpers', () => {
       .toEqual({ employeeId: 'e', weekday: 1, shiftId: 's', validFrom: '2026-12-17', validTo: null });
   });
 });
+
+describe('mapDbError never shows raw database text', () => {
+  const raw = (code: string, c: string) => ({ code, message: `insert or update on table "t" violates foreign key constraint "${c}"` });
+  it('uses plain text for known constraints', () => {
+    expect(mapDbError({ code: '23505', message: 'duplicate key value violates unique constraint "profiles_phone_e164_key"' }).message).toBe('That phone number is already registered');
+    expect(mapDbError({ code: '23505', message: 'duplicate key value violates unique constraint "profiles_single_admin"' }).message).toBe('There is only one Admin account');
+  });
+  it('uses a generic line for unknown constraints', () => {
+    const e = mapDbError(raw('23503', 'some_future_fk'));
+    expect(e.code).toBe('VALIDATION');
+    expect(e.message).not.toMatch(/constraint|violates|table/i);
+  });
+  it('keeps our own plain-language RAISE messages', () => {
+    expect(mapDbError({ code: '22023', message: 'A reason is required' }).message).toBe('A reason is required');
+  });
+});
+

@@ -3,6 +3,7 @@ import { Link } from 'react-router'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { isManagement, type AppRole } from '@arna/shared'
 import { type Profile } from '@arna/validation'
+import { DepartmentPicker } from '../components/DepartmentPicker'
 import { Badge, Button, Card, Empty, ErrorBanner, Field, Loading, PageHeader } from '../components/ui'
 import { errorMessage } from '../lib/errors'
 import { useServices } from '../lib/services'
@@ -17,7 +18,7 @@ export default function Employees() {
   const qc = useQueryClient()
   const [search, setSearch] = useState('')
   const [adding, setAdding] = useState(false)
-  const [issued, setIssued] = useState<{ name: string; phone: string; password: string; reset?: boolean } | null>(null)
+  const [issued, setIssued] = useState<{ name: string; phone: string; password: string; reset?: boolean; warning?: string } | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
 
   const list = useQuery({ queryKey: ['employees'], queryFn: () => employees.list() })
@@ -60,6 +61,7 @@ export default function Employees() {
         <Card className="mb-4 border-green-300 bg-green-50">
           <p className="font-medium">{issued.reset ? `New temporary password for ${issued.name}` : `Account created for ${issued.name}`}</p>
           <p className="mt-1 text-sm">Phone: <b>{issued.phone}</b> · Temporary password: <code className="rounded bg-white px-1.5 py-0.5 font-mono text-base">{issued.password}</code></p>
+          {issued.warning && <p role="alert" className="mt-1 text-sm text-amber-800">{issued.warning}</p>}
           <p className="mt-1 text-xs text-slate-600">Share this securely. It is shown only once and must be changed at first sign-in.</p>
           <Button variant="secondary" className="mt-3" onClick={() => setIssued(null)}>Done</Button>
         </Card>
@@ -119,12 +121,16 @@ export default function Employees() {
 function AddEmployee({ isAdmin, onCancel, onCreated }: {
   isAdmin: boolean
   onCancel(): void
-  onCreated(i: { name: string; phone: string; password: string }): void
+  onCreated(i: { name: string; phone: string; password: string; warning?: string }): void
 }) {
   const { employees } = useServices()
   const [fullName, setFullName] = useState('')
   const [phone, setPhone] = useState('')
   const [role, setRole] = useState<AppRole>('employee')
+  const [employeeCode, setEmployeeCode] = useState('')
+  const [jobTitle, setJobTitle] = useState('')
+  const [department, setDepartment] = useState('')
+  const [joinedOn, setJoinedOn] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
 
@@ -134,7 +140,15 @@ function AddEmployee({ isAdmin, onCancel, onCreated }: {
     setError(null)
     try {
       const { profile, temporaryPassword } = await employees.provision({ fullName, phone, role })
-      onCreated({ name: profile.fullName, phone: profile.phone, password: temporaryPassword })
+      let warning: string | undefined
+      if (employeeCode || jobTitle || department || joinedOn) {
+        try {
+          await employees.saveDetails(profile.id, { employeeCode, jobTitle, department, joinedOn, employmentStatus: 'working' })
+        } catch (err) {
+          warning = `The account was created, but the work details were not saved (${errorMessage(err)}). Open the person and save them again.`
+        }
+      }
+      onCreated({ name: profile.fullName, phone: profile.phone, password: temporaryPassword, warning })
     } catch (err) {
       setError(errorMessage(err))
     } finally {
@@ -155,9 +169,13 @@ function AddEmployee({ isAdmin, onCancel, onCreated }: {
             className="mt-1 block w-full rounded-md border border-slate-300 px-3 py-2">
             <option value="employee">Employee</option>
             {isAdmin && <option value="super_user">Super User</option>}
-            {isAdmin && <option value="admin">Admin</option>}
           </select>
+          <span className="mt-1 block text-xs text-slate-500">There is one Admin. Super Users can be added, all with the same access.</span>
         </label>
+        <Field label="Job title" value={jobTitle} onChange={(e) => setJobTitle(e.target.value)} maxLength={80} />
+        <DepartmentPicker value={department} onChange={setDepartment} />
+        <Field label="Employee code" hint="Optional, must be unique, e.g. E-001" value={employeeCode} onChange={(e) => setEmployeeCode(e.target.value)} maxLength={30} />
+        <Field label="Date of joining" type="date" value={joinedOn} onChange={(e) => setJoinedOn(e.target.value)} />
         <div className="flex gap-2 sm:col-span-3">
           <Button type="submit" disabled={busy}>{busy ? 'Creating…' : 'Create account'}</Button>
           <Button type="button" variant="secondary" onClick={onCancel}>Cancel</Button>

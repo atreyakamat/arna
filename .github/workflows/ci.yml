@@ -37,5 +37,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: scripts/db.sh test
+      - name: App-to-schema contract (every table, column, RPC argument and named constraint the app uses exists)
+        run: node scripts/contract-check.mjs
       - name: Real concurrency (parallel sessions, committed rows)
         run: scripts/concurrency.sh

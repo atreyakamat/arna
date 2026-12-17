@@ -3,6 +3,7 @@ import { Link, useParams } from 'react-router'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { AppRole } from '@arna/shared'
 import { EMPLOYMENT_STATUSES, EMPLOYMENT_STATUS_LABEL, type EmployeeDetails as Details } from '@arna/validation'
+import { DepartmentPicker } from '../components/DepartmentPicker'
 import { Badge, Button, Card, ErrorBanner, Field, Loading, PageHeader } from '../components/ui'
 import { errorMessage } from '../lib/errors'
 import { useServices } from '../lib/services'
@@ -68,7 +69,7 @@ export default function EmployeeDetails() {
         <form onSubmit={submit} className="grid gap-3 sm:grid-cols-2" noValidate>
           <Field label="Employee code" hint="Must be unique, e.g. E-001" value={form.employeeCode} onChange={set('employeeCode')} disabled={!canEdit} maxLength={30} />
           <Field label="Job title" value={form.jobTitle} onChange={set('jobTitle')} disabled={!canEdit} maxLength={80} />
-          <Field label="Department" value={form.department} onChange={set('department')} disabled={!canEdit} maxLength={80} />
+          <DepartmentPicker value={form.department} onChange={(v) => { setSaved(false); setForm({ ...form, department: v }) }} disabled={!canEdit} />
           <Field label="Date of joining" type="date" value={form.joinedOn} onChange={set('joinedOn')} disabled={!canEdit} />
           <div className="text-sm">
             <label htmlFor="emp-status" className="font-medium text-slate-700">Employment status</label>

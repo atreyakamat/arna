@@ -27,6 +27,7 @@ import {
   type Workplace,
   validationMessage,
   employeeDetailsSchema,
+  departmentNameSchema,
   EMPTY_EMPLOYEE_DETAILS,
   type EmployeeDetails,
 } from '@arna/validation';
@@ -219,6 +220,7 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
   };
   const clone = <T>(v: T): T => structuredClone(v);
   const details = new Map<string, EmployeeDetails>();
+  const departments = new Map<string, string>(); // lower-case -> name
 
   if (opts.seed !== false) {
     addProfile(
@@ -349,6 +351,7 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
       async provision(input: ProvisionEmployeeInput) {
         const s = requireManagement();
         const parsed = parse(() => createEmployeeSchema.parse(input));
+        if (parsed.role === 'admin') throw new ServiceError('VALIDATION', 'There is only one Admin account');
         if (parsed.role !== 'employee' && s.role !== 'admin') {
           throw new ServiceError('FORBIDDEN', 'Only an admin can create management accounts');
         }
@@ -400,6 +403,12 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
           throw new ServiceError('FORBIDDEN', 'Only an admin can change management accounts');
         }
         const parsed = parse(() => employeeDetailsSchema.parse(input));
+        if (parsed.department) {
+          // same as the database: a new name creates the department, a known one keeps its stored spelling
+          const key = parsed.department.toLowerCase();
+          if (!departments.has(key)) departments.set(key, parsed.department);
+          parsed.department = departments.get(key)!;
+        }
         if (parsed.employeeCode) {
           for (const [other, d] of details) {
             if (other !== id && d.employeeCode?.toLowerCase() === parsed.employeeCode.toLowerCase()) {
@@ -741,6 +750,22 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
         audit(s.profileId, v.approve ? 'attendance.early_checkout_accepted' : 'attendance.early_checkout_rejected', 'checkout_exception', x.id,
           `${v.approve ? 'Accepted' : 'Rejected'} early check-out of ${x.employeeName ?? 'employee'}`);
         return clone(x);
+      },
+    },
+
+    departments: {
+      async list() {
+        requireManagement();
+        return [...departments.values()].sort((a, b) => a.localeCompare(b));
+      },
+      async create(name) {
+        const s = requireManagement();
+        const clean = parse(() => departmentNameSchema.parse(name));
+        const existing = departments.get(clean.toLowerCase());
+        if (existing) return existing;
+        departments.set(clean.toLowerCase(), clean);
+        audit(s.profileId, 'department.insert', 'department', null, `Department created: ${clean}`);
+        return clean;
       },
     },
 
