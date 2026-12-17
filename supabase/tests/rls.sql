@@ -205,13 +205,30 @@ select test.anon();
 select test.check('anon sees no details', (select count(*) from public.employee_details) = 0);
 select test.logout();
 
--- ---------- 0008: only provisioned accounts can be created once an Admin exists ----------
+-- ---------- 0008/0015: only provisioned accounts can be created once an Admin exists ----------
+-- The guard is a deferred constraint trigger (it checks the final row at commit, because Auth writes app_metadata
+-- after inserting the user). fixtures.sql switches it to immediate for these tests.
 select test.fails('self sign-up style insert (no provisioned marker) is rejected',
   $$insert into auth.users(id, email, raw_app_meta_data) values (gen_random_uuid(), 'attacker@x', '{"provider":"email"}')$$, '42501');
 select test.fails('forged user_metadata does not help',
   $$insert into auth.users(id, email, raw_app_meta_data, raw_user_meta_data) values (gen_random_uuid(), 'attacker2@x', '{}', '{"arna_provisioned":"true"}')$$, '42501');
 select test.check('provision-user style insert (service role marker) is accepted',
   test.affected($$insert into auth.users(id, email, raw_app_meta_data) values (gen_random_uuid(), 'ok@x', '{"arna_provisioned":true}')$$) = 1);
+-- What Auth really does: insert the row, then write app_metadata, all in one transaction. The marker must be judged at the end.
+do $x$ begin
+  set constraints auth.guard_new_auth_user deferred;
+  insert into auth.users(id, email, raw_app_meta_data) values ('00000000-0000-0000-0000-0000000000f1', 'gotrue@x', '{}');
+  update auth.users set raw_app_meta_data = '{"arna_provisioned":true}' where id = '00000000-0000-0000-0000-0000000000f1';
+  set constraints auth.guard_new_auth_user immediate;
+end $x$;
+select test.check('Auth style insert then marker update in one transaction is accepted',
+  exists (select 1 from auth.users where id = '00000000-0000-0000-0000-0000000000f1'));
+select test.fails('Auth style insert that never gets the marker is rejected at the end',
+  $q$do $y$ begin
+      set constraints auth.guard_new_auth_user deferred;
+      insert into auth.users(id, email, raw_app_meta_data) values ('00000000-0000-0000-0000-0000000000f2', 'nomarker@x', '{}');
+      set constraints auth.guard_new_auth_user immediate;
+    end $y$$q$, '42501');
 
 -- ---------- 0009: attendance ----------
 insert into auth.users(id, email, raw_app_meta_data) values
