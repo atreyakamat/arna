@@ -8,7 +8,7 @@ import ErrorBoundary from './components/ErrorBoundary'
 import { ServicesProvider } from './lib/services'
 import { SessionProvider } from './lib/session'
 
-const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, refetchOnWindowFocus: false } } })
+const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, refetchOnWindowFocus: true, refetchInterval: 30_000, refetchIntervalInBackground: false } } })
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

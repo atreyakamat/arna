@@ -1,0 +1,117 @@
+import { useMemo, useState } from 'react'
+import { Link } from 'react-router'
+import { useQuery } from '@tanstack/react-query'
+import { formatDateLong, formatDuration, formatTimeIst, istDate } from '@arna/business-logic'
+import { FLAG_LABEL, loadDashboard, type FlagKind, type TeamStatus } from '@arna/services'
+import { Badge, Card, Empty, ErrorBanner, Loading, PageHeader } from '../components/ui'
+import { errorMessage } from '../lib/errors'
+import { useServices } from '../lib/services'
+
+const STATUS_TEXT: Record<TeamStatus, string> = { working: 'At work', done: 'Left for the day', not_in: 'Not in yet', off: 'Day off' }
+const STATUS_TONE = { working: 'green', done: 'green', not_in: 'amber', off: 'slate' } as const
+
+function Tile({ label, value, sub, tone = 'slate', to }: { label: string; value: string | number; sub?: string; tone?: 'slate' | 'green' | 'red' | 'amber'; to?: string }) {
+  const cls = { slate: 'bg-white', green: 'bg-green-50 text-green-900', red: 'bg-red-50 text-red-900', amber: 'bg-amber-50 text-amber-900' }[tone]
+  const body = (
+    <div role="group" aria-label={`${label}: ${value}`} className={`h-full rounded-xl border border-slate-200 p-4 transition hover:shadow-md ${cls}`}>
+      <div className="text-xs font-medium uppercase tracking-wide opacity-70">{label}</div>
+      <div className="mt-1 text-3xl font-extrabold tabular-nums">{value}</div>
+      {sub && <div className="mt-1 text-xs opacity-70">{sub}</div>}
+    </div>
+  )
+  return to ? <Link to={to} className="block">{body}</Link> : body
+}
+
+/** The live board for management: who is in, who is late, what needs a decision. Updates by itself. */
+export default function Today() {
+  const services = useServices()
+  const q = useQuery({ queryKey: ['dashboard'], queryFn: () => loadDashboard(services), placeholderData: (prev) => prev })
+  const [dept, setDept] = useState<string | null>(null)
+
+  const d = q.data
+  const rows = useMemo(() => (d ? d.groups.filter((g) => dept === null || g.department === dept).flatMap((g) => g.rows) : []), [d, dept])
+  const flagCounts = useMemo(() => {
+    const m = new Map<FlagKind, number>()
+    for (const i of d?.flagged ?? []) for (const f of i.flags) m.set(f, (m.get(f) ?? 0) + 1)
+    return m
+  }, [d])
+
+  if (q.isPending) return <Loading />
+  if (q.isError && !d) return <ErrorBanner message={errorMessage(q.error)} />
+  if (!d) return null
+  const c = d.team.counts
+  const scheduled = d.team.rows.length - c.off
+  const deptLabel = (s: string) => s || 'No department'
+
+  return (
+    <>
+      <PageHeader title={`Today · ${formatDateLong(istDate())}`} />
+      <ErrorBanner message={q.isError ? errorMessage(q.error) : null} />
+
+      <div className="mb-5 grid grid-cols-2 gap-3 md:grid-cols-5">
+        <Tile label="Checked in" value={`${c.working + c.done} / ${scheduled}`} sub={`${c.working} at work now`} tone="green" />
+        <Tile label="Late" value={c.late} sub="After shift start + grace" tone={c.late ? 'amber' : 'slate'} />
+        <Tile label="Not in yet" value={c.notIn} sub="Scheduled, no check-in" tone={c.notIn ? 'red' : 'slate'} />
+        <Tile label="Flagged today" value={d.flagged.length} sub={[...flagCounts].map(([f, n]) => `${n} ${FLAG_LABEL[f].toLowerCase()}`).join(' · ') || 'Nothing flagged'} tone={d.flagged.length ? 'amber' : 'slate'} to="/attendance" />
+        <Tile label="To decide" value={d.queue.total} sub="Correction requests" tone={d.queue.total ? 'red' : 'slate'} to="/attendance" />
+      </div>
+
+      <div className="grid gap-4 lg:grid-cols-3">
+        <div className="lg:col-span-2">
+          <Card className="p-0">
+            <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 px-4 py-3">
+              <h2 className="mr-2 font-medium">Who is in</h2>
+              <button type="button" onClick={() => setDept(null)} aria-pressed={dept === null}
+                className={`rounded-full px-3 py-1 text-xs ${dept === null ? 'bg-brand text-white' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'}`}>All</button>
+              {d.groups.map((g) => (
+                <button key={g.department} type="button" onClick={() => setDept(g.department)} aria-pressed={dept === g.department}
+                  className={`rounded-full px-3 py-1 text-xs ${dept === g.department ? 'bg-brand text-white' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'}`}>
+                  {deptLabel(g.department)} <span className="opacity-70">{g.counts.in}/{g.counts.total}</span>
+                </button>
+              ))}
+            </div>
+            {rows.length === 0 ? <div className="p-4"><Empty title="No employees yet" hint="Add people from Employees." /></div> : (
+              <ul className="divide-y divide-slate-100">
+                {rows.map((r) => (
+                  <li key={r.employee.id} className="flex items-center justify-between gap-3 px-4 py-2.5">
+                    <div className="min-w-0">
+                      <Link to={`/employees/${r.employee.id}`} className="font-medium hover:underline">{r.employee.fullName}</Link>
+                      <div className="text-xs text-slate-500">
+                        {r.summary.firstIn
+                          ? `In ${formatTimeIst(r.summary.firstIn)}${r.summary.lastOut && r.status === 'done' ? ` · Out ${formatTimeIst(r.summary.lastOut)}` : ''} · ${formatDuration(r.summary.workedMinutes)}`
+                          : r.status === 'off' ? 'Not scheduled today' : 'No check-in yet'}
+                      </div>
+                    </div>
+                    <div className="flex shrink-0 gap-1.5">
+                      {r.summary.late && <Badge tone="amber">Late</Badge>}
+                      <Badge tone={STATUS_TONE[r.status]}>{STATUS_TEXT[r.status]}</Badge>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Card>
+        </div>
+
+        <Card>
+          <h2 className="mb-3 font-medium">Live activity</h2>
+          {d.feed.length === 0 ? <p className="text-sm text-slate-500">No check-ins yet today. They will appear here the moment they happen.</p> : (
+            <ol className="space-y-3">
+              {d.feed.map(({ event, name, department }) => (
+                <li key={event.id} className="flex gap-3 text-sm">
+                  <span className={`mt-1 h-2.5 w-2.5 shrink-0 rounded-full ${event.eventType === 'check_in' ? 'bg-green-500' : 'bg-sky-500'}`} aria-hidden />
+                  <div>
+                    <div><b>{name}</b> {event.eventType === 'check_in' ? 'checked in' : 'checked out'}</div>
+                    <div className="text-xs text-slate-500">
+                      {formatTimeIst(event.occurredAt)}{department ? ` · ${department}` : ''}{event.verification !== 'verified' ? ' · flagged' : ''}
+                    </div>
+                  </div>
+                </li>
+              ))}
+            </ol>
+          )}
+        </Card>
+      </div>
+    </>
+  )
+}

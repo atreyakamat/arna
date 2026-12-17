@@ -1,0 +1,59 @@
+import { addDays, istDate } from '@arna/business-logic';
+import type { EmployeeDetails } from '@arna/validation';
+import type { AppRole } from '@arna/shared';
+import type { Profile } from '@arna/validation';
+import type { WeeklyEntry } from '@arna/validation';
+import type { Services } from './types';
+
+export interface OnboardInput {
+  fullName: string;
+  phone: string;
+  /** Employee or Super User. There is only one Admin. */
+  role?: AppRole;
+  jobTitle?: string;
+  /** Picked or typed; a new name creates the department. */
+  department?: string;
+  joinedOn?: string;
+  workplaceIds?: string[];
+  /** Work days with their shift. Days not listed are weekly offs. Starts tomorrow. */
+  weekly?: WeeklyEntry[];
+  /** Daily duties (checklist items) for this person. They start tomorrow. */
+  checklistItemIds?: string[];
+}
+
+export interface OnboardResult {
+  profile: Profile;
+  temporaryPassword: string;
+  details: EmployeeDetails | null;
+  /** First day the schedule and duties apply (IST, YYYY-MM-DD). */
+  effectiveFrom: string;
+  /** Parts that did not save. The account exists; each can be fixed later on the person's page. */
+  warnings: string[];
+}
+
+const msg = (e: unknown) => (e instanceof Error ? e.message : 'Something went wrong');
+
+/**
+ * Creates the account first (the part that cannot be redone), then fills in the rest one part at a time.
+ * A failed part never undoes the account: it is reported in `warnings` so the manager can fix it on the person's page.
+ * The employee ID is assigned automatically; schedule and duties start the next day (IST).
+ */
+export async function onboardEmployee(s: Services, input: OnboardInput, today = istDate()): Promise<OnboardResult> {
+  const { profile, temporaryPassword } = await s.employees.provision({ fullName: input.fullName, phone: input.phone, role: input.role ?? 'employee' });
+  const effectiveFrom = addDays(today, 1);
+  const warnings: string[] = [];
+  const attempt = async (what: string, fn: () => Promise<unknown>) => {
+    try { await fn(); } catch (e) { warnings.push(`${what} not saved (${msg(e)})`); }
+  };
+
+  await attempt('Work details', () => s.employees.saveDetails(profile.id, {
+    employeeCode: '', jobTitle: input.jobTitle ?? '', department: input.department ?? '', joinedOn: input.joinedOn ?? '', employmentStatus: 'working',
+  }));
+  for (const w of input.workplaceIds ?? []) await attempt('Workplace', () => s.workplaces.assign(profile.id, w));
+  if (input.weekly?.length) await attempt('Work days', () => s.schedules.setWeekly(profile.id, input.weekly!, effectiveFrom));
+  for (const itemId of input.checklistItemIds ?? []) await attempt('Daily duty', () => s.checklists.setAssignment({ itemId, employeeId: profile.id, assigned: true }));
+
+  let details: EmployeeDetails | null = null;
+  try { details = await s.employees.getDetails(profile.id); } catch { /* shown later on the person's page */ }
+  return { profile, temporaryPassword, details, effectiveFrom, warnings };
+}

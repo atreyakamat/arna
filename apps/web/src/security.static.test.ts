@@ -102,3 +102,28 @@ describe('mobile tab bar grows with the system bar', () => {
     expect(layout).not.toMatch(/tabBarStyle:\s*\{[^}]*height/);
   });
 });
+
+describe('phone: permissions up front, people management, live screens', () => {
+  const mobile = join(root, 'apps', 'mobile');
+  it('the Set up your phone screen exists and is reachable only when signed in', () => {
+    expect(statSync(join(mobile, 'app', 'permissions.tsx')).isFile()).toBe(true);
+    expect(read(join(mobile, 'app', '_layout.tsx'))).toMatch(/guard=\{route === 'employee' \|\| route === 'management'\}>\s*<Stack\.Screen name="permissions"/);
+  });
+  it('first sign-in on a phone goes through the permissions screen, once', () => {
+    const index = read(join(mobile, 'app', 'index.tsx'));
+    expect(index).toContain("'/permissions'");
+    expect(index).toContain('setupDone');
+  });
+  it('a refused permission never blocks the app: Continue is always offered', () => {
+    expect(read(join(mobile, 'src', 'screens', 'Permissions.tsx'))).toMatch(/Continue without allowing/);
+  });
+  it.each(['person', 'add-person'])('management can reach the %s screen from More', (name) => {
+    expect(statSync(join(mobile, 'app', '(management)', 'more', `${name}.tsx`)).isFile()).toBe(true);
+    expect(read(join(mobile, 'app', '(management)', 'more', '_layout.tsx'))).toContain(`name="${name}"`);
+  });
+  it('screens refresh themselves from the live feed and a 30 s safety poll', () => {
+    const hook = read(join(mobile, 'src', 'useAsync.ts'));
+    expect(hook).toContain('services.live.subscribe');
+    expect(hook).toContain('POLL_MS');
+  });
+});

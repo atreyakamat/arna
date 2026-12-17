@@ -31,9 +31,9 @@ import {
   EMPTY_EMPLOYEE_DETAILS,
   type EmployeeDetails,
 } from '@arna/validation';
-import { isManagement, type AppRole } from '@arna/shared';
+import { canManageAccount, isManagement, type AppRole } from '@arna/shared';
 import {
-  attendanceNotificationText, decideGps, earlyCheckoutNotificationText, istDate, isLate, isChecklistDue, resolveDay, shiftStartInstant,
+  addDays, attendanceNotificationText, decideGps, earlyCheckoutNotificationText, istDate, isLate, isChecklistDue, resolveDay, shiftStartInstant,
 } from '@arna/business-logic';
 import {
   ServiceError,
@@ -152,10 +152,19 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
     });
   };
 
+  let codeSeq = 0;
+  /** Same as the database: E-001, E-002 ... skipping codes already used. */
+  const nextCode = (): string => {
+    for (;;) {
+      const c = `E-${String(++codeSeq).padStart(3, '0')}`;
+      if (![...details.values()].some((d) => d.employeeCode?.toLowerCase() === c.toLowerCase())) return c;
+    }
+  };
   const addProfile = (p: Omit<Profile, 'id'>, password: string) => {
     const profile = { ...p, id: newId(), createdAt: p.createdAt ?? new Date(now()).toISOString() };
     profiles.set(profile.id, profile);
     passwords.set(profile.id, password);
+    if (profile.role === 'employee') details.set(profile.id, { ...EMPTY_EMPLOYEE_DETAILS, employeeCode: nextCode() });
     return profile;
   };
 
@@ -271,7 +280,9 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
     return session;
   };
 
-  return {
+  const liveListeners = new Set<() => void>();
+  const svc: Services = {
+    live: { subscribe(l) { liveListeners.add(l); return () => void liveListeners.delete(l); } },
     auth: {
       persistsSession: false,
       async signIn(phone, password) {
@@ -352,9 +363,6 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
         const s = requireManagement();
         const parsed = parse(() => createEmployeeSchema.parse(input));
         if (parsed.role === 'admin') throw new ServiceError('VALIDATION', 'There is only one Admin account');
-        if (parsed.role !== 'employee' && s.role !== 'admin') {
-          throw new ServiceError('FORBIDDEN', 'Only an admin can create management accounts');
-        }
         if ([...profiles.values()].some((p) => p.phone === parsed.phone)) {
           throw new ServiceError('CONFLICT', 'Phone number already registered');
         }
@@ -370,8 +378,8 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
         const s = requireManagement();
         const p = mustFind(profiles.get(id), 'Employee');
         if (id === s.profileId && !active) throw new ServiceError('VALIDATION', 'You cannot deactivate yourself');
-        if (p.role !== 'employee' && s.role !== 'admin') {
-          throw new ServiceError('FORBIDDEN', 'Only an admin can change management accounts');
+        if (!canManageAccount(s.role, p.role)) {
+          throw new ServiceError('FORBIDDEN', 'Only the Admin can change the Admin account');
         }
         const next = { ...p, isActive: active };
         profiles.set(id, next);
@@ -381,8 +389,8 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
       async resetPassword(id) {
         const s = requireManagement();
         const p = mustFind(profiles.get(id), 'Employee');
-        if (p.role !== 'employee' && s.role !== 'admin') {
-          throw new ServiceError('FORBIDDEN', 'Only an admin can change management accounts');
+        if (!canManageAccount(s.role, p.role)) {
+          throw new ServiceError('FORBIDDEN', 'Only the Admin can change the Admin account');
         }
         const temporaryPassword = newTemp();
         passwords.set(id, temporaryPassword);
@@ -396,11 +404,15 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
         mustFind(profiles.get(id), 'Employee');
         return clone(details.get(id) ?? EMPTY_EMPLOYEE_DETAILS);
       },
+      async listDetails() {
+        requireManagement();
+        return clone(Object.fromEntries(details));
+      },
       async saveDetails(id, input) {
         const s = requireManagement();
         const p = mustFind(profiles.get(id), 'Employee');
-        if (p.role !== 'employee' && s.role !== 'admin') {
-          throw new ServiceError('FORBIDDEN', 'Only an admin can change management accounts');
+        if (!canManageAccount(s.role, p.role)) {
+          throw new ServiceError('FORBIDDEN', 'Only the Admin can change the Admin account');
         }
         const parsed = parse(() => employeeDetailsSchema.parse(input));
         if (parsed.department) {
@@ -409,6 +421,7 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
           if (!departments.has(key)) departments.set(key, parsed.department);
           parsed.department = departments.get(key)!;
         }
+        if (!parsed.employeeCode) parsed.employeeCode = nextCode(); // every person keeps an ID
         if (parsed.employeeCode) {
           for (const [other, d] of details) {
             if (other !== id && d.employeeCode?.toLowerCase() === parsed.employeeCode.toLowerCase()) {
@@ -422,8 +435,8 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
       },
       async resetMfa(id) {
         const s = requireManagement();
-        if (s.role !== 'admin') throw new ServiceError('FORBIDDEN', 'Only an admin can reset MFA');
         const p = mustFind(profiles.get(id), 'Employee');
+        if (!canManageAccount(s.role, p.role)) throw new ServiceError('FORBIDDEN', 'Only the Admin can change the Admin account');
         mfaSecrets.delete(id);
         pendingMfa.delete(id);
         audit(s.profileId, 'employee.reset_mfa', 'profile', id, `Reset two-factor authentication for ${p.fullName}`);
@@ -673,9 +686,9 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
         const today = istDate(new Date(now()));
         if (assigned) {
           if (!checklistAssignments.some((a) => a.itemId === itemId && a.employeeId === employeeId && a.active)) {
-            checklistAssignments.push({ id: newId(), itemId, employeeId, startsOn: today, endsOn: null, active: true });
+            checklistAssignments.push({ id: newId(), itemId, employeeId, startsOn: addDays(today, 1), endsOn: null, active: true }); // effective tomorrow
           }
-          audit(s.profileId, 'checklist.assign', 'checklist_item', itemId, `Assigned "${item.title}" to ${emp.fullName}`);
+          audit(s.profileId, 'checklist.assign', 'checklist_item', itemId, `Assigned "${item.title}" to ${emp.fullName} (from tomorrow)`);
         } else {
           for (const a of checklistAssignments) {
             if (a.itemId === itemId && a.employeeId === employeeId && a.active) { a.active = false; a.endsOn = today; }
@@ -908,4 +921,19 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
       },
     },
   };
+
+  // Every write (anything that is not a read) tells subscribers, like a database change feed would.
+  const READ = /^(list|get|load|resolve|is|my|persists|subscribe|on|current|session)/;
+  for (const [name, group] of Object.entries(svc) as [string, Record<string, unknown>][]) {
+    if (name === 'live' || name === 'auth') continue;
+    for (const [fn, impl] of Object.entries(group)) {
+      if (typeof impl !== 'function' || READ.test(fn)) continue;
+      group[fn] = async (...args: unknown[]) => {
+        const out = await (impl as (...a: unknown[]) => Promise<unknown>)(...args);
+        for (const l of [...liveListeners]) l();
+        return out;
+      };
+    }
+  }
+  return svc;
 }

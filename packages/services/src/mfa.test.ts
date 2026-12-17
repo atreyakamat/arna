@@ -90,7 +90,7 @@ describe('management MFA', () => {
     expect((await svc.auth.confirmMfaEnrolment(mockTotpCode(m.secret, clock))).mfa).toBe('verified');
   });
 
-  it('only admin can reset MFA, and reset forces re-enrolment', async () => {
+  it('Admin and Super User can reset MFA for non-Admin accounts but not for the Admin; reset forces re-enrolment', async () => {
     await signInAdmin();
     const a = await s.auth.startMfaEnrolment();
     await s.auth.confirmMfaEnrolment(mockTotpCode(a.secret, clock));
@@ -102,7 +102,8 @@ describe('management MFA', () => {
     await s.auth.signIn(DEMO_ACCOUNTS.superUser.phone, DEMO_ACCOUNTS.superUser.password);
     const b = await s.auth.startMfaEnrolment();
     await s.auth.confirmMfaEnrolment(mockTotpCode(b.secret, clock));
-    expect(await code(s.employees.resetMfa(supers.id))).toBe('FORBIDDEN');
+    const admin = (await s.employees.list()).find((p) => p.role === 'admin')!;
+    expect(await code(s.employees.resetMfa(admin.id))).toBe('FORBIDDEN');
     await s.auth.signOut();
 
     // admin resets the super user: next sign-in requires enrolment again

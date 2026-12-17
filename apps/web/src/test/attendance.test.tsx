@@ -66,13 +66,16 @@ describe('Attendance page', () => {
   })
 
   it('flags outside-area, late and early check-outs without approval; only correction requests are counted as waiting', async () => {
-    const { services } = renderApp({ requireMfa: false, now: () => NOW })
+    let clock = NOW
+    const { services } = renderApp({ requireMfa: false, now: () => clock })
     await seed(services)
-    // an early check-out: a required checklist item left open
+    // an early check-out: a required checklist item left open (duties start the day after they are assigned)
+    clock = NOW - 86_400_000
     await services.auth.signIn(DEMO_ACCOUNTS.admin.phone, DEMO_ACCOUNTS.admin.password)
     const emp = (await services.employees.list()).find((p) => p.role === 'employee')!
     const item = await services.checklists.saveItem({ title: 'Lock the back door', recurrence: { kind: 'daily' } } as never)
     await services.checklists.setAssignment({ itemId: item.id, employeeId: emp.id, assigned: true })
+    clock = NOW
     await services.auth.signOut()
     await services.auth.signIn(DEMO_ACCOUNTS.employee.phone, DEMO_ACCOUNTS.employee.password)
     await services.checklists.myChecklist()

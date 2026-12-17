@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { AppState } from 'react-native';
 import { useFocusEffect } from 'expo-router';
+import { useServices } from './services';
 
 interface State<T> {
   data: T | null;
@@ -14,8 +16,9 @@ export function useAsync<T>(fn: () => Promise<T>, deps: readonly unknown[] = [])
   const fnRef = useRef(fn);
   fnRef.current = fn;
 
-  const reload = useCallback(async () => {
-    setState((s) => ({ ...s, loading: true, error: null }));
+  /** `silent` refreshes in the background: no spinner, no flash, what is on screen stays until the new data arrives. */
+  const reload = useCallback(async (opts?: { silent?: boolean }) => {
+    if (!opts?.silent) setState((s) => ({ ...s, loading: true, error: null }));
     try {
       const data = await fnRef.current();
       if (alive.current) setState({ data, error: null, loading: false });
@@ -37,13 +40,30 @@ export function useAsync<T>(fn: () => Promise<T>, deps: readonly unknown[] = [])
   return { ...state, reload };
 }
 
-/** Reload when the screen comes back into view (e.g. after deciding something on another tab). Skips the first focus. */
-export function useReloadOnFocus(reload: () => unknown) {
+const POLL_MS = 30_000;
+
+/**
+ * Keeps a screen current without anyone pulling down: reloads quietly when the screen comes back into view,
+ * the moment the database reports a change (live feed), when the app returns to the foreground, and every 30 s
+ * as a safety net if the live connection drops. Only runs while the screen is in front.
+ */
+export function useReloadOnFocus(reload: (opts?: { silent?: boolean }) => unknown) {
+  const services = useServices();
   const first = useRef(true);
+  const reloadRef = useRef(reload);
+  reloadRef.current = reload;
+
   useFocusEffect(
     useCallback(() => {
-      if (first.current) { first.current = false; return; }
-      void reload();
-    }, [reload]),
+      const quiet = () => void reloadRef.current({ silent: true });
+      if (first.current) first.current = false; else quiet();
+
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const soon = () => { clearTimeout(timer); timer = setTimeout(quiet, 400); };
+      const off = services.live.subscribe(soon);
+      const poll = setInterval(() => { if (AppState.currentState === 'active') quiet(); }, POLL_MS);
+      const app = AppState.addEventListener('change', (st) => { if (st === 'active') quiet(); });
+      return () => { off(); clearInterval(poll); clearTimeout(timer); app.remove(); };
+    }, [services]),
   );
 }

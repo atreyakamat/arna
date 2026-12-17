@@ -5,3 +5,5 @@ export * from './teamToday';
 export * from './insights';
 export * from './reviewQueue';
 export * from './flagged';
+export * from './dashboard';
+export * from './onboarding';

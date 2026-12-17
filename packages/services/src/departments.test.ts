@@ -46,8 +46,36 @@ describe('one Admin, many Super Users', () => {
     expect((await s.employees.provision({ fullName: 'Second Super', phone: '+919876500001', role: 'super_user' })).profile.role).toBe('super_user');
     await expect(s.employees.provision({ fullName: 'Another Admin', phone: '+919876500002', role: 'admin' })).rejects.toMatchObject({ code: 'VALIDATION' });
   });
-  it('a Super User cannot add management accounts', async () => {
+  it('a Super User has the same powers: can add another Super User and edit them, but not the Admin account', async () => {
     await asSuper();
-    await expect(s.employees.provision({ fullName: 'X', phone: '+919876500003', role: 'super_user' })).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    const { profile } = await s.employees.provision({ fullName: 'X', phone: '+919876500003', role: 'super_user' });
+    expect(await s.employees.saveDetails(profile.id, details(''))).toBeTruthy();
+    expect((await s.employees.resetPassword(profile.id)).temporaryPassword).toBeTruthy();
+    const admin = (await s.employees.list()).find((p) => p.role === 'admin')!;
+    await expect(s.employees.setActive(admin.id, false)).rejects.toMatchObject({ code: 'FORBIDDEN' });
+  });
+});
+
+describe('live changes and bulk details', () => {
+  it('writes notify subscribers, reads do not, and unsubscribing stops it', async () => {
+    await asSuper();
+    let n = 0;
+    const off = s.live.subscribe(() => { n++; });
+    await s.employees.list();
+    await s.departments.list();
+    expect(n).toBe(0);
+    await s.departments.create('Kitchen');
+    expect(n).toBe(1);
+    off();
+    await s.departments.create('Office');
+    expect(n).toBe(1);
+  });
+  it('listDetails returns everyone saved, management only', async () => {
+    await asSuper();
+    const id = await emp();
+    await s.employees.saveDetails(id, details('Kitchen'));
+    expect((await s.employees.listDetails())[id]).toMatchObject({ department: 'Kitchen' });
+    await s.auth.signIn(DEMO_ACCOUNTS.employee.phone, DEMO_ACCOUNTS.employee.password);
+    await expect(s.employees.listDetails()).rejects.toMatchObject({ code: 'FORBIDDEN' });
   });
 });

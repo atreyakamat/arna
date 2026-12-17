@@ -233,7 +233,7 @@ describe('accounts', () => {
     await s.auth.signOut();
     expect(await code(s.auth.signIn('9876543212', 'Temp-Pass-1'))).toBe('OK');
   });
-  it('negative: employee cannot deactivate, reset MFA, or provision; super user cannot reset MFA', async () => {
+  it('negative: employee cannot deactivate, reset MFA, or provision; super user cannot touch the Admin account', async () => {
     await asEmployee();
     const e = await s.employees.get(s.auth.getSession()!.profileId);
     expect(await code(s.employees.setActive(e.id, false))).toBe('FORBIDDEN');
@@ -241,7 +241,11 @@ describe('accounts', () => {
     expect(await code(s.employees.provision({ fullName: 'X', phone: '9876543213' }))).toBe('FORBIDDEN');
     await s.auth.signOut();
     await asSuper();
-    expect(await code(s.employees.resetMfa(e.id))).toBe('FORBIDDEN');
+    const admin = (await s.employees.list()).find((p) => p.role === 'admin')!;
+    expect(await code(s.employees.resetMfa(admin.id))).toBe('FORBIDDEN');
+    expect(await code(s.employees.setActive(admin.id, false))).toBe('FORBIDDEN');
+    expect(await code(s.employees.resetPassword(admin.id))).toBe('FORBIDDEN');
+    expect(await code(s.employees.saveDetails(admin.id, { employeeCode: '', jobTitle: 'x', department: '', joinedOn: '', employmentStatus: 'working' }))).toBe('FORBIDDEN');
   });
   it('negative: a user deactivated mid-session loses access on their next call', async () => {
     await asAdmin();

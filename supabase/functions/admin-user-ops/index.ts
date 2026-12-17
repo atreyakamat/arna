@@ -11,8 +11,9 @@ Deno.serve((req) =>
     if (!id) throw new HttpError(400, 'VALIDATION', 'Missing id');
     const { data: target } = await admin.from('profiles').select(COLS).eq('id', id).maybeSingle();
     if (!target) throw new HttpError(404, 'NOT_FOUND', 'Employee not found');
-    if (target.role !== 'employee' && caller.role !== 'admin') {
-      throw new HttpError(403, 'FORBIDDEN', 'Only an admin can change management accounts');
+    // Admin and Super Users have the same powers; the one protected account is the Admin (the owner).
+    if (target.role === 'admin' && caller.role !== 'admin') {
+      throw new HttpError(403, 'FORBIDDEN', 'Only the Admin can change the Admin account');
     }
 
     if (action === 'set_active') {
@@ -38,7 +39,6 @@ Deno.serve((req) =>
     }
 
     if (action === 'reset_mfa') {
-      if (caller.role !== 'admin') throw new HttpError(403, 'FORBIDDEN', 'Only an admin can reset MFA');
       const { data: factors } = await admin.auth.admin.mfa.listFactors({ userId: target.auth_user_id });
       for (const f of factors?.factors ?? []) {
         await admin.auth.admin.mfa.deleteFactor({ id: f.id, userId: target.auth_user_id });
