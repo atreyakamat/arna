@@ -1,7 +1,9 @@
+import { useState } from 'react';
 import { Linking, RefreshControl, Text } from 'react-native';
 import { isManagement } from '@arna/shared';
 import { type Workplace } from '@arna/validation';
 import { Header } from '../components/Header';
+import { NewWorkplace } from '../components/NewWorkplace';
 import { Button, Card, Empty, ErrorBanner, Loading, Page, Title, colors, mono } from '../components/ui';
 import { errorMessage } from '../errors';
 import { useServices } from '../services';
@@ -14,14 +16,18 @@ export default function Workplaces() {
   const { session } = useSession();
   const manager = isManagement(session!.role);
   const { data, error, loading, reload } = useAsync<Workplace[]>(() => workplaces.list());
+  const [adding, setAdding] = useState(false);
 
   return (
     <Page header={manager ? undefined : <Header />} refreshControl={<RefreshControl refreshing={loading && !!data} onRefresh={() => void reload()} />}>
       <Title>{manager ? 'Workplaces' : 'My workplaces'}</Title>
       <ErrorBanner message={error ? errorMessage(error) : null} />
+      {manager ? (adding
+        ? <NewWorkplace onCreated={() => { setAdding(false); void reload({ silent: true }); }} onCancel={() => setAdding(false)} />
+        : <Button title="Add a workplace" icon="add-circle-outline" onPress={() => setAdding(true)} />) : null}
       {loading && !data ? <Loading /> : null}
       {data && data.length === 0 ? (
-        <Empty title="No workplaces" icon="business-outline" hint={manager ? 'Add workplaces from the web dashboard.' : 'Ask your manager to assign you to a workplace.'} />
+        <Empty title="No workplaces" icon="business-outline" hint={manager ? 'Add one above.' : 'Ask your manager to assign you to a workplace.'} />
       ) : null}
       {data?.map((item) => (
         <Card key={item.id}>

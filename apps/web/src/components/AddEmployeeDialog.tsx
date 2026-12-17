@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react'
-import { useQuery } from '@tanstack/react-query'
-import { WEEKDAY_DISPLAY_ORDER, WEEKDAY_NAMES, istDate } from '@arna/business-logic'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { WEEKDAY_DISPLAY_ORDER, WEEKDAY_NAMES, istDate, parseCoordinates } from '@arna/business-logic'
 import { onboardEmployee } from '@arna/services'
 import type { AppRole } from '@arna/shared'
 import { DepartmentPicker } from './DepartmentPicker'
@@ -19,6 +19,9 @@ const DEFAULT_DAYS = [1, 2, 3, 4, 5, 6] // Mon to Sat; Sunday is the weekly off
 export function AddEmployeeDialog({ onCancel, onCreated }: { onCancel(): void; onCreated(i: Issued): void }) {
   const services = useServices()
   const { workplaces, schedules, checklists } = services
+  const qc = useQueryClient()
+  const [newPlace, setNewPlace] = useState(false)
+  const [newShift, setNewShift] = useState(false)
   const places = useQuery({ queryKey: ['workplaces'], queryFn: () => workplaces.list() })
   const shifts = useQuery({ queryKey: ['shifts'], queryFn: () => schedules.listShifts() })
   const items = useQuery({ queryKey: ['checklist-items'], queryFn: () => checklists.listItems() })
@@ -110,7 +113,7 @@ export function AddEmployeeDialog({ onCancel, onCreated }: { onCancel(): void; o
             <>
               <fieldset className={fieldset}>
                 <legend className={legend}>Where they work</legend>
-                {places.isSuccess && (places.data ?? []).length === 0 && <p className="text-sm text-slate-500">No workplaces yet. Add one under Workplaces, then assign it on the person’s page.</p>}
+                {places.isSuccess && (places.data ?? []).length === 0 && <p className="text-sm text-slate-500">No workplaces yet. Add one here.</p>}
                 <div className="grid gap-1 sm:grid-cols-2">
                   {(places.data ?? []).filter((w) => w.isActive).map((w) => (
                     <label key={w.id} className="flex items-center gap-2 text-sm">
@@ -118,12 +121,15 @@ export function AddEmployeeDialog({ onCancel, onCreated }: { onCancel(): void; o
                     </label>
                   ))}
                 </div>
+                {newPlace
+                  ? <QuickWorkplace onCancel={() => setNewPlace(false)} onCreated={(id) => { setNewPlace(false); setPlaceIds((p) => [...p, id]); void qc.invalidateQueries({ queryKey: ['workplaces'] }) }} />
+                  : <button type="button" className="mt-2 text-sm text-brand underline" onClick={() => setNewPlace(true)}>+ New workplace</button>}
               </fieldset>
 
               <fieldset className={fieldset}>
                 <legend className={legend}>Work days and shift</legend>
                 {shifts.isSuccess && shiftList.length === 0 ? (
-                  <p className="text-sm text-slate-500">No shifts yet. Create one under Schedules, then set work days on the person’s page.</p>
+                  <p className="text-sm text-slate-500">No shifts yet. Add one here.</p>
                 ) : (
                   <>
                     <div className="flex flex-wrap gap-2" role="group" aria-label="Work days">
@@ -143,6 +149,9 @@ export function AddEmployeeDialog({ onCancel, onCreated }: { onCancel(): void; o
                     <p className="mt-2 text-xs text-slate-500">Starts tomorrow. Days not ticked are weekly offs.</p>
                   </>
                 )}
+                {newShift
+                  ? <QuickShift onCancel={() => setNewShift(false)} onCreated={(id) => { setNewShift(false); setShiftId(id); void qc.invalidateQueries({ queryKey: ['shifts'] }) }} />
+                  : <button type="button" className="mt-2 block text-sm text-brand underline" onClick={() => setNewShift(true)}>+ New shift</button>}
               </fieldset>
 
               <fieldset className={fieldset}>
@@ -165,6 +174,66 @@ export function AddEmployeeDialog({ onCancel, onCreated }: { onCancel(): void; o
             <Button type="button" variant="secondary" onClick={onCancel}>Cancel</Button>
           </div>
         </form>
+      </div>
+    </div>
+  )
+}
+
+/** Add a workplace without leaving the form: a name and the coordinates copied from Google Maps ("15.5937, 73.8081"). */
+function QuickWorkplace({ onCreated, onCancel }: { onCreated(id: string): void; onCancel(): void }) {
+  const { workplaces } = useServices()
+  const [name, setName] = useState('')
+  const [coords, setCoords] = useState('')
+  const [radius, setRadius] = useState('200')
+  const [error, setError] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  async function save() {
+    const parsed = parseCoordinates(coords)
+    if (!parsed) return setError('Enter latitude and longitude, e.g. 15.5937, 73.8081 (right-click a place in Google Maps to copy them)')
+    setBusy(true); setError(null)
+    try { const w = await workplaces.create({ name, ...parsed, geofenceRadiusM: Number(radius) }); onCreated(w.id) }
+    catch (e) { setError(errorMessage(e)) } finally { setBusy(false) }
+  }
+  return (
+    <div className="mt-3 space-y-2 rounded-md bg-slate-50 p-3" role="group" aria-label="New workplace">
+      <ErrorBanner message={error} />
+      <div className="grid gap-3 sm:grid-cols-3">
+        <Field label="Workplace name" value={name} onChange={(e) => setName(e.target.value)} />
+        <Field label="Coordinates" placeholder="15.5937, 73.8081" value={coords} onChange={(e) => setCoords(e.target.value)} />
+        <Field label="Radius (m)" type="number" min={1} max={1000} value={radius} onChange={(e) => setRadius(e.target.value)} />
+      </div>
+      <div className="flex gap-2">
+        <Button type="button" onClick={() => void save()} disabled={busy || !name.trim() || !coords.trim()}>Add workplace</Button>
+        <Button type="button" variant="secondary" onClick={onCancel}>Cancel</Button>
+      </div>
+    </div>
+  )
+}
+
+/** Add a shift without leaving the form. */
+function QuickShift({ onCreated, onCancel }: { onCreated(id: string): void; onCancel(): void }) {
+  const { schedules } = useServices()
+  const [name, setName] = useState('')
+  const [start, setStart] = useState('09:00')
+  const [end, setEnd] = useState('18:00')
+  const [error, setError] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  async function save() {
+    setBusy(true); setError(null)
+    try { const s = await schedules.createShift({ name, startTime: start, endTime: end, graceMinutes: 10 }); onCreated(s.id) }
+    catch (e) { setError(errorMessage(e)) } finally { setBusy(false) }
+  }
+  return (
+    <div className="mt-3 space-y-2 rounded-md bg-slate-50 p-3" role="group" aria-label="New shift">
+      <ErrorBanner message={error} />
+      <div className="grid gap-3 sm:grid-cols-3">
+        <Field label="Shift name" value={name} onChange={(e) => setName(e.target.value)} />
+        <Field label="Starts" type="time" value={start} onChange={(e) => setStart(e.target.value)} />
+        <Field label="Ends" type="time" value={end} onChange={(e) => setEnd(e.target.value)} />
+      </div>
+      <div className="flex gap-2">
+        <Button type="button" onClick={() => void save()} disabled={busy || !name.trim()}>Add shift</Button>
+        <Button type="button" variant="secondary" onClick={onCancel}>Cancel</Button>
       </div>
     </div>
   )
