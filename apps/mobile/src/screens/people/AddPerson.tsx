@@ -3,7 +3,7 @@ import { Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { WEEKDAY_DISPLAY_ORDER, WEEKDAY_NAMES } from '@arna/business-logic';
 import { onboardEmployee } from '@arna/services';
-import { Button, Card, Chip, ChipRow, ErrorBanner, Field, Page, SectionTitle, Title, colors, mono } from '../../components/ui';
+import { Button, Card, Chip, ChipRow, ErrorBanner, Field, Page, PhoneField, SectionTitle, Title, colors, mono } from '../../components/ui';
 import { DepartmentPicker } from '../../components/DepartmentPicker';
 import { errorMessage } from '../../errors';
 import { useServices } from '../../services';
@@ -75,7 +75,7 @@ export default function AddPerson() {
       <Title>Add person</Title>
       <ErrorBanner message={error} />
       <Field label="Full name" value={fullName} onChangeText={setFullName} autoCapitalize="words" />
-      <Field label="Phone (+91)" value={phone} onChangeText={setPhone} keyboardType="phone-pad" hint="10-digit Indian mobile number" />
+      <PhoneField value={phone} onChange={setPhone} hint="10-digit Indian mobile number; +91 is added for you" />
       {(
         <View style={{ marginBottom: 12 }}>
           <Text style={{ fontWeight: '600', color: colors.ink, marginBottom: 6 }}>Role</Text>

@@ -14,7 +14,7 @@ describe('Audit page', () => {
     await user.click(await screen.findByRole('link', { name: 'Employees' }))
     await user.click(await screen.findByRole('button', { name: 'Add employee' }))
     await user.type(screen.getByLabelText('Full name'), 'Riya Naik')
-    await user.type(screen.getByLabelText('Phone (+91)'), '9876543210')
+    await user.type(screen.getByLabelText('Phone number'), '9876543210')
     await user.click(screen.getByRole('button', { name: 'Create account' }))
     await screen.findByText('Account created for Riya Naik')
 

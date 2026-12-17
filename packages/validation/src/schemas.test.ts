@@ -7,6 +7,10 @@ describe('phone numbers', () => {
     ['+91 98765 43210', '+919876543210'],
     ['91-9876543210', '+919876543210'],
     ['(98765) 43210', '+919876543210'],
+    ['919876543210', '+919876543210'],
+    ['09876543210', '+919876543210'],
+    ['0091 98765 43210', '+919876543210'],
+    ['  +91-98765-43210  ', '+919876543210'],
   ])('positive: %s', (input, want) => {
     expect(phoneE164Schema.safeParse(normalisePhone(input)).success).toBe(true);
     expect(normalisePhone(input)).toBe(want);
@@ -20,11 +24,9 @@ describe('phone numbers', () => {
   ])('negative: %s is rejected', (_n, input) => {
     expect(phoneE164Schema.safeParse(normalisePhone(input)).success).toBe(false);
   });
-  // Ambiguous inputs: documented decision = reject rather than guess.
   it.each([
-    ['leading trunk 0 (11 digits)', '09876543210'],
-    ['00 international prefix', '0091 9876543210'],
     ['letter inside the number is stripped, leaving 9 digits', '98765 4321a'],
+    ['two prefixes', '91 09876543210'],
   ])('ambiguous: %s is rejected, never silently "fixed"', (_n, input) => {
     expect(phoneE164Schema.safeParse(normalisePhone(input)).success).toBe(false);
   });
@@ -62,20 +64,21 @@ describe('attachments', () => {
   ])('negative: %s', (_n, v) => expect(attachmentSchema.safeParse(v).success).toBe(false));
 });
 
-describe('password policy (min 6, uppercase, lowercase, symbol)', () => {
-  it.each(['Aa-bcd', 'Strong-Pass-9', 'Abc!def', 'Zz@123'])('accepts %s', (p) => {
+describe('password policy (min 6, uppercase, lowercase, number, symbol)', () => {
+  it.each(['Aa-bc1', 'Strong-Pass-9', 'Abc!de2', 'Zz@123'])('accepts %s', (p) => {
     expect(passwordSchema.safeParse(p).success).toBe(true);
   });
   it.each([
-    ['too short', 'Aa-bc'],
-    ['no uppercase', 'aa-bcd'],
-    ['no lowercase', 'AA-BCD'],
+    ['too short', 'Aa-b1'],
+    ['no uppercase', 'aa-bc1'],
+    ['no lowercase', 'AA-BC1'],
     ['no symbol', 'Abcdef1'],
+    ['no number', 'Aa-bcdef'],
     ['empty', ''],
     ['over 72 characters', `Aa-${'x'.repeat(70)}`],
   ])('rejects %s', (_n, p) => expect(passwordSchema.safeParse(p).success).toBe(false));
   it('a space counts as a symbol (ambiguous, accepted)', () => {
-    expect(passwordSchema.safeParse('Abc def').success).toBe(true);
+    expect(passwordSchema.safeParse('Abc de1').success).toBe(true);
   });
 });
 
@@ -83,12 +86,12 @@ describe('password UX helpers', () => {
   it('ticks off each rule as the password improves', () => {
     expect(passwordChecks('').every((c) => !c.ok)).toBe(true);
     expect(passwordChecks('Abc!12').every((c) => c.ok)).toBe(true);
-    expect(passwordChecks('abcdef').map((c) => c.ok)).toEqual([true, false, true, false, true]);
+    expect(passwordChecks('abcdef').map((c) => c.ok)).toEqual([true, false, true, false, false, true]);
   });
   it('turns a Zod failure into readable text, not JSON', () => {
     const r = passwordSchema.safeParse('abcdef');
     const msg = validationMessage(r.success ? null : r.error);
-    expect(msg).toBe('Include an uppercase letter. Include a symbol.');
+    expect(msg).toBe('Include an uppercase letter. Include a number. Include a symbol.');
     expect(msg).not.toContain('{');
   });
 });

@@ -31,11 +31,18 @@ function useLive() {
     })
     return () => { off(); clearTimeout(timer.current) }
   }, [services, qc])
-  return lastAt
+  const [online, setOnline] = useState(() => typeof navigator === 'undefined' || navigator.onLine !== false)
+  useEffect(() => {
+    const up = () => { setOnline(true); void qc.invalidateQueries(); setLastAt(Date.now()) }
+    const down = () => setOnline(false)
+    window.addEventListener('online', up); window.addEventListener('offline', down)
+    return () => { window.removeEventListener('online', up); window.removeEventListener('offline', down) }
+  }, [qc])
+  return { lastAt, online }
 }
 
 export default function Shell() {
-  const lastAt = useLive()
+  const { lastAt, online } = useLive()
   const { session, signOut } = useSession()
   const role = session!.role
   const services = useServices()
@@ -45,10 +52,10 @@ export default function Shell() {
   return (
     <div className="min-h-screen bg-slate-50">
       <header className="border-b border-slate-200 bg-white">
-        <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 py-3">
-          <div className="flex items-center gap-6">
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-4 py-3">
+          <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
             <span className="font-semibold text-brand">Arna</span>
-            <nav aria-label="Main" className="flex gap-1">
+            <nav aria-label="Main" className="flex flex-wrap gap-1">
               {WEB_AREAS.filter((a) => canAccessWebArea(role, a)).map((a) => (
                 <NavLink key={a} to={`/${a}`}
                   className={({ isActive }) =>
@@ -62,8 +69,12 @@ export default function Shell() {
             </nav>
           </div>
           <div className="flex items-center gap-3 text-sm text-slate-600">
-            <span className="hidden items-center gap-1.5 text-xs text-slate-500 md:inline-flex" title="This page updates by itself">
-              <span className="h-2 w-2 animate-pulse rounded-full bg-green-500" aria-hidden />Live · {new Date(lastAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Kolkata' })}
+            <span className="inline-flex items-center gap-1.5 text-xs text-slate-500" data-live
+              title={online ? 'This page updates by itself' : 'No internet: showing the last information'}>
+              <span className={`h-2 w-2 rounded-full ${online ? 'animate-pulse bg-green-500' : 'bg-amber-500'}`} aria-hidden />
+              {online
+                ? <>Live<span className="hidden sm:inline"> · {new Date(lastAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Kolkata' })}</span></>
+                : 'Offline'}
             </span>
             <span className="hidden sm:inline">{role === 'admin' ? 'Admin' : 'Super User'}</span>
             <Button variant="secondary" onClick={() => void signOut()}>Sign out</Button>

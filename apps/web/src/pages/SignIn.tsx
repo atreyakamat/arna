@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react'
-import { Button, Card, ErrorBanner, Field } from '../components/ui'
+import { Button, Card, ErrorBanner, Field, PhoneField } from '../components/ui'
 import { errorMessage } from '../lib/errors'
 import { usingSupabase } from '../lib/services'
 import { useSession } from '../lib/session'
@@ -33,8 +33,7 @@ export default function SignIn() {
         {!usingSupabase && <p role="status" className="mb-3 rounded bg-amber-50 px-3 py-2 text-xs text-amber-900">Demo mode: not connected to the real system. Nothing here is saved.</p>}
         <ErrorBanner message={error} />
         <form onSubmit={submit} className="space-y-3">
-          <Field label="Phone number" inputMode="tel" autoComplete="username" placeholder="+91 98765 43210"
-            value={phone} onChange={(e) => setPhone(e.target.value)} required />
+          <PhoneField label="Phone number" value={phone} onChange={setPhone} required />
           <Field label="Password" type="password" autoComplete="current-password"
             value={password} onChange={(e) => setPassword(e.target.value)} required />
           <Button type="submit" className="w-full" disabled={busy}>{busy ? 'Signing in…' : 'Sign in'}</Button>

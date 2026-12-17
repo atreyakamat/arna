@@ -5,6 +5,7 @@ import { ActivityIndicator, Platform, Pressable, ScrollView, StyleSheet, Text, T
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { initials } from '@arna/business-logic';
+import { tidyLocalPhone } from '@arna/validation';
 
 export const colors = {
   primary: '#3949AB', onPrimary: '#FFFFFF', primarySoft: '#DEE0FF', onPrimarySoft: '#0E2288',
@@ -117,6 +118,35 @@ export function Field({ label, error, hint, ...p }: TextInputProps & { label: st
     <View style={{ marginBottom: 12 }}>
       <Text style={styles.label}>{label}</Text>
       <TextInput {...p} accessibilityLabel={label} placeholderTextColor={colors.muted} style={[styles.input, p.multiline ? { minHeight: 72, textAlignVertical: 'top' } : null]} />
+      {hint && !error ? <Text style={styles.hint}>{hint}</Text> : null}
+      {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
+    </View>
+  );
+}
+
+/** Phone field with a fixed "+91" in front: people type the 10 digits; a pasted +91 / 0 / 91 is tidied on leaving the box. */
+export function PhoneField({ label = 'Phone number', value, onChange, error, hint, autoComplete }: {
+  label?: string; value: string; onChange: (v: string) => void; error?: string; hint?: string; autoComplete?: TextInputProps['autoComplete'];
+}) {
+  return (
+    <View style={{ marginBottom: 12 }}>
+      <Text style={styles.label}>{label}</Text>
+      <View style={{ flexDirection: 'row', alignItems: 'stretch' }}>
+        <View style={{ justifyContent: 'center', paddingHorizontal: 12, backgroundColor: colors.subtle, borderWidth: 1, borderColor: colors.outline, borderRightWidth: 0, borderTopLeftRadius: 12, borderBottomLeftRadius: 12 }}>
+          <Text style={{ color: colors.muted, fontWeight: '600' }}>+91</Text>
+        </View>
+        <TextInput
+          accessibilityLabel={label}
+          keyboardType="phone-pad"
+          autoComplete={autoComplete ?? 'username'}
+          placeholder="98765 43210"
+          placeholderTextColor={colors.muted}
+          value={value}
+          onChangeText={onChange}
+          onBlur={() => onChange(tidyLocalPhone(value))}
+          style={[styles.input, { flex: 1, borderTopLeftRadius: 0, borderBottomLeftRadius: 0 }]}
+        />
+      </View>
       {hint && !error ? <Text style={styles.hint}>{hint}</Text> : null}
       {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
     </View>

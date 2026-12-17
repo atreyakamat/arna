@@ -4,7 +4,7 @@ import { WEEKDAY_DISPLAY_ORDER, WEEKDAY_NAMES } from '@arna/business-logic'
 import { onboardEmployee } from '@arna/services'
 import type { AppRole } from '@arna/shared'
 import { DepartmentPicker } from './DepartmentPicker'
-import { Button, ErrorBanner, Field } from './ui'
+import { Button, ErrorBanner, Field, PhoneField } from './ui'
 import { errorMessage } from '../lib/errors'
 import { useServices } from '../lib/services'
 
@@ -82,7 +82,7 @@ export function AddEmployeeDialog({ onCancel, onCreated }: { onCancel(): void; o
             <legend className={legend}>Account</legend>
             <div className="grid gap-3 sm:grid-cols-3">
               <Field label="Full name" value={fullName} onChange={(e) => setFullName(e.target.value)} required />
-              <Field label="Phone (+91)" inputMode="tel" placeholder="98765 43210" hint="10-digit Indian mobile number" value={phone} onChange={(e) => setPhone(e.target.value)} required />
+              <PhoneField label="Phone number" hint="10-digit Indian mobile number; +91 is added for you" value={phone} onChange={setPhone} required />
               <label className="block text-sm">
                 <span className="font-medium text-slate-700">Role</span>
                 <select value={role} onChange={(e) => setRole(e.target.value as AppRole)} className="mt-1 block w-full rounded-md border border-slate-300 px-3 py-2">
