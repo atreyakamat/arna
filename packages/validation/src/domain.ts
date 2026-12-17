@@ -143,3 +143,191 @@ export type EmployeeDetails = z.output<typeof employeeDetailsSchema>;
 export const EMPTY_EMPLOYEE_DETAILS: EmployeeDetails = {
   employeeCode: null, jobTitle: null, department: null, joinedOn: null, employmentStatus: 'working',
 };
+
+// ---------- attendance [SOW 3.1-3.5] ----------
+/** What the phone observed: coordinates obtained, GPS off / no fix after the retry, or permission refused. */
+export const GPS_STATES = ['ok', 'unavailable', 'denied'] as const;
+export type GpsState = (typeof GPS_STATES)[number];
+export const ATTENDANCE_EVENT_TYPES = ['check_in', 'check_out'] as const;
+export type AttendanceEventType = (typeof ATTENDANCE_EVENT_TYPES)[number];
+export const ATTENDANCE_VERIFICATIONS = [
+  'verified',
+  'unverified_gps_unavailable',
+  'outside_geofence',
+  'permission_denied',
+  'manual_correction',
+] as const;
+export type AttendanceVerification = (typeof ATTENDANCE_VERIFICATIONS)[number];
+
+export const recordAttendanceSchema = z
+  .object({
+    workplaceId: z.string().min(1),
+    eventType: z.enum(ATTENDANCE_EVENT_TYPES),
+    gpsState: z.enum(GPS_STATES),
+    latitude: z.number().min(-90).max(90).nullable().default(null),
+    longitude: z.number().min(-180).max(180).nullable().default(null),
+    accuracyM: z.number().min(0).max(100_000).nullable().default(null),
+    reason: z.string().trim().max(500).nullable().default(null),
+    /** Needed only to check out while required checklist items are pending (an exception checkout). */
+    exceptionReason: z.string().trim().max(500).nullable().default(null),
+    /** Generated once per tap and re-sent on retries, so a retry can never create a second record. */
+    idempotencyKey: z.string().min(8).max(100),
+  })
+  .refine((v) => v.gpsState !== 'ok' || (v.latitude !== null && v.longitude !== null), {
+    message: 'Coordinates are required when GPS is available',
+    path: ['latitude'],
+  });
+export type RecordAttendanceInput = z.input<typeof recordAttendanceSchema>;
+
+export interface AttendanceEvent {
+  id: string;
+  employeeId: string;
+  workplaceId: string | null;
+  eventType: AttendanceEventType;
+  /** ISO 8601 UTC instant, set by the server. */
+  occurredAt: string;
+  /** IST calendar date of the event. */
+  istDate: string;
+  latitude: number | null;
+  longitude: number | null;
+  accuracyM: number | null;
+  distanceM: number | null;
+  verification: AttendanceVerification;
+  reason: string | null;
+  reviewRequired: boolean;
+  isLate: boolean;
+  /** Snapshot of the shift in force when the employee checked in (null on a day off / non-first check-in). */
+  shiftId: string | null;
+  shiftStart: string | null;
+  shiftEnd: string | null;
+  graceMinutes: number | null;
+  /** Set when management has reviewed an exception. */
+  reviewedAt: string | null;
+  reviewNote: string | null;
+}
+
+export interface AttendanceFilter {
+  employeeId?: string;
+  workplaceId?: string;
+  /** Inclusive IST dates, YYYY-MM-DD. */
+  from?: string;
+  to?: string;
+  verification?: AttendanceVerification;
+  lateOnly?: boolean;
+  reviewOnly?: boolean;
+}
+
+export const CORRECTION_STATUSES = ['pending', 'approved', 'rejected'] as const;
+export type CorrectionStatus = (typeof CORRECTION_STATUSES)[number];
+
+export const requestCorrectionSchema = z.object({
+  /** The record being corrected, or null for a missed punch. */
+  attendanceEventId: z.string().min(1).nullable().default(null),
+  eventType: z.enum(ATTENDANCE_EVENT_TYPES),
+  /** ISO 8601 instant the employee says it should have been. */
+  requestedTime: z.string().datetime({ offset: true }),
+  reason: z.string().trim().min(3, 'Please give a short reason').max(500),
+});
+export type RequestCorrectionInput = z.input<typeof requestCorrectionSchema>;
+
+export const decideCorrectionSchema = z.object({
+  id: z.string().min(1),
+  approve: z.boolean(),
+  note: z.string().trim().max(500).nullable().default(null),
+});
+export type DecideCorrectionInput = z.input<typeof decideCorrectionSchema>;
+
+export interface AttendanceCorrection {
+  id: string;
+  employeeId: string;
+  employeeName: string | null;
+  attendanceEventId: string | null;
+  requestedEventType: AttendanceEventType;
+  requestedTime: string;
+  reason: string;
+  status: CorrectionStatus;
+  decisionNote: string | null;
+  decidedAt: string | null;
+  createdAt: string;
+}
+
+// ---------- checklists [SOW 4.1, 4.2] ----------
+export const checklistRecurrenceSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('daily') }).strict(),
+  z
+    .object({
+      kind: z.literal('weekdays'),
+      days: z.array(z.number().int().min(0).max(6)).min(1).max(7),
+    })
+    .strict()
+    .refine((v) => new Set(v.days).size === v.days.length, { message: 'Each weekday can appear only once' }),
+  z.object({ kind: z.literal('weekly'), day: z.number().int().min(0).max(6) }).strict(),
+  z.object({ kind: z.literal('monthly'), day: z.number().int().min(1).max(31) }).strict(),
+]);
+export type ChecklistRecurrence = z.infer<typeof checklistRecurrenceSchema>;
+
+export const CHECKLIST_ITEM_STATUSES = ['active', 'paused', 'inactive'] as const;
+export type ChecklistItemStatus = (typeof CHECKLIST_ITEM_STATUSES)[number];
+
+export const checklistItemInputSchema = z.object({
+  /** Present when editing. Edits apply from the next generated day; past occurrences keep their snapshot. */
+  id: z.string().min(1).nullable().default(null),
+  title: z.string().trim().min(1, 'Please enter a title').max(120),
+  instructions: z.string().trim().max(500).nullable().default(null),
+  recurrence: checklistRecurrenceSchema,
+  targetTime: timeSchema.nullable().default(null),
+  isRequired: z.boolean().default(true),
+  status: z.enum(CHECKLIST_ITEM_STATUSES).default('active'),
+});
+export type ChecklistItemInput = z.input<typeof checklistItemInputSchema>;
+
+export interface ChecklistItem {
+  id: string;
+  title: string;
+  instructions: string | null;
+  recurrence: ChecklistRecurrence;
+  targetTime: string | null;
+  isRequired: boolean;
+  status: ChecklistItemStatus;
+  version: number;
+}
+
+export const CHECKLIST_OCCURRENCE_STATUSES = ['pending', 'completed', 'waived'] as const;
+export type ChecklistOccurrenceStatus = (typeof CHECKLIST_OCCURRENCE_STATUSES)[number];
+
+export interface ChecklistOccurrence {
+  id: string;
+  itemId: string;
+  employeeId: string;
+  employeeName: string | null;
+  /** IST calendar date. */
+  date: string;
+  /** Snapshots taken when the day was generated: later edits to the item never change these. */
+  title: string;
+  isRequired: boolean;
+  targetTime: string | null;
+  status: ChecklistOccurrenceStatus;
+  completedAt: string | null;
+}
+
+export interface BlockedItem {
+  type: 'checklist';
+  id: string;
+  title: string;
+}
+
+export interface CheckoutException {
+  id: string;
+  attendanceEventId: string;
+  employeeId: string;
+  employeeName: string | null;
+  reason: string;
+  blockedItems: BlockedItem[];
+  status: 'pending' | 'approved' | 'rejected';
+  createdAt: string;
+}
+
+export interface ChecklistAssignment {
+  itemId: string;
+  employeeId: string;
+}

@@ -1,0 +1,71 @@
+import { fireEvent, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { describe, expect, it } from 'vitest'
+import { DEMO_ACCOUNTS } from '@arna/services'
+import { renderApp } from './render'
+import { describeRecurrence } from '../lib/recurrence'
+
+const NOW = Date.parse('2026-12-16T09:05:00+05:30') // a Wednesday working day for the demo employee
+const NEAR = { latitude: 15.594, longitude: 73.8081 }
+
+async function signInManager(user: ReturnType<typeof userEvent.setup>) {
+  await user.type(screen.getByLabelText('Phone number'), DEMO_ACCOUNTS.superUser.phone)
+  await user.type(screen.getByLabelText('Password'), DEMO_ACCOUNTS.superUser.password)
+  await user.click(screen.getByRole('button', { name: 'Sign in' }))
+}
+
+describe('describeRecurrence', () => {
+  it('reads naturally', () => {
+    expect(describeRecurrence({ kind: 'daily' })).toBe('Every working day')
+    expect(describeRecurrence({ kind: 'weekdays', days: [5, 1] })).toBe('On Mon, Fri')
+    expect(describeRecurrence({ kind: 'weekly', day: 0 })).toBe('Every Sun')
+    expect(describeRecurrence({ kind: 'monthly', day: 31 })).toContain('last day of shorter months')
+  })
+})
+
+describe('Checklists page', () => {
+  it('creates an item, assigns it, and generates the daily view', async () => {
+    const { services } = renderApp({ requireMfa: false, now: () => NOW })
+    const user = userEvent.setup()
+    await signInManager(user)
+    await user.click(await screen.findByRole('link', { name: 'Checklists' }))
+    await user.click(await screen.findByRole('button', { name: 'New checklist item' }))
+    await user.type(screen.getByLabelText('Title'), 'Open the shutters')
+    await user.click(screen.getByRole('button', { name: 'Create item' }))
+    expect(await screen.findByText('Every working day')).toBeTruthy()
+    await user.click(await screen.findByLabelText('Demo Employee'))
+    await vi_waitFor(async () => expect(await services.checklists.listAssignments()).toHaveLength(1))
+    await user.click(screen.getByRole('tab', { name: 'Daily view' }))
+    fireEvent.change(screen.getByLabelText('Date'), { target: { value: '2026-12-16' } })
+    await user.click(screen.getByRole('button', { name: 'Generate this day' }))
+    const table = await screen.findByRole('table')
+    expect(within(table).getByText('Open the shutters')).toBeTruthy()
+    expect(within(table).getByText('pending')).toBeTruthy()
+  })
+
+  it('shows an early check-out with its reason and the items left undone', async () => {
+    const { services } = renderApp({ requireMfa: false, now: () => NOW })
+    await services.auth.signIn(DEMO_ACCOUNTS.superUser.phone, DEMO_ACCOUNTS.superUser.password)
+    const empId = (await services.employees.list()).find((p) => p.role === 'employee')!.id
+    const item = await services.checklists.saveItem({ title: 'Count the till', recurrence: { kind: 'daily' } } as never)
+    await services.checklists.setAssignment({ itemId: item.id, employeeId: empId, assigned: true })
+    await services.auth.signOut()
+    await services.auth.signIn(DEMO_ACCOUNTS.employee.phone, DEMO_ACCOUNTS.employee.password)
+    const [shop] = await services.workplaces.listForEmployee(empId)
+    const base = { workplaceId: shop!.id, gpsState: 'ok', ...NEAR } as const
+    await services.attendance.record({ ...base, eventType: 'check_in', idempotencyKey: 'cl-web-key-1' })
+    await services.attendance.record({ ...base, eventType: 'check_out', exceptionReason: 'Family emergency', idempotencyKey: 'cl-web-key-2' })
+    await services.auth.signOut()
+    const user = userEvent.setup()
+    await signInManager(user)
+    await user.click(await screen.findByRole('link', { name: 'Checklists' }))
+    await user.click(await screen.findByRole('tab', { name: 'Early check-outs' }))
+    expect(await screen.findByText(/Family emergency/)).toBeTruthy()
+    expect(screen.getByText(/Not done: Count the till/)).toBeTruthy()
+  })
+})
+
+async function vi_waitFor(fn: () => Promise<void>) {
+  const { waitFor } = await import('@testing-library/react')
+  await waitFor(fn)
+}

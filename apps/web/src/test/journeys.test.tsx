@@ -68,7 +68,7 @@ describe('negative scenarios through the UI', () => {
     fireEvent.change(screen.getByLabelText('Date'), { target: { value: '2026-01-26' } })
     await user.type(screen.getByLabelText('Name'), 'Impostor Day')
     await user.click(screen.getByRole('button', { name: 'Add holiday' }))
-    expect((await screen.findByRole('alert')).textContent).toBe('That already exists.')
+    expect((await screen.findByRole('alert')).textContent).toBe('A holiday already exists on that date')
     expect(screen.getByText('Republic Day')).toBeTruthy()
     expect(screen.queryByText('Impostor Day')).toBeNull()
   })

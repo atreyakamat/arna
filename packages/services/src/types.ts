@@ -10,6 +10,19 @@ import type {
   WorkplaceInput,
   EmployeeDetails,
   EmployeeDetailsInput,
+  AttendanceEvent,
+  AttendanceFilter,
+  RecordAttendanceInput,
+  AttendanceCorrection,
+  CorrectionStatus,
+  RequestCorrectionInput,
+  DecideCorrectionInput,
+  ChecklistItem,
+  ChecklistItemInput,
+  ChecklistOccurrence,
+  ChecklistAssignment,
+  CheckoutException,
+  BlockedItem,
 } from '@arna/validation';
 import type { AppRole } from '@arna/shared';
 import type { ResolvedDay } from '@arna/business-logic';
@@ -27,10 +40,13 @@ export type ServiceErrorCode =
 
 export class ServiceError extends Error {
   readonly code: ServiceErrorCode;
-  constructor(code: ServiceErrorCode, message?: string) {
+  /** Set when a check-out is blocked by required checklist items [SOW 4.2]. */
+  readonly blockedItems: BlockedItem[];
+  constructor(code: ServiceErrorCode, message?: string, blockedItems: BlockedItem[] = []) {
     super(message ?? code);
     this.name = 'ServiceError';
     this.code = code;
+    this.blockedItems = blockedItems;
   }
 }
 
@@ -133,10 +149,55 @@ export interface AuditService {
   list(): Promise<AuditEntry[]>;
 }
 
+export interface AttendanceService {
+  /**
+   * Employee only. The server decides time, distance, outcome and late flag. Re-sending the same
+   * idempotencyKey returns the original record. CONFLICT = already checked in / nothing to close.
+   */
+  record(input: RecordAttendanceInput): Promise<AttendanceEvent>;
+  /** Own records, newest first. Optional inclusive IST date range. */
+  listMine(range?: { from?: string; to?: string }): Promise<AttendanceEvent[]>;
+  /** Management only. Newest first, filterable. */
+  list(filter?: AttendanceFilter): Promise<AttendanceEvent[]>;
+  /** Employee only [SOW 3.4]. Time within the last 30 days, not in the future; 3-500 character reason. */
+  requestCorrection(input: RequestCorrectionInput): Promise<AttendanceCorrection>;
+  /** Own requests, newest first. */
+  listMyCorrections(): Promise<AttendanceCorrection[]>;
+  /** Management only. Newest first. */
+  listCorrections(filter?: { status?: CorrectionStatus }): Promise<AttendanceCorrection[]>;
+  /** Admin or Super User. Approving appends a manual_correction record; rejecting needs a note. */
+  decideCorrection(input: DecideCorrectionInput): Promise<AttendanceCorrection>;
+  /** Management only: marks a flagged exception as reviewed. */
+  reviewEvent(eventId: string, note?: string | null): Promise<AttendanceEvent>;
+}
+
+export interface ChecklistService {
+  /** Management only. Create (id null) or edit. Edits apply from the next generated day; past days keep their snapshot. */
+  saveItem(input: ChecklistItemInput): Promise<ChecklistItem>;
+  /** Management only. */
+  listItems(): Promise<ChecklistItem[]>;
+  /** Management only. Assigning is effective today; unassigning also waives today's pending occurrence. */
+  setAssignment(input: { itemId: string; employeeId: string; assigned: boolean }): Promise<void>;
+  /** Management only. Current (active) assignments. */
+  listAssignments(): Promise<ChecklistAssignment[]>;
+  /** Management only. Generates the day's occurrences for everyone scheduled to work (last 31 days to today). Returns how many were created. */
+  ensureDay(date: string): Promise<number>;
+  /** Management only. Newest date first. */
+  listOccurrences(filter?: { date?: string; employeeId?: string }): Promise<ChecklistOccurrence[]>;
+  /** Employee only. Today's checklist (generated on demand on a scheduled working day, otherwise empty). */
+  myChecklist(): Promise<ChecklistOccurrence[]>;
+  /** Employee only, today only. done=false undoes; undo is refused once the latest record today is a check-out. */
+  complete(occurrenceId: string, done: boolean): Promise<ChecklistOccurrence>;
+  /** Management only. Check-outs made with required items still pending, newest first. */
+  listExceptions(): Promise<CheckoutException[]>;
+}
+
 export interface Services {
   auth: AuthService;
   employees: EmployeeService;
   workplaces: WorkplaceService;
   schedules: ScheduleService;
+  attendance: AttendanceService;
+  checklists: ChecklistService;
   audit: AuditService;
 }

@@ -35,3 +35,22 @@ Date: 2026-12-16. Branch `test/sprint1-verification` (all 8 increments + fixes b
 
 ## Not covered yet
 Supabase adapter (UI still runs on the in-memory services), Edge Functions for provisioning, real MFA, on-device mobile testing. A contract test running the same scenarios against mock and DB is the next step once the adapter exists.
+
+## Sprint 0 close-out (16 Dec) and Sprint 1 attendance core
+- Sprint 0 verified on merged `main`: CI green, `npm run check` (web 29, business-logic 59, services 79, shared 6, validation 37), local RLS suite, staging black-box probe (sign-up disabled, no account probing, anon reads/writes refused).
+- Migration 0009 (attendance): 28 new SQL assertions — four GPS outcomes, mandatory reasons, idempotent retries, session rules (no double check-in, no checkout without check-in), late flag with shift snapshot and grace, day-off, unassigned workplace, forced-password-change employees, management accounts, history immutability, RLS reads, anon/API-role refusal.
+- Found while testing: "last event" ordering by timestamp can tie within a transaction; fixed with a strict `seq` identity column.
+- Corrections/review (0010): 38 more SQL assertions (request rules, one pending per event, 30-day window, approve appends an event and keeps the original, reject needs a note, decided requests immutable, audit, session isolation, anon/employee refusals). Found while testing: an approved correction for another day would have become the "last event" and broken the open session; session rules now look at today only.
+- Services: attendance + corrections 33 tests incl. seeded fuzz; web Attendance page 2 UI tests; toIstInstant boundary tests. Totals: web 31, business-logic 78, services 106, shared 6, validation 37.
+
+## Sprint 1 checklists (0011)
+- SQL: about 60 new assertions (recurrence validation, due rules incl. month ends, versioned edits, assignment/unassignment and waiving, generation only on working days and idempotent, completion/undo rules, blocked check-out with 55006, exception check-out with reason, RLS reads per role, anon refusal).
+- Services: `checklist.test.ts` (memory adapter behaviour, 5-seed fuzz of the blocker invariant, Supabase row and error mappers); business-logic: `isChecklistDue` parity and an exhaustive "due exactly once per month" test; web: Checklists page flows.
+- Totals after this step: web 34, business-logic 83, services 126, shared 6, validation 37. Android export passes.
+- Found while testing: `ensureDay` expectation (4, not 5), undo-after-check-out rule, unassign must waive today's item. All fixed with tests.
+- Not yet done: apply 0011 to staging, real-device script (see `sprint-1-test-strategy.md`).
+
+## Sprint 1 UX increment
+- New pure helpers with tests: `summarizeDay` (open sessions, several sessions, stray check-out, clock skew, reviewed flags), `formatDuration`, `dayLabel` (year and leap-day boundaries), `groupByDate`; `loadTeamToday` on the in-memory adapter (working day, Sunday, holiday, work on a day off, employee refused).
+- Web: Attendance opens on Today; one UI test for counts, rows and the shortcut button.
+- Totals: web 35, business-logic 92, services 130, shared 6, validation 37. Android export passes.

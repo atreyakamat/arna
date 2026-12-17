@@ -12,12 +12,24 @@ import {
   type Holiday,
   type Profile,
   type ScheduleOverride,
+  type AttendanceEvent,
+  recordAttendanceSchema,
+  requestCorrectionSchema,
+  decideCorrectionSchema,
+  type AttendanceCorrection,
   type Shift,
   type Workplace,
   validationMessage,
   employeeDetailsSchema,
   EMPTY_EMPLOYEE_DETAILS,
   type EmployeeDetails,
+  checklistItemInputSchema,
+  type ChecklistItem,
+  type ChecklistOccurrence,
+  type ChecklistRecurrence,
+  type ChecklistItemStatus,
+  type CheckoutException,
+  type BlockedItem,
 } from '@arna/validation';
 import { isManagement, type AppRole } from '@arna/shared';
 import { istDate, resolveDay } from '@arna/business-logic';
@@ -32,7 +44,7 @@ import { ServiceError, type AuditEntry, type ProvisionEmployeeInput, type Servic
 /** Internal login ID for a phone number (ADR-002 option B). Never shown to users. */
 export const loginIdFor = (phoneE164: string) => `${phoneE164.replace('+', '')}@phone.arna.internal`;
 
-type DbError = { code?: string; message?: string; status?: number } | null | undefined;
+type DbError = { code?: string; message?: string; details?: string | null; status?: number } | null | undefined;
 
 /** Maps a Postgres/PostgREST/Auth error to a ServiceError without leaking internals. */
 export function mapDbError(error: NonNullable<DbError>): ServiceError {
@@ -51,6 +63,97 @@ export function mapDbError(error: NonNullable<DbError>): ServiceError {
       return new ServiceError('VALIDATION', error.message ?? 'Invalid input');
     default:
       return new ServiceError('UNAVAILABLE', 'Something went wrong. Please try again.');
+  }
+}
+
+interface AttendanceRow {
+  id: string; employee_id: string; workplace_id: string | null; event_type: AttendanceEvent['eventType']; occurred_at: string;
+  ist_date: string; latitude: number | null; longitude: number | null; location_accuracy_m: number | null;
+  distance_from_workplace_m: number | null; verification: AttendanceEvent['verification']; exception_reason: string | null;
+  review_required: boolean; is_late: boolean; shift_id: string | null; shift_start: string | null; shift_end: string | null;
+  shift_grace_minutes: number | null; reviewed_at?: string | null; review_note?: string | null;
+}
+const ATTENDANCE_COLS = 'id, employee_id, workplace_id, event_type, occurred_at, ist_date, latitude, longitude, location_accuracy_m, distance_from_workplace_m, verification, exception_reason, review_required, is_late, shift_id, shift_start, shift_end, shift_grace_minutes, reviewed_at, review_note, seq';
+const hhmm = (t: string | null) => (t ? t.slice(0, 5) : null);
+export const toAttendance = (r: AttendanceRow): AttendanceEvent => ({
+  id: r.id, employeeId: r.employee_id, workplaceId: r.workplace_id, eventType: r.event_type, occurredAt: r.occurred_at,
+  istDate: r.ist_date, latitude: r.latitude, longitude: r.longitude, accuracyM: r.location_accuracy_m,
+  distanceM: r.distance_from_workplace_m, verification: r.verification, reason: r.exception_reason,
+  reviewRequired: r.review_required, isLate: r.is_late, shiftId: r.shift_id, shiftStart: hhmm(r.shift_start),
+  shiftEnd: hhmm(r.shift_end), graceMinutes: r.shift_grace_minutes,
+  reviewedAt: r.reviewed_at ?? null, reviewNote: r.review_note ?? null,
+});
+interface CorrectionRow {
+  id: string; employee_id: string; attendance_event_id: string | null; requested_event_type: AttendanceCorrection['requestedEventType'];
+  requested_time: string; reason: string; status: AttendanceCorrection['status']; decision_note: string | null;
+  decided_at: string | null; created_at: string; employee?: { full_name: string } | null;
+}
+export const toCorrection = (r: CorrectionRow): AttendanceCorrection => ({
+  id: r.id, employeeId: r.employee_id, employeeName: r.employee?.full_name ?? null, attendanceEventId: r.attendance_event_id,
+  requestedEventType: r.requested_event_type, requestedTime: r.requested_time, reason: r.reason, status: r.status,
+  decisionNote: r.decision_note, decidedAt: r.decided_at, createdAt: r.created_at,
+});
+const CORRECTION_COLS = 'id, employee_id, attendance_event_id, requested_event_type, requested_time, reason, status, decision_note, decided_at, created_at, employee:profiles!attendance_corrections_employee_id_fkey(full_name)';
+
+type ChecklistItemRow = {
+  id: string; title: string; instructions: string | null; recurrence_rule: ChecklistRecurrence;
+  target_time: string | null; is_required: boolean; status: ChecklistItemStatus; version: number;
+};
+const CHECKLIST_ITEM_COLS = 'id, title, instructions, recurrence_rule, target_time, is_required, status, version';
+export const toChecklistItem = (r: ChecklistItemRow): ChecklistItem => ({
+  id: r.id, title: r.title, instructions: r.instructions, recurrence: r.recurrence_rule, targetTime: hhmm(r.target_time),
+  isRequired: r.is_required, status: r.status, version: r.version,
+});
+type OccurrenceRow = {
+  id: string; item_id: string; employee_id: string; scheduled_date: string; title_snapshot: string;
+  required_snapshot: boolean; target_time_snapshot: string | null; status: ChecklistOccurrence['status'];
+  completed_at: string | null; employee?: { full_name: string } | null;
+};
+const OCCURRENCE_COLS = 'id, item_id, employee_id, scheduled_date, title_snapshot, required_snapshot, target_time_snapshot, status, completed_at';
+export const toOccurrence = (r: OccurrenceRow): ChecklistOccurrence => ({
+  id: r.id, itemId: r.item_id, employeeId: r.employee_id, employeeName: r.employee?.full_name ?? null, date: r.scheduled_date,
+  title: r.title_snapshot, isRequired: r.required_snapshot, targetTime: hhmm(r.target_time_snapshot), status: r.status, completedAt: r.completed_at,
+});
+type ExceptionRow = {
+  id: string; attendance_event_id: string; employee_id: string; reason: string; blocked_items: BlockedItem[];
+  status: CheckoutException['status']; created_at: string; employee?: { full_name: string } | null;
+};
+export const toException = (r: ExceptionRow): CheckoutException => ({
+  id: r.id, attendanceEventId: r.attendance_event_id, employeeId: r.employee_id, employeeName: r.employee?.full_name ?? null,
+  reason: r.reason, blockedItems: r.blocked_items ?? [], status: r.status, createdAt: r.created_at,
+});
+
+/** The database puts the blocking items in the error detail as JSON; anything unreadable yields an empty list. */
+export function parseBlockedItems(details: string | null | undefined): BlockedItem[] {
+  if (!details) return [];
+  try {
+    const v: unknown = JSON.parse(details);
+    if (!Array.isArray(v)) return [];
+    return v.flatMap((x) =>
+      x && typeof x === 'object' && typeof (x as BlockedItem).id === 'string' && typeof (x as BlockedItem).title === 'string'
+        ? [{ type: 'checklist' as const, id: (x as BlockedItem).id, title: (x as BlockedItem).title }]
+        : [],
+    );
+  } catch {
+    return [];
+  }
+}
+/** record_attendance and the checklist RPCs raise their own plain-language messages; show them (they never contain secrets). */
+export function mapAttendanceError(error: NonNullable<DbError>): ServiceError {
+  switch (error.code) {
+    case '55006':
+      return new ServiceError('CONFLICT', error.message ?? 'Required checklist items are pending', parseBlockedItems(error.details));
+    case '23505':
+    case '55000':
+    case 'P0002':
+      return new ServiceError(error.code === 'P0002' ? 'NOT_FOUND' : 'CONFLICT', error.message ?? 'That is not possible right now');
+    case '23514':
+    case '22023':
+      return new ServiceError('VALIDATION', error.message ?? 'Invalid input');
+    case '42501':
+      return new ServiceError('FORBIDDEN', error.message?.includes('assigned') ? error.message : 'You do not have permission to do that');
+    default:
+      return mapDbError(error);
   }
 }
 
@@ -371,6 +474,142 @@ export function createSupabaseServices(client: SupabaseClient, opts: SupabaseSer
         return check<WorkplaceRow[]>(
           await client.from('workplaces').select(WORKPLACE_COLS).in('id', links.map((l) => l.workplace_id)),
         ).map(toWorkplace);
+      },
+    },
+
+    attendance: {
+      async record(input) {
+        requireReady();
+        const v = parse(() => recordAttendanceSchema.parse(input));
+        const res = await client.rpc('record_attendance', {
+          p_workplace_id: v.workplaceId, p_event_type: v.eventType, p_gps_state: v.gpsState,
+          p_latitude: v.latitude, p_longitude: v.longitude, p_accuracy_m: v.accuracyM,
+          p_reason: v.reason, p_idempotency_key: v.idempotencyKey, p_exception_reason: v.exceptionReason,
+        });
+        if (res.error) throw mapAttendanceError(res.error);
+        return toAttendance(res.data as AttendanceRow);
+      },
+      async listMine(range) {
+        const s = requireReady();
+        let q = client.from('attendance_events').select(ATTENDANCE_COLS).eq('employee_id', s.profileId);
+        if (range?.from) q = q.gte('ist_date', range.from);
+        if (range?.to) q = q.lte('ist_date', range.to);
+        return check<AttendanceRow[]>(await q.order('seq', { ascending: false }).limit(500)).map(toAttendance);
+      },
+      async list(filter = {}) {
+        requireManagement();
+        let q = client.from('attendance_events').select(ATTENDANCE_COLS);
+        if (filter.employeeId) q = q.eq('employee_id', filter.employeeId);
+        if (filter.workplaceId) q = q.eq('workplace_id', filter.workplaceId);
+        if (filter.from) q = q.gte('ist_date', filter.from);
+        if (filter.to) q = q.lte('ist_date', filter.to);
+        if (filter.verification) q = q.eq('verification', filter.verification);
+        if (filter.lateOnly) q = q.eq('is_late', true);
+        if (filter.reviewOnly) q = q.eq('review_required', true);
+        return check<AttendanceRow[]>(await q.order('seq', { ascending: false }).limit(1000)).map(toAttendance);
+      },
+
+      async requestCorrection(input) {
+        requireReady();
+        const v = parse(() => requestCorrectionSchema.parse(input));
+        const res = await client.rpc('request_correction', {
+          p_event_id: v.attendanceEventId, p_event_type: v.eventType, p_requested_time: v.requestedTime, p_reason: v.reason,
+        });
+        if (res.error) throw mapAttendanceError(res.error);
+        return toCorrection(res.data as CorrectionRow);
+      },
+      async listMyCorrections() {
+        const s = requireReady();
+        return check<CorrectionRow[]>(
+          (await client.from('attendance_corrections').select(CORRECTION_COLS).eq('employee_id', s.profileId)
+            .order('created_at', { ascending: false }).limit(200)) as never,
+        ).map(toCorrection);
+      },
+      async listCorrections(filter = {}) {
+        requireManagement();
+        let q = client.from('attendance_corrections').select(CORRECTION_COLS);
+        if (filter.status) q = q.eq('status', filter.status);
+        return check<CorrectionRow[]>((await q.order('created_at', { ascending: false }).limit(500)) as never).map(toCorrection);
+      },
+      async decideCorrection(input) {
+        requireManagement();
+        const v = parse(() => decideCorrectionSchema.parse(input));
+        const res = await client.rpc('decide_correction', { p_id: v.id, p_approve: v.approve, p_note: v.note });
+        if (res.error) throw mapAttendanceError(res.error);
+        return toCorrection(res.data as CorrectionRow);
+      },
+      async reviewEvent(eventId, note) {
+        requireManagement();
+        const res = await client.rpc('review_attendance', { p_event_id: eventId, p_note: note ?? null });
+        if (res.error) throw mapAttendanceError(res.error);
+        return toAttendance(res.data as AttendanceRow);
+      },
+    },
+
+    checklists: {
+      async saveItem(input) {
+        requireManagement();
+        const v = parse(() => checklistItemInputSchema.parse(input));
+        const res = await client.rpc('save_checklist_item', {
+          p_id: v.id, p_title: v.title, p_instructions: v.instructions, p_recurrence: v.recurrence,
+          p_target_time: v.targetTime, p_required: v.isRequired, p_status: v.status,
+        });
+        if (res.error) throw mapAttendanceError(res.error);
+        return toChecklistItem(res.data as ChecklistItemRow);
+      },
+      async listItems() {
+        requireManagement();
+        return check<ChecklistItemRow[]>(
+          await client.from('checklist_items').select(CHECKLIST_ITEM_COLS).order('title').limit(500),
+        ).map(toChecklistItem);
+      },
+      async setAssignment({ itemId, employeeId, assigned }) {
+        requireManagement();
+        const res = await client.rpc('set_checklist_assignment', { p_item: itemId, p_employee: employeeId, p_assigned: assigned });
+        if (res.error) throw mapAttendanceError(res.error);
+      },
+      async listAssignments() {
+        requireManagement();
+        return check<{ item_id: string; employee_id: string }[]>(
+          await client.from('checklist_assignments').select('item_id, employee_id').eq('is_active', true).limit(2000),
+        ).map((r) => ({ itemId: r.item_id, employeeId: r.employee_id }));
+      },
+      async ensureDay(date) {
+        requireManagement();
+        const d = parse(() => isoDateSchema.parse(date));
+        const res = await client.rpc('ensure_checklist_day', { p_date: d });
+        if (res.error) throw mapAttendanceError(res.error);
+        return Number(res.data ?? 0);
+      },
+      async listOccurrences(filter = {}) {
+        requireManagement();
+        let q = client.from('checklist_occurrences')
+          .select(`${OCCURRENCE_COLS}, employee:profiles!checklist_occurrences_employee_id_fkey(full_name)`);
+        if (filter.date) q = q.eq('scheduled_date', filter.date);
+        if (filter.employeeId) q = q.eq('employee_id', filter.employeeId);
+        return check<OccurrenceRow[]>(
+          (await q.order('scheduled_date', { ascending: false }).order('title_snapshot').limit(1000)) as never,
+        ).map(toOccurrence);
+      },
+      async myChecklist() {
+        requireReady();
+        const res = await client.rpc('my_checklist');
+        if (res.error) throw mapAttendanceError(res.error);
+        return (res.data as OccurrenceRow[]).map(toOccurrence).sort((a, b) => a.title.localeCompare(b.title));
+      },
+      async complete(occurrenceId, done) {
+        requireReady();
+        const res = await client.rpc('complete_checklist_item', { p_occurrence: occurrenceId, p_done: done });
+        if (res.error) throw mapAttendanceError(res.error);
+        return toOccurrence(res.data as OccurrenceRow);
+      },
+      async listExceptions() {
+        requireManagement();
+        return check<ExceptionRow[]>(
+          (await client.from('checkout_exceptions')
+            .select('id, attendance_event_id, employee_id, reason, blocked_items, status, created_at, employee:profiles!checkout_exceptions_employee_id_fkey(full_name)')
+            .order('created_at', { ascending: false }).limit(200)) as never,
+        ).map(toException);
       },
     },
 

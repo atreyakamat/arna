@@ -77,15 +77,16 @@ To do (17-19 Dec):
 
 ## Sprint 1 — Foundation and attendance (20-24 Dec)
 - [ ] Migration 0006 (ADR-007) with RLS policies and tests for every new table.
-- [ ] `record_attendance` RPC: server time, geofence distance, one GPS retry, the four outcomes [3.2], late flag
+- [x] (0009, DB + tests) `record_attendance` RPC: server time, geofence distance, one GPS retry, the four outcomes [3.2], late flag
       with shift snapshot [3.3], idempotency key, session rules (no double check-in).
-- [ ] Mobile check-in/out: pick workplace (nearest in range pre-selected), GPS states, mandatory reasons.
-- [ ] Corrections: employee request → Admin/Super User decision → history [3.4].
-- [ ] Attendance history (employee) and review with filters (management, web + mobile) [3.5].
-- [ ] Recurring checklist: items, shared templates, per-employee assignment, recurrence, pause/deactivate,
-      daily generator, completion + history, prospective edits [4.1].
-- [ ] Checkout blockers for required items + Exception Checkout with reason [4.2].
-- [ ] Mobile management: employees, workplaces, schedules, attendance review, checklist setup.
+- [x] Mobile check-in/out: pick workplace (nearest in range pre-selected), GPS states, mandatory reasons.
+- [x] Corrections: employee request → Admin/Super User decision → history [3.4].
+- [x] Attendance history (employee) and review with filters (management, web + mobile) [3.5].
+- [x] Recurring checklist: items, per-employee assignment, recurrence, pause/deactivate, on-demand daily
+      generation, completion + history, prospective edits [4.1]. Nightly pg_cron generation moves to Sprint 2.
+- [x] Checkout blockers for required items + Exception Checkout with reason [4.2] (0011; apply to staging, then device test).
+- [x] Mobile management: employees, workplaces, attendance review (Today overview), checklist setup (basic).
+- [x] UX pass: simpler employee home, grouped history, Super User Today overview on web and mobile (`docs/ux-plan.md`). Task-management UX criteria recorded for Sprint 2.
 - **Demo 24 Dec** — SOW 10.2 rows: Access control, Employee onboarding, Workplaces, Attendance, Recurring checklist.
 
 ## Sprint 2 — Tasks and management operations (25-28 Dec)

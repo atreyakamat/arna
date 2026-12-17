@@ -12,6 +12,16 @@ import {
   type Holiday,
   type Profile,
   type ScheduleOverride,
+  type AttendanceEvent,
+  recordAttendanceSchema,
+  requestCorrectionSchema,
+  decideCorrectionSchema,
+  checklistItemInputSchema,
+  type ChecklistItem,
+  type ChecklistOccurrence,
+  type CheckoutException,
+  type BlockedItem,
+  type AttendanceCorrection,
   type Shift,
   type Workplace,
   validationMessage,
@@ -20,7 +30,7 @@ import {
   type EmployeeDetails,
 } from '@arna/validation';
 import { isManagement, type AppRole } from '@arna/shared';
-import { istDate, resolveDay } from '@arna/business-logic';
+import { decideGps, istDate, isLate, isChecklistDue, resolveDay, shiftStartInstant } from '@arna/business-logic';
 import {
   ServiceError,
   type AuditEntry,
@@ -83,6 +93,9 @@ const randomTempPassword = () => {
   return `${out}-Ka7`; // guarantees symbol, uppercase, lowercase and digit; unique per call
 };
 
+type StoredAttendance = AttendanceEvent & { idempotencyKey: string };
+const stripKey = ({ idempotencyKey: _k, ...rest }: StoredAttendance): AttendanceEvent => rest;
+
 export function createInMemoryServices(opts: MemoryOptions = {}): Services {
   const newId = opts.idGen ?? DEFAULT_ID_GEN;
   const newTemp = opts.tempPassword ?? randomTempPassword;
@@ -100,6 +113,14 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
   const weekly: EmployeeScheduleRow[] = [];
   const holidays = new Map<string, Holiday>();
   const overrides: ScheduleOverride[] = [];
+  const attendance: StoredAttendance[] = [];
+  const corrections: AttendanceCorrection[] = [];
+  const checklistItems = new Map<string, ChecklistItem>();
+  type StoredAssignment = { id: string; itemId: string; employeeId: string; startsOn: string; endsOn: string | null; active: boolean };
+  const checklistAssignments: StoredAssignment[] = [];
+  const occurrences: ChecklistOccurrence[] = [];
+  const occurrenceAssignment = new Map<string, string>(); // occurrence id -> assignment id
+  const exceptions: CheckoutException[] = [];
   let session: Session | null = null;
   const auditLog: AuditEntry[] = [];
 
@@ -117,6 +138,29 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
     profiles.set(profile.id, profile);
     passwords.set(profile.id, password);
     return profile;
+  };
+
+
+  /** Mirrors generate_checklist_occurrences(): only on a scheduled working day, idempotent per assignment and date. */
+  const generateChecklist = (employeeId: string, date: string): number => {
+    const day = resolveDay(date, { employeeId, weekly, holidays: [...holidays.values()], overrides });
+    if (day.kind !== 'working') return 0;
+    let made = 0;
+    for (const a of checklistAssignments) {
+      if (a.employeeId !== employeeId || a.startsOn > date || (a.endsOn !== null && a.endsOn < date)) continue;
+      if (!a.active && a.endsOn === null) continue;
+      const item = checklistItems.get(a.itemId);
+      if (!item || item.status !== 'active' || !isChecklistDue(item.recurrence, date)) continue;
+      if (occurrences.some((o) => occurrenceAssignment.get(o.id) === a.id && o.date === date)) continue;
+      const o: ChecklistOccurrence = {
+        id: newId(), itemId: item.id, employeeId, employeeName: profiles.get(employeeId)?.fullName ?? null, date,
+        title: item.title, isRequired: item.isRequired, targetTime: item.targetTime, status: 'pending', completedAt: null,
+      };
+      occurrences.push(o);
+      occurrenceAssignment.set(o.id, a.id);
+      made++;
+    }
+    return made;
   };
 
   // ---- guards ----
@@ -409,6 +453,257 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
       async listForEmployee(employeeId) {
         requireSelfOrManagement(employeeId);
         return clone([...workplaces.values()].filter((w) => assignments.has(`${employeeId}|${w.id}`)));
+      },
+    },
+
+    attendance: {
+      async record(input) {
+        const s = requireSession();
+        if (s.role !== 'employee') throw new ServiceError('FORBIDDEN', 'Only employees record attendance');
+        const v = parse(() => recordAttendanceSchema.parse(input));
+        const mine = attendance.filter((e) => e.employeeId === s.profileId);
+        const again = mine.find((e) => e.idempotencyKey === v.idempotencyKey);
+        if (again) return clone(stripKey(again)); // a retried request returns the original
+        const w = workplaces.get(v.workplaceId);
+        if (!w || !w.isActive || !assignments.has(`${s.profileId}|${w.id}`)) {
+          throw new ServiceError('FORBIDDEN', 'You are not assigned to this workplace');
+        }
+        const nowMs = now();
+        const today = istDate(new Date(nowMs));
+        // only today's events decide the open session (an approved correction for another day cannot change it)
+        const last = mine.filter((e) => e.istDate === today).at(-1);
+        if (v.eventType === 'check_in') {
+          if (last && last.eventType === 'check_in') throw new ServiceError('CONFLICT', 'Already checked in');
+        } else {
+          if (!last || last.eventType !== 'check_in') throw new ServiceError('CONFLICT', 'No open check-in to close');
+          if (last.workplaceId !== null && last.workplaceId !== v.workplaceId) throw new ServiceError('CONFLICT', 'Check out at the workplace you checked in to');
+        }
+        let blocked: BlockedItem[] = [];
+        const exc = v.exceptionReason ? v.exceptionReason.trim() : '';
+        if (v.eventType === 'check_out') {
+          generateChecklist(s.profileId, today);
+          blocked = occurrences
+            .filter((o) => o.employeeId === s.profileId && o.date === today && o.isRequired && o.status === 'pending')
+            .map((o) => ({ type: 'checklist' as const, id: o.id, title: o.title }))
+            .sort((a, b) => a.title.localeCompare(b.title) || a.id.localeCompare(b.id));
+          if (blocked.length > 0 && exc.length < 3) {
+            throw new ServiceError('CONFLICT', 'Complete your required checklist items first, or check out as an exception with a reason', blocked);
+          }
+        }
+        const d = decideGps({ gpsState: v.gpsState, latitude: v.latitude, longitude: v.longitude, workplace: w });
+        const reason = v.reason && v.reason.trim().length > 0 ? v.reason.trim() : null;
+        if (d.reasonRequired && (!reason || reason.length < 3)) throw new ServiceError('VALIDATION', 'A reason is required');
+        let late = false;
+        let shift: Shift | undefined;
+        if (v.eventType === 'check_in' && !mine.some((e) => e.istDate === today && e.eventType === 'check_in')) {
+          const day = resolveDay(today, { employeeId: s.profileId, weekly, holidays: [...holidays.values()], overrides });
+          if (day.kind === 'working') {
+            shift = shifts.get(day.shiftId);
+            if (shift) late = isLate(new Date(nowMs), shiftStartInstant(today, shift.startTime), shift.graceMinutes);
+          }
+        }
+        const ev: StoredAttendance = {
+          id: newId(), employeeId: s.profileId, workplaceId: w.id, eventType: v.eventType,
+          occurredAt: new Date(nowMs).toISOString(), istDate: today,
+          latitude: v.gpsState === 'ok' ? v.latitude : null, longitude: v.gpsState === 'ok' ? v.longitude : null,
+          accuracyM: v.gpsState === 'ok' ? v.accuracyM : null, distanceM: d.distanceM,
+          verification: d.verification, reason: d.reviewRequired ? reason : null, reviewRequired: d.reviewRequired,
+          isLate: late, shiftId: shift?.id ?? null, shiftStart: shift?.startTime ?? null, shiftEnd: shift?.endTime ?? null,
+          graceMinutes: shift?.graceMinutes ?? null, reviewedAt: null, reviewNote: null, idempotencyKey: v.idempotencyKey,
+        };
+        attendance.push(ev);
+        if (blocked.length > 0) {
+          exceptions.push({
+            id: newId(), attendanceEventId: ev.id, employeeId: s.profileId,
+            employeeName: profiles.get(s.profileId)?.fullName ?? null, reason: exc, blockedItems: blocked,
+            status: 'pending', createdAt: ev.occurredAt,
+          });
+        }
+        return clone(stripKey(ev));
+      },
+      async listMine(range) {
+        const s = requireSession();
+        return clone(
+          attendance
+            .filter((e) => e.employeeId === s.profileId && (!range?.from || e.istDate >= range.from) && (!range?.to || e.istDate <= range.to))
+            .map(stripKey).reverse(),
+        );
+      },
+      async list(filter = {}) {
+        requireManagement();
+        return clone(
+          attendance
+            .filter((e) =>
+              (!filter.employeeId || e.employeeId === filter.employeeId) &&
+              (!filter.workplaceId || e.workplaceId === filter.workplaceId) &&
+              (!filter.from || e.istDate >= filter.from) && (!filter.to || e.istDate <= filter.to) &&
+              (!filter.verification || e.verification === filter.verification) &&
+              (!filter.lateOnly || e.isLate) && (!filter.reviewOnly || e.reviewRequired))
+            .map(stripKey).reverse(),
+        );
+      },
+
+      async requestCorrection(input) {
+        const s = requireSession();
+        if (s.role !== 'employee') throw new ServiceError('FORBIDDEN', 'Only employees request corrections');
+        const v = parse(() => requestCorrectionSchema.parse(input));
+        const when = Date.parse(v.requestedTime);
+        const nowMs = now();
+        if (when > nowMs + 5 * 60_000 || when < nowMs - 30 * 86_400_000) {
+          throw new ServiceError('VALIDATION', 'The time must be within the last 30 days and not in the future');
+        }
+        if (v.attendanceEventId && !attendance.some((e) => e.id === v.attendanceEventId && e.employeeId === s.profileId)) {
+          throw new ServiceError('FORBIDDEN', 'That record is not yours');
+        }
+        const mineC = corrections.filter((c) => c.employeeId === s.profileId && c.status === 'pending');
+        if (mineC.length >= 10) throw new ServiceError('CONFLICT', 'You already have 10 requests waiting');
+        const same = mineC.some((c) => v.attendanceEventId
+          ? c.attendanceEventId === v.attendanceEventId
+          : c.attendanceEventId === null && c.requestedEventType === v.eventType && Date.parse(c.requestedTime) === when);
+        if (same) throw new ServiceError('CONFLICT', 'You already asked for this correction');
+        const c: AttendanceCorrection = {
+          id: newId(), employeeId: s.profileId, employeeName: profiles.get(s.profileId)?.fullName ?? null,
+          attendanceEventId: v.attendanceEventId, requestedEventType: v.eventType,
+          requestedTime: new Date(when).toISOString(), reason: v.reason, status: 'pending', decisionNote: null,
+          decidedAt: null, createdAt: new Date(nowMs).toISOString(),
+        };
+        corrections.push(c);
+        audit(s.profileId, 'attendance.correction_requested', 'attendance_correction', c.id, `Requested ${v.eventType} at ${c.requestedTime}`);
+        return clone(c);
+      },
+      async listMyCorrections() {
+        const s = requireSession();
+        return clone(corrections.filter((c) => c.employeeId === s.profileId).reverse());
+      },
+      async listCorrections(filter = {}) {
+        requireManagement();
+        return clone(corrections.filter((c) => !filter.status || c.status === filter.status).reverse());
+      },
+      async decideCorrection(input) {
+        const s = requireManagement();
+        const v = parse(() => decideCorrectionSchema.parse(input));
+        const note = v.note && v.note.length > 0 ? v.note : null;
+        if (!v.approve && !note) throw new ServiceError('VALIDATION', 'Say why it was rejected');
+        const c = mustFind(corrections.find((x) => x.id === v.id), 'Request');
+        if (c.status !== 'pending') throw new ServiceError('CONFLICT', 'Already decided');
+        if (v.approve) {
+          const src = c.attendanceEventId ? attendance.find((e) => e.id === c.attendanceEventId) : undefined;
+          const wp = src?.workplaceId ?? [...assignments].find((k) => k.startsWith(`${c.employeeId}|`))?.split('|')[1] ?? null;
+          attendance.push({
+            id: newId(), employeeId: c.employeeId, workplaceId: wp, eventType: c.requestedEventType, occurredAt: c.requestedTime,
+            istDate: istDate(new Date(c.requestedTime)), latitude: null, longitude: null, accuracyM: null, distanceM: null,
+            verification: 'manual_correction', reason: c.reason, reviewRequired: false, isLate: false, shiftId: null,
+            shiftStart: null, shiftEnd: null, graceMinutes: null, reviewedAt: new Date(now()).toISOString(), reviewNote: note,
+            idempotencyKey: `correction:${c.id}`,
+          });
+        }
+        c.status = v.approve ? 'approved' : 'rejected';
+        c.decisionNote = note;
+        c.decidedAt = new Date(now()).toISOString();
+        audit(s.profileId, v.approve ? 'attendance.correction_approved' : 'attendance.correction_rejected', 'attendance_correction', c.id,
+          `${v.approve ? 'Approved' : 'Rejected'} ${c.requestedEventType} correction for ${c.employeeName ?? c.employeeId}`);
+        return clone(c);
+      },
+      async reviewEvent(eventId, note) {
+        const s = requireManagement();
+        const e = attendance.find((x) => x.id === eventId);
+        if (!e || !e.reviewRequired || e.reviewedAt) throw new ServiceError('CONFLICT', 'Nothing to review (unknown, not flagged, or already reviewed)');
+        e.reviewedAt = new Date(now()).toISOString();
+        e.reviewNote = note && note.trim() ? note.trim().slice(0, 500) : null;
+        audit(s.profileId, 'attendance.reviewed', 'attendance_event', e.id, `Reviewed ${e.verification} of ${profiles.get(e.employeeId)?.fullName ?? e.employeeId}`);
+        return clone(stripKey(e));
+      },
+    },
+
+    checklists: {
+      async saveItem(input) {
+        const s = requireManagement();
+        const v = parse(() => checklistItemInputSchema.parse(input));
+        const existing = v.id ? mustFind(checklistItems.get(v.id), 'Item') : undefined;
+        const item: ChecklistItem = {
+          id: existing?.id ?? newId(), title: v.title, instructions: v.instructions && v.instructions.length > 0 ? v.instructions : null,
+          recurrence: v.recurrence, targetTime: v.targetTime, isRequired: v.isRequired, status: v.status,
+          version: (existing?.version ?? 0) + 1,
+        };
+        checklistItems.set(item.id, item);
+        audit(s.profileId, existing ? 'checklist.item_update' : 'checklist.item_create', 'checklist_item', item.id,
+          existing ? `Updated checklist item "${item.title}" (v${item.version}, ${item.status})` : `Created checklist item "${item.title}"`);
+        return clone(item);
+      },
+      async listItems() {
+        requireManagement();
+        return clone([...checklistItems.values()]);
+      },
+      async setAssignment({ itemId, employeeId, assigned }) {
+        const s = requireManagement();
+        const item = mustFind(checklistItems.get(itemId), 'Item');
+        const emp = profiles.get(employeeId);
+        if (!emp || emp.role !== 'employee' || !emp.isActive) throw new ServiceError('NOT_FOUND', 'Employee not found or inactive');
+        const today = istDate(new Date(now()));
+        if (assigned) {
+          if (!checklistAssignments.some((a) => a.itemId === itemId && a.employeeId === employeeId && a.active)) {
+            checklistAssignments.push({ id: newId(), itemId, employeeId, startsOn: today, endsOn: null, active: true });
+          }
+          audit(s.profileId, 'checklist.assign', 'checklist_item', itemId, `Assigned "${item.title}" to ${emp.fullName}`);
+        } else {
+          for (const a of checklistAssignments) {
+            if (a.itemId === itemId && a.employeeId === employeeId && a.active) { a.active = false; a.endsOn = today; }
+          }
+          for (const o of occurrences) {
+            if (o.itemId === itemId && o.employeeId === employeeId && o.date === today && o.status === 'pending') o.status = 'waived';
+          }
+          audit(s.profileId, 'checklist.unassign', 'checklist_item', itemId, `Unassigned "${item.title}" from ${emp.fullName}`);
+        }
+      },
+      async listAssignments() {
+        requireManagement();
+        return checklistAssignments.filter((a) => a.active).map((a) => ({ itemId: a.itemId, employeeId: a.employeeId }));
+      },
+      async ensureDay(date) {
+        requireManagement();
+        const d = parse(() => isoDateSchema.parse(date));
+        const today = istDate(new Date(now()));
+        const earliest = istDate(new Date(now() - 31 * 86_400_000));
+        if (d > today || d < earliest) throw new ServiceError('VALIDATION', 'The date must be within the last 31 days and not in the future');
+        let made = 0;
+        for (const p of profiles.values()) if (p.role === 'employee' && p.isActive) made += generateChecklist(p.id, d);
+        return made;
+      },
+      async listOccurrences(filter = {}) {
+        requireManagement();
+        return clone(
+          occurrences
+            .filter((o) => (!filter.date || o.date === filter.date) && (!filter.employeeId || o.employeeId === filter.employeeId))
+            .sort((a, b) => b.date.localeCompare(a.date) || a.title.localeCompare(b.title)),
+        );
+      },
+      async myChecklist() {
+        const s = requireSession();
+        if (s.role !== 'employee') throw new ServiceError('FORBIDDEN', 'Only employees have a checklist');
+        const today = istDate(new Date(now()));
+        generateChecklist(s.profileId, today);
+        return clone(occurrences.filter((o) => o.employeeId === s.profileId && o.date === today).sort((a, b) => a.title.localeCompare(b.title)));
+      },
+      async complete(occurrenceId, done) {
+        const s = requireSession();
+        if (s.role !== 'employee') throw new ServiceError('FORBIDDEN', 'Only employees complete checklist items');
+        const o = occurrences.find((x) => x.id === occurrenceId && x.employeeId === s.profileId);
+        if (!o) throw new ServiceError('NOT_FOUND', 'Item not found');
+        const today = istDate(new Date(now()));
+        if (o.date !== today) throw new ServiceError('CONFLICT', "Only today's items can be changed");
+        if (o.status === 'waived') throw new ServiceError('CONFLICT', 'This item was waived by management');
+        if (done) {
+          if (o.status !== 'completed') { o.status = 'completed'; o.completedAt = new Date(now()).toISOString(); }
+        } else if (o.status === 'completed') {
+          const last = attendance.filter((e) => e.employeeId === s.profileId && e.istDate === today).at(-1);
+          if (last && last.eventType === 'check_out') throw new ServiceError('CONFLICT', 'You have already checked out');
+          o.status = 'pending'; o.completedAt = null;
+        }
+        return clone(o);
+      },
+      async listExceptions() {
+        requireManagement();
+        return clone([...exceptions].reverse());
       },
     },
 

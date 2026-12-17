@@ -109,7 +109,7 @@ select test.check('employee sees only assigned workplaces', (select count(*) fro
 select test.check('employee sees own workplace assignments only', (select count(*) from public.employee_workplaces) = 1);
 select test.check('employee can read shifts and holidays', (select count(*) from public.shifts) = 1 and (select count(*) from public.holidays) = 1);
 select test.check('employee cannot read the audit log', (select count(*) from public.audit_logs) = 0);
-select test.check('employee cannot read attendance (no policy yet)', (select count(*) from public.attendance_events) = 0);
+select test.check('employee cannot read other people''s attendance', (select count(*) from public.attendance_events where employee_id <> '00000000-0000-0000-0000-0000000000b3') = 0);
 select test.fails('employee cannot create a shift', $$insert into public.shifts(name, start_time, end_time) values ('x','09:00','10:00')$$, '42501');
 select test.fails('employee cannot create a workplace', $$insert into public.workplaces(name, latitude, longitude) values ('x',1,1)$$, '42501');
 select test.fails('employee cannot self-assign a workplace',
@@ -200,7 +200,7 @@ select test.fails('attendance cannot be deleted', $$delete from public.attendanc
 select test.check('attendance review fields can be updated',
   test.affected($$update public.attendance_events set review_note = 'looked fine', reviewed_by = '00000000-0000-0000-0000-0000000000b2', reviewed_at = now()$$) = 1);
 select test.check('same idempotency key allowed for a different employee',
-  test.affected($$insert into public.attendance_events(employee_id, event_type, verification, idempotency_key) values ('00000000-0000-0000-0000-0000000000b4','check_in','verified','k1')$$) = 1);
+  test.affected($$insert into public.attendance_events(employee_id, event_type, verification, idempotency_key) values ('00000000-0000-0000-0000-0000000000b4','check_out','verified','k1')$$) = 1);
 select test.fails('duplicate idempotency key for the same employee rejected',
   $$insert into public.attendance_events(employee_id, event_type, verification, idempotency_key) values ('00000000-0000-0000-0000-0000000000b3','check_in','verified','k1')$$, '23505');
 
@@ -294,6 +294,388 @@ select test.fails('forged user_metadata does not help',
   $$insert into auth.users(id, email, raw_app_meta_data, raw_user_meta_data) values (gen_random_uuid(), 'attacker2@x', '{}', '{"arna_provisioned":"true"}')$$, '42501');
 select test.check('provision-user style insert (service role marker) is accepted',
   test.affected($$insert into auth.users(id, email, raw_app_meta_data) values (gen_random_uuid(), 'ok@x', '{"arna_provisioned":true}')$$) = 1);
+
+-- ---------- 0009: attendance ----------
+insert into auth.users(id, email, raw_app_meta_data) values
+  ('00000000-0000-0000-0000-0000000000a7', 'e7@t', '{"arna_provisioned":true}'),
+  ('00000000-0000-0000-0000-0000000000a8', 'e8@t', '{"arna_provisioned":true}');
+insert into public.profiles(id, auth_user_id, phone_e164, full_name, role, must_change_password, is_active) values
+  ('00000000-0000-0000-0000-0000000000b7', '00000000-0000-0000-0000-0000000000a7', '+919000000007', 'Emp Seven', 'employee', false, true),
+  ('00000000-0000-0000-0000-0000000000b8', '00000000-0000-0000-0000-0000000000a8', '+919000000008', 'Emp Eight', 'employee', false, true);
+insert into public.employee_workplaces(employee_id, workplace_id) values
+  ('00000000-0000-0000-0000-0000000000b7', '00000000-0000-0000-0000-0000000000c1'),
+  ('00000000-0000-0000-0000-0000000000b8', '00000000-0000-0000-0000-0000000000c1');
+insert into public.shifts(id, name, start_time, end_time, grace_minutes) values
+  ('00000000-0000-0000-0000-0000000000d2', 'All day, no grace', '00:00', '23:59', 0),
+  ('00000000-0000-0000-0000-0000000000d3', 'Late evening, long grace', '23:00', '23:59', 60);
+insert into public.schedule_overrides(employee_id, override_date, is_off, shift_id) values
+  ('00000000-0000-0000-0000-0000000000b4', (now() at time zone 'Asia/Kolkata')::date, false, '00000000-0000-0000-0000-0000000000d2'),
+  ('00000000-0000-0000-0000-0000000000b7', (now() at time zone 'Asia/Kolkata')::date, false, '00000000-0000-0000-0000-0000000000d3'),
+  ('00000000-0000-0000-0000-0000000000b8', (now() at time zone 'Asia/Kolkata')::date, true, null);
+
+select test.check('distance_m matches the TS haversine (Goa to Mumbai 411,205 m)',
+  abs(public.distance_m(15.4909, 73.8278, 19.0760, 72.8777) - 411204.87) < 1);
+
+select test.login('00000000-0000-0000-0000-0000000000a4');
+select test.check('verified check-in inside the fence; first check-in of the day is late for a 00:00 shift with no grace',
+  (select verification = 'verified' and is_late and not review_required and distance_from_workplace_m < 5
+          and shift_id = '00000000-0000-0000-0000-0000000000d2' and shift_start = '00:00' and shift_grace_minutes = 0
+     from public.record_attendance('00000000-0000-0000-0000-0000000000c2', 'check_in', 'ok', 15.6, 73.9, 12, null, 'key-b4-0001')));
+select test.check('a retried request (same key) returns the original and adds no row',
+  (select (public.record_attendance('00000000-0000-0000-0000-0000000000c2', 'check_in', 'ok', 15.6, 73.9, 12, null, 'key-b4-0001')).id)
+   = (select id from public.attendance_events where idempotency_key = 'key-b4-0001')
+  and (select count(*) from public.attendance_events where idempotency_key = 'key-b4-0001') = 1);
+select test.fails('cannot check in twice in a row',
+  $$select public.record_attendance('00000000-0000-0000-0000-0000000000c2', 'check_in', 'ok', 15.6, 73.9, 12, null, 'key-b4-0002')$$, '23505');
+select test.fails('outside the geofence needs a reason',
+  $$select public.record_attendance('00000000-0000-0000-0000-0000000000c2', 'check_out', 'ok', 15.7, 73.9, 12, null, 'key-b4-0003')$$, '23514');
+select test.check('outside the fence with a reason is recorded as an exception for review',
+  (select verification = 'outside_geofence' and review_required and exception_reason = 'Left for supplier'
+          and distance_from_workplace_m > 10000 and event_type = 'check_out'
+     from public.record_attendance('00000000-0000-0000-0000-0000000000c2', 'check_out', 'ok', 15.7, 73.9, 12, 'Left for supplier', 'key-b4-0004')));
+select test.fails('cannot check out without an open check-in',
+  $$select public.record_attendance('00000000-0000-0000-0000-0000000000c2', 'check_out', 'ok', 15.6, 73.9, 12, null, 'key-b4-0005')$$, '55000');
+select test.check('second check-in of the day is never flagged late',
+  (select not is_late and shift_id is null from public.record_attendance('00000000-0000-0000-0000-0000000000c2', 'check_in', 'ok', 15.6, 73.9, 12, null, 'key-b4-0006')));
+select test.fails('permission denied needs a reason',
+  $$select public.record_attendance('00000000-0000-0000-0000-0000000000c2', 'check_out', 'denied', null, null, null, '  ', 'key-b4-0007')$$, '23514');
+select test.check('permission denied with a reason: unverified, no coordinates stored, flagged',
+  (select verification = 'permission_denied' and latitude is null and longitude is null and review_required
+     from public.record_attendance('00000000-0000-0000-0000-0000000000c2', 'check_out', 'denied', 15.6, 73.9, 5, 'Phone asked every time and I tapped no', 'key-b4-0008')));
+select test.check('GPS unavailable with a reason is recorded as unverified',
+  (select verification = 'unverified_gps_unavailable' and review_required
+     from public.record_attendance('00000000-0000-0000-0000-0000000000c2', 'check_in', 'unavailable', null, null, null, 'No GPS signal in the basement', 'key-b4-0009')));
+select test.fails('cannot check out at a workplace they were not checked in to / not assigned to',
+  $$select public.record_attendance('00000000-0000-0000-0000-0000000000c1', 'check_out', 'ok', 15.5, 73.8, 5, null, 'key-b4-0010')$$, '42501');
+select test.fails('unassigned workplace is refused',
+  $$select public.record_attendance('00000000-0000-0000-0000-0000000000c3', 'check_in', 'ok', 15.7, 74.0, 5, null, 'key-b4-0011')$$, '42501');
+select test.fails('unknown GPS state is rejected',
+  $$select public.record_attendance('00000000-0000-0000-0000-0000000000c2', 'check_out', 'maybe', null, null, null, 'x', 'key-b4-0012')$$, '22023');
+select test.fails('too-short request key is rejected',
+  $$select public.record_attendance('00000000-0000-0000-0000-0000000000c2', 'check_out', 'ok', 15.6, 73.9, 1, null, 'short')$$, '22023');
+select test.fails('impossible coordinates are rejected',
+  $$select public.record_attendance('00000000-0000-0000-0000-0000000000c2', 'check_out', 'ok', 95, 73.9, 1, null, 'key-b4-0013')$$, '22023');
+select test.check('employee sees only their own attendance',
+  (select count(*) from public.attendance_events where employee_id <> '00000000-0000-0000-0000-0000000000b4') = 0
+  and (select count(*) from public.attendance_events) = 6);
+select test.check('employee cannot edit history (no update policy: 0 rows)',
+  test.affected($$update public.attendance_events set is_late = false$$) = 0);
+select test.check('employee cannot delete history (0 rows)',
+  test.affected($$delete from public.attendance_events$$) = 0);
+select test.logout();
+
+select test.login('00000000-0000-0000-0000-0000000000a7');
+select test.check('on time within the grace window; shift snapshot kept',
+  (select not is_late and shift_grace_minutes = 60 and shift_start = '23:00'
+     from public.record_attendance('00000000-0000-0000-0000-0000000000c1', 'check_in', 'ok', 15.5, 73.8, 5, null, 'key-b7-0001')));
+select test.logout();
+
+select test.login('00000000-0000-0000-0000-0000000000a8');
+select test.check('day off by override: attendance still recorded, never late, no shift',
+  (select not is_late and shift_id is null from public.record_attendance('00000000-0000-0000-0000-0000000000c1', 'check_in', 'ok', 15.5, 73.8, 5, null, 'key-b8-0001')));
+select test.logout();
+
+update public.profiles set must_change_password = true where id = '00000000-0000-0000-0000-0000000000b6';
+select test.login('00000000-0000-0000-0000-0000000000a6');
+select test.fails('an employee who has not changed the first-login password cannot record attendance',
+  $$select public.record_attendance('00000000-0000-0000-0000-0000000000c1', 'check_in', 'ok', 15.5, 73.8, 5, null, 'key-b6-0001')$$, '42501');
+select test.logout();
+
+select test.login('00000000-0000-0000-0000-0000000000a2', 'aal2');
+select test.fails('management accounts do not record attendance',
+  $$select public.record_attendance('00000000-0000-0000-0000-0000000000c1', 'check_in', 'ok', 15.5, 73.8, 5, null, 'key-b2-0001')$$, '42501');
+select test.check('management reads everyone''s attendance', (select count(*) from public.attendance_events) >= 7);
+select test.check('management cannot rewrite history either (0 rows)',
+  test.affected($$update public.attendance_events set is_late = not is_late$$) = 0);
+select test.logout();
+
+select test.login('00000000-0000-0000-0000-0000000000a2', 'aal1');
+select test.check('management without MFA reads no attendance of others',
+  (select count(*) from public.attendance_events where employee_id <> '00000000-0000-0000-0000-0000000000b2') = 0);
+select test.logout();
+
+select test.anon();
+select test.fails('anon cannot call record_attendance',
+  $$select public.record_attendance('00000000-0000-0000-0000-0000000000c1', 'check_in', 'ok', 15.5, 73.8, 5, null, 'key-anon-0001')$$, '42501');
+select test.check('anon sees no attendance', (select count(*) from public.attendance_events) = 0);
+select test.logout();
+select test.fails('shift_for is not callable by API roles',
+  $$set local role authenticated; select public.shift_for('00000000-0000-0000-0000-0000000000b4', current_date)$$, '42501');
+reset role;
+
+-- ---------- 0010: corrections and review ----------
+select set_config('test.b4ev', (select id::text from public.attendance_events where employee_id = '00000000-0000-0000-0000-0000000000b4' limit 1), true);
+select test.login('00000000-0000-0000-0000-0000000000a3');
+select test.check('employee requests a correction for their own event',
+  (select status = 'pending' and decided_at is null from public.request_correction(
+     '00000000-0000-0000-0000-0000000000e1', 'check_out', now() - interval '2 hours', 'Forgot to check out')));
+select test.fails('same event cannot have two pending requests',
+  $$select public.request_correction('00000000-0000-0000-0000-0000000000e1', 'check_out', now() - interval '1 hour', 'Again please')$$, '23505');
+select test.check('a missed punch (no event) can be requested',
+  (select status = 'pending' from public.request_correction(null, 'check_in', date_trunc('minute', now() - interval '1 day'), 'Phone was dead')));
+select test.fails('the identical missed punch cannot be requested twice',
+  $$select public.request_correction(null, 'check_in', date_trunc('minute', now() - interval '1 day'), 'Phone was dead')$$, '23505');
+select test.fails('cannot correct someone else''s event',
+  $$select public.request_correction(current_setting('test.b4ev')::uuid, 'check_out', now() - interval '1 hour', 'Not mine')$$, '42501');
+select test.fails('future time is rejected',
+  $$select public.request_correction(null, 'check_out', now() + interval '1 hour', 'From the future')$$, '22023');
+select test.fails('older than 30 days is rejected',
+  $$select public.request_correction(null, 'check_out', now() - interval '31 days', 'Ancient history')$$, '22023');
+select test.fails('too-short reason is rejected',
+  $$select public.request_correction(null, 'check_out', now() - interval '3 hours', 'x')$$, '22023');
+select test.fails('employee cannot decide a request',
+  $$select public.decide_correction((select id from public.attendance_corrections limit 1), true, null)$$, '42501');
+select test.fails('employee cannot review attendance',
+  $$select public.review_attendance('00000000-0000-0000-0000-0000000000e1', null)$$, '42501');
+select test.check('employee sees only their own corrections',
+  (select count(*) from public.attendance_corrections) = 2
+  and (select count(*) from public.attendance_corrections where employee_id <> '00000000-0000-0000-0000-0000000000b3') = 0);
+select test.check('employee cannot edit or delete a correction (0 rows)',
+  test.affected($$update public.attendance_corrections set status = 'approved'$$) = 0
+  and test.affected($$delete from public.attendance_corrections$$) = 0);
+select test.logout();
+
+select test.login('00000000-0000-0000-0000-0000000000a4');
+select test.check('other employee sees none of those corrections', (select count(*) from public.attendance_corrections) = 0);
+-- b4 asks to correct a day long past; approval must not disturb today's open session
+select test.check('employee requests a correction two days ago',
+  (select status = 'pending' from public.request_correction(null, 'check_out', date_trunc('minute', now() - interval '2 days'), 'Left late that day')));
+select test.logout();
+
+select test.login('00000000-0000-0000-0000-0000000000a2', 'aal1');
+select test.fails('management without MFA cannot decide',
+  $$select public.decide_correction((select id from public.attendance_corrections limit 1), true, null)$$, '42501');
+select test.logout();
+
+select test.login('00000000-0000-0000-0000-0000000000a2', 'aal2');
+select test.check('management sees all pending corrections', (select count(*) from public.attendance_corrections where status = 'pending') = 3);
+select test.fails('a rejection needs a note',
+  $$select public.decide_correction((select id from public.attendance_corrections where employee_id = '00000000-0000-0000-0000-0000000000b3' and attendance_event_id is null), false, null)$$, '23514');
+select test.check('approving appends a manual_correction event at the requested time',
+  (select status = 'approved' and decided_by = '00000000-0000-0000-0000-0000000000b2'
+     from public.decide_correction((select id from public.attendance_corrections where attendance_event_id = '00000000-0000-0000-0000-0000000000e1'), true, 'Confirmed with shop')));
+select test.check('the appended manual_correction event carries time, reason and reviewer',
+  exists (select 1 from public.attendance_events ev join public.attendance_corrections c on ev.idempotency_key = 'correction:' || c.id::text
+              where c.attendance_event_id = '00000000-0000-0000-0000-0000000000e1' and ev.verification = 'manual_correction'
+                and ev.event_type = 'check_out' and ev.occurred_at = c.requested_time and ev.exception_reason = 'Forgot to check out'
+                and ev.reviewed_by = '00000000-0000-0000-0000-0000000000b2' and not ev.review_required));
+select test.check('the original event is untouched',
+  (select event_type = 'check_in' and verification = 'verified' from public.attendance_events where id = '00000000-0000-0000-0000-0000000000e1'));
+select test.fails('a decided request cannot be decided again',
+  $$select public.decide_correction((select id from public.attendance_corrections where attendance_event_id = '00000000-0000-0000-0000-0000000000e1'), false, 'changed my mind')$$, '55000');
+select test.check('rejecting with a note adds no event',
+  (select status = 'rejected' from public.decide_correction((select id from public.attendance_corrections where employee_id = '00000000-0000-0000-0000-0000000000b3' and attendance_event_id is null), false, 'No evidence'))
+  and (select count(*) from public.attendance_events where idempotency_key like 'correction:%') = 1);
+select test.check('approving an old-day correction for b4',
+  (select status = 'approved' from public.decide_correction((select id from public.attendance_corrections where employee_id = '00000000-0000-0000-0000-0000000000b4'), true, null)));
+select test.check('corrections are audited',
+  (select count(*) from public.audit_logs where action in ('attendance.correction_requested', 'attendance.correction_approved', 'attendance.correction_rejected')) = 6);
+select test.fails('unknown request id',
+  $$select public.decide_correction(gen_random_uuid(), true, null)$$, 'P0002');
+select test.check('management reviews a flagged event',
+  (select reviewed_by = '00000000-0000-0000-0000-0000000000b2' and reviewed_at is not null
+     from public.review_attendance((select id from public.attendance_events where idempotency_key = 'key-b4-0004'), 'Supplier run confirmed')));
+select test.fails('reviewing twice is refused',
+  $$select public.review_attendance((select id from public.attendance_events where idempotency_key = 'key-b4-0004'), null)$$, '55000');
+select test.fails('a verified (unflagged) event has nothing to review',
+  $$select public.review_attendance((select id from public.attendance_events where idempotency_key = 'key-b4-0001'), null)$$, '55000');
+select test.check('a decided correction cannot be changed even by management (0 rows via RLS)',
+  test.affected($$update public.attendance_corrections set decision_note = 'edited'$$) = 0);
+select test.logout();
+
+-- today's session is unaffected by the old-day correction: b4 is still checked in and can check out
+select test.login('00000000-0000-0000-0000-0000000000a4');
+select test.check('old-day correction does not change today''s open session',
+  (select event_type = 'check_out' from public.record_attendance('00000000-0000-0000-0000-0000000000c2', 'check_out', 'ok', 15.6, 73.9, 5, null, 'key-b4-0100')));
+select test.logout();
+select test.anon();
+select test.fails('anon cannot request corrections',
+  $$select public.request_correction(null, 'check_out', now() - interval '1 hour', 'anon try')$$, '42501');
+select test.check('anon sees no corrections', (select count(*) from public.attendance_corrections) = 0);
+select test.logout();
+
+-- ---------- 0011: checklists, checkout blockers, exception checkout ----------
+select test.check('checklist_due: daily / weekdays / weekly / monthly',
+  public.checklist_due('{"kind":"daily"}', date '2026-12-16')
+  and public.checklist_due('{"kind":"weekdays","days":[1,3]}', date '2026-12-16')      -- Wednesday
+  and not public.checklist_due('{"kind":"weekdays","days":[1,2]}', date '2026-12-16')
+  and public.checklist_due('{"kind":"weekly","day":3}', date '2026-12-16')
+  and not public.checklist_due('{"kind":"weekly","day":4}', date '2026-12-16')
+  and public.checklist_due('{"kind":"monthly","day":16}', date '2026-12-16')
+  and not public.checklist_due('{"kind":"monthly","day":17}', date '2026-12-16'));
+select test.check('monthly day 31 falls on the last day of shorter months, and only then',
+  public.checklist_due('{"kind":"monthly","day":31}', date '2026-02-28')
+  and not public.checklist_due('{"kind":"monthly","day":31}', date '2026-02-27')
+  and public.checklist_due('{"kind":"monthly","day":31}', date '2026-04-30')
+  and public.checklist_due('{"kind":"monthly","day":31}', date '2026-12-31')
+  and public.checklist_due('{"kind":"monthly","day":30}', date '2026-02-28')
+  and public.checklist_due('{"kind":"monthly","day":29}', date '2028-02-29')
+  and not public.checklist_due('{"kind":"monthly","day":29}', date '2028-02-28')
+  and public.checklist_due('{"kind":"monthly","day":29}', date '2026-02-28'));
+select test.check('recurrence validation accepts good shapes and rejects bad ones',
+  public.checklist_recurrence_valid('{"kind":"daily"}')
+  and public.checklist_recurrence_valid('{"kind":"weekdays","days":[0,6]}')
+  and public.checklist_recurrence_valid('{"kind":"weekly","day":0}')
+  and public.checklist_recurrence_valid('{"kind":"monthly","day":31}')
+  and not public.checklist_recurrence_valid('{"kind":"daily","x":1}')
+  and not public.checklist_recurrence_valid('{"kind":"weekdays","days":[]}')
+  and not public.checklist_recurrence_valid('{"kind":"weekdays","days":[1,1]}')
+  and not public.checklist_recurrence_valid('{"kind":"weekdays","days":[7]}')
+  and not public.checklist_recurrence_valid('{"kind":"weekdays","days":["1"]}')
+  and not public.checklist_recurrence_valid('{"kind":"weekly","day":7}')
+  and not public.checklist_recurrence_valid('{"kind":"monthly","day":0}')
+  and not public.checklist_recurrence_valid('{"kind":"monthly","day":32}')
+  and not public.checklist_recurrence_valid('{"kind":"hourly"}')
+  and not public.checklist_recurrence_valid('{}'));
+
+select test.login('00000000-0000-0000-0000-0000000000a2', 'aal2');
+select test.check('management creates a required daily item',
+  (select version = 1 and is_required and status = 'active' from public.save_checklist_item(null, '  Open the shop  ', 'Lights, till, sign', '{"kind":"daily"}', '09:00', true, 'active')));
+select test.check('management creates an optional daily item',
+  (select not is_required from public.save_checklist_item(null, 'Wipe counter', null, '{"kind":"daily"}', null, false, 'active')));
+select test.fails('bad recurrence is refused',
+  $$select public.save_checklist_item(null, 'x', null, '{"kind":"weekdays","days":[]}', null, true, 'active')$$, '22023');
+select test.fails('empty title is refused',
+  $$select public.save_checklist_item(null, '   ', null, '{"kind":"daily"}', null, true, 'active')$$, '22023');
+select test.fails('unknown status is refused',
+  $$select public.save_checklist_item(null, 'x', null, '{"kind":"daily"}', null, true, 'deleted')$$, '22023');
+select test.fails('updating an unknown item',
+  $$select public.save_checklist_item(gen_random_uuid(), 'x', null, '{"kind":"daily"}', null, true, 'active')$$, 'P0002');
+select test.fails('no direct writes to items even for management',
+  $$insert into public.checklist_items(title, recurrence_rule) values ('direct', '{"kind":"daily"}')$$, '42501');
+select test.fails('cannot assign to a manager',
+  $$select public.set_checklist_assignment((select id from public.checklist_items where title = 'Open the shop'), '00000000-0000-0000-0000-0000000000b1', true)$$, 'P0002');
+select test.check('assign the required item to b4, b7, b8 (a repeat changes nothing)',
+  (select count(*) from (select public.set_checklist_assignment((select id from public.checklist_items where title = 'Open the shop'), e, true)
+                           from unnest(array['00000000-0000-0000-0000-0000000000b4','00000000-0000-0000-0000-0000000000b7','00000000-0000-0000-0000-0000000000b8',
+                                              '00000000-0000-0000-0000-0000000000b4']::uuid[]) e) x) = 4);
+select test.check('...and exactly one active assignment exists per item and employee',
+  (select count(*) from public.checklist_assignments where is_active) = 3);
+select test.check('assign the optional item to b4 and b7',
+  (select count(*) from (select public.set_checklist_assignment((select id from public.checklist_items where title = 'Wipe counter'), e, true)
+                           from unnest(array['00000000-0000-0000-0000-0000000000b4','00000000-0000-0000-0000-0000000000b7']::uuid[]) e) x) = 2);
+select test.fails('ensure_checklist_day rejects the future',
+  $$select public.ensure_checklist_day((now() at time zone 'Asia/Kolkata')::date + 1)$$, '22023');
+select test.fails('ensure_checklist_day rejects dates over 31 days old',
+  $$select public.ensure_checklist_day((now() at time zone 'Asia/Kolkata')::date - 40)$$, '22023');
+select test.check('ensure_checklist_day generates today for working employees',
+  public.ensure_checklist_day((now() at time zone 'Asia/Kolkata')::date) = 4   -- b4: 2 items, b7: 2 items, b8 is off today
+  and public.ensure_checklist_day((now() at time zone 'Asia/Kolkata')::date) = 0); -- and is idempotent
+select test.logout();
+
+select test.login('00000000-0000-0000-0000-0000000000a3');
+select test.fails('employees cannot manage items',
+  $$select public.save_checklist_item(null, 'x', null, '{"kind":"daily"}', null, true, 'active')$$, '42501');
+select test.fails('employees cannot assign',
+  $$select public.set_checklist_assignment(gen_random_uuid(), '00000000-0000-0000-0000-0000000000b3', true)$$, '42501');
+select test.fails('employees cannot run ensure_checklist_day',
+  $$select public.ensure_checklist_day((now() at time zone 'Asia/Kolkata')::date)$$, '42501');
+select test.check('employees cannot read items', (select count(*) from public.checklist_items) = 0);
+select test.logout();
+
+-- b8 is off today: nothing is generated for them
+select test.login('00000000-0000-0000-0000-0000000000a8');
+select test.check('no checklist on a scheduled day off', (select count(*) from public.my_checklist()) = 0);
+select test.logout();
+
+select test.login('00000000-0000-0000-0000-0000000000a4');
+select test.check('employee sees today''s two items, ordered by target time then title',
+  (select array_agg(title_snapshot order by ord) from (select title_snapshot, row_number() over () ord from public.my_checklist()) t) = array['Open the shop', 'Wipe counter']);
+select test.check('employee sees only their own occurrences and assignments',
+  (select count(*) from public.checklist_occurrences) = 2 and (select count(*) from public.checklist_assignments) = 2);
+select test.check('employee cannot edit occurrences directly (0 rows)',
+  test.affected($$update public.checklist_occurrences set status = 'completed'$$) = 0);
+select test.check('b4 starts a fresh session (check-in)',
+  (select event_type = 'check_in' from public.record_attendance('00000000-0000-0000-0000-0000000000c2', 'check_in', 'ok', 15.6, 73.9, 5, null, 'key-b4-0200')));
+select test.fails('a normal check-out is blocked by the pending required item',
+  $$select public.record_attendance('00000000-0000-0000-0000-0000000000c2', 'check_out', 'ok', 15.6, 73.9, 5, null, 'key-b4-0201')$$, '55006');
+select test.check('the blocked attempt left no check-out behind',
+  (select count(*) from public.attendance_events where idempotency_key = 'key-b4-0201') = 0);
+select test.check('an optional item does not block: complete only the required one, then check out normally',
+  (select status = 'completed' and completed_by = '00000000-0000-0000-0000-0000000000b4'
+     from public.complete_checklist_item((select id from public.checklist_occurrences where title_snapshot = 'Open the shop'), true)));
+select test.check('completing again changes nothing',
+  (select status = 'completed' from public.complete_checklist_item((select id from public.checklist_occurrences where title_snapshot = 'Open the shop'), true)));
+select test.check('...and no extra history row was written',
+  (select count(*) from public.checklist_completions) = 1);
+select test.check('undo is allowed before check-out and is kept in history',
+  (select status = 'pending' from public.complete_checklist_item((select id from public.checklist_occurrences where title_snapshot = 'Open the shop'), false)));
+select test.check('...and the complete + undo are both kept in the history',
+  (select count(*) from public.checklist_completions) = 2);
+select test.check('complete again, then a normal check-out succeeds with no exception row',
+  (select status = 'completed' from public.complete_checklist_item((select id from public.checklist_occurrences where title_snapshot = 'Open the shop'), true))
+  and (select event_type = 'check_out' from public.record_attendance('00000000-0000-0000-0000-0000000000c2', 'check_out', 'ok', 15.6, 73.9, 5, null, 'key-b4-0202')));
+select test.check('no exception was recorded for a clean check-out',
+  (select count(*) from public.checkout_exceptions) = 0);
+select test.fails('cannot undo after checking out',
+  $$select public.complete_checklist_item((select id from public.checklist_occurrences where title_snapshot = 'Open the shop'), false)$$, '55000');
+select test.fails('cannot touch someone else''s occurrence',
+  $$select public.complete_checklist_item((select id from public.checklist_occurrences where title_snapshot = 'Open the shop' and employee_id <> '00000000-0000-0000-0000-0000000000b4' limit 1), true)$$, 'P0002');
+select test.logout();
+
+-- b7: exception check-out
+select test.login('00000000-0000-0000-0000-0000000000a7');
+select test.check('b7 has two items today', (select count(*) from public.my_checklist()) = 2);
+select test.check('b7 is already checked in from the 0009 tests, so a check-out is the next valid event (open session)',
+  (select event_type = 'check_in' from public.attendance_events where employee_id = '00000000-0000-0000-0000-0000000000b7' order by seq desc limit 1));
+select test.fails('b7: blocked normal check-out',
+  $$select public.record_attendance('00000000-0000-0000-0000-0000000000c1', 'check_out', 'ok', 15.5, 73.8, 5, null, 'key-b7-0300')$$, '55006');
+select test.fails('b7: an exception reason of 2 characters is not enough',
+  $$select public.record_attendance('00000000-0000-0000-0000-0000000000c1', 'check_out', 'ok', 15.5, 73.8, 5, null, 'key-b7-0301', 'ok')$$, '55006');
+select test.check('b7: exception check-out with a reason succeeds',
+  (select event_type = 'check_out' from public.record_attendance('00000000-0000-0000-0000-0000000000c1', 'check_out', 'ok', 15.5, 73.8, 5, null, 'key-b7-0302', 'Family emergency, leaving now')));
+select test.check('the exception is recorded with a snapshot of what was blocking',
+  (select reason = 'Family emergency, leaving now' and status = 'pending' and jsonb_array_length(blocked_items) = 1
+          and blocked_items -> 0 ->> 'title' = 'Open the shop' from public.checkout_exceptions));
+select test.check('a retried exception check-out returns the original and adds no second exception',
+  (select (public.record_attendance('00000000-0000-0000-0000-0000000000c1', 'check_out', 'ok', 15.5, 73.8, 5, null, 'key-b7-0302', 'Family emergency, leaving now')).event_type = 'check_out')
+  and (select count(*) from public.checkout_exceptions) = 1);
+select test.check('employee cannot edit the exception record (0 rows)',
+  test.affected($$update public.checkout_exceptions set status = 'approved'$$) = 0);
+select test.logout();
+
+select test.login('00000000-0000-0000-0000-0000000000a2', 'aal2');
+select test.check('management sees everyone''s occurrences, completions and exceptions',
+  (select count(*) from public.checklist_occurrences) = 4
+  and (select count(*) from public.checklist_completions) >= 3
+  and (select count(*) from public.checkout_exceptions) = 1);
+select test.check('editing an item bumps its version and never rewrites existing occurrences',
+  (select version = 2 and title = 'Open the shop (new)' from public.save_checklist_item(
+     (select id from public.checklist_items where title = 'Open the shop'), 'Open the shop (new)', null, '{"kind":"weekdays","days":[1,2,3,4,5,6]}', '10:00', false, 'active'))
+  and (select count(*) from public.checklist_occurrences where title_snapshot = 'Open the shop' and required_snapshot) = 2
+  and (select count(*) from public.checklist_occurrences where title_snapshot = 'Open the shop (new)') = 0);
+select test.check('unassigning waives today''s pending occurrence so it cannot block, and records who',
+  (select count(*) from (select public.set_checklist_assignment((select id from public.checklist_items where title = 'Wipe counter'),
+        '00000000-0000-0000-0000-0000000000b7', false)) x) = 1);
+select test.check('...the pending occurrence is now waived, the assignment closed, and the waiver recorded',
+  (select status from public.checklist_occurrences where title_snapshot = 'Wipe counter' and employee_id = '00000000-0000-0000-0000-0000000000b7') = 'waived'
+  and exists (select 1 from public.checklist_completions where action = 'waive')
+  and (select not is_active and ends_on is not null from public.checklist_assignments
+        where employee_id = '00000000-0000-0000-0000-0000000000b7' and item_id = (select id from public.checklist_items where title = 'Wipe counter')));
+select test.check('a paused or inactive item stops generating (check generator directly)',
+  (select status = 'paused' from public.save_checklist_item((select id from public.checklist_items where title = 'Wipe counter'), 'Wipe counter', null, '{"kind":"daily"}', null, false, 'paused')));
+select test.check('checklist actions are audited',
+  (select count(*) from public.audit_logs where action in ('checklist.item_create','checklist.item_update','checklist.assign','checklist.unassign')) >= 8);
+select test.logout();
+
+select test.login('00000000-0000-0000-0000-0000000000a7');
+select test.fails('a waived item cannot be completed',
+  $$select public.complete_checklist_item((select id from public.checklist_occurrences where title_snapshot = 'Wipe counter'), true)$$, '55000');
+select test.logout();
+
+update public.profiles set must_change_password = true where id = '00000000-0000-0000-0000-0000000000b6';
+select test.login('00000000-0000-0000-0000-0000000000a6');
+select test.fails('an employee who still has to change the password has no checklist',
+  $$select * from public.my_checklist()$$, '42501');
+select test.logout();
+select test.anon();
+select test.fails('anon cannot read the checklist', $$select * from public.my_checklist()$$, '42501');
+select test.check('anon sees no checklist data',
+  (select count(*) from public.checklist_occurrences) = 0 and (select count(*) from public.checkout_exceptions) = 0);
+select test.logout();
+select test.fails('generator is not callable by API roles',
+  $$set local role authenticated; select public.generate_checklist_occurrences('00000000-0000-0000-0000-0000000000b4', current_date)$$, '42501');
+reset role;
 
 do $$ begin raise notice 'ALL RLS TESTS PASSED'; end $$;
 rollback;

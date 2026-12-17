@@ -12,18 +12,19 @@ export const Screen = ({ children }: { children: ReactNode }) => (
 );
 
 export function Button({
-  title, onPress, variant = 'primary', disabled,
-}: { title: string; onPress: () => void; variant?: 'primary' | 'secondary'; disabled?: boolean }) {
-  const primary = variant === 'primary';
+  title, onPress, variant = 'primary', disabled, large,
+}: { title: string; onPress: () => void; variant?: 'primary' | 'secondary' | 'success' | 'danger'; disabled?: boolean; large?: boolean }) {
+  const primary = variant !== 'secondary';
+  const bg = variant === 'success' ? '#15803d' : variant === 'danger' ? colors.danger : undefined;
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityState={{ disabled: !!disabled }}
       onPress={onPress}
       disabled={disabled}
-      style={[styles.button, primary ? styles.buttonPrimary : styles.buttonSecondary, disabled && { opacity: 0.5 }]}
+      style={[styles.button, primary ? styles.buttonPrimary : styles.buttonSecondary, bg ? { backgroundColor: bg } : null, large ? { paddingVertical: 18, borderRadius: 14 } : null, disabled && { opacity: 0.5 }]}
     >
-      <Text style={[styles.buttonText, !primary && { color: colors.ink }]}>{title}</Text>
+      <Text style={[styles.buttonText, !primary && { color: colors.ink }, large ? { fontSize: 20 } : null]}>{title}</Text>
     </Pressable>
   );
 }
@@ -58,6 +59,44 @@ export const Empty = ({ title, hint }: { title: string; hint?: string }) => (
 );
 
 export const Card = ({ children }: { children: ReactNode }) => <View style={styles.card}>{children}</View>;
+
+type Tone = 'ok' | 'bad' | 'warn' | 'info' | 'neutral';
+const TONES: Record<Tone, { bg: string; fg: string }> = {
+  ok: { bg: colors.okBg, fg: colors.ok }, bad: { bg: colors.dangerBg, fg: colors.danger },
+  warn: { bg: '#fef3c7', fg: '#92400e' }, info: { bg: '#e0f2fe', fg: '#075985' }, neutral: { bg: '#f1f5f9', fg: colors.muted },
+};
+
+/** Small coloured label. Always carries text, so colour is never the only signal. */
+export function Badge({ text, tone = 'neutral' }: { text: string; tone?: Tone }) {
+  const t = TONES[tone];
+  return (
+    <View style={{ backgroundColor: t.bg, borderRadius: 999, paddingHorizontal: 10, paddingVertical: 3, alignSelf: 'flex-start' }}>
+      <Text style={{ color: t.fg, fontSize: 12, fontWeight: '700' }}>{text}</Text>
+    </View>
+  );
+}
+
+/** Horizontal progress bar with an accessible value. */
+export function ProgressBar({ done, total, label }: { done: number; total: number; label: string }) {
+  const pct = total <= 0 ? 0 : Math.max(0, Math.min(100, Math.round((done / total) * 100)));
+  return (
+    <View accessible accessibilityRole="progressbar" accessibilityLabel={label} accessibilityValue={{ min: 0, max: 100, now: pct }}>
+      <View style={{ height: 8, borderRadius: 4, backgroundColor: colors.line, overflow: 'hidden' }}>
+        <View style={{ width: `${pct}%`, height: 8, backgroundColor: pct === 100 ? colors.ok : '#2563eb' }} />
+      </View>
+    </View>
+  );
+}
+
+/** Big number with a caption, for overview rows. */
+export function StatTile({ value, label, tone = 'neutral' }: { value: number | string; label: string; tone?: Tone }) {
+  return (
+    <View accessible accessibilityLabel={`${label}: ${value}`} style={{ flex: 1, minWidth: 90, backgroundColor: TONES[tone].bg, borderRadius: 12, padding: 12 }}>
+      <Text style={{ fontSize: 26, fontWeight: '800', color: TONES[tone].fg }}>{value}</Text>
+      <Text style={{ fontSize: 12, color: TONES[tone].fg }}>{label}</Text>
+    </View>
+  );
+}
 
 export const Title = ({ children }: { children: ReactNode }) => <Text style={styles.title}>{children}</Text>;
 
