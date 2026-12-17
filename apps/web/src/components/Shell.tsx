@@ -76,7 +76,9 @@ export default function Shell() {
                 ? <>Live<span className="hidden sm:inline"> · {new Date(lastAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Kolkata' })}</span></>
                 : 'Offline'}
             </span>
-            <span className="hidden sm:inline">{role === 'admin' ? 'Admin' : 'Super User'}</span>
+            <NavLink to="/account" className="text-slate-600 underline-offset-2 hover:underline" title="My email and password">
+              {role === 'admin' ? 'Admin' : 'Super User'}
+            </NavLink>
             <Button variant="secondary" onClick={() => void signOut()}>Sign out</Button>
           </div>
         </div>

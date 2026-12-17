@@ -5,17 +5,27 @@ import * as Location from 'expo-location';
 import * as Notifications from 'expo-notifications';
 import * as SecureStore from 'expo-secure-store';
 
-/** ok: allowed. ask: not asked yet. blocked: refused and the phone will not ask again (needs Settings). */
-export type PermState = 'ok' | 'ask' | 'blocked' | 'unsupported';
+/** ok: allowed. ask: not asked yet. blocked: refused and the phone will not ask again (needs Settings). off: allowed for the app but the phone's own location switch is off. */
+export type PermState = 'ok' | 'ask' | 'blocked' | 'off' | 'unsupported';
 
 const toState = (p: { status: string; canAskAgain: boolean }): PermState =>
   p.status === 'granted' ? 'ok' : p.status === 'denied' && !p.canAskAgain ? 'blocked' : 'ask';
 
 export async function locationState(): Promise<PermState> {
-  try { return toState(await Location.getForegroundPermissionsAsync()); } catch { return 'unsupported'; }
+  try {
+    const state = toState(await Location.getForegroundPermissionsAsync());
+    return state === 'ok' ? await withServices(state) : state;
+  } catch { return 'unsupported'; }
 }
 export async function askLocation(): Promise<PermState> {
-  try { return toState(await Location.requestForegroundPermissionsAsync()); } catch { return 'unsupported'; }
+  try {
+    const state = toState(await Location.requestForegroundPermissionsAsync());
+    return state === 'ok' ? await withServices(state) : state;
+  } catch { return 'unsupported'; }
+}
+/** Permission granted is not enough: the phone's own Location switch must also be on, or no position can be read. */
+async function withServices(state: PermState): Promise<PermState> {
+  try { return (await Location.hasServicesEnabledAsync()) ? state : 'off'; } catch { return state; }
 }
 export async function notificationState(): Promise<PermState> {
   if (Platform.OS === 'web') return 'unsupported';

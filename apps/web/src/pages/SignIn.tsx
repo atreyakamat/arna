@@ -38,6 +38,7 @@ export default function SignIn() {
             value={password} onChange={(e) => setPassword(e.target.value)} required />
           <Button type="submit" className="w-full" disabled={busy}>{busy ? 'Signing in…' : 'Sign in'}</Button>
         </form>
+        <p className="mt-3 text-xs text-slate-500">Forgot your password? Ask the Admin to reset it. They give you a new temporary password, and you choose your own after signing in.</p>
         {!usingSupabase && <details className="mt-4 text-xs text-slate-500">
           <summary className="cursor-pointer">Demo accounts (test build, sample data)</summary>
           <ul className="mt-2 space-y-1 font-mono">

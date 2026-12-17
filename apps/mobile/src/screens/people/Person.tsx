@@ -13,8 +13,8 @@ import { useSession } from '../../session';
 import { useAsync, useReloadOnFocus } from '../../useAsync';
 
 const ROLE = { admin: 'Admin', super_user: 'Super User', employee: 'Employee' } as const;
-type Form = { employeeCode: string; jobTitle: string; department: string; joinedOn: string; employmentStatus: EmployeeDetails['employmentStatus'] };
-const toForm = (d: EmployeeDetails): Form => ({ employeeCode: d.employeeCode ?? '', jobTitle: d.jobTitle ?? '', department: d.department ?? '', joinedOn: d.joinedOn ?? '', employmentStatus: d.employmentStatus });
+type Form = { employeeCode: string; jobTitle: string; department: string; joinedOn: string; employmentStatus: EmployeeDetails['employmentStatus']; contactEmail: string };
+const toForm = (d: EmployeeDetails): Form => ({ employeeCode: d.employeeCode ?? '', jobTitle: d.jobTitle ?? '', department: d.department ?? '', joinedOn: d.joinedOn ?? '', employmentStatus: d.employmentStatus, contactEmail: d.contactEmail ?? '' });
 
 /** Everything about one person, editable on the phone: details, department, workplaces, work days, account. */
 export default function Person() {
@@ -76,6 +76,7 @@ export default function Person() {
       <Field label="Job title" value={form.jobTitle} onChangeText={set('jobTitle')} editable={canEdit} maxLength={80} />
       <DepartmentPicker value={form.department} onChange={set('department')} disabled={!canEdit} />
       <Field label="Employee code" value={form.employeeCode} onChangeText={set('employeeCode')} editable={canEdit} autoCapitalize="characters" maxLength={30} />
+      <Field label="Email" value={form.contactEmail} onChangeText={set('contactEmail')} editable={canEdit} keyboardType="email-address" autoCapitalize="none" hint="Used if they forget their password" />
       <DateField label="Date of joining" optional value={form.joinedOn} onChange={set('joinedOn')} max={istDate()} disabled={!canEdit} />
       <ChipRow>
         {EMPLOYMENT_STATUSES.map((s) => <Chip key={s} label={EMPLOYMENT_STATUS_LABEL[s]} selected={form.employmentStatus === s} onPress={() => canEdit && set('employmentStatus')(s)} />)}

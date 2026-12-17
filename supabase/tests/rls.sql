@@ -771,5 +771,19 @@ select test.anon();
 select test.check('anon sees no departments', (select count(*) from public.departments) = 0);
 select test.logout();
 
+-- ---------- 0021: contact email ----------
+select test.login('00000000-0000-0000-0000-0000000000a3');
+select test.check('a person sets their own contact email (trimmed, lower case)', public.set_my_contact_email('  Me@Example.COM ') = 'me@example.com');
+select test.check('...and it is stored', (select contact_email from public.employee_details where employee_id = '00000000-0000-0000-0000-0000000000b3') = 'me@example.com');
+select test.fails('a bad email is refused', $$select public.set_my_contact_email('not-an-email')$$, '22023');
+select test.check('...and can remove it', public.set_my_contact_email('') is null);
+select test.check('...and it is gone', (select contact_email from public.employee_details where employee_id = '00000000-0000-0000-0000-0000000000b3') is null);
+select test.check('an employee still cannot edit other work details directly',
+  test.affected($$update public.employee_details set job_title = 'Boss' where employee_id = '00000000-0000-0000-0000-0000000000b3'$$) = 0);
+select test.logout();
+select test.anon();
+select test.fails('anon cannot call set_my_contact_email', $$select public.set_my_contact_email('a@b.co')$$, '42501');
+select test.logout();
+
 do $$ begin raise notice 'ALL RLS TESTS PASSED'; end $$;
 rollback;

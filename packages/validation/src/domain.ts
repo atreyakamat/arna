@@ -153,6 +153,17 @@ export const EMPLOYMENT_STATUS_LABEL: Record<(typeof EMPLOYMENT_STATUSES)[number
 const optionalText = (max: number) =>
   z.string().trim().max(max, `At most ${max} characters`).transform((v) => (v === '' ? null : v)).nullable();
 
+/** A plain email address, stored in lower case. */
+export const emailSchema = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .max(120, 'Keep the email under 120 characters')
+  .regex(/^[^@\s]+@[^@\s]+\.[^@\s]+$/, 'Enter a valid email address, like name@example.com');
+
+/** Email or empty text (= remove it). */
+export const optionalEmailSchema = z.union([emailSchema, z.literal('')]);
+
 /** Work details kept per employee. Access is still controlled by is_active, not by this status. */
 export const employeeDetailsSchema = z.object({
   employeeCode: z
@@ -168,12 +179,19 @@ export const employeeDetailsSchema = z.object({
     .transform((v) => (v === '' ? null : v))
     .nullable(),
   employmentStatus: z.enum(EMPLOYMENT_STATUSES),
+  /** Optional. Left out (undefined) = keep what is stored; empty text = remove it. */
+  contactEmail: z
+    .union([emailSchema, z.literal('')])
+    .optional()
+    .transform((v) => (v === undefined ? undefined : v === '' ? null : v))
+    .nullable()
+    .optional(),
 });
 export const departmentNameSchema = z.string().trim().min(1, 'Enter a department name').max(80, 'Keep it under 80 characters');
 export type EmployeeDetailsInput = z.input<typeof employeeDetailsSchema>;
 export type EmployeeDetails = z.output<typeof employeeDetailsSchema>;
 export const EMPTY_EMPLOYEE_DETAILS: EmployeeDetails = {
-  employeeCode: null, jobTitle: null, department: null, joinedOn: null, employmentStatus: 'working',
+  employeeCode: null, jobTitle: null, department: null, joinedOn: null, employmentStatus: 'working', contactEmail: null,
 };
 
 // ---------- attendance [SOW 3.1-3.5] ----------

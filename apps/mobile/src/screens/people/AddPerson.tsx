@@ -24,6 +24,7 @@ export default function AddPerson() {
   const [jobTitle, setJobTitle] = useState('');
   const [department, setDepartment] = useState('');
   const [joinedOn, setJoinedOn] = useState('');
+  const [email, setEmail] = useState('');
   const [picked, setPicked] = useState<string[]>([]);
   const [days, setDays] = useState<number[]>([1, 2, 3, 4, 5, 6]);
   const [shiftId, setShiftId] = useState('');
@@ -40,7 +41,7 @@ export default function AddPerson() {
     setError(null);
     try {
       const r = await onboardEmployee(services, {
-        fullName, phone, role, jobTitle, department, joinedOn,
+        fullName, phone, role, jobTitle, department, joinedOn, email,
         workplaceIds: role === 'employee' ? picked : [],
         weekly: role === 'employee' && chosenShift ? days.map((weekday) => ({ weekday, shiftId: chosenShift })) : [],
         checklistItemIds: role === 'employee' ? duties : [],
@@ -91,6 +92,7 @@ export default function AddPerson() {
       <Field label="Job title" value={jobTitle} onChangeText={setJobTitle} maxLength={80} />
       <DepartmentPicker value={department} onChange={setDepartment} />
       <Text style={{ color: colors.muted, marginBottom: 8 }}>Employee ID is assigned automatically.</Text>
+      <Field label="Email (optional)" value={email} onChangeText={setEmail} keyboardType="email-address" autoCapitalize="none" hint="Used if they forget their password" />
       <DateField label="Date of joining" optional value={joinedOn} onChange={setJoinedOn} max={istDate()} />
       {role === 'employee' && (places.data ?? []).length > 0 ? (
         <>

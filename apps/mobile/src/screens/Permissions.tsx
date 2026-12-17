@@ -20,7 +20,7 @@ const NOTIFY: Item = {
 };
 
 const TEXT: Record<PermState, { badge: string; tone: 'ok' | 'warn' | 'bad' | 'neutral' }> = {
-  ok: { badge: 'Allowed', tone: 'ok' }, ask: { badge: 'Not asked yet', tone: 'warn' }, blocked: { badge: 'Turned off in Settings', tone: 'bad' }, unsupported: { badge: 'Not available here', tone: 'neutral' },
+  ok: { badge: 'Allowed', tone: 'ok' }, ask: { badge: 'Not asked yet', tone: 'warn' }, blocked: { badge: 'Turned off in Settings', tone: 'bad' }, off: { badge: 'Phone location is switched off', tone: 'bad' }, unsupported: { badge: 'Not available here', tone: 'neutral' },
 };
 
 /** "Set up your phone": every permission the app will ever need, asked once, up front, with a plain reason and a safe "no". */
@@ -60,7 +60,7 @@ export default function Permissions() {
           <Text style={{ color: colors.muted }}>{i.why}</Text>
           {state[i.key] === 'ok' ? null : <Text style={{ color: colors.muted, marginTop: 6 }}>If you say no: {i.whenNo}</Text>}
           {state[i.key] === 'ask' ? <Button title={`Allow ${i.title.toLowerCase()}`} icon={i.icon} onPress={() => void allow(i.key)} /> : null}
-          {state[i.key] === 'blocked' ? <Button title="Open phone settings" variant="secondary" icon="settings-outline" onPress={openPhoneSettings} /> : null}
+          {state[i.key] === 'blocked' || state[i.key] === 'off' ? <Button title="Open phone settings" variant="secondary" icon="settings-outline" onPress={openPhoneSettings} /> : null}
         </Card>
       ))}
       <Button title={pending ? 'Continue without allowing' : 'Continue'} variant={pending ? 'secondary' : 'primary'} onPress={() => void finish()} />

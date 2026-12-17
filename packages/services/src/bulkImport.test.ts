@@ -111,4 +111,18 @@ describe('employee JSON', () => {
     const sample = planEmployeeImport(EMPLOYEE_IMPORT_SAMPLE, await ctx());
     expect(sample.fatal).toBeNull(); // sample parses; its names may not exist in this workspace, which is reported per row
   });
+
+  it('email must be valid and a joining date cannot be in the future (when today is known)', async () => {
+    await asAdmin();
+    const base = { existingPhones: [] as string[], shifts: [], workplaces: [], items: [] };
+    const json = JSON.stringify([
+      { fullName: 'A', phone: '98111 00021', email: 'a@example.com', joinedOn: '2026-12-01' },
+      { fullName: 'B', phone: '98111 00022', email: 'nope' },
+      { fullName: 'C', phone: '98111 00023', joinedOn: '2027-03-01' },
+    ]);
+    const p = planEmployeeImport(json, { ...base, today: '2026-12-18' });
+    expect(p.rows[0]!.input).toMatchObject({ email: 'a@example.com' });
+    expect(p.rows[1]!.issues.join()).toMatch(/email is not a valid/);
+    expect(p.rows[2]!.issues.join()).toMatch(/cannot be in the future/);
+  });
 });

@@ -29,6 +29,7 @@ export function AddEmployeeDialog({ onCancel, onCreated }: { onCancel(): void; o
   const [jobTitle, setJobTitle] = useState('')
   const [department, setDepartment] = useState('')
   const [joinedOn, setJoinedOn] = useState('')
+  const [email, setEmail] = useState('')
   const [placeIds, setPlaceIds] = useState<string[]>([])
   const [days, setDays] = useState<number[]>(DEFAULT_DAYS)
   const [shiftId, setShiftId] = useState('')
@@ -47,7 +48,7 @@ export function AddEmployeeDialog({ onCancel, onCreated }: { onCancel(): void; o
     setError(null)
     try {
       const r = await onboardEmployee(services, {
-        fullName, phone, role, jobTitle, department, joinedOn,
+        fullName, phone, role, jobTitle, department, joinedOn, email,
         workplaceIds: isEmployee ? placeIds : [],
         weekly: isEmployee && shiftId ? days.map((weekday) => ({ weekday, shiftId })) : [],
         checklistItemIds: isEmployee ? dutyIds : [],
@@ -99,6 +100,7 @@ export function AddEmployeeDialog({ onCancel, onCreated }: { onCancel(): void; o
             <div className="grid gap-3 sm:grid-cols-3">
               <Field label="Job title" value={jobTitle} onChange={(e) => setJobTitle(e.target.value)} maxLength={80} />
               <DepartmentPicker value={department} onChange={setDepartment} />
+              <Field label="Email (optional)" type="email" autoComplete="off" hint="Used if they forget their password" value={email} onChange={(e) => setEmail(e.target.value)} />
               <Field label="Date of joining" type="date" max={istDate()} value={joinedOn} onChange={(e) => setJoinedOn(e.target.value)} />
             </div>
             <p className="mt-2 text-xs text-slate-500">Employee ID: <b>assigned automatically</b> (E-001, E-002 …) when you create the account.</p>

@@ -103,6 +103,8 @@ export interface EmployeeService {
   getDetails(id: string): Promise<EmployeeDetails>;
   /** Management. Super User: employees only. Employee code must be unique. */
   saveDetails(id: string, input: EmployeeDetailsInput): Promise<EmployeeDetails>;
+  /** Anyone signed in: add, change or (empty text) remove your own contact email. Used for password reset. */
+  setMyEmail(email: string): Promise<string | null>;
 }
 
 export interface DepartmentService {

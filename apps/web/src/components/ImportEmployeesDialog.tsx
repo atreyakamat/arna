@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { EMPLOYEE_IMPORT_SAMPLE, planEmployeeImport, runEmployeeImport, type EmployeeImportOutcome } from '@arna/services'
+import { istDate } from '@arna/business-logic'
 import { Badge, Button, ErrorBanner } from './ui'
 import { downloadText, readFileText } from '../lib/download'
 import { errorMessage } from '../lib/errors'
@@ -24,7 +25,7 @@ export function ImportEmployeesDialog({ onClose, onImported }: { onClose(): void
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [outcome, setOutcome] = useState<EmployeeImportOutcome[] | null>(null)
-  const plan = useMemo(() => (checked && lookups.data ? planEmployeeImport(text, lookups.data) : null), [checked, text, lookups.data])
+  const plan = useMemo(() => (checked && lookups.data ? planEmployeeImport(text, { ...lookups.data, today: istDate() }) : null), [checked, text, lookups.data])
   const valid = plan?.rows.filter((r) => r.input).length ?? 0
 
   async function run() {
@@ -53,7 +54,7 @@ export function ImportEmployeesDialog({ onClose, onImported }: { onClose(): void
         {!outcome ? (
           <>
             <p className="mb-2 text-xs text-slate-500">
-              Fields per person: <code>fullName</code>, <code>phone</code>, <code>role</code> (employee or super_user), <code>jobTitle</code>, <code>department</code>, <code>joinedOn</code>,
+              Fields per person: <code>fullName</code>, <code>phone</code>, <code>role</code> (employee or super_user), <code>jobTitle</code>, <code>department</code>, <code>joinedOn</code>, <code>email</code> (optional),
               {' '}<code>workplaces</code> (names), <code>workDays</code> (Mon–Sun), <code>shift</code> (name), <code>duties</code> (checklist titles). Names must already exist.
             </p>
             <div className="mb-2 flex flex-wrap items-center gap-2">

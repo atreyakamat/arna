@@ -12,9 +12,9 @@ import { useSession } from '../lib/session'
 
 const ROLE_LABEL: Record<AppRole, string> = { admin: 'Admin', super_user: 'Super User', employee: 'Employee' }
 
-type Form = { employeeCode: string; jobTitle: string; department: string; joinedOn: string; employmentStatus: Details['employmentStatus'] }
+type Form = { employeeCode: string; jobTitle: string; department: string; joinedOn: string; employmentStatus: Details['employmentStatus']; contactEmail: string }
 const toForm = (d: Details): Form => ({
-  employeeCode: d.employeeCode ?? '', jobTitle: d.jobTitle ?? '', department: d.department ?? '', joinedOn: d.joinedOn ?? '', employmentStatus: d.employmentStatus,
+  employeeCode: d.employeeCode ?? '', jobTitle: d.jobTitle ?? '', department: d.department ?? '', joinedOn: d.joinedOn ?? '', employmentStatus: d.employmentStatus, contactEmail: d.contactEmail ?? '',
 })
 
 export default function EmployeeDetails() {
@@ -71,6 +71,7 @@ export default function EmployeeDetails() {
           <Field label="Employee code" hint="Assigned automatically; change only if you must. Must be unique." value={form.employeeCode} onChange={set('employeeCode')} disabled={!canEdit} maxLength={30} />
           <Field label="Job title" value={form.jobTitle} onChange={set('jobTitle')} disabled={!canEdit} maxLength={80} />
           <DepartmentPicker value={form.department} onChange={(v) => { setSaved(false); setForm({ ...form, department: v }) }} disabled={!canEdit} />
+          <Field label="Email" type="email" hint="Used if they forget their password" value={form.contactEmail} onChange={set('contactEmail')} disabled={!canEdit} />
           <Field label="Date of joining" type="date" max={istDate()} value={form.joinedOn} onChange={set('joinedOn')} disabled={!canEdit} />
           <div className="text-sm">
             <label htmlFor="emp-status" className="font-medium text-slate-700">Employment status</label>

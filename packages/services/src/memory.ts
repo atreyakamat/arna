@@ -27,6 +27,7 @@ import {
   type Workplace,
   validationMessage,
   employeeDetailsSchema,
+  optionalEmailSchema,
   departmentNameSchema,
   EMPTY_EMPLOYEE_DETAILS,
   type EmployeeDetails,
@@ -432,9 +433,20 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
             }
           }
         }
-        details.set(id, parsed);
+        const keepEmail = details.get(id)?.contactEmail ?? null;
+        const stored: EmployeeDetails = { ...parsed, contactEmail: parsed.contactEmail === undefined ? keepEmail : parsed.contactEmail };
+        details.set(id, stored);
         audit(s.profileId, 'employee.update_details', 'profile', id, `Updated work details for ${p.fullName}`);
-        return clone(parsed);
+        return clone(stored);
+      },
+      async setMyEmail(email) {
+        const s = requireSession();
+        const clean = parse(() => optionalEmailSchema.parse(email ?? ''));
+        const cur = details.get(s.profileId) ?? { ...EMPTY_EMPLOYEE_DETAILS };
+        const next = clean === '' ? null : clean;
+        details.set(s.profileId, { ...cur, contactEmail: next });
+        audit(s.profileId, 'employee.update_details', 'profile', s.profileId, 'Updated own contact email');
+        return next;
       },
       async resetMfa(id) {
         const s = requireManagement();

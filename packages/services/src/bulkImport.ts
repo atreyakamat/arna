@@ -1,5 +1,5 @@
 import { WEEKDAY_NAMES } from '@arna/business-logic';
-import { createEmployeeSchema, holidaySchema, type Holiday, type Shift, type Workplace } from '@arna/validation';
+import { createEmployeeSchema, holidaySchema, optionalEmailSchema, type Holiday, type Shift, type Workplace } from '@arna/validation';
 import type { ChecklistItem } from '@arna/validation';
 import { onboardEmployee, type OnboardInput, type OnboardResult } from './onboarding';
 import { ServiceError, type Services } from './types';
@@ -106,6 +106,8 @@ export interface EmployeeImportContext {
   items: ChecklistItem[];
   /** E.164 numbers that already have an account. */
   existingPhones: string[];
+  /** IST date of today (YYYY-MM-DD). When given, a joining date after it is refused. */
+  today?: string;
 }
 
 export interface EmployeeImportRow {
@@ -118,7 +120,7 @@ export interface EmployeeImportRow {
 
 export interface EmployeePlan { rows: EmployeeImportRow[]; fatal: string | null }
 
-const KEYS = new Set(['fullName', 'phone', 'role', 'jobTitle', 'department', 'joinedOn', 'workplaces', 'workDays', 'shift', 'duties']);
+const KEYS = new Set(['fullName', 'phone', 'role', 'jobTitle', 'department', 'joinedOn', 'email', 'workplaces', 'workDays', 'shift', 'duties']);
 const DAY_ALIASES: Record<string, number> = Object.fromEntries(
   WEEKDAY_NAMES.flatMap((n, i) => [[n.toLowerCase(), i], [n.slice(0, 3).toLowerCase(), i]]),
 );
@@ -156,11 +158,14 @@ export function planEmployeeImport(json: string, ctx: EmployeeImportContext): Em
       if (seen.has(base.data.phone)) issues.push('This phone number appears twice in the file');
       seen.add(base.data.phone);
     }
-    for (const k of ['jobTitle', 'department'] as const) if (o[k] !== undefined && typeof o[k] !== 'string') issues.push(`${k} must be text`);
+    for (const k of ['jobTitle', 'department', 'email'] as const) if (o[k] !== undefined && typeof o[k] !== 'string') issues.push(`${k} must be text`);
+    const email = typeof o.email === 'string' ? o.email.trim() : '';
+    if (email && !optionalEmailSchema.safeParse(email).success) issues.push('email is not a valid address');
     let joinedOn = '';
     if (o.joinedOn !== undefined) {
       const d = typeof o.joinedOn === 'string' ? parseImportDate(o.joinedOn) : null;
-      if (d) joinedOn = d; else issues.push('joinedOn is not a valid date (use YYYY-MM-DD)');
+      if (d && ctx.today && d > ctx.today) issues.push('joinedOn cannot be in the future');
+      else if (d) joinedOn = d; else issues.push('joinedOn is not a valid date (use YYYY-MM-DD)');
     }
 
     const isEmployee = !base.success || base.data.role === 'employee';
@@ -201,7 +206,7 @@ export function planEmployeeImport(json: string, ctx: EmployeeImportContext): Em
       row: i + 1, label, issues,
       input: {
         fullName: base.success ? base.data.fullName : label, phone: base.success ? base.data.phone : '', role: base.success ? base.data.role : 'employee',
-        jobTitle: (o.jobTitle as string | undefined)?.trim() ?? '', department: (o.department as string | undefined)?.trim() ?? '', joinedOn,
+        jobTitle: (o.jobTitle as string | undefined)?.trim() ?? '', department: (o.department as string | undefined)?.trim() ?? '', joinedOn, ...(email ? { email } : {}),
         workplaceIds, weekly, checklistItemIds: itemIds,
       },
     };
@@ -233,7 +238,7 @@ export async function runEmployeeImport(s: Services, plan: EmployeePlan): Promis
 /** Sample the Admin can download and fill in. */
 export const EMPLOYEE_IMPORT_SAMPLE = JSON.stringify({
   employees: [{
-    fullName: 'Asha Naik', phone: '98765 43210', role: 'employee', jobTitle: 'Cashier', department: 'Front desk', joinedOn: '2027-01-03',
+    fullName: 'Asha Naik', phone: '98765 43210', role: 'employee', jobTitle: 'Cashier', department: 'Front desk', joinedOn: '2026-12-01', email: 'asha@example.com',
     workplaces: ['Demo Shop (sample)'], workDays: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'], shift: 'Day', duties: ['Open the shop'],
   }],
 }, null, 2);

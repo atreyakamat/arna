@@ -14,6 +14,8 @@ export interface OnboardInput {
   /** Picked or typed; a new name creates the department. */
   department?: string;
   joinedOn?: string;
+  /** Optional contact email, used later to reset a forgotten password. */
+  email?: string;
   workplaceIds?: string[];
   /** Work days with their shift. Days not listed are weekly offs. Starts tomorrow. */
   weekly?: WeeklyEntry[];
@@ -48,6 +50,7 @@ export async function onboardEmployee(s: Services, input: OnboardInput, today = 
 
   await attempt('Work details', () => s.employees.saveDetails(profile.id, {
     employeeCode: '', jobTitle: input.jobTitle ?? '', department: input.department ?? '', joinedOn: input.joinedOn ?? '', employmentStatus: 'working',
+    ...(input.email?.trim() ? { contactEmail: input.email.trim() } : {}),
   }));
   for (const w of input.workplaceIds ?? []) await attempt('Workplace', () => s.workplaces.assign(profile.id, w));
   if (input.weekly?.length) await attempt('Work days', () => s.schedules.setWeekly(profile.id, input.weekly!, effectiveFrom));

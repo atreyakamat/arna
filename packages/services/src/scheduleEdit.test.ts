@@ -60,3 +60,29 @@ describe('editing shifts and holidays (M15)', () => {
     expect(actions).toEqual(expect.arrayContaining(['shift.update', 'holiday.update']));
   });
 });
+
+describe('contact email (M9)', () => {
+  it('management saves it with the details; saving details without it keeps it', async () => {
+    const emp = (await s.employees.list()).find((p) => p.role === 'employee')!;
+    const base = { employeeCode: '', jobTitle: '', department: '', joinedOn: '', employmentStatus: 'working' as const };
+    const a = await s.employees.saveDetails(emp.id, { ...base, contactEmail: '  Asha@Example.COM ' });
+    expect(a.contactEmail).toBe('asha@example.com');
+    const b = await s.employees.saveDetails(emp.id, { ...base, jobTitle: 'Cashier' });
+    expect(b.contactEmail).toBe('asha@example.com');
+    const c = await s.employees.saveDetails(emp.id, { ...base, contactEmail: '' });
+    expect(c.contactEmail).toBeNull();
+  });
+  it('a bad address is refused with a plain message', async () => {
+    const emp = (await s.employees.list()).find((p) => p.role === 'employee')!;
+    await expect(s.employees.saveDetails(emp.id, { employeeCode: '', jobTitle: '', department: '', joinedOn: '', employmentStatus: 'working', contactEmail: 'not-an-email' })).rejects.toMatchObject({ code: 'VALIDATION' });
+  });
+  it('a person adds, changes and removes their own email', async () => {
+    await s.auth.signOut();
+    await s.auth.signIn(DEMO_ACCOUNTS.employee.phone, DEMO_ACCOUNTS.employee.password);
+    const me = s.auth.getSession()!.profileId;
+    expect(await s.employees.setMyEmail('Me@Example.com')).toBe('me@example.com');
+    expect((await s.employees.getDetails(me)).contactEmail).toBe('me@example.com');
+    await expect(s.employees.setMyEmail('nope')).rejects.toMatchObject({ code: 'VALIDATION' });
+    expect(await s.employees.setMyEmail('')).toBeNull();
+  });
+});
