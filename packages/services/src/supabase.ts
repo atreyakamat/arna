@@ -26,6 +26,10 @@ import {
   EMPTY_EMPLOYEE_DETAILS,
   type EmployeeDetails,
   checklistItemInputSchema,
+  assignedItemInputSchema,
+  assignmentOptionsSchema,
+  completeAssignedItemSchema,
+  type AssignedItem,
   type ChecklistItem,
   type ChecklistOccurrence,
   type ChecklistRecurrence,
@@ -147,6 +151,19 @@ export const toException = (r: ExceptionRow): CheckoutException => ({
   decisionNote: r.decision_note ?? null, decidedAt: r.decided_at ?? null,
 });
 
+type AssignedRow = {
+  id: string; kind: AssignedItem['kind']; title: string; details: string | null; assignee_id: string; assigned_by: string;
+  due_date: string | null; is_required: boolean; status: AssignedItem['status']; completed_at: string | null;
+  completed_note: string | null; created_at: string;
+  assignee?: { full_name: string } | null; giver?: { full_name: string } | null;
+};
+const ASSIGNED_COLS = 'id, kind, title, details, assignee_id, assigned_by, due_date, is_required, status, completed_at, completed_note, created_at';
+export const toAssignedItem = (r: AssignedRow): AssignedItem => ({
+  id: r.id, kind: r.kind, title: r.title, details: r.details, assigneeId: r.assignee_id, assigneeName: r.assignee?.full_name ?? null,
+  assignedById: r.assigned_by, assignedByName: r.giver?.full_name ?? null, dueDate: r.due_date, isRequired: r.is_required,
+  status: r.status, completedAt: r.completed_at, completedNote: r.completed_note, createdAt: r.created_at,
+});
+
 type NotificationRow = {
   id: string; title: string; body: string; kind: string; entity_id: string | null; flagged: boolean; read_at: string | null; created_at: string;
 };
@@ -162,7 +179,7 @@ export function parseBlockedItems(details: string | null | undefined): BlockedIt
     if (!Array.isArray(v)) return [];
     return v.flatMap((x) =>
       x && typeof x === 'object' && typeof (x as BlockedItem).id === 'string' && typeof (x as BlockedItem).title === 'string'
-        ? [{ type: 'checklist' as const, id: (x as BlockedItem).id, title: (x as BlockedItem).title }]
+        ? [{ type: (x as BlockedItem).type === 'task' ? ('task' as const) : ('checklist' as const), id: (x as BlockedItem).id, title: (x as BlockedItem).title }]
         : [],
     );
   } catch {
@@ -656,9 +673,27 @@ export function createSupabaseServices(client: SupabaseClient, opts: SupabaseSer
       },
       async listAssignments() {
         requireManagement();
-        return check<{ item_id: string; employee_id: string }[]>(
-          await client.from('checklist_assignments').select('item_id, employee_id').eq('is_active', true).limit(2000),
-        ).map((r) => ({ itemId: r.item_id, employeeId: r.employee_id }));
+        return check<{ item_id: string; employee_id: string; recurrence_override: ChecklistRecurrence | null; target_time_override: string | null; required_override: boolean | null }[]>(
+          await client.from('checklist_assignments')
+            .select('item_id, employee_id, recurrence_override, target_time_override, required_override').eq('is_active', true).limit(2000),
+        ).map((r) => ({
+          itemId: r.item_id, employeeId: r.employee_id, recurrence: r.recurrence_override,
+          targetTime: r.target_time_override ? r.target_time_override.slice(0, 5) : null, isRequired: r.required_override,
+        }));
+      },
+      async setAssignmentOptions(input) {
+        requireManagement();
+        const v = parse(() => assignmentOptionsSchema.parse(input));
+        const res = await client.rpc('set_checklist_assignment_options', {
+          p_item: v.itemId, p_employee: v.employeeId, p_rule: v.recurrence, p_time: v.targetTime, p_required: v.isRequired,
+        });
+        if (res.error) throw mapAttendanceError(res.error);
+      },
+      async copyAssignments({ fromEmployeeId, toEmployeeId }) {
+        requireManagement();
+        const res = await client.rpc('copy_checklist_assignments', { p_from: fromEmployeeId, p_to: toEmployeeId });
+        if (res.error) throw mapAttendanceError(res.error);
+        return Number(res.data ?? 0);
       },
       async ensureDay(date) {
         requireManagement();
@@ -703,6 +738,53 @@ export function createSupabaseServices(client: SupabaseClient, opts: SupabaseSer
         const res = await client.rpc('decide_checkout_exception', { p_id: v.id, p_approve: v.approve, p_note: v.note ?? null });
         if (res.error) throw mapAttendanceError(res.error);
         return toException(res.data as ExceptionRow);
+      },
+    },
+
+    assigned: {
+      async create(input) {
+        requireManagement();
+        const v = parse(() => assignedItemInputSchema.parse(input));
+        const res = await client.rpc('create_assigned_items', {
+          p_kind: v.kind, p_title: v.title, p_details: v.details, p_assignees: [...new Set(v.assigneeIds)],
+          p_due: v.dueDate, p_required: v.isRequired,
+        });
+        if (res.error) throw mapAttendanceError(res.error);
+        return (res.data as AssignedRow[]).map(toAssignedItem);
+      },
+      async list(filter = {}) {
+        requireManagement();
+        let q = client.from('assigned_items')
+          .select(`${ASSIGNED_COLS}, assignee:profiles!assigned_items_assignee_id_fkey(full_name), giver:profiles!assigned_items_assigned_by_fkey(full_name)`);
+        if (filter.employeeId) q = q.eq('assignee_id', filter.employeeId);
+        if (filter.status) q = q.eq('status', filter.status);
+        return check<AssignedRow[]>((await q.order('created_at', { ascending: false }).limit(1000)) as never).map(toAssignedItem);
+      },
+      async listMine() {
+        requireReady();
+        const rows = check<AssignedRow[]>(
+          (await client.from('assigned_items')
+            .select(`${ASSIGNED_COLS}, giver:profiles!assigned_items_assigned_by_fkey(full_name)`)
+            .neq('status', 'cancelled').order('created_at', { ascending: false }).limit(300)) as never,
+        ).map(toAssignedItem);
+        const open = rows.filter((x) => x.status === 'open')
+          .sort((a, b) => (a.dueDate ?? '9999').localeCompare(b.dueDate ?? '9999') || a.createdAt.localeCompare(b.createdAt));
+        const done = rows.filter((x) => x.status === 'done')
+          .sort((a, b) => (b.completedAt ?? '').localeCompare(a.completedAt ?? '')).slice(0, 20);
+        return [...open, ...done];
+      },
+      async complete(input) {
+        requireReady();
+        const v = parse(() => completeAssignedItemSchema.parse(input));
+        const res = await client.rpc('complete_assigned_item', { p_id: v.id, p_note: v.note });
+        if (res.error) throw mapAttendanceError(res.error);
+        return toAssignedItem(res.data as AssignedRow);
+      },
+      async cancel(id) {
+        requireManagement();
+        const res = await client.rpc('cancel_assigned_item', { p_id: id });
+        if (res.error) throw mapAttendanceError(res.error);
+        return toAssignedItem(res.data as AssignedRow);
       },
     },
 

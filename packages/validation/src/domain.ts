@@ -306,7 +306,7 @@ export interface AppNotification {
   id: string;
   title: string;
   body: string;
-  /** 'attendance' | 'attendance_early' | 'general' */
+  /** 'attendance' | 'attendance_early' | 'assigned_item' | 'assigned_item_done' | 'reminder' | 'general' */
   kind: string;
   /** The attendance record it is about, when it is about one. */
   entityId: string | null;
@@ -376,7 +376,8 @@ export interface ChecklistOccurrence {
 }
 
 export interface BlockedItem {
-  type: 'checklist';
+  /** 'checklist' = a recurring duty; 'task' = a one-time task or follow-up someone gave the person (0022). */
+  type: 'checklist' | 'task';
   id: string;
   title: string;
 }
@@ -398,4 +399,58 @@ export interface CheckoutException {
 export interface ChecklistAssignment {
   itemId: string;
   employeeId: string;
+  /** This person's own settings for the item (0022). null = use the item's own setting. Effective from the next day. */
+  recurrence: ChecklistRecurrence | null;
+  targetTime: string | null;
+  isRequired: boolean | null;
 }
+
+export const assignmentOptionsSchema = z.object({
+  itemId: z.string().min(1),
+  employeeId: z.string().min(1),
+  recurrence: checklistRecurrenceSchema.nullable().default(null),
+  targetTime: timeSchema.nullable().default(null),
+  isRequired: z.boolean().nullable().default(null),
+});
+export type AssignmentOptionsInput = z.input<typeof assignmentOptionsSchema>;
+
+// ---------- one-time tasks, follow-ups and information (0022) ----------
+export const ASSIGNED_ITEM_KINDS = ['task', 'follow_up', 'info'] as const;
+export type AssignedItemKind = (typeof ASSIGNED_ITEM_KINDS)[number];
+export const ASSIGNED_ITEM_KIND_LABEL: Record<AssignedItemKind, string> = { task: 'Task', follow_up: 'Follow-up', info: 'Information' };
+export const ASSIGNED_ITEM_STATUSES = ['open', 'done', 'cancelled'] as const;
+export type AssignedItemStatus = (typeof ASSIGNED_ITEM_STATUSES)[number];
+
+export const assignedItemInputSchema = z.object({
+  kind: z.enum(ASSIGNED_ITEM_KINDS),
+  title: z.string().trim().min(1, 'Please enter a title').max(120, 'Keep the title under 120 characters'),
+  details: z.string().trim().max(1000, 'Keep the details under 1000 characters').nullable().default(null),
+  assigneeIds: z.array(z.string().min(1)).min(1, 'Choose at least one person').max(200),
+  /** Optional deadline (IST date). Open required items that are due (or have no date) block check-out. */
+  dueDate: isoDateSchema.nullable().default(null),
+  /** Must be finished (or a reason given) before check-out. Information is never required. */
+  isRequired: z.boolean().default(true),
+});
+export type AssignedItemInput = z.input<typeof assignedItemInputSchema>;
+
+export interface AssignedItem {
+  id: string;
+  kind: AssignedItemKind;
+  title: string;
+  details: string | null;
+  assigneeId: string;
+  assigneeName: string | null;
+  assignedById: string;
+  assignedByName: string | null;
+  dueDate: string | null;
+  isRequired: boolean;
+  status: AssignedItemStatus;
+  completedAt: string | null;
+  completedNote: string | null;
+  createdAt: string;
+}
+
+export const completeAssignedItemSchema = z.object({
+  id: z.string().min(1),
+  note: z.string().trim().max(500, 'Keep the note under 500 characters').nullable().default(null),
+});

@@ -21,6 +21,9 @@ import type {
   ChecklistItemInput,
   ChecklistOccurrence,
   ChecklistAssignment,
+  AssignedItem,
+  AssignedItemInput,
+  AssignmentOptionsInput,
   CheckoutException,
   BlockedItem,
   AppNotification,
@@ -201,8 +204,15 @@ export interface ChecklistService {
   listItems(): Promise<ChecklistItem[]>;
   /** Management only. Assigning is effective today; unassigning also waives today's pending occurrence. */
   setAssignment(input: { itemId: string; employeeId: string; assigned: boolean }): Promise<void>;
-  /** Management only. Current (active) assignments. */
+  /** Management only. Current (active) assignments, with each person's own settings. */
   listAssignments(): Promise<ChecklistAssignment[]>;
+  /**
+   * Management only. Give one person an item with their own repeat rule / time / required flag (null = the item's
+   * setting). Creates the assignment when missing. Effective from tomorrow; today's list is not changed.
+   */
+  setAssignmentOptions(input: AssignmentOptionsInput): Promise<void>;
+  /** Management only. Give a person the same duties (and settings) another person has, from tomorrow. Returns how many were added. */
+  copyAssignments(input: { fromEmployeeId: string; toEmployeeId: string }): Promise<number>;
   /** Management only. Generates the day's occurrences for everyone scheduled to work (last 31 days to today). Returns how many were created. */
   ensureDay(date: string): Promise<number>;
   /** Management only. Newest date first. */
@@ -215,6 +225,20 @@ export interface ChecklistService {
   listExceptions(): Promise<CheckoutException[]>;
   /** Admin or Super User. Accept or reject an early check-out; rejecting needs a note. Same rules as corrections. */
   decideException(input: { id: string; approve: boolean; note?: string | null }): Promise<CheckoutException>;
+}
+
+/** One-time tasks, follow-ups and information given to people by an Admin or Super User (0022). */
+export interface AssignedItemService {
+  /** Management only. One item per person chosen. Returns the created items. */
+  create(input: AssignedItemInput): Promise<AssignedItem[]>;
+  /** Management only. Newest first. */
+  list(filter?: { employeeId?: string; status?: AssignedItem['status'] }): Promise<AssignedItem[]>;
+  /** Employee only. Their open items first (due soonest), then recently finished ones. */
+  listMine(): Promise<AssignedItem[]>;
+  /** Employee only, own item. Finishing (or, for information, reading) is idempotent. */
+  complete(input: { id: string; note?: string | null }): Promise<AssignedItem>;
+  /** Management only. Takes back an open item. */
+  cancel(id: string): Promise<AssignedItem>;
 }
 
 export interface NotificationService {
@@ -238,6 +262,7 @@ export interface Services {
   schedules: ScheduleService;
   attendance: AttendanceService;
   checklists: ChecklistService;
+  assigned: AssignedItemService;
   audit: AuditService;
   notifications: NotificationService;
 }
