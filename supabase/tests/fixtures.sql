@@ -2,6 +2,8 @@
 -- Expects an open transaction; everything is rolled back by the caller.
 \set ON_ERROR_STOP on
 begin;
+-- The sign-up guard (0015) is a deferred constraint trigger; the tests never commit, so check every statement at once.
+set constraints auth.guard_new_auth_user immediate;
 
 create schema test;
 grant usage on schema test to anon, authenticated, service_role;
