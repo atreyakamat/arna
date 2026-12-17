@@ -81,3 +81,15 @@ describe('mobile app opens on a real screen', () => {
     }
   });
 });
+
+describe('mobile builds are connected to the real backend', () => {
+  // EAS builds run on Expo's servers and do not see the GitHub workflow's env: without these in eas.json the APK
+  // silently runs on built-in demo data. Public (publishable) values only, never a secret key.
+  const eas = JSON.parse(read(join(root, 'apps', 'mobile', 'eas.json'))) as { build: Record<string, { env?: Record<string, string> }> };
+  it.each(['development', 'preview'])('%s profile sets the Supabase URL and publishable key', (profile) => {
+    const env = eas.build[profile]?.env ?? {};
+    expect(env.EXPO_PUBLIC_SUPABASE_URL).toMatch(/^https:\/\/[a-z0-9]+\.supabase\.co$/);
+    expect(env.EXPO_PUBLIC_SUPABASE_ANON_KEY).toMatch(/^sb_publishable_/);
+    expect(Object.keys(env).every((k) => k.startsWith('EXPO_PUBLIC_'))).toBe(true);
+  });
+});

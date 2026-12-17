@@ -10,7 +10,11 @@
       "android": {
         "buildType": "apk"
       },
-      "environment": "development"
+      "environment": "development",
+      "env": {
+        "EXPO_PUBLIC_SUPABASE_URL": "https://ophcgeaqvpsvfsyxauaj.supabase.co",
+        "EXPO_PUBLIC_SUPABASE_ANON_KEY": "sb_publishable_eFXgxlOdJHOkS84yc4h4Pw_A_LgxmM7"
+      }
     },
     "preview": {
       "distribution": "internal",
@@ -18,7 +22,11 @@
         "buildType": "apk"
       },
       "channel": "preview",
-      "environment": "preview"
+      "environment": "preview",
+      "env": {
+        "EXPO_PUBLIC_SUPABASE_URL": "https://ophcgeaqvpsvfsyxauaj.supabase.co",
+        "EXPO_PUBLIC_SUPABASE_ANON_KEY": "sb_publishable_eFXgxlOdJHOkS84yc4h4Pw_A_LgxmM7"
+      }
     },
     "production": {
       "autoIncrement": true,
