@@ -85,3 +85,37 @@ describe('Checklists: per-person settings and copying duties', () => {
     expect(await screen.findByText('by 07:30 · optional')).toBeTruthy()
   })
 })
+
+describe('Leave page', () => {
+  it('shows a waiting request, approves it, and lets management take it back', async () => {
+    const { services } = renderApp({ requireMfa: false, now: () => NOW })
+    await services.auth.signIn(DEMO_ACCOUNTS.employee.phone, DEMO_ACCOUNTS.employee.password)
+    await services.leave.request({ startDate: '2026-12-22', endDate: '2026-12-23', reason: 'Family trip' })
+    await services.auth.signOut()
+    const user = userEvent.setup()
+    await signInManager(user)
+    await user.click(await screen.findByRole('link', { name: 'Leave' }))
+    expect(await screen.findByText(/Family trip/)).toBeTruthy()
+    await user.click(screen.getByRole('button', { name: 'Approve' }))
+    await waitFor(async () => expect((await services.leave.list())[0]!.status).toBe('approved'))
+    await user.click(await screen.findByRole('tab', { name: 'Approved' }))
+    await user.click(await screen.findByRole('button', { name: 'Take back' }))
+    await waitFor(async () => expect((await services.leave.list())[0]!.status).toBe('cancelled'))
+  })
+
+  it('saying no needs a reason', async () => {
+    const { services } = renderApp({ requireMfa: false, now: () => NOW })
+    await services.auth.signIn(DEMO_ACCOUNTS.employee.phone, DEMO_ACCOUNTS.employee.password)
+    await services.leave.request({ startDate: '2026-12-22', endDate: '2026-12-22', reason: 'Dentist' })
+    await services.auth.signOut()
+    const user = userEvent.setup()
+    await signInManager(user, 'admin')
+    await user.click(await screen.findByRole('link', { name: 'Leave' }))
+    await user.click(await screen.findByRole('button', { name: 'Say no…' }))
+    const say = screen.getByRole('button', { name: 'Say no' }) as HTMLButtonElement
+    expect(say.disabled).toBe(true)
+    await user.type(screen.getByLabelText(/Why not/), 'Busy week')
+    await user.click(say)
+    await waitFor(async () => expect((await services.leave.list())[0]).toMatchObject({ status: 'rejected', decisionNote: 'Busy week' }))
+  })
+})

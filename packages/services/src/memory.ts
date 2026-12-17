@@ -21,6 +21,10 @@ import {
   assignmentOptionsSchema,
   completeAssignedItemSchema,
   type AssignedItem,
+  type LeaveRequest,
+  leaveRequestSchema,
+  LEAVE_NOTICE_DAYS,
+  LEAVE_MAX_DAYS,
   type ChecklistItem,
   type ChecklistOccurrence,
   type CheckoutException,
@@ -133,6 +137,8 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
     recurrence: ChecklistItem['recurrence'] | null; targetTime: string | null; isRequired: boolean | null;
   };
   const assignedItems: AssignedItem[] = [];
+  const leaves: LeaveRequest[] = [];
+  const leaveDays = new Map<string, string[]>(); // leave id -> the day-off overrides it created (`${employeeId}|${date}`)
   const remindersSent = new Set<string>(); // `${check-in id}:${2-hour slot}`
   const checklistAssignments: StoredAssignment[] = [];
   const occurrences: ChecklistOccurrence[] = [];
@@ -968,6 +974,93 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
           audit(s.profileId, 'assigned_item.cancel', 'assigned_item', x.id, `Cancelled "${x.title}" for ${x.assigneeName ?? 'employee'}`);
         }
         return clone(x);
+      },
+    },
+
+    leave: {
+      async request(input) {
+        const s = requireSession();
+        if (s.role !== 'employee') throw new ServiceError('FORBIDDEN', 'Only employees ask for leave');
+        const v = parse(() => leaveRequestSchema.parse(input));
+        const today = istDate(new Date(now()));
+        if (v.endDate < v.startDate) throw new ServiceError('VALIDATION', 'The last day cannot be before the first day');
+        if (v.startDate < addDays(today, LEAVE_NOTICE_DAYS)) {
+          throw new ServiceError('VALIDATION', `Leave needs at least ${LEAVE_NOTICE_DAYS} days notice: the first day can be ${addDays(today, LEAVE_NOTICE_DAYS)} or later`);
+        }
+        const span = (Date.parse(`${v.endDate}T00:00:00Z`) - Date.parse(`${v.startDate}T00:00:00Z`)) / 86_400_000;
+        if (span > LEAVE_MAX_DAYS - 1) throw new ServiceError('VALIDATION', `Leave can be at most ${LEAVE_MAX_DAYS} days at a time`);
+        if (leaves.some((l) => l.employeeId === s.profileId && (l.status === 'pending' || l.status === 'approved') && l.startDate <= v.endDate && l.endDate >= v.startDate)) {
+          throw new ServiceError('CONFLICT', 'You already have leave requested for some of these days');
+        }
+        const l: LeaveRequest = {
+          id: newId(), employeeId: s.profileId, employeeName: profiles.get(s.profileId)?.fullName ?? null, startDate: v.startDate, endDate: v.endDate,
+          reason: v.reason, status: 'pending', decidedByName: null, decidedAt: null, decisionNote: null, createdAt: new Date(now()).toISOString(),
+        };
+        leaves.push(l);
+        const when = l.startDate === l.endDate ? l.startDate : `${l.startDate} to ${l.endDate}`;
+        for (const p of profiles.values()) {
+          if (p.role !== 'employee' && p.isActive) addNotice(p.id, 'leave_request', l.id, `${l.employeeName ?? 'Employee'} asked for leave`, `${when} · “${l.reason.slice(0, 200)}”`);
+        }
+        return clone(l);
+      },
+      async listMine() {
+        const s = requireSession();
+        if (s.role !== 'employee') throw new ServiceError('FORBIDDEN', 'Only employees have leave requests');
+        return clone(leaves.filter((l) => l.employeeId === s.profileId).reverse());
+      },
+      async list(filter = {}) {
+        requireManagement();
+        return clone(leaves.filter((l) => !filter.status || l.status === filter.status).reverse());
+      },
+      async decide(input) {
+        const s = requireManagement();
+        const v = parse(() => decideCorrectionSchema.parse(input));
+        const note = v.note && v.note.length > 0 ? v.note : null;
+        const l = mustFind(leaves.find((x) => x.id === v.id), 'Request');
+        if (l.status !== 'pending') throw new ServiceError('CONFLICT', 'Already decided');
+        if (!v.approve && !note) throw new ServiceError('VALIDATION', 'Say why it was rejected');
+        const today = istDate(new Date(now()));
+        if (v.approve && l.endDate <= today) throw new ServiceError('CONFLICT', 'These days have already passed');
+        l.status = v.approve ? 'approved' : 'rejected';
+        l.decidedByName = profiles.get(s.profileId)?.fullName ?? null;
+        l.decidedAt = new Date(now()).toISOString();
+        l.decisionNote = note;
+        if (v.approve) {
+          const made: string[] = [];
+          for (let d = l.startDate > addDays(today, 1) ? l.startDate : addDays(today, 1); d <= l.endDate; d = addDays(d, 1)) {
+            const day = resolveDay(d, { employeeId: l.employeeId, weekly, holidays: [...holidays.values()], overrides });
+            if (day.kind !== 'working') continue;
+            const i = overrides.findIndex((x) => x.employeeId === l.employeeId && x.date === d);
+            const row = { employeeId: l.employeeId, date: d, isOff: true, shiftId: null } as ScheduleOverride;
+            if (i >= 0) overrides[i] = row; else overrides.push(row);
+            made.push(`${l.employeeId}|${d}`);
+          }
+          leaveDays.set(l.id, made);
+        }
+        const when = l.startDate === l.endDate ? l.startDate : `${l.startDate} to ${l.endDate}`;
+        addNotice(l.employeeId, 'leave_decision', l.id, v.approve ? 'Your leave was approved' : 'Your leave was not approved', `${when}${note ? ` · “${note.slice(0, 200)}”` : ''}`);
+        audit(s.profileId, v.approve ? 'leave.approve' : 'leave.reject', 'leave_request', l.id, `${v.approve ? 'Approved' : 'Rejected'} leave of ${l.employeeName ?? 'employee'} (${when})`);
+        return clone(l);
+      },
+      async cancel(id) {
+        const s = requireSession();
+        const mgmt = isManagement(s.role);
+        const l = leaves.find((x) => x.id === id && (mgmt || x.employeeId === s.profileId));
+        if (!l) throw new ServiceError('NOT_FOUND', 'Request not found');
+        if (l.status !== 'pending' && l.status !== 'approved') throw new ServiceError('CONFLICT', 'This request is already closed');
+        const today = istDate(new Date(now()));
+        if (!mgmt && l.status === 'approved' && l.startDate <= today) throw new ServiceError('CONFLICT', 'This leave has already started: ask your manager');
+        l.status = 'cancelled';
+        if (mgmt) { l.decidedByName = profiles.get(s.profileId)?.fullName ?? null; l.decidedAt = new Date(now()).toISOString(); }
+        for (const key of leaveDays.get(l.id) ?? []) {
+          const [emp, date] = key.split('|');
+          if (date! > today) {
+            const i = overrides.findIndex((x) => x.employeeId === emp && x.date === date);
+            if (i >= 0) overrides.splice(i, 1);
+          }
+        }
+        leaveDays.delete(l.id);
+        return clone(l);
       },
     },
 

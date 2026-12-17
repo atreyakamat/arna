@@ -1,0 +1,69 @@
+import { useState } from 'react';
+import { Text, View } from 'react-native';
+import { type LeaveStatus } from '@arna/validation';
+import { prettyDate } from '../../components/DateField';
+import { Badge, Button, Card, Chip, ChipRow, Empty, ErrorBanner, Field, Loading, Page, Title, colors } from '../../components/ui';
+import { errorMessage } from '../../errors';
+import { useServices } from '../../services';
+import { useAsync, useReloadOnFocus } from '../../useAsync';
+
+const TONE = { pending: 'warn', approved: 'ok', rejected: 'bad', cancelled: 'neutral' } as const;
+const FILTERS: { value: LeaveStatus | 'all'; label: string }[] = [
+  { value: 'pending', label: 'Waiting' }, { value: 'approved', label: 'Approved' }, { value: 'rejected', label: 'Not approved' }, { value: 'all', label: 'All' },
+];
+
+/** Management: leave requests. Admin or any Super User approves or says no (with a reason). */
+export default function LeaveRequests() {
+  const { leave } = useServices();
+  const [filter, setFilter] = useState<LeaveStatus | 'all'>('pending');
+  const { data, error, loading, reload } = useAsync(() => leave.list());
+  useReloadOnFocus(reload);
+  const [saying, setSaying] = useState<string | null>(null);
+  const [note, setNote] = useState('');
+  const [busy, setBusy] = useState<string | null>(null);
+  const [fail, setFail] = useState<string | null>(null);
+
+  async function run(id: string, fn: () => Promise<unknown>) {
+    setBusy(id); setFail(null);
+    try { await fn(); setSaying(null); setNote(''); await reload({ silent: true }); } catch (e) { setFail(errorMessage(e)); } finally { setBusy(null); }
+  }
+  const rows = (data ?? []).filter((l) => filter === 'all' || l.status === filter);
+  const waiting = (data ?? []).filter((l) => l.status === 'pending').length;
+
+  return (
+    <Page>
+      <Title overline={waiting > 0 ? `${waiting} waiting` : 'Nothing waiting'}>Leave requests</Title>
+      <ChipRow>{FILTERS.map((f) => <Chip key={f.value} label={f.label} selected={filter === f.value} onPress={() => setFilter(f.value)} />)}</ChipRow>
+      <ErrorBanner message={fail ?? (error ? errorMessage(error) : null)} />
+      {loading && !data ? <Loading /> : null}
+      {data && rows.length === 0 ? <Empty title="Nothing here" icon="calendar-outline" /> : null}
+      {rows.map((l) => (
+        <Card key={l.id}>
+          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+            <Text style={{ color: colors.ink, fontWeight: '700', flex: 1 }}>{l.employeeName ?? 'Employee'}</Text>
+            <Badge text={l.status === 'pending' ? 'Waiting' : l.status === 'rejected' ? 'Not approved' : l.status === 'cancelled' ? 'Withdrawn' : 'Approved'} tone={TONE[l.status]} icon={null} />
+          </View>
+          <Text style={{ color: colors.ink, marginTop: 2 }}>{prettyDate(l.startDate)}{l.endDate !== l.startDate ? ` to ${prettyDate(l.endDate)}` : ''}</Text>
+          <Text style={{ color: colors.muted }}>“{l.reason}”</Text>
+          {l.decisionNote ? <Text style={{ color: colors.muted, fontSize: 12 }}>{l.decidedByName ?? 'Manager'}: “{l.decisionNote}”</Text> : null}
+          {l.status === 'pending' ? (
+            saying === l.id ? (
+              <View style={{ marginTop: 8 }}>
+                <Field label="Why not? (the person sees this)" value={note} onChangeText={setNote} maxLength={500} multiline />
+                <Button title="Say no" variant="danger" busy={busy === l.id} disabled={note.trim().length < 3} onPress={() => void run(l.id, () => leave.decide({ id: l.id, approve: false, note: note.trim() }))} />
+                <Button title="Back" variant="ghost" onPress={() => { setSaying(null); setNote(''); }} />
+              </View>
+            ) : (
+              <View style={{ marginTop: 8 }}>
+                <Button title="Approve" icon="checkmark" busy={busy === l.id} onPress={() => void run(l.id, () => leave.decide({ id: l.id, approve: true }))} />
+                <Button title="Say no…" variant="secondary" onPress={() => { setSaying(l.id); setNote(''); }} />
+              </View>
+            )
+          ) : l.status === 'approved' ? (
+            <View style={{ marginTop: 8 }}><Button title="Take back" variant="secondary" busy={busy === l.id} onPress={() => void run(l.id, () => leave.cancel(l.id))} /></View>
+          ) : null}
+        </Card>
+      ))}
+    </Page>
+  );
+}

@@ -1,9 +1,18 @@
-import { Tabs } from 'expo-router';
+import { useEffect } from 'react';
+import { Tabs, useRouter } from 'expo-router';
 import { colors, tabIcon as icon, useTabBarStyle } from '../../src/components/ui';
+import { onPushTapped, registerForPush } from '../../src/push';
+import { useServices } from '../../src/services';
 
 
 export default function Layout() {
   const tabBarStyle = useTabBarStyle();
+  const services = useServices();
+  const router = useRouter();
+  useEffect(() => {
+    void registerForPush(services);
+    return onPushTapped(() => router.navigate('/today'));
+  }, [services, router]);
   return (
     <Tabs screenOptions={{
       headerShown: false, tabBarActiveTintColor: colors.primary, tabBarInactiveTintColor: colors.muted,

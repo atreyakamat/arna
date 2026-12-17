@@ -30,6 +30,8 @@ import {
   assignmentOptionsSchema,
   completeAssignedItemSchema,
   type AssignedItem,
+  type LeaveRequest,
+  leaveRequestSchema,
   type ChecklistItem,
   type ChecklistOccurrence,
   type ChecklistRecurrence,
@@ -164,6 +166,17 @@ export const toAssignedItem = (r: AssignedRow): AssignedItem => ({
   status: r.status, completedAt: r.completed_at, completedNote: r.completed_note, createdAt: r.created_at,
 });
 
+type LeaveRow = {
+  id: string; employee_id: string; start_date: string; end_date: string; reason: string; status: LeaveRequest['status'];
+  decided_at: string | null; decision_note: string | null; created_at: string;
+  employee?: { full_name: string } | null; decider?: { full_name: string } | null;
+};
+const LEAVE_COLS = 'id, employee_id, start_date, end_date, reason, status, decided_at, decision_note, created_at';
+export const toLeave = (r: LeaveRow): LeaveRequest => ({
+  id: r.id, employeeId: r.employee_id, employeeName: r.employee?.full_name ?? null, startDate: r.start_date, endDate: r.end_date,
+  reason: r.reason, status: r.status, decidedByName: r.decider?.full_name ?? null, decidedAt: r.decided_at, decisionNote: r.decision_note, createdAt: r.created_at,
+});
+
 type NotificationRow = {
   id: string; title: string; body: string; kind: string; entity_id: string | null; flagged: boolean; read_at: string | null; created_at: string;
 };
@@ -254,7 +267,7 @@ const SHIFT_COLS = 'id, name, start_time, end_time, grace_minutes';
 
 /** Tables whose changes should refresh screens. Must match the 0018 publication. */
 export const LIVE_TABLES = [
-  'attendance_events', 'attendance_corrections', 'checkout_exceptions', 'notifications', 'checklist_occurrences', 'assigned_items',
+  'attendance_events', 'attendance_corrections', 'checkout_exceptions', 'notifications', 'checklist_occurrences', 'assigned_items', 'leave_requests',
   'profiles', 'employee_details', 'departments', 'workplaces', 'employee_workplaces', 'employee_schedules', 'schedule_overrides',
 ] as const;
 
@@ -785,6 +798,42 @@ export function createSupabaseServices(client: SupabaseClient, opts: SupabaseSer
         const res = await client.rpc('cancel_assigned_item', { p_id: id });
         if (res.error) throw mapAttendanceError(res.error);
         return toAssignedItem(res.data as AssignedRow);
+      },
+    },
+
+    leave: {
+      async request(input) {
+        requireReady();
+        const v = parse(() => leaveRequestSchema.parse(input));
+        const res = await client.rpc('request_leave', { p_start: v.startDate, p_end: v.endDate, p_reason: v.reason });
+        if (res.error) throw mapAttendanceError(res.error);
+        return toLeave(res.data as LeaveRow);
+      },
+      async listMine() {
+        requireReady();
+        return check<LeaveRow[]>(
+          (await client.from('leave_requests').select(LEAVE_COLS).order('start_date', { ascending: false }).limit(100)) as never,
+        ).map(toLeave);
+      },
+      async list(filter = {}) {
+        requireManagement();
+        let q = client.from('leave_requests')
+          .select(`${LEAVE_COLS}, employee:profiles!leave_requests_employee_id_fkey(full_name), decider:profiles!leave_requests_decided_by_fkey(full_name)`);
+        if (filter.status) q = q.eq('status', filter.status);
+        return check<LeaveRow[]>((await q.order('start_date', { ascending: false }).limit(500)) as never).map(toLeave);
+      },
+      async decide(input) {
+        requireManagement();
+        const v = parse(() => decideCorrectionSchema.parse(input));
+        const res = await client.rpc('decide_leave', { p_id: v.id, p_approve: v.approve, p_note: v.note ?? null });
+        if (res.error) throw mapAttendanceError(res.error);
+        return toLeave(res.data as LeaveRow);
+      },
+      async cancel(id) {
+        requireReady();
+        const res = await client.rpc('cancel_leave', { p_id: id });
+        if (res.error) throw mapAttendanceError(res.error);
+        return toLeave(res.data as LeaveRow);
       },
     },
 

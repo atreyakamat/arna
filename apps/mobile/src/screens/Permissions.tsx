@@ -19,6 +19,12 @@ const NOTIFY: Item = {
   whenNo: 'Nothing is lost. Everything still appears in the Activity tab. You just will not get a buzz.',
 };
 
+const NOTIFY_EMPLOYEE: Item = {
+  key: 'notifications', icon: 'notifications-outline', title: 'Notifications',
+  why: 'A message when your manager gives you a task, and a reminder every 2 hours after you check in if something is still left to do.',
+  whenNo: 'Nothing is lost. Everything still appears on your Home screen. You just will not get a buzz.',
+};
+
 const TEXT: Record<PermState, { badge: string; tone: 'ok' | 'warn' | 'bad' | 'neutral' }> = {
   ok: { badge: 'Allowed', tone: 'ok' }, ask: { badge: 'Not asked yet', tone: 'warn' }, blocked: { badge: 'Turned off in Settings', tone: 'bad' }, off: { badge: 'Phone location is switched off', tone: 'bad' }, unsupported: { badge: 'Not available here', tone: 'neutral' },
 };
@@ -27,7 +33,7 @@ const TEXT: Record<PermState, { badge: string; tone: 'ok' | 'warn' | 'bad' | 'ne
 export default function Permissions() {
   const router = useRouter();
   const { session } = useSession();
-  const items = isManagement(session!.role) ? [LOCATION, NOTIFY] : [LOCATION];
+  const items = isManagement(session!.role) ? [LOCATION, NOTIFY] : [LOCATION, NOTIFY_EMPLOYEE];
   const [state, setState] = useState<Record<Item['key'], PermState>>({ location: 'ask', notifications: 'ask' });
 
   const refresh = useCallback(async () => {

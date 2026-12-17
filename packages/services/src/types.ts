@@ -22,6 +22,9 @@ import type {
   ChecklistOccurrence,
   ChecklistAssignment,
   AssignedItem,
+  LeaveRequest,
+  LeaveRequestInput,
+  LeaveStatus,
   AssignedItemInput,
   AssignmentOptionsInput,
   CheckoutException,
@@ -241,6 +244,20 @@ export interface AssignedItemService {
   cancel(id: string): Promise<AssignedItem>;
 }
 
+/** Leave: employees ask at least 3 days ahead; any Admin or Super User decides. Approved leave becomes a day off. */
+export interface LeaveService {
+  /** Employee only. */
+  request(input: LeaveRequestInput): Promise<LeaveRequest>;
+  /** Employee only. Newest first. */
+  listMine(): Promise<LeaveRequest[]>;
+  /** Management only. Newest first. */
+  list(filter?: { status?: LeaveStatus }): Promise<LeaveRequest[]>;
+  /** Management only. Rejecting needs a note. Approving makes the working days from tomorrow days off. */
+  decide(input: { id: string; approve: boolean; note?: string | null }): Promise<LeaveRequest>;
+  /** An employee withdraws their own pending (or not yet started) request; management can take back any. */
+  cancel(id: string): Promise<LeaveRequest>;
+}
+
 export interface NotificationService {
   /** Own notifications, newest first (management receive one per employee check-in/out). */
   listMine(filter?: { flaggedOnly?: boolean; limit?: number }): Promise<AppNotification[]>;
@@ -263,6 +280,7 @@ export interface Services {
   attendance: AttendanceService;
   checklists: ChecklistService;
   assigned: AssignedItemService;
+  leave: LeaveService;
   audit: AuditService;
   notifications: NotificationService;
 }

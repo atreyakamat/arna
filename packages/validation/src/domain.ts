@@ -454,3 +454,29 @@ export const completeAssignedItemSchema = z.object({
   id: z.string().min(1),
   note: z.string().trim().max(500, 'Keep the note under 500 characters').nullable().default(null),
 });
+
+// ---------- leave (0023; a change request, not in SOW v1.1) ----------
+/** Leave must start at least this many days after today (IST). */
+export const LEAVE_NOTICE_DAYS = 3;
+export const LEAVE_MAX_DAYS = 31;
+export const leaveRequestSchema = z.object({
+  startDate: isoDateSchema,
+  endDate: isoDateSchema,
+  reason: z.string().trim().min(3, 'Please say why').max(500, 'Keep the reason under 500 characters'),
+});
+export type LeaveRequestInput = z.input<typeof leaveRequestSchema>;
+export const LEAVE_STATUSES = ['pending', 'approved', 'rejected', 'cancelled'] as const;
+export type LeaveStatus = (typeof LEAVE_STATUSES)[number];
+export interface LeaveRequest {
+  id: string;
+  employeeId: string;
+  employeeName: string | null;
+  startDate: string;
+  endDate: string;
+  reason: string;
+  status: LeaveStatus;
+  decidedByName: string | null;
+  decidedAt: string | null;
+  decisionNote: string | null;
+  createdAt: string;
+}

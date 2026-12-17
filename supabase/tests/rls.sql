@@ -914,5 +914,64 @@ select test.fails('the reminder generator is not callable by API roles',
   $$set local role authenticated; select public.create_due_reminders()$$, '42501');
 reset role;
 
+-- ---------- 0023: leave ----------
+select test.login('00000000-0000-0000-0000-0000000000ab');
+select test.fails('leave needs 3 days notice (2 days ahead is refused)',
+  $$select public.request_leave((now() at time zone 'Asia/Kolkata')::date + 2, (now() at time zone 'Asia/Kolkata')::date + 2, 'Wedding')$$, '22023');
+select test.fails('last day before first day is refused',
+  $$select public.request_leave((now() at time zone 'Asia/Kolkata')::date + 10, (now() at time zone 'Asia/Kolkata')::date + 9, 'Wedding')$$, '22023');
+select test.fails('more than 31 days is refused',
+  $$select public.request_leave((now() at time zone 'Asia/Kolkata')::date + 10, (now() at time zone 'Asia/Kolkata')::date + 50, 'Long trip')$$, '22023');
+select test.fails('a reason is needed',
+  $$select public.request_leave((now() at time zone 'Asia/Kolkata')::date + 10, (now() at time zone 'Asia/Kolkata')::date + 11, '  ')$$, '22023');
+select test.check('3 days ahead is allowed',
+  (select status = 'pending' from public.request_leave((now() at time zone 'Asia/Kolkata')::date + 3, (now() at time zone 'Asia/Kolkata')::date + 5, ' Sister''s wedding ')));
+select test.fails('an overlapping request is refused',
+  $$select public.request_leave((now() at time zone 'Asia/Kolkata')::date + 5, (now() at time zone 'Asia/Kolkata')::date + 7, 'More')$$, '23505');
+select test.check('the employee sees their own request only', (select count(*) from public.leave_requests) = 1);
+select test.fails('an employee cannot decide leave',
+  $$select public.decide_leave((select id from public.leave_requests limit 1), true, null)$$, '42501');
+select test.logout();
+select test.login('00000000-0000-0000-0000-0000000000a4');
+select test.check('another employee sees nothing', (select count(*) from public.leave_requests) = 0);
+select test.fails('another employee cannot withdraw it', $$select public.cancel_leave((select id from public.leave_requests limit 1))$$, 'P0002');
+select test.logout();
+select test.check('management was told (the Admin and every Super User)',
+  (select count(*) from public.notifications where kind = 'leave_request' and recipient_id in
+     ('00000000-0000-0000-0000-0000000000b1', '00000000-0000-0000-0000-0000000000b2')) = 2
+  and not exists (select 1 from public.notifications where kind = 'leave_request' and recipient_id = '00000000-0000-0000-0000-0000000000bb'));
+select test.login('00000000-0000-0000-0000-0000000000a2', 'aal2');
+select test.check('management sees the request', (select count(*) from public.leave_requests where status = 'pending') = 1);
+select test.fails('rejecting needs a note', $$select public.decide_leave((select id from public.leave_requests limit 1), false, null)$$, '22023');
+select test.check('approving works', (select status = 'approved' from public.decide_leave((select id from public.leave_requests limit 1), true, null)));
+select test.fails('deciding twice is refused', $$select public.decide_leave((select id from public.leave_requests limit 1), true, null)$$, '55000');
+select test.check('the approved days became day-off overrides (3 days, every weekday works for this person)',
+  (select count(*) from public.schedule_overrides where leave_request_id = (select id from public.leave_requests limit 1) and is_off) = 3);
+select test.logout();
+select test.check('the day is off for the person',
+  public.shift_for('00000000-0000-0000-0000-0000000000bb', (now() at time zone 'Asia/Kolkata')::date + 4) is null
+  and public.shift_for('00000000-0000-0000-0000-0000000000bb', (now() at time zone 'Asia/Kolkata')::date + 6) is not null);
+select test.check('the employee heard the decision',
+  (select title = 'Your leave was approved' from public.notifications where kind = 'leave_decision' and recipient_id = '00000000-0000-0000-0000-0000000000bb'));
+select test.login('00000000-0000-0000-0000-0000000000ab');
+select test.check('the employee withdraws approved leave that has not started',
+  (select status = 'cancelled' from public.cancel_leave((select id from public.leave_requests limit 1))));
+select test.fails('a closed request cannot be withdrawn again', $$select public.cancel_leave((select id from public.leave_requests limit 1))$$, '55000');
+select test.logout();
+select test.check('...and the day-off overrides are gone',
+  (select count(*) from public.schedule_overrides where leave_request_id is not null) = 0
+  and public.shift_for('00000000-0000-0000-0000-0000000000bb', (now() at time zone 'Asia/Kolkata')::date + 4) is not null);
+select test.login('00000000-0000-0000-0000-0000000000ab');
+select test.check('a new request, then a rejection with a note',
+  (select status = 'pending' from public.request_leave((now() at time zone 'Asia/Kolkata')::date + 20, (now() at time zone 'Asia/Kolkata')::date + 21, 'Family function')));
+select test.logout();
+select test.login('00000000-0000-0000-0000-0000000000a1', 'aal2');
+select test.check('the Admin can reject too', (select status = 'rejected' and decision_note = 'Busy week' from public.decide_leave((select id from public.leave_requests where status = 'pending'), false, 'Busy week')));
+select test.check('management cannot write leave directly (0 rows)', test.affected($$update public.leave_requests set status = 'approved'$$) = 0);
+select test.logout();
+select test.anon();
+select test.fails('anon cannot ask for leave', $$select public.request_leave(current_date + 10, current_date + 11, 'x')$$, '42501');
+select test.logout();
+
 do $$ begin raise notice 'ALL RLS TESTS PASSED'; end $$;
 rollback;
