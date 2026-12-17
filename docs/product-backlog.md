@@ -46,6 +46,60 @@ M6. **Voice dictation compatibility** (requirement, not a feature): standard mul
     remarks, comments, reports and instructions; unsent drafts survive navigation; no voice assistant, recording or
     speech backend. Details in the Sprint 2 notes (17 Dec); test on Android and desktop with Wispr Flow.
 
+Round 2 (Atreya and Nidhi, 17 Dec, with screenshots). Role used for each test is not always stated: "verify" means
+check against the newest build and the right account (Admin, Super User, Employee) before changing code.
+
+M7. **Phone: date of joining is typed text and the error is raw.** Screenshot: "2026/02/2026" gave "Invalid string:
+    must match pattern /^\d{4}-\d{2}-\d{2}$/. Invalid calendar date." This is the "error when completing" in M3.
+    Every date on web and phone becomes a calendar picker (no typing). Date of joining: not more than 30 days back and
+    not in the future, for new accounts. Errors are plain words (never a regex or a database message). Needs a decision:
+    the 30-day limit applies when creating an account; staff who joined earlier need an override (Admin) or the limit
+    is skipped when editing and when importing existing staff. Tests: every date field rejects bad input in words.
+M8. **Phone numbers: employee types only the 10 digits.** The +91 is fixed and added automatically. If +91, 91 or a
+    leading 0 is typed, it is recognised and removed, then sent as +91 plus 10 digits. Applies to sign-in, add person,
+    and both imports. Nidhi: "numbers accepted 10 digits without +91" (confirm what was expected: today 10 digits
+    already work; the aim is a visible fixed +91 and tolerant typing).
+M9. **Forgot password and change password.** There is no change password or forgot password option after first sign-in
+    (Profile and sign-in). Atreya: reset by email through Supabase Auth. Decision needed: accounts use an internal
+    login ID, not a real email. Options: (a) keep manager-issued reset only and add a "Forgot password? Ask your
+    manager" screen plus Change password in Profile; (b) store an optional email per person and send reset links
+    through Supabase Auth (needs an email sender/SMTP set up and an email field in the creation flow). Start with
+    Change password in Profile and (a) now; (b) after the decision. Note the free plan limits email sending.
+M10. **Password rule: a number is not required.** Require at least one number on the server and in the app, and show
+     the rule list before typing so it matches (the server and the screen must agree).
+M11. **Location permission shows "allowed" after it is turned off in phone settings.** The app must re-check the real
+     permission when it comes back to the foreground and on the Set up your phone and Profile screens. Same check for
+     notifications. Test on a device.
+M12. **"Set up your phone" screen not found by one tester (employee build).** Verify on the newest APK; it should
+     appear once after first sign-in. If an older build was used, no code change. Also make the "Phone permissions"
+     button in Profile easy to find.
+M13. **Empty checklist on day one reads like a fault** ("no work item found"). Expected today, because duties start
+     tomorrow. Show "Your duties start tomorrow" with the date, and the same for the schedule.
+M14. **Live indicator not visible on the web (tester).** Verify at phone width and on desktop; the indicator exists in
+     the web header. If it is hidden on small screens or needs the live connection, show a clear state (Live,
+     Reconnecting, Offline).
+M15. **Shifts: edit and delete. Holidays: edit.** Today shifts can only be created, holidays only added and removed.
+     Deleting a shift in use by a schedule must be blocked with a plain message (or require choosing another).
+M16. **Export does not export results correctly** (needs steps: which export, which date range, what was wrong or
+     missing). Reproduce, fix, add a test that the CSV matches what is on screen.
+M17. **Imports shown to the wrong role.** Tester saw the holiday/people import boxes while testing as Super User, and
+     for holidays "disabled, only enabled for admins". Verify which account was used: Super User must not see either
+     import, Admin must see both enabled. Fix if either is wrong.
+M18. **Sunday in work days on the phone** (reported 4:02 pm as missing). The newest build shows Sunday on the person
+     page and the add flows (screenshots), default Off. Verify on a fresh install; if still missing anywhere,
+     fix. Keep the test that every weekday control lists all seven days.
+M19. **Create and edit workplaces and shifts inside the person flow, like departments.** In the add-person pop-up and
+     phone flow, "+ New" for a workplace and a shift, as already done for departments. Super User and Admin both.
+M20. **Leave application with 3 days notice.** Employee applies for leave at least 3 days before; management
+     approves or rejects; approved leave counts as a day off, not absent. This was not in the Sprint 1 scope; check it
+     against the SOW (v1.1, 15 Dec) and treat it as a change request if it is not there.
+M21. **Person page: two save buttons are confusing** ("Save details" for work details, "Save work days" for the
+     week; duties and workplaces save on tap). Make it obvious what each button saves, show "Saved" next to each
+     section, and keep the "from tomorrow" note. (M5.)
+M22. **Housekeeping on staging (needs Atreya's OK to delete):** test data left behind: department "asdasd", workplace
+     "New", shift "Asdasdas", checklist item with a stray quote ("Clean the counter), test employees. Clean before the
+     demo and before the production project is seeded.
+
 ## Sprint 2 (must have)
 
 1. **Add person on the phone, in one flow** (Super User and Admin). Name, phone, role (Admin only can pick role),
