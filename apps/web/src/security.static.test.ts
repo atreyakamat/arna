@@ -93,3 +93,12 @@ describe('mobile builds are connected to the real backend', () => {
     expect(Object.keys(env).every((k) => k.startsWith('EXPO_PUBLIC_'))).toBe(true);
   });
 });
+
+describe('mobile tab bar grows with the system bar', () => {
+  // A fixed tab bar height squashed the icons under the Android navigation bar / tablet taskbar.
+  it.each(['(employee)', '(management)'])('%s layout uses useTabBarStyle, no fixed height', (group) => {
+    const layout = read(join(root, 'apps', 'mobile', 'app', group, '_layout.tsx'));
+    expect(layout).toContain('useTabBarStyle()');
+    expect(layout).not.toMatch(/tabBarStyle:\s*\{[^}]*height/);
+  });
+});
