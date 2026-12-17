@@ -762,6 +762,32 @@ export function createSupabaseServices(client: SupabaseClient, opts: SupabaseSer
           ),
         );
       },
+      async updateShift(id, input) {
+        requireManagement();
+        const p = parse(() => shiftInputSchema.parse(input));
+        const rows = check<ShiftRow[]>(
+          await client.from('shifts')
+            .update({ name: p.name, start_time: p.startTime, end_time: p.endTime, grace_minutes: p.graceMinutes })
+            .eq('id', id).eq('is_active', true).select(SHIFT_COLS),
+        );
+        if (rows.length === 0) throw new ServiceError('NOT_FOUND', 'Shift not found');
+        return toShift(rows[0]!);
+      },
+      async removeShift(id) {
+        requireManagement();
+        const today = istDate(new Date(now()));
+        const [sched, over] = await Promise.all([
+          client.from('employee_schedules').select('employee_id').eq('shift_id', id).or(`valid_to.is.null,valid_to.gte.${today}`),
+          client.from('schedule_overrides').select('employee_id').eq('shift_id', id).gte('override_date', today),
+        ]);
+        const users = new Set([...check<{ employee_id: string }[]>(sched), ...check<{ employee_id: string }[]>(over)].map((r) => r.employee_id));
+        if (users.size > 0) {
+          throw new ServiceError('CONFLICT', `This shift is still used by ${users.size} ${users.size === 1 ? 'person' : 'people'}. Change their work days first`);
+        }
+        // never deleted: past attendance and schedules point at it
+        const rows = check<{ id: string }[]>(await client.from('shifts').update({ is_active: false }).eq('id', id).eq('is_active', true).select('id'));
+        if (rows.length === 0) throw new ServiceError('NOT_FOUND', 'Shift not found');
+      },
       async setWeekly(employeeId, entries, validFrom) {
         requireManagement();
         parse(() => isoDateSchema.parse(validFrom));
@@ -798,6 +824,17 @@ export function createSupabaseServices(client: SupabaseClient, opts: SupabaseSer
           if (error.code === '23505') throw new ServiceError('CONFLICT', 'A holiday already exists on that date');
           throw mapDbError(error);
         }
+        return h as Holiday;
+      },
+      async updateHoliday(date, holiday) {
+        requireManagement();
+        const h = parse(() => holidaySchema.parse(holiday));
+        const { data, error } = await client.from('holidays').update({ holiday_date: h.date, name: h.name }).eq('holiday_date', date).select('holiday_date');
+        if (error) {
+          if (error.code === '23505') throw new ServiceError('CONFLICT', 'A holiday already exists on that date');
+          throw mapDbError(error);
+        }
+        if (!data || data.length === 0) throw new ServiceError('NOT_FOUND', 'Holiday not found');
         return h as Holiday;
       },
       async removeHoliday(date) {

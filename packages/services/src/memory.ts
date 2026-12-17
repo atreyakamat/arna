@@ -847,6 +847,28 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
         audit(s.profileId, 'shift.create', 'shift', shift.id, `Created shift ${shift.name} ${shift.startTime}-${shift.endTime}`);
         return clone(shift);
       },
+      async updateShift(id, input) {
+        const s = requireManagement();
+        mustFind(shifts.get(id), 'Shift');
+        const parsed = parse(() => shiftInputSchema.parse(input));
+        const shift: Shift = { ...parsed, id };
+        shifts.set(id, shift);
+        audit(s.profileId, 'shift.update', 'shift', id, `Changed shift ${shift.name} to ${shift.startTime}-${shift.endTime}`);
+        return clone(shift);
+      },
+      async removeShift(id) {
+        const s = requireManagement();
+        const sh = mustFind(shifts.get(id), 'Shift');
+        const today = istDate(new Date(now()));
+        const users = new Set<string>();
+        for (const r of weekly) if (r.shiftId === id && (r.validTo === null || r.validTo >= today)) users.add(r.employeeId);
+        for (const o of overrides) if (o.shiftId === id && o.date >= today) users.add(o.employeeId);
+        if (users.size > 0) {
+          throw new ServiceError('CONFLICT', `${sh.name} is still used by ${users.size} ${users.size === 1 ? 'person' : 'people'}. Change their work days first`);
+        }
+        shifts.delete(id);
+        audit(s.profileId, 'shift.remove', 'shift', id, `Removed shift ${sh.name}`);
+      },
       async setWeekly(employeeId, entries, validFrom) {
         const s = requireManagement();
         parse(() => isoDateSchema.parse(validFrom));
@@ -894,6 +916,16 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
         if (holidays.has(h.date)) throw new ServiceError('CONFLICT', 'A holiday already exists on that date');
         holidays.set(h.date, h);
         audit(s.profileId, 'holiday.add', 'holiday', null, `Added holiday ${h.name} on ${h.date}`);
+        return clone(h);
+      },
+      async updateHoliday(date, holiday) {
+        const s = requireManagement();
+        const old = mustFind(holidays.get(date), 'Holiday');
+        const h = parse(() => holidaySchema.parse(holiday));
+        if (h.date !== date && holidays.has(h.date)) throw new ServiceError('CONFLICT', 'A holiday already exists on that date');
+        holidays.delete(date);
+        holidays.set(h.date, h);
+        audit(s.profileId, 'holiday.update', 'holiday', null, `Changed holiday ${old.name} (${old.date}) to ${h.name} (${h.date})`);
         return clone(h);
       },
       async removeHoliday(date) {

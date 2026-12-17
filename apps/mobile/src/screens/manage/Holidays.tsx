@@ -17,6 +17,7 @@ export default function Holidays() {
   const [date, setDate] = useState('');
   const [name, setName] = useState('');
   const [who, setWho] = useState('');
+  const [editing, setEditing] = useState<string | null>(null);
   const [dayDate, setDayDate] = useState('');
   const [choice, setChoice] = useState('off');
   const [busy, setBusy] = useState<string | null>(null);
@@ -34,10 +35,15 @@ export default function Holidays() {
       <ErrorBanner message={fail ?? (error ? errorMessage(error) : null)} />
       {note ? <Text accessibilityRole="alert" style={{ color: colors.ok, marginBottom: 8 }}>{note}</Text> : null}
       <Card>
-        <Text style={{ fontWeight: '700', color: colors.ink, marginBottom: 6 }}>Add a holiday (for everyone)</Text>
+        <Text style={{ fontWeight: '700', color: colors.ink, marginBottom: 6 }}>{editing ? 'Change this holiday' : 'Add a holiday (for everyone)'}</Text>
         <DateField label="Date" value={date} onChange={setDate} />
         <Field label="Name" value={name} onChangeText={setName} maxLength={100} />
-        <Button title="Add holiday" busy={busy === 'h'} disabled={!date.trim() || !name.trim()} onPress={() => void run('h', async () => { await schedules.addHoliday({ date: date.trim(), name }); setDate(''); setName(''); }, 'Holiday added')} />
+        <Button title={editing ? 'Save changes' : 'Add holiday'} busy={busy === 'h'} disabled={!date.trim() || !name.trim()}
+          onPress={() => void run('h', async () => {
+            if (editing) await schedules.updateHoliday(editing, { date: date.trim(), name }); else await schedules.addHoliday({ date: date.trim(), name });
+            setDate(''); setName(''); setEditing(null);
+          }, editing ? 'Holiday changed' : 'Holiday added')} />
+        {editing ? <Button title="Cancel" variant="secondary" onPress={() => { setEditing(null); setDate(''); setName(''); }} /> : null}
         <Text style={{ color: colors.muted, fontSize: 12, marginTop: 6 }}>Importing a whole list from a CSV file is on the web dashboard (Admin).</Text>
       </Card>
       {loading && !data ? <Loading /> : null}
@@ -46,6 +52,7 @@ export default function Holidays() {
         <Card key={h.date}>
           <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
             <Text style={{ color: colors.ink, flex: 1 }}><Text style={{ fontWeight: '700' }}>{h.name}</Text>{'\n'}{h.date}</Text>
+            <Button title="Edit" variant="secondary" onPress={() => { setEditing(h.date); setDate(h.date); setName(h.name); setNote(null); setFail(null); }} />
             <Button title="Remove" variant="secondary" onPress={() => void run(`r${h.date}`, () => schedules.removeHoliday(h.date), 'Holiday removed')} busy={busy === `r${h.date}`} />
           </View>
         </Card>
