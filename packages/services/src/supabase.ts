@@ -254,7 +254,7 @@ const SHIFT_COLS = 'id, name, start_time, end_time, grace_minutes';
 
 /** Tables whose changes should refresh screens. Must match the 0018 publication. */
 export const LIVE_TABLES = [
-  'attendance_events', 'attendance_corrections', 'checkout_exceptions', 'notifications', 'checklist_occurrences',
+  'attendance_events', 'attendance_corrections', 'checkout_exceptions', 'notifications', 'checklist_occurrences', 'assigned_items',
   'profiles', 'employee_details', 'departments', 'workplaces', 'employee_workplaces', 'employee_schedules', 'schedule_overrides',
 ] as const;
 

@@ -7,6 +7,7 @@ import Mfa from './pages/Mfa'
 import MobileOnly from './pages/MobileOnly'
 import Attendance from './pages/Attendance'
 import Checklists from './pages/Checklists'
+import Tasks from './pages/Tasks'
 import Today from './pages/Today'
 import Insights from './pages/Insights'
 import Audit from './pages/Audit'
@@ -35,6 +36,7 @@ export default function App() {
         <Route path="employees/:id" element={<EmployeeDetails />} />
         <Route path="attendance" element={<Attendance />} />
         <Route path="checklists" element={<Checklists />} />
+        <Route path="tasks" element={<Tasks />} />
         <Route path="workplaces" element={<Workplaces />} />
         <Route path="schedules" element={<Schedules />} />
         <Route path="audit" element={<Audit />} />
