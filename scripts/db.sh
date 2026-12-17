@@ -56,6 +56,9 @@ cmd_test() {
   local out status=0
   out=$(psql_target -v ON_ERROR_STOP=1 -f "$ROOT/supabase/tests/rls.sql" 2>&1) || status=$?
   echo "$out" | sed -E 's#^psql:[^ ]*rls\.sql:([0-9]+): #\1: #' | grep -E "ok - |FAILED|PASSED|ERROR|CONTEXT" || true
+  [ $status -ne 0 ] && return $status
+  out=$(psql_target -v ON_ERROR_STOP=1 -f "$ROOT/supabase/tests/security.sql" 2>&1) || status=$?
+  echo "$out" | sed -E 's#^psql:[^ ]*security\.sql:([0-9]+): #\1: #' | grep -E "ok - |FAILED|PASSED|ERROR|CONTEXT" || true
   return $status
 }
 
