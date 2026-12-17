@@ -165,6 +165,7 @@ export const employeeDetailsSchema = z.object({
     .nullable(),
   employmentStatus: z.enum(EMPLOYMENT_STATUSES),
 });
+export const departmentNameSchema = z.string().trim().min(1, 'Enter a department name').max(80, 'Keep it under 80 characters');
 export type EmployeeDetailsInput = z.input<typeof employeeDetailsSchema>;
 export type EmployeeDetails = z.output<typeof employeeDetailsSchema>;
 export const EMPTY_EMPLOYEE_DETAILS: EmployeeDetails = {

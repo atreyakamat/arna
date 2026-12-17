@@ -11,6 +11,7 @@ Deno.serve((req) =>
     if (!fullName || fullName.length > 100) throw new HttpError(400, 'VALIDATION', 'Enter the full name');
     if (!PHONE_RE.test(phone)) throw new HttpError(400, 'VALIDATION', 'Enter a valid +91 phone number');
     if (!['employee', 'admin', 'super_user'].includes(role)) throw new HttpError(400, 'VALIDATION', 'Invalid role');
+    if (role === 'admin') throw new HttpError(400, 'VALIDATION', 'There is only one Admin account');
     if (role !== 'employee' && caller.role !== 'admin') {
       throw new HttpError(403, 'FORBIDDEN', 'Only an admin can create management accounts');
     }

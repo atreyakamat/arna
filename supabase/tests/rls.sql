@@ -689,5 +689,39 @@ select test.fails('anon cannot register a push token', $$select public.register_
 select test.check('anon sees no notifications', (select count(*) from public.notifications) = 0);
 select test.logout();
 
+-- ---------- 0016: one Admin, many Super Users; departments ----------
+insert into auth.users(id, email, raw_app_meta_data) values
+  ('00000000-0000-0000-0000-0000000000a9', 'x9@t', '{"arna_provisioned":true}'), ('00000000-0000-0000-0000-0000000000aa', 'x10@t', '{"arna_provisioned":true}');
+select test.fails('a second Admin cannot exist',
+  $$insert into public.profiles(auth_user_id, phone_e164, full_name, role) values ('00000000-0000-0000-0000-0000000000a9', '+919000000099', 'Second admin', 'admin')$$, '23505');
+select test.fails('a profile cannot be promoted to a second Admin',
+  $$update public.profiles set role = 'admin' where id = '00000000-0000-0000-0000-0000000000b2'$$, '23505');
+select test.check('several Super Users are allowed',
+  test.affected($$insert into public.profiles(auth_user_id, phone_e164, full_name, role) values ('00000000-0000-0000-0000-0000000000aa', '+919000000098', 'Second super', 'super_user')$$) = 1);
+
+select test.login('00000000-0000-0000-0000-0000000000a2', 'aal2');
+select test.check('super user creates a department', test.affected($$insert into public.departments(name) values ('Housekeeping')$$) = 1);
+select test.fails('duplicate department (any case) is rejected', $$insert into public.departments(name) values ('housekeeping')$$, '23505');
+select test.fails('blank department name is rejected', $$insert into public.departments(name) values ('  ')$$, '23514');
+select test.check('super user sees departments', (select count(*) from public.departments) = 1);
+select test.check('details accept an existing department',
+  test.affected($$update public.employee_details set department = 'Housekeeping' where employee_id = '00000000-0000-0000-0000-0000000000b3'$$) = 1);
+select test.fails('details reject an unknown department',
+  $$update public.employee_details set department = 'Nope' where employee_id = '00000000-0000-0000-0000-0000000000b3'$$, '23503');
+select test.check('super user renames a department',
+  test.affected($$update public.departments set name = 'Front office' where name = 'Housekeeping'$$) = 1);
+select test.check('the rename follows into the details',
+  (select department from public.employee_details where employee_id = '00000000-0000-0000-0000-0000000000b3') = 'Front office');
+select test.fails('a department in use cannot be deleted', $$delete from public.departments where name = 'Front office'$$, '23503');
+select test.check('creating a department is audited', exists (select 1 from public.audit_logs where action = 'department.insert'));
+select test.logout();
+select test.login('00000000-0000-0000-0000-0000000000a3');
+select test.check('employee sees no departments', (select count(*) from public.departments) = 0);
+select test.fails('employee cannot create a department', $$insert into public.departments(name) values ('Sneaky')$$, '42501');
+select test.logout();
+select test.anon();
+select test.check('anon sees no departments', (select count(*) from public.departments) = 0);
+select test.logout();
+
 do $$ begin raise notice 'ALL RLS TESTS PASSED'; end $$;
 rollback;

@@ -38,6 +38,22 @@ describe('Employees page', () => {
     expect(screen.queryByText('Temp-Pass-1')).toBeNull()
   })
 
+  it('creates a new department while adding a person and saves their work details', async () => {
+    renderApp(opts)
+    const user = await signInAs(DEMO_ACCOUNTS.superUser)
+    await user.click(screen.getByRole('button', { name: 'Add employee' }))
+    await user.type(screen.getByLabelText('Full name'), 'Arpan Gupta')
+    await user.type(screen.getByLabelText('Phone (+91)'), '99224 53198')
+    await user.type(screen.getByLabelText('Job title'), 'Supervisor')
+    await user.selectOptions(screen.getByLabelText('Department'), '+ New department…')
+    await user.type(screen.getByLabelText('New department name'), 'Housekeeping')
+    await user.click(screen.getByRole('button', { name: 'Add' }))
+    await waitFor(() => expect((screen.getByLabelText('Department') as HTMLSelectElement).value).toBe('Housekeeping'))
+    await user.click(screen.getByRole('button', { name: 'Create account' }))
+    expect(await screen.findByText('Account created for Arpan Gupta')).toBeTruthy()
+    expect(screen.queryByText(/work details were not saved/)).toBeNull()
+  })
+
   it('rejects an invalid phone with a clear message', async () => {
     renderApp(opts)
     const user = await signInAs(DEMO_ACCOUNTS.superUser)
@@ -58,7 +74,8 @@ describe('Employees page', () => {
     renderApp(opts)
     user = await signInAs(DEMO_ACCOUNTS.admin)
     await user.click(screen.getByRole('button', { name: 'Add employee' }))
-    expect(screen.getByRole('option', { name: 'Admin' })).toBeTruthy()
+    expect(screen.getByRole('option', { name: 'Super User' })).toBeTruthy()
+    expect(screen.queryByRole('option', { name: 'Admin' })).toBeNull() // one Admin only
   })
 
   it('deactivates an employee; they cannot be deactivated by themselves (no button on own row)', async () => {

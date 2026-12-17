@@ -1,0 +1,52 @@
+import { beforeEach, describe, expect, it } from 'vitest';
+import { createInMemoryServices, DEMO_ACCOUNTS } from './memory';
+import type { Services } from './types';
+
+let s: Services;
+const asSuper = () => s.auth.signIn(DEMO_ACCOUNTS.superUser.phone, DEMO_ACCOUNTS.superUser.password);
+const details = (department: string) => ({ employeeCode: '', jobTitle: '', department, joinedOn: '', employmentStatus: 'working' as const });
+const emp = async () => (await s.employees.list()).find((p) => p.role === 'employee')!.id;
+
+beforeEach(() => { s = createInMemoryServices({ tempPassword: () => 'Temp-Pass-1' }); });
+
+describe('departments', () => {
+  it('management creates and lists them, A to Z, without duplicates', async () => {
+    await asSuper();
+    await s.departments.create('Kitchen');
+    await s.departments.create(' Front office ');
+    expect(await s.departments.create('kitchen')).toBe('Kitchen');
+    expect(await s.departments.list()).toEqual(['Front office', 'Kitchen']);
+  });
+
+  it('rejects an empty name', async () => {
+    await asSuper();
+    await expect(s.departments.create('   ')).rejects.toMatchObject({ code: 'VALIDATION' });
+  });
+
+  it('details only accept a department that exists', async () => {
+    await asSuper();
+    const id = await emp();
+    await expect(s.employees.saveDetails(id, details('Nope'))).rejects.toMatchObject({ code: 'VALIDATION' });
+    await s.departments.create('Kitchen');
+    expect(await s.employees.saveDetails(id, details('Kitchen'))).toMatchObject({ department: 'Kitchen' });
+  });
+
+  it('an employee cannot list or create departments; signed out neither', async () => {
+    await expect(s.departments.list()).rejects.toMatchObject({ code: 'UNAUTHENTICATED' });
+    await s.auth.signIn(DEMO_ACCOUNTS.employee.phone, DEMO_ACCOUNTS.employee.password);
+    await expect(s.departments.list()).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    await expect(s.departments.create('Sneaky')).rejects.toMatchObject({ code: 'FORBIDDEN' });
+  });
+});
+
+describe('one Admin, many Super Users', () => {
+  it('the Admin can add Super Users but not a second Admin', async () => {
+    await s.auth.signIn(DEMO_ACCOUNTS.admin.phone, DEMO_ACCOUNTS.admin.password);
+    expect((await s.employees.provision({ fullName: 'Second Super', phone: '+919876500001', role: 'super_user' })).profile.role).toBe('super_user');
+    await expect(s.employees.provision({ fullName: 'Another Admin', phone: '+919876500002', role: 'admin' })).rejects.toMatchObject({ code: 'VALIDATION' });
+  });
+  it('a Super User cannot add management accounts', async () => {
+    await asSuper();
+    await expect(s.employees.provision({ fullName: 'X', phone: '+919876500003', role: 'super_user' })).rejects.toMatchObject({ code: 'FORBIDDEN' });
+  });
+});

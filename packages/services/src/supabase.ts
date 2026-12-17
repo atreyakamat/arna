@@ -21,6 +21,7 @@ import {
   type Workplace,
   validationMessage,
   employeeDetailsSchema,
+  departmentNameSchema,
   EMPTY_EMPLOYEE_DETAILS,
   type EmployeeDetails,
   checklistItemInputSchema,
@@ -377,6 +378,7 @@ export function createSupabaseServices(client: SupabaseClient, opts: SupabaseSer
       async provision(input: ProvisionEmployeeInput) {
         const s = requireManagement();
         const parsed = parse(() => createEmployeeSchema.parse(input));
+        if (parsed.role === 'admin') throw new ServiceError('VALIDATION', 'There is only one Admin account');
         if (parsed.role !== 'employee' && s.role !== 'admin') {
           throw new ServiceError('FORBIDDEN', 'Only an admin can create management accounts');
         }
@@ -417,6 +419,7 @@ export function createSupabaseServices(client: SupabaseClient, opts: SupabaseSer
           .single();
         if (error) {
           if (error.code === '23505') throw new ServiceError('CONFLICT', 'That employee code is already used');
+          if (error.code === '23503') throw new ServiceError('VALIDATION', 'Pick a department from the list, or create it first');
           throw mapDbError(error);
         }
         return toDetails(data as DetailsRow);
@@ -425,6 +428,22 @@ export function createSupabaseServices(client: SupabaseClient, opts: SupabaseSer
         const s = requireManagement();
         if (s.role !== 'admin') throw new ServiceError('FORBIDDEN', 'Only an admin can reset MFA');
         return (await callFunction<{ profile: Profile }>('admin-user-ops', { action: 'reset_mfa', id })).profile;
+      },
+    },
+
+    departments: {
+      async list() {
+        requireManagement();
+        return check<{ name: string }[]>(await client.from('departments').select('name').order('name')).map((r) => r.name);
+      },
+      async create(name) {
+        const s = requireManagement();
+        const clean = parse(() => departmentNameSchema.parse(name));
+        const { error } = await client.from('departments').insert({ name: clean, created_by: s.profileId });
+        if (error && error.code !== '23505') throw mapDbError(error);
+        // already there under another letter case: hand back the stored spelling
+        const row = check<{ name: string }[]>(await client.from('departments').select('name').ilike('name', clean.replace(/[%_\\]/g, '\\$&')));
+        return row[0]?.name ?? clean;
       },
     },
 
