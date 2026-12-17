@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { canManageAccount, isManagement, type AppRole } from '@arna/shared'
 import { type Profile } from '@arna/validation'
 import { AddEmployeeDialog, type Issued } from '../components/AddEmployeeDialog'
+import { ImportEmployeesDialog } from '../components/ImportEmployeesDialog'
 import { Badge, Button, Card, Empty, ErrorBanner, Field, Loading, PageHeader } from '../components/ui'
 import { errorMessage } from '../lib/errors'
 import { useServices } from '../lib/services'
@@ -17,6 +18,8 @@ export default function Employees() {
   const qc = useQueryClient()
   const [search, setSearch] = useState('')
   const [adding, setAdding] = useState(false)
+  const [importing, setImporting] = useState(false)
+  const isAdmin = session?.role === 'admin'
   const [issued, setIssued] = useState<(Issued & { reset?: boolean }) | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
 
@@ -54,7 +57,7 @@ export default function Employees() {
 
   return (
     <>
-      <PageHeader title="Employees" actions={<Button onClick={() => { setAdding(true); setIssued(null) }}>Add employee</Button>} />
+      <PageHeader title="Employees" actions={<div className="flex gap-2">{isAdmin && <Button variant="secondary" onClick={() => setImporting(true)}>Import people</Button>}<Button onClick={() => { setAdding(true); setIssued(null) }}>Add employee</Button></div>} />
       <ErrorBanner message={actionError} />
       {issued && (
         <Card className="mb-4 border-green-300 bg-green-50">
@@ -66,6 +69,7 @@ export default function Employees() {
           <Button variant="secondary" className="mt-3" onClick={() => setIssued(null)}>Done</Button>
         </Card>
       )}
+      {importing && isAdmin && <ImportEmployeesDialog onClose={() => setImporting(false)} onImported={() => void qc.invalidateQueries()} />}
       {adding && <AddEmployeeDialog onCancel={() => setAdding(false)} onCreated={(i) => { setAdding(false); setIssued(i); void qc.invalidateQueries(); }} />}
 
       <div className="mb-3">
