@@ -71,9 +71,9 @@ data, new employees showed "missed days", a time-of-day dependent test, tab bar 
 | Phone permissions asked up front, with a safe "no" | n/a | Yes (Set up your phone) |
 | Workplaces: create/edit, geofence | Yes | Yes (More, Workplaces) |
 | Checklists: create/assign | Yes | Yes (More, Checklists) |
-| Shifts: create | Yes | Not yet |
-| Holidays and one-off schedule changes | Yes | Not yet |
-| Audit log | Yes | Not yet |
+| Shifts: create | Yes | Yes (More, Shifts) |
+| Holidays and one-off schedule changes | Yes | Yes (More, Holidays and day changes) |
+| Audit log | Yes | Yes (More, Audit log, latest 200) |
 | Holiday CSV import (Admin only: check, then import) | Yes | No (web only) |
 | Bulk people import from JSON (Admin only: check, then create; passwords shown once) | Yes | No (web only) |
 | Insights (date range, CSV) | Yes | Reports tab (no CSV) |

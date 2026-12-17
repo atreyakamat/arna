@@ -1,5 +1,15 @@
 # Sprint 1 close-out (attendance)
 
+> **Final state (17 Dec 2026, end of Sprint 1).** Numbers below the divider are from earlier in the day; these are final.
+> - Automated: web 65, business-logic 125, services 194, shared 6, validation 39. Database: RLS 751 + security 195 checks, concurrency, app-to-schema contract (353 references). CI green.
+> - Staging has migrations 0001 to 0019 and Edge Functions provision-user v3, admin-user-ops v2, push-dispatch v1.
+> - Added since the first close-out: live dashboards, permissions up front, equal Super User/Admin powers (the single Admin account is protected), auto employee IDs, one creation pop-up (web) / flow (phone), schedules and duties effective next day, department picker, Admin-only holiday CSV and people JSON import (web), and phone screens for Shifts, Holidays/day changes and the Audit log.
+> - Found and fixed in the last audit: the web sign-in page showed demo credentials even when connected to the real system (now only in demo mode, with a banner).
+> - Still needs a human on real devices (anything found goes to the Sprint 2 backlog and is fixed first): the manual test script in `docs/sprint-1-test-guide.pdf`.
+> - Known and accepted: Supabase advisors report only intended items (internal functions check roles inside; leaked-password protection needs a paid plan; Sprint 2 tables have RLS and no policies yet, so they are closed).
+
+---
+
 Date: 17 Dec 2026. Scope: attendance, checklists, notifications, web + phone UI.
 
 ## First workplace recorded
