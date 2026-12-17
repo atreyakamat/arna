@@ -1,5 +1,49 @@
 # Product backlog (Sprint 2 and later)
 
+# Sprint 2 summary (18 Dec 2026)
+
+Status: Sprint 1 closed. Sprint 2 is **planned, not started**. Atreya's manual test results drive the order.
+
+## Order of work
+
+1. **Fix first (manual-test findings M1 to M22).** Grouped:
+   - Rules: M2 new-employee first check-in (flag "New to the job", once), M1 per-person task sets, M20 leave (scope check).
+   - Dates and phone numbers: M7 calendar pickers and 30-day joining rule, M8 fixed +91 and tolerant typing.
+   - Account: M9 change and forgot password, M10 password needs a number.
+   - Phone behaviour: M11 permission re-check, M12 setup screen, M13 "duties start tomorrow" message, M3 error and screen reverting.
+   - Screens: M14 live indicator at every width, M15 shift edit/delete and holiday edit, M16 export, M17 import role check, M18 Sunday verify, M19 inline workplace/shift creation, M21 person-page save buttons.
+   - M6 voice dictation compatibility, M22 staging cleanup.
+2. **Original Sprint 2 must-haves** (below): one-time tasks with deadlines, correction-request notifications, simpler phone UI, check-out update.
+3. **Then should-haves**, then Sprint 3 release items.
+
+## Decisions Atreya must make before the related work starts
+
+| # | Decision | Blocks |
+| --- | --- | --- |
+| 1 | Password reset: manager-issued only plus a "forgot password" instruction screen now, or email reset through Supabase Auth (needs an email field and an email sender) | M9 |
+| 2 | Does the 30-day joining-date limit apply to new accounts only, with an Admin override for older staff | M7 |
+| 3 | Is leave in the SOW, or a change request | M20 |
+| 4 | OK to delete test data on staging (department "asdasd", workplace "New", shift "Asdasdas", item with a stray quote, test employees) | M22 |
+| 5 | Export problem: which export, which range, what was wrong | M16 |
+| 6 | Screenshots for anything still unclear; confirm which role and APK build testers used | M12, M17, M18 |
+| 7 | Super User may create departments on the phone: **yes (decided 17 Dec)** | done |
+
+## Audit still to do (before or at the start of Sprint 2)
+
+Atreya expects more changes remain. A second full audit is planned, covering: every screen at phone width, every date,
+phone and text field, plain-language errors (no regex or database text anywhere), permission and role behaviour per
+screen, empty-state messages, test-data names in lists, and the first-day experience of a new employee end to end.
+Findings are added here as M23 onward. No Sprint 2 feature work starts until Atreya says go.
+
+## Not verified yet (carry into Sprint 2 testing)
+
+Push notifications on a real phone (Firebase credentials in Expo not confirmed), real GPS at the site, Realtime with a
+real session, and the first full run of the APK workflow. Automated tests exist for the rules; the browser and
+emulator test plan (web first, step-numbered rule tests, phone emulator last) is queued after the fixes.
+
+---
+
+
 Owner: Atreya Kamat. Collected at the Sprint 1 review, 17 Dec 2026. Target: demo 29 Dec, deploy 3 Jan 2027.
 Order is priority. "Needs answer" items are questions for Atreya before building.
 
