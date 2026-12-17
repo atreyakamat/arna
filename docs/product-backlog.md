@@ -15,6 +15,37 @@ corrections, and the tab bar fix below. Push needs the Expo-built APK.
 Found in review and fixed in Sprint 1: no start screen (Unmatched Route), blank screen after sign-in, APK ran on demo
 data, new employees showed "missed days", a time-of-day dependent test, tab bar squashed under the Android system bar.
 
+## Sprint 2 first: found in manual testing (17 Dec, Atreya)
+
+Fix these before the other Sprint 2 items. Items marked "needs screenshot" are written down as reported; the exact
+screen and steps are confirmed from the screenshots before any change is made.
+
+M1. **Every employee has a different set of tasks.** Each person works in their own domain. Per-person repeat rule and
+    target time on an assignment (falling back to the item's default), duty sets / copy duties from another person,
+    assign one item to many people at once, one view of a person's full duty list on web and phone, and the People JSON
+    import accepts a per-person rule. Existing rules stay: changes apply from the next day, past days keep their
+    snapshot, required duties still block check-out.
+M2. **New employee can check in on the first day, once, even though the schedule starts tomorrow or the shift
+    time (for example 9 AM) has passed.** The check-in is allowed, counted and flagged with an automatic reason
+    "New to the job". It happens only once per person (the first ever check-in); every later case follows the normal
+    rules. Acceptance: add a person after the shift start, sign in as them, check in: allowed, flagged "New to the
+    job", management sees the reason; a second late day is flagged late as usual. Needs a rule in the database
+    (migration, shown to Atreya before it is applied) and tests for the once-only behaviour. Also check the existing
+    Sprint 2 item 1 acceptance ("a new employee can check in the same day"), which conflicts with
+    "schedules start tomorrow" today.
+M3. **Error shown when completing something, then the app goes back to an earlier screen** (needs screenshot: which
+    screen, which action, exact message; likely the checklist or check-out flow on the phone). Reproduce, fix, add a
+    regression test so the error never shows and the user stays where they are.
+M4. **Sunday is not shown in a view** (needs screenshot: which screen). The weekday order is Monday to Sunday; confirm
+    Sunday appears everywhere work days or the week are listed (web schedules, phone person page, add person, weekly
+    views) and add a test that every weekday control lists all seven days.
+M5. **Wording on the work days and details screens is confusing** (needs screenshot): the screen mentions "work days"
+    and "save details" in a way that is unclear. Decide one clear flow: what is saved by which button, and say
+    "from tomorrow" where it applies.
+M6. **Voice dictation compatibility** (requirement, not a feature): standard multiline text fields for reasons,
+    remarks, comments, reports and instructions; unsent drafts survive navigation; no voice assistant, recording or
+    speech backend. Details in the Sprint 2 notes (17 Dec); test on Android and desktop with Wispr Flow.
+
 ## Sprint 2 (must have)
 
 1. **Add person on the phone, in one flow** (Super User and Admin). Name, phone, role (Admin only can pick role),
