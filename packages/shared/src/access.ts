@@ -3,8 +3,8 @@ import { isManagement, type AppRole } from './enums';
 /** Web is for management only (docs/product-scope.md). Employees are mobile-only. */
 export const canUseWeb = (role: AppRole) => isManagement(role);
 
-export type WebArea = 'employees' | 'attendance' | 'checklists' | 'workplaces' | 'schedules' | 'audit';
-export const WEB_AREAS: readonly WebArea[] = ['employees', 'attendance', 'checklists', 'workplaces', 'schedules', 'audit'];
+export type WebArea = 'insights' | 'employees' | 'attendance' | 'checklists' | 'workplaces' | 'schedules' | 'audit';
+export const WEB_AREAS: readonly WebArea[] = ['insights', 'employees', 'attendance', 'checklists', 'workplaces', 'schedules', 'audit'];
 
 export type MobileTab = 'today' | 'history' | 'employees' | 'attendance' | 'checklists' | 'workplaces' | 'profile';
 /** Tabs shown on mobile per role. */

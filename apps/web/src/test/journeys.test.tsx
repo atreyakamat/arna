@@ -20,6 +20,7 @@ describe('onboarding journey', () => {
   it('admin creates an employee -> employee signs in with the temp password -> must change it -> lands on mobile-only page', async () => {
     const { services } = renderApp(opts)
     const admin = await signIn(DEMO_ACCOUNTS.admin.phone, DEMO_ACCOUNTS.admin.password)
+    await admin.click(await screen.findByRole('link', { name: 'Employees' }))
     await admin.click(await screen.findByRole('button', { name: 'Add employee' }))
     await admin.type(screen.getByLabelText('Full name'), 'Riya Naik')
     await admin.type(screen.getByLabelText('Phone (+91)'), '98765 43210')
@@ -99,10 +100,10 @@ describe('negative scenarios through the UI', () => {
     expect(await screen.findByRole('navigation', { name: 'Main' })).toBeTruthy()
   })
 
-  it('ambiguous: an unknown URL falls back to the employees page for signed-in management', async () => {
+  it('ambiguous: an unknown URL falls back to the dashboard for signed-in management', async () => {
     renderApp(opts, '/does/not/exist')
     await signIn(DEMO_ACCOUNTS.admin.phone, DEMO_ACCOUNTS.admin.password)
-    expect(await screen.findByRole('heading', { name: 'Employees' })).toBeTruthy()
+    expect(await screen.findByRole('heading', { name: 'Dashboard' })).toBeTruthy()
   })
 
   it('deep link while signed out shows sign-in, not data', async () => {

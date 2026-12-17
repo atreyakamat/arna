@@ -9,6 +9,7 @@ async function signInAs(account: { phone: string; password: string }) {
   await user.type(screen.getByLabelText('Phone number'), account.phone)
   await user.type(screen.getByLabelText('Password'), account.password)
   await user.click(screen.getByRole('button', { name: 'Sign in' }))
+  await user.click(await screen.findByRole('link', { name: 'Employees' }))
   await screen.findByRole('heading', { name: 'Employees' })
   return user
 }

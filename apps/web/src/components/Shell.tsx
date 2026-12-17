@@ -4,6 +4,7 @@ import { Button } from './ui'
 import { useSession } from '../lib/session'
 
 const LABELS: Record<WebArea, string> = {
+  insights: 'Dashboard',
   employees: 'Employees',
   workplaces: 'Workplaces',
   schedules: 'Schedules',
