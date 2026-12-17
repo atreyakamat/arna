@@ -1,9 +1,9 @@
 import { useState } from 'react'
 import { useSearchParams } from 'react-router'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { VERIFICATION_LABEL, addDays, formatDuration, formatTimeIst, istDate } from '@arna/business-logic'
-import { loadReviewQueue, loadTeamToday, type TeamStatus } from '@arna/services'
-import { ATTENDANCE_VERIFICATIONS, type AttendanceEvent, type AttendanceFilter, type AttendanceVerification } from '@arna/validation'
+import { VERIFICATION_LABEL, addDays, formatDuration, formatTimeIst, insightPresets, istDate, toCsv } from '@arna/business-logic'
+import { FLAG_LABEL, loadFlagged, loadReviewQueue, loadTeamToday, type FlagKind, type TeamStatus } from '@arna/services'
+import { ATTENDANCE_VERIFICATIONS, type AttendanceFilter, type AttendanceVerification } from '@arna/validation'
 import { Badge, Button, Card, Empty, ErrorBanner, Field, Loading, PageHeader } from '../components/ui'
 import { errorMessage } from '../lib/errors'
 import { useServices } from '../lib/services'
@@ -33,7 +33,10 @@ function TodayOverview({ onOpen }: { onOpen: (tab: Tab) => void }) {
   const services = useServices()
   const q = useQuery({ queryKey: ['team-today'], queryFn: () => loadTeamToday(services), refetchInterval: 60_000 })
   const queue = useQuery({ queryKey: ['review-queue'], queryFn: () => loadReviewQueue(services), refetchInterval: 60_000 })
+  const today = istDate()
+  const flagged = useQuery({ queryKey: ['flagged', today, today, ''], queryFn: () => loadFlagged(services, { from: today, to: today }), refetchInterval: 60_000 })
   const waiting = queue.data?.total ?? 0
+  const flaggedToday = flagged.data?.length ?? 0
   const c = q.data?.counts
   const rows = q.data?.rows ?? []
   return (
@@ -46,11 +49,14 @@ function TodayOverview({ onOpen }: { onOpen: (tab: Tab) => void }) {
             <Tile value={c.working} label="Working now" tone="green" />
             <Tile value={c.notIn} label="Not in yet" tone={c.notIn > 0 ? 'amber' : 'slate'} />
             <Tile value={c.late} label="Late today (after start + grace)" tone={c.late > 0 ? 'red' : 'slate'} />
-            <Tile value={c.off} label="Day off" tone="slate" />
-            <Tile value={waiting} label="Waiting for your decision" tone={waiting > 0 ? 'blue' : 'slate'} />
+            <Tile value={flaggedToday} label="Flagged today (still counted)" tone={flaggedToday > 0 ? 'amber' : 'slate'} />
+            <Tile value={waiting} label="Requests to decide" tone={waiting > 0 ? 'blue' : 'slate'} />
           </div>
-          {waiting > 0 && (
-            <div className="mb-4"><Button variant="secondary" onClick={() => onOpen('approvals')}>Open approvals ({waiting})</Button></div>
+          {(flaggedToday > 0 || waiting > 0) && (
+            <div className="mb-4 flex flex-wrap gap-2">
+              {flaggedToday > 0 && <Button variant="secondary" onClick={() => onOpen('flagged')}>See flagged ({flaggedToday})</Button>}
+              {waiting > 0 && <Button variant="secondary" onClick={() => onOpen('requests')}>Decide requests ({waiting})</Button>}
+            </div>
           )}
           {rows.length === 0 ? <Empty title="No employees yet" hint="Add employees first." /> : (
             <Card className="overflow-x-auto p-0">
@@ -67,7 +73,7 @@ function TodayOverview({ onOpen }: { onOpen: (tab: Tab) => void }) {
                       <td className="px-4 py-3">{r.summary.firstIn ? formatTimeIst(r.summary.firstIn) : '—'}</td>
                       <td className="px-4 py-3">{r.summary.lastOut && r.status === 'done' ? formatTimeIst(r.summary.lastOut) : '—'}</td>
                       <td className="px-4 py-3">{r.summary.firstIn ? formatDuration(r.summary.workedMinutes) : '—'}</td>
-                      <td className="px-4 py-3 space-x-1">{r.summary.late && <Badge tone="red">Late</Badge>}{r.summary.needsReview && <Badge tone="amber">Location not confirmed</Badge>}</td>
+                      <td className="px-4 py-3 space-x-1">{r.summary.late && <Badge tone="red">Late</Badge>}{r.summary.needsReview && <Badge tone="amber">Flagged</Badge>}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -82,17 +88,12 @@ function TodayOverview({ onOpen }: { onOpen: (tab: Tab) => void }) {
 
 function Records() {
   const { attendance, employees, workplaces } = useServices()
-  const qc = useQueryClient()
   const [filter, setFilter] = useState<AttendanceFilter>({ from: addDays(istDate(), -7), to: istDate() })
   const people = useQuery({ queryKey: ['employees'], queryFn: () => employees.list() })
   const places = useQuery({ queryKey: ['workplaces'], queryFn: () => workplaces.list() })
   const rows = useQuery({ queryKey: ['attendance', filter], queryFn: () => attendance.list(filter) })
   const nameOf = (id: string) => people.data?.find((p) => p.id === id)?.fullName ?? id
   const placeOf = (id: string | null) => places.data?.find((w) => w.id === id)?.name ?? '—'
-  const review = useMutation({
-    mutationFn: (e: AttendanceEvent) => attendance.reviewEvent(e.id, null),
-    onSuccess: () => { void qc.invalidateQueries({ queryKey: ['attendance'] }); void qc.invalidateQueries({ queryKey: ['review-queue'] }) },
-  })
   const set = (patch: Partial<AttendanceFilter>) => setFilter((f) => ({ ...f, ...patch }))
 
   return (
@@ -119,16 +120,16 @@ function Records() {
           </select>
         </label>
         <label className="flex items-center gap-2 pt-6 text-sm"><input type="checkbox" checked={!!filter.lateOnly} onChange={(e) => set({ lateOnly: e.target.checked || undefined })} /> Late only</label>
-        <label className="flex items-center gap-2 pt-6 text-sm"><input type="checkbox" checked={!!filter.reviewOnly} onChange={(e) => set({ reviewOnly: e.target.checked || undefined })} /> Location not confirmed</label>
+        <label className="flex items-center gap-2 pt-6 text-sm"><input type="checkbox" checked={!!filter.reviewOnly} onChange={(e) => set({ reviewOnly: e.target.checked || undefined })} /> Outside area / no location</label>
       </Card>
-      <ErrorBanner message={rows.isError ? errorMessage(rows.error) : review.isError ? errorMessage(review.error) : null} />
+      <ErrorBanner message={rows.isError ? errorMessage(rows.error) : null} />
       {rows.isPending && <Loading />}
       {rows.isSuccess && rows.data.length === 0 && <Empty title="No attendance matches these filters" />}
       {rows.isSuccess && rows.data.length > 0 && (
         <Card className="overflow-x-auto p-0">
           <table className="w-full text-left text-sm">
             <thead className="border-b border-slate-200 text-xs uppercase text-slate-500">
-              <tr><th className="px-4 py-2">When (IST)</th><th className="px-4 py-2">Employee</th><th className="px-4 py-2">Event</th><th className="px-4 py-2">Workplace</th><th className="px-4 py-2">Outcome</th><th className="px-4 py-2">Reason / review</th></tr>
+              <tr><th className="px-4 py-2">When (IST)</th><th className="px-4 py-2">Employee</th><th className="px-4 py-2">Event</th><th className="px-4 py-2">Workplace</th><th className="px-4 py-2">Outcome</th><th className="px-4 py-2">Employee's reason</th></tr>
             </thead>
             <tbody>
               {rows.data.map((e) => (
@@ -140,7 +141,6 @@ function Records() {
                   <td className="px-4 py-2"><Badge tone={TONE[e.verification]}>{LABEL[e.verification]}</Badge></td>
                   <td className="px-4 py-2">
                     {e.reason && <span className="block">{e.reason}</span>}
-                    {e.reviewRequired && !e.reviewedAt && <Button variant="secondary" className="mt-1" disabled={review.isPending} onClick={() => review.mutate(e)}>Accept reason</Button>}
                     {e.reviewedAt && <span className="block text-xs text-slate-500">Accepted {fmt.format(new Date(e.reviewedAt))}{e.reviewNote ? `: ${e.reviewNote}` : ''}</span>}
                   </td>
                 </tr>
@@ -153,122 +153,136 @@ function Records() {
   )
 }
 
-type Tab = 'today' | 'approvals' | 'records'
+type Tab = 'today' | 'flagged' | 'requests' | 'records'
+
+const FLAG_TONE: Record<FlagKind, 'red' | 'amber'> = { late: 'amber', outside: 'red', no_location: 'amber', left_early: 'red' }
 
 /**
- * Everything waiting for a manager, oldest first [SOW 3.4, 3.5, 4.2]:
- * location exceptions (accept the reason), correction requests (approve adds a corrected record) and
- * early check-outs (left with required checklist items open). Rejecting always needs a note the employee sees.
+ * Flagged attendance (decision 17 Dec 2026): late, outside the work area, location not confirmed, or left
+ * with required checklist items open. It all counts as attendance; nobody approves it. The employee's own
+ * reason is shown so management and the client can see why. Downloadable for the client.
  */
-function Approvals() {
+function Flagged() {
+  const services = useServices()
+  const today = istDate()
+  const presets = insightPresets(today)
+  const [range, setRange] = useState({ from: addDays(today, -6), to: today })
+  const [employeeId, setEmployeeId] = useState('')
+  const people = useQuery({ queryKey: ['employees'], queryFn: () => services.employees.list() })
+  const q = useQuery({
+    queryKey: ['flagged', range.from, range.to, employeeId],
+    queryFn: () => loadFlagged(services, { ...range, employeeId: employeeId || undefined }),
+  })
+  const exportCsv = () => {
+    const rows = (q.data ?? []).map((i) => [
+      i.event.istDate, formatTimeIst(i.event.occurredAt), i.employeeName, i.event.eventType === 'check_in' ? 'Check-in' : 'Check-out',
+      i.workplaceName ?? '', i.flags.map((f) => FLAG_LABEL[f]).join('; '), i.reasons.join(' / '), i.notDone.join('; '),
+    ])
+    const csv = toCsv([['Date', 'Time (IST)', 'Employee', 'Event', 'Workplace', 'Flags', "Employee's reason", 'Checklist not done'], ...rows])
+    const a = document.createElement('a')
+    a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }))
+    a.download = `arna-flagged-${range.from}-to-${range.to}.csv`
+    a.click()
+    URL.revokeObjectURL(a.href)
+  }
+  return (
+    <>
+      <Card className="mb-4 p-4">
+        <div className="mb-3 flex flex-wrap gap-2" role="group" aria-label="Date range">
+          {presets.map((p) => (
+            <Button key={p.id} variant={range.from === p.from && range.to === p.to ? 'primary' : 'secondary'} aria-pressed={range.from === p.from && range.to === p.to}
+              onClick={() => setRange({ from: p.from, to: p.to })}>{p.label}</Button>
+          ))}
+        </div>
+        <div className="grid gap-3 sm:grid-cols-4">
+          <Field label="From" type="date" value={range.from} max={range.to} onChange={(e) => e.target.value && setRange((r) => ({ ...r, from: e.target.value }))} />
+          <Field label="To" type="date" value={range.to} min={range.from} max={today} onChange={(e) => e.target.value && setRange((r) => ({ ...r, to: e.target.value }))} />
+          <label className="text-sm font-medium text-slate-700">Employee
+            <select className={selectClass} value={employeeId} onChange={(e) => setEmployeeId(e.target.value)}>
+              <option value="">Everyone</option>
+              {people.data?.filter((p) => p.role === 'employee').map((p) => <option key={p.id} value={p.id}>{p.fullName}</option>)}
+            </select>
+          </label>
+          <div className="flex items-end"><Button variant="secondary" onClick={exportCsv} disabled={!q.data?.length}>Download CSV</Button></div>
+        </div>
+      </Card>
+      <p className="mb-3 text-sm text-slate-600">These days still count as attendance. Nothing here needs approval; the flag and the employee's reason are kept for the record.</p>
+      <ErrorBanner message={q.isError ? errorMessage(q.error) : null} />
+      {q.isPending && <Loading />}
+      {q.isSuccess && q.data.length === 0 && <Empty title="Nothing flagged in this range" hint="Late, outside the work area, no location or left early show up here." />}
+      {q.isSuccess && q.data.length > 0 && (
+        <Card className="overflow-x-auto p-0">
+          <table className="w-full text-left text-sm">
+            <caption className="sr-only">Flagged attendance</caption>
+            <thead className="border-b border-slate-200 text-xs uppercase text-slate-500">
+              <tr><th className="px-4 py-2">When (IST)</th><th className="px-4 py-2">Employee</th><th className="px-4 py-2">Event</th><th className="px-4 py-2">Flags</th><th className="px-4 py-2">Employee's reason</th></tr>
+            </thead>
+            <tbody>
+              {q.data.map((i) => (
+                <tr key={i.event.id} className="border-b border-slate-100 align-top last:border-0">
+                  <td className="whitespace-nowrap px-4 py-2 text-xs text-slate-600">{fmt.format(new Date(i.event.occurredAt))}</td>
+                  <td className="px-4 py-2 font-medium">{i.employeeName}</td>
+                  <td className="px-4 py-2">{i.event.eventType === 'check_in' ? 'Check-in' : 'Check-out'}{i.workplaceName && <span className="block text-xs text-slate-500">{i.workplaceName}</span>}</td>
+                  <td className="space-x-1 space-y-1 px-4 py-2">
+                    {i.flags.map((f) => <Badge key={f} tone={FLAG_TONE[f]}>{FLAG_LABEL[f]}{f === 'outside' && i.event.distanceM !== null ? ` · ${Math.round(i.event.distanceM)} m` : ''}</Badge>)}
+                  </td>
+                  <td className="px-4 py-2">
+                    {i.reasons.map((r, k) => <span key={k} className="block">“{r}”</span>)}
+                    {i.notDone.length > 0 && <span className="block text-xs text-slate-500">Not done: {i.notDone.join(', ')}</span>}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </Card>
+      )}
+    </>
+  )
+}
+
+/** Correction requests: the one item that needs a decision, because approving adds a corrected time [SOW 3.4]. */
+function Requests() {
   const services = useServices()
   const qc = useQueryClient()
   const [notes, setNotes] = useState<Record<string, string>>({})
   const note = (id: string) => (notes[id] ?? '').trim()
   const queue = useQuery({ queryKey: ['review-queue'], queryFn: () => loadReviewQueue(services) })
-  const places = useQuery({ queryKey: ['workplaces'], queryFn: () => services.workplaces.list() })
   const history = useQuery({ queryKey: ['corrections'], queryFn: () => services.attendance.listCorrections() })
-  const placeOf = (id: string | null) => places.data?.find((w) => w.id === id)?.name ?? 'workplace'
-  const act = useMutation({
-    mutationFn: (fn: () => Promise<unknown>) => fn(),
+  const decide = useMutation({
+    mutationFn: (v: { id: string; approve: boolean }) => services.attendance.decideCorrection({ id: v.id, approve: v.approve, note: note(v.id) || null }),
     onSuccess: () => { for (const k of ['review-queue', 'corrections', 'attendance', 'team-today']) void qc.invalidateQueries({ queryKey: [k] }) },
   })
-  const noteField = (id: string, label: string) => (
-    <div className="min-w-56 flex-1">
-      <Field label={label} value={notes[id] ?? ''} maxLength={500} placeholder="The employee sees this note" onChange={(e) => setNotes((n) => ({ ...n, [id]: e.target.value }))} />
-    </div>
-  )
-  const q = queue.data
   const decided = (history.data ?? []).filter((c) => c.status !== 'pending').slice(0, 10)
-
   return (
     <>
-      <ErrorBanner message={queue.isError ? errorMessage(queue.error) : act.isError ? errorMessage(act.error) : null} />
+      <p className="mb-3 text-sm text-slate-600">Employees who forgot to check in or out, or whose time was wrong. Approving adds the corrected time to their record. Rejecting needs a note.</p>
+      <ErrorBanner message={queue.isError ? errorMessage(queue.error) : decide.isError ? errorMessage(decide.error) : null} />
       {queue.isPending && <Loading />}
-      {q && q.total === 0 && <Empty title="All caught up" hint="Nothing is waiting for your decision." />}
-
-      {q && q.gps.length > 0 && (
-        <section className="mb-6" aria-labelledby="gps-h">
-          <h2 id="gps-h" className="mb-1 text-base font-semibold">Location exceptions ({q.gps.length})</h2>
-          <p className="mb-3 text-sm text-slate-600">Check-ins and check-outs that could not be confirmed at the workplace. The record stays as it is; accepting saves that the reason is fine.</p>
-          <div className="space-y-3">
-            {q.gps.map(({ event: e, employeeName }) => (
-              <Card key={e.id} className="border-red-200 p-4">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <span className="font-medium">{employeeName}</span>{' '}
-                    <span className="text-sm text-slate-600">{e.eventType === 'check_in' ? 'checked in' : 'checked out'} {fmt.format(new Date(e.occurredAt))} at {placeOf(e.workplaceId)}</span>
-                    {e.distanceM !== null && <span className="ml-2 font-mono text-xs text-red-700">{Math.round(e.distanceM)} m away</span>}
-                  </div>
-                  <Badge tone={TONE[e.verification]}>{LABEL[e.verification]}</Badge>
-                </div>
-                <p className="mt-1 text-sm text-slate-700">{e.reason ? `“${e.reason}”` : 'No reason given.'}</p>
-                <div className="mt-3 flex flex-wrap items-end gap-2">
-                  {noteField(e.id, 'Note (optional)')}
-                  <Button disabled={act.isPending} onClick={() => act.mutate(() => services.attendance.reviewEvent(e.id, note(e.id) || null))}>Accept reason</Button>
-                </div>
-              </Card>
-            ))}
-          </div>
-        </section>
-      )}
-
-      {q && q.corrections.length > 0 && (
-        <section className="mb-6" aria-labelledby="corr-h">
-          <h2 id="corr-h" className="mb-1 text-base font-semibold">Correction requests ({q.corrections.length})</h2>
-          <p className="mb-3 text-sm text-slate-600">Employees who forgot to check in or out, or whose time was wrong. Approving adds the corrected time to their record.</p>
-          <div className="space-y-3">
-            {q.corrections.map((c) => (
-              <Card key={c.id} className="p-4">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <span className="font-medium">{c.employeeName ?? 'Employee'}</span>{' '}
-                    <span className="text-sm text-slate-600">asks for a {c.requestedEventType === 'check_in' ? 'check-in' : 'check-out'} at {fmt.format(new Date(c.requestedTime))}</span>
-                  </div>
-                  <Badge tone="amber">{c.attendanceEventId ? 'Wrong time' : 'Missed punch'}</Badge>
-                </div>
-                <p className="mt-1 text-sm text-slate-700">“{c.reason}”</p>
-                <div className="mt-3 flex flex-wrap items-end gap-2">
-                  {noteField(c.id, 'Note (needed to reject)')}
-                  <Button disabled={act.isPending} onClick={() => act.mutate(() => services.attendance.decideCorrection({ id: c.id, approve: true, note: note(c.id) || null }))}>Approve</Button>
-                  <Button variant="danger" disabled={act.isPending || !note(c.id)} onClick={() => act.mutate(() => services.attendance.decideCorrection({ id: c.id, approve: false, note: note(c.id) }))}>Reject</Button>
-                </div>
-              </Card>
-            ))}
-          </div>
-        </section>
-      )}
-
-      {q && q.earlyCheckouts.length > 0 && (
-        <section className="mb-6" aria-labelledby="early-h">
-          <h2 id="early-h" className="mb-1 text-base font-semibold">Early check-outs ({q.earlyCheckouts.length})</h2>
-          <p className="mb-3 text-sm text-slate-600">Employees who checked out before finishing required checklist items.</p>
-          <div className="space-y-3">
-            {q.earlyCheckouts.map((x) => (
-              <Card key={x.id} className="p-4">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <span className="font-medium">{x.employeeName ?? 'Employee'}</span>{' '}
-                    <span className="text-sm text-slate-600">left at {fmt.format(new Date(x.createdAt))}</span>
-                  </div>
-                  <Badge tone="amber">Not done: {x.blockedItems.length}</Badge>
-                </div>
-                <p className="mt-1 text-sm text-slate-700">“{x.reason}”</p>
-                <ul className="mt-1 list-disc pl-5 text-sm text-slate-600">{x.blockedItems.map((b) => <li key={b.id}>{b.title}</li>)}</ul>
-                <div className="mt-3 flex flex-wrap items-end gap-2">
-                  {noteField(x.id, 'Note (needed to reject)')}
-                  <Button disabled={act.isPending} onClick={() => act.mutate(() => services.checklists.decideException({ id: x.id, approve: true, note: note(x.id) || null }))}>Accept</Button>
-                  <Button variant="danger" disabled={act.isPending || !note(x.id)} onClick={() => act.mutate(() => services.checklists.decideException({ id: x.id, approve: false, note: note(x.id) }))}>Reject</Button>
-                </div>
-              </Card>
-            ))}
-          </div>
-        </section>
-      )}
-
+      {queue.data && queue.data.total === 0 && <Empty title="No requests waiting" />}
+      <div className="mb-6 space-y-3">
+        {queue.data?.corrections.map((c) => (
+          <Card key={c.id} className="p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <span className="font-medium">{c.employeeName ?? 'Employee'}</span>{' '}
+                <span className="text-sm text-slate-600">asks for a {c.requestedEventType === 'check_in' ? 'check-in' : 'check-out'} at {fmt.format(new Date(c.requestedTime))}</span>
+              </div>
+              <Badge tone="amber">{c.attendanceEventId ? 'Wrong time' : 'Missed punch'}</Badge>
+            </div>
+            <p className="mt-1 text-sm text-slate-700">“{c.reason}”</p>
+            <div className="mt-3 flex flex-wrap items-end gap-2">
+              <div className="min-w-56 flex-1">
+                <Field label="Note (needed to reject)" value={notes[c.id] ?? ''} maxLength={500} placeholder="The employee sees this note" onChange={(e) => setNotes((n) => ({ ...n, [c.id]: e.target.value }))} />
+              </div>
+              <Button disabled={decide.isPending} onClick={() => decide.mutate({ id: c.id, approve: true })}>Approve</Button>
+              <Button variant="danger" disabled={decide.isPending || !note(c.id)} onClick={() => decide.mutate({ id: c.id, approve: false })}>Reject</Button>
+            </div>
+          </Card>
+        ))}
+      </div>
       {decided.length > 0 && (
         <section aria-labelledby="decided-h">
-          <h2 id="decided-h" className="mb-2 text-base font-semibold">Recently decided corrections</h2>
+          <h2 id="decided-h" className="mb-2 text-base font-semibold">Recently decided</h2>
           <Card className="divide-y divide-slate-100 p-0">
             {decided.map((c) => (
               <div key={c.id} className="flex flex-wrap items-center justify-between gap-2 px-4 py-2 text-sm">
@@ -283,7 +297,7 @@ function Approvals() {
   )
 }
 
-const TABS: { id: Tab; label: string }[] = [{ id: 'today', label: 'Today' }, { id: 'approvals', label: 'Approvals' }, { id: 'records', label: 'Records' }]
+const TABS: { id: Tab; label: string }[] = [{ id: 'today', label: 'Today' }, { id: 'flagged', label: 'Flagged' }, { id: 'requests', label: 'Requests' }, { id: 'records', label: 'Records' }]
 
 export default function Attendance() {
   const services = useServices()
@@ -298,11 +312,11 @@ export default function Attendance() {
       <div role="tablist" aria-label="Attendance sections" className="mb-4 flex gap-2">
         {TABS.map((t) => (
           <Button key={t.id} role="tab" aria-selected={tab === t.id} variant={tab === t.id ? 'primary' : 'secondary'} onClick={() => setTab(t.id)}>
-            {t.label}{t.id === 'approvals' && count > 0 ? ` (${count})` : ''}
+            {t.label}{t.id === 'requests' && count > 0 ? ` (${count})` : ''}
           </Button>
         ))}
       </div>
-      {tab === 'today' ? <TodayOverview onOpen={setTab} /> : tab === 'approvals' ? <Approvals /> : <Records />}
+      {tab === 'today' ? <TodayOverview onOpen={setTab} /> : tab === 'flagged' ? <Flagged /> : tab === 'requests' ? <Requests /> : <Records />}
     </>
   )
 }

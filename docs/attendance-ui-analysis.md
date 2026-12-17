@@ -71,3 +71,14 @@ Copy rewritten so every label says what it means: "Exception: outside area" -> "
 New behaviour: early check-outs (left with required checklist items open) can now be accepted or rejected
 (migration 0013, `decide_checkout_exception`), and one "waiting for your decision" count drives the web nav
 badge, the web Today tile, the mobile Overview banner and the Approvals tab badge (`loadReviewQueue`).
+
+## Decision 17 Dec 2026 (owner): flag and count, do not approve
+
+- Outside the work area, location not confirmed, late, and left early with required checklist items open:
+  the record **counts**, the employee's reason is kept, and it is **flagged** for management and the client.
+  Nobody approves it. Web: Attendance → Flagged (date range, employee, CSV). Mobile: Activity → Flagged.
+- Correction requests still need approval, because approving adds a corrected time to the record.
+- Management is notified of every check-in and check-out (in-app Activity list + phone push, migration 0014,
+  Edge Function `push-dispatch`; setup in `docs/push-setup.md`).
+- 0013 (`decide_checkout_exception`) and `review_attendance` stay in the database but the UI no longer uses
+  them; nothing depends on their status.

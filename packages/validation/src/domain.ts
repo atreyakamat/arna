@@ -278,6 +278,21 @@ export interface AttendanceCorrection {
   createdAt: string;
 }
 
+// ---------- notifications (0014) ----------
+export interface AppNotification {
+  id: string;
+  title: string;
+  body: string;
+  /** 'attendance' | 'attendance_early' | 'general' */
+  kind: string;
+  /** The attendance record it is about, when it is about one. */
+  entityId: string | null;
+  /** Outside the area, no GPS, late or left early: counted, but worth a look. */
+  flagged: boolean;
+  readAt: string | null;
+  createdAt: string;
+}
+
 // ---------- checklists [SOW 4.1, 4.2] ----------
 export const checklistRecurrenceSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('daily') }).strict(),

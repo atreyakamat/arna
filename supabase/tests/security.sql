@@ -32,9 +32,13 @@ select test.check('A4 callable SECURITY DEFINER surface is exactly the reviewed 
   (select array_agg(p.proname::text order by p.proname) from pg_proc p join pg_namespace n on n.oid = p.pronamespace
     where n.nspname = 'public' and p.prosecdef and has_function_privilege('authenticated', p.oid, 'execute')
       and p.proname not in ('can_manage','can_manage_profile','current_app_role','current_profile_id','is_admin','is_management','is_ready','password_ok','shift_for'))
-  = array['complete_checklist_item','decide_checkout_exception','decide_correction','ensure_checklist_day','my_checklist','record_attendance',
-          'request_correction','review_attendance','save_checklist_item','set_checklist_assignment']);
+  = array['complete_checklist_item','decide_checkout_exception','decide_correction','ensure_checklist_day','mark_notifications_read','my_checklist','record_attendance',
+          'register_push_token','request_correction','review_attendance','save_checklist_item','set_checklist_assignment','unregister_push_token']);
 
+select test.check('A5b push dispatch functions and notification triggers are not callable by API roles',
+  not has_function_privilege('authenticated', 'public.claim_push_batch()', 'execute')
+  and not has_function_privilege('authenticated', 'public.drop_push_tokens(text[])', 'execute')
+  and not has_function_privilege('anon', 'public.claim_push_batch()', 'execute'));
 select test.check('A5 the nightly generator is not callable by API roles',
   not has_function_privilege('authenticated', 'public.generate_checklist_occurrences(uuid,date)', 'execute')
   and not has_function_privilege('anon', 'public.generate_checklist_occurrences(uuid,date)', 'execute'));

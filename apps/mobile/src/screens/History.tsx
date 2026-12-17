@@ -95,7 +95,7 @@ export default function History() {
             </View>
             <View style={{ flexDirection: 'row', gap: 6, marginVertical: 8, flexWrap: 'wrap' }}>
               {sum.late ? <Badge text="Late" tone="warn" /> : <Badge text="On time" tone="ok" />}
-              {sum.needsReview ? <Badge text="Manager reviewing" tone="info" icon="eye-outline" /> : null}
+              {sum.needsReview ? <Badge text="Flagged · counted" tone="info" icon="flag-outline" /> : null}
             </View>
             {sum.late && firstIn ? <Text style={{ color: colors.muted, fontSize: 13, marginBottom: 6 }}>{lateExplanation(firstIn.shiftStart, firstIn.graceMinutes)}</Text> : null}
             {day.events.map((e) => (
@@ -105,7 +105,7 @@ export default function History() {
                     {e.eventType === 'check_in' ? 'In' : 'Out'} <Text style={{ fontFamily: mono }}>{formatTimeIst(e.occurredAt)}</Text>
                   </Text>
                   <Text style={{ color: e.verification === 'verified' ? colors.ok : e.verification === 'manual_correction' ? colors.primary : colors.warn, fontSize: 12, fontWeight: '600' }}>
-                    {VERIFICATION_LABEL[e.verification]}{e.reviewedAt ? ' · accepted' : ''}
+                    {VERIFICATION_LABEL[e.verification]}
                   </Text>
                 </View>
                 {e.reason ? <Text style={{ color: colors.muted, marginTop: 2 }}>Your reason: {e.reason}</Text> : null}

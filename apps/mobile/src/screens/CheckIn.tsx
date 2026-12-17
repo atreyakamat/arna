@@ -15,9 +15,9 @@ const newKey = () => `${Date.now().toString(36)}-${Math.random().toString(36).sl
 
 const OUTCOME_TEXT: Record<AttendanceEvent['verification'], string> = {
   verified: 'Location confirmed at your workplace.',
-  outside_geofence: 'Saved. You were outside the work area, so your manager will look at your reason.',
-  unverified_gps_unavailable: 'Saved without location. Your manager will look at your reason.',
-  permission_denied: 'Saved without location. Your manager will look at your reason.',
+  outside_geofence: 'Saved and counted. You were outside the work area, so it is flagged and your reason is shared with your manager.',
+  unverified_gps_unavailable: 'Saved and counted without location. It is flagged and your reason is shared with your manager.',
+  permission_denied: 'Saved and counted without location. It is flagged and your reason is shared with your manager.',
   manual_correction: 'Corrected by your manager.',
 };
 const OFF_TEXT = { override: 'You have the day off', holiday: 'Holiday', weekly_off: 'Weekly day off' } as const;
@@ -39,7 +39,8 @@ export interface TodayPlan {
 
 /** Check in / out with GPS. The server makes the final decision; this card only gathers the fix and the reason. */
 export function CheckIn({ workplaces, plan, onChanged, refreshKey = 0 }: { workplaces: Workplace[]; plan: TodayPlan; onChanged?: () => void; refreshKey?: number }) {
-  const { attendance } = useServices();
+  const services = useServices();
+  const { attendance } = services;
   const today = istDate();
   const { data: mine, reload } = useAsync(() => attendance.listMine({ from: today, to: today }), [refreshKey]);
   const last = mine?.[0]; // newest first
@@ -72,6 +73,7 @@ export function CheckIn({ workplaces, plan, onChanged, refreshKey = 0 }: { workp
       setPending(null);
       setReason('');
       setResult(ev);
+      void services.notifications.dispatchPush(); // tell management now; best effort, never blocks the employee
       await reload();
       onChanged?.();
     } catch (e) {
@@ -188,7 +190,7 @@ export function CheckIn({ workplaces, plan, onChanged, refreshKey = 0 }: { workp
           {pending.blocked.map((b) => (
             <Text key={b.id} style={{ color: colors.ink, marginBottom: 2 }}>• {b.title}</Text>
           ))}
-          <Text style={{ color: colors.muted, marginVertical: 8 }}>Can't finish them today? Check out early and say why. Your manager will see it.</Text>
+          <Text style={{ color: colors.muted, marginVertical: 8 }}>Can't finish them today? Check out early and say why. It still counts; your manager is told.</Text>
           <Field label="Why are you leaving early?" value={reason} onChangeText={setReason} maxLength={500} multiline />
           <Button title="Check out early" variant="danger" busy={busy} disabled={reason.trim().length < 3}
             onPress={() => void submit(pending.fix, null, pending.workplaceId, pending.eventType, pending.key, reason.trim())} />
@@ -197,7 +199,7 @@ export function CheckIn({ workplaces, plan, onChanged, refreshKey = 0 }: { workp
       ) : pending ? (
         <View>
           <Text style={{ color: colors.ink, marginBottom: 8 }}>{pending.why}</Text>
-          <Field label="Reason for your manager" hint="For example: at the supplier, or no signal in the basement." value={reason} onChangeText={setReason} maxLength={500} multiline />
+          <Field label="Reason (your manager sees this)" hint="For example: at the supplier, or no signal in the basement." value={reason} onChangeText={setReason} maxLength={500} multiline />
           <Button title={pending.eventType === 'check_in' ? 'Check in with reason' : 'Check out with reason'} busy={busy} disabled={reason.trim().length < 3}
             onPress={() => void submit(pending.fix, reason.trim(), pending.workplaceId, pending.eventType, pending.key)} />
           <Button title="Cancel" variant="ghost" disabled={busy} onPress={() => { setPending(null); attemptKey.current = null; }} />

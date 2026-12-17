@@ -4,7 +4,7 @@
 begin;
 
 create schema test;
-grant usage on schema test to anon, authenticated;
+grant usage on schema test to anon, authenticated, service_role;
 
 create function test.check(name text, ok boolean) returns void language plpgsql as $$
 begin

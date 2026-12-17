@@ -50,6 +50,15 @@ No finding allowed data access across employees, privilege escalation, or an att
 - Web: Approvals flow end to end (accept location exception with note, reject early check-out needs a note, nav badge drops to zero).
 - Static guard: mobile tab files match `mobileTabsFor` for both roles.
 
+## Added 17 Dec (flags + notifications, 0014)
+
+- RLS suite: one notification per active manager per punch (none for employees or corrections), plain/flagged/left-early text, read-own-only, mark one/all, token format and platform validation, unregister only your own, tokens unreadable, claim batch service-role only and never twice, anon refused.
+- Security suite: new RPCs pinned in A4; `claim_push_batch` / `drop_push_tokens` not callable by API roles (A5b).
+- Services: `loadReviewQueue` = corrections only; `loadFlagged` (late + outside on the check-in, left early on the check-out, reasons, not-done items); in-memory notifications mirror the trigger text (shared `attendanceNotificationText`, unit tested).
+- Web: Flagged view shows flags and reasons with no approve buttons; the badge counts correction requests only.
+- Staging: anon probe extended (notifications, push_tokens, new RPCs); `push-dispatch` refuses calls without a user JWT (401).
+- Not yet: a real push on a phone (needs the setup in docs/push-setup.md and a new APK).
+
 ## Known gaps (not covered yet)
 
 - Mobile screens have no render tests (no React Native test runner in the repo); checked by typecheck, lint and an Android bundle export only. Needs a look on a real phone.

@@ -14,12 +14,12 @@ expect_empty() { local s; s=$(code "${@:2}"); if [ "$s" = 200 ] && [ "$(tr -d ' 
 
 for t in profiles employee_details workplaces employee_workplaces shifts employee_schedules holidays schedule_overrides \
          attendance_events attendance_corrections checkout_exceptions audit_logs checklist_items checklist_assignments \
-         checklist_occurrences checklist_completions tasks notifications daily_reports; do
+         checklist_occurrences checklist_completions tasks notifications push_tokens daily_reports; do
   expect_empty "anon read of $t" "${H[@]}" "$SUPABASE_URL/rest/v1/$t?select=*&limit=5"
 done
 
 for fn in record_attendance request_correction decide_correction review_attendance save_checklist_item \
-          set_checklist_assignment ensure_checklist_day my_checklist complete_checklist_item generate_checklist_occurrences set_weekly_schedule decide_checkout_exception; do
+          set_checklist_assignment ensure_checklist_day my_checklist complete_checklist_item generate_checklist_occurrences set_weekly_schedule decide_checkout_exception mark_notifications_read register_push_token claim_push_batch; do
   expect_refused "anon cannot call $fn" "$(code -X POST "${H[@]}" -d '{}' "$SUPABASE_URL/rest/v1/rpc/$fn")"
 done
 

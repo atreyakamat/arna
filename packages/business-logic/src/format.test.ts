@@ -41,3 +41,20 @@ describe('display formatting (IST, locale independent)', () => {
     for (const v of Object.values(VERIFICATION_LABEL)) expect(v.length).toBeGreaterThan(3);
   });
 });
+
+describe('attendance notification text (mirrors 0014 SQL)', () => {
+  it('plain, flagged outside, late and early', async () => {
+    const { attendanceNotificationText, earlyCheckoutNotificationText } = await import('./format');
+    const base = { employeeName: 'Asha', eventType: 'check_in' as const, occurredAt: '2026-12-17T03:34:00Z', workplaceName: 'Shop',
+      verification: 'verified' as const, distanceM: 10, isLate: false, shiftStart: '09:00', reason: null };
+    expect(attendanceNotificationText(base)).toEqual({ title: 'Asha checked in', body: '09:04 · Shop', flagged: false });
+    expect(attendanceNotificationText({ ...base, verification: 'outside_geofence', distanceM: 385.4, reason: 'At supplier' }))
+      .toEqual({ title: 'Asha checked in', body: '09:04 · Shop · Outside work area (385 m) · “At supplier”', flagged: true });
+    expect(attendanceNotificationText({ ...base, isLate: true, shiftStart: '09:00:00' }).body).toBe('09:04 · Shop · Late (shift 09:00)');
+    expect(attendanceNotificationText({ ...base, verification: 'permission_denied', isLate: true, reason: 'GPS off' }).body)
+      .toBe('09:04 · Shop · Late (shift 09:00) · Location not confirmed · “GPS off”');
+    const out = attendanceNotificationText({ ...base, eventType: 'check_out' });
+    expect(earlyCheckoutNotificationText(out, 'Asha', ['Lock up', 'Count till'], 'Bus'))
+      .toEqual({ title: 'Asha left early', body: '09:04 · Shop · Not done: Lock up, Count till · “Bus”', flagged: true });
+  });
+});

@@ -609,5 +609,68 @@ select test.fails('generator is not callable by API roles',
   $$set local role authenticated; select public.generate_checklist_occurrences('00000000-0000-0000-0000-0000000000b4', current_date)$$, '42501');
 reset role;
 
+-- ---------- 0014: notifications on every check-in/out; flags, not approvals ----------
+select test.check('every punch notifies each active Admin and Super User once (not employees, not corrections)',
+  (select count(*) from public.notifications where kind like 'attendance%')
+    = 2 * (select count(*) from public.attendance_events where verification <> 'manual_correction')
+  and not exists (select 1 from public.notifications n join public.profiles p on p.id = n.recipient_id where p.role = 'employee'));
+select test.check('a verified on-time check-in is not flagged and reads plainly',
+  (select not flagged and title = 'Emp One checked in' and body like '__:__%' from public.notifications
+     where entity_id = '00000000-0000-0000-0000-0000000000e1' and recipient_id = '00000000-0000-0000-0000-0000000000b2'));
+select test.check('an outside-area punch is flagged with distance and the employee''s reason',
+  (select flagged and body like '%Outside work area (%m)%' and body like '%“Left for supplier”%' from public.notifications
+     where entity_id = (select id from public.attendance_events where idempotency_key = 'key-b4-0004')
+       and recipient_id = '00000000-0000-0000-0000-0000000000b2'));
+select test.check('an early check-out becomes "left early" with the unfinished items and the reason',
+  (select flagged and kind = 'attendance_early' and title like '% left early' and body like '%Not done: Open the shop%' and body like '%Family emergency%'
+     from public.notifications where entity_id = (select attendance_event_id from public.checkout_exceptions limit 1) limit 1));
+
+select test.login('00000000-0000-0000-0000-0000000000a2', 'aal2');
+select set_config('test.notes_before', (select count(*)::text from public.notifications where read_at is null), true);
+select test.check('management reads only their own notifications',
+  (select count(*) from public.notifications) > 0
+  and not exists (select 1 from public.notifications where recipient_id <> '00000000-0000-0000-0000-0000000000b2'));
+select test.check('marking one read changes exactly one row',
+  public.mark_notifications_read(array[(select id from public.notifications where read_at is null limit 1)]) = 1);
+select test.check('marking all read changes the rest',
+  public.mark_notifications_read(null) = current_setting('test.notes_before')::int - 1);
+select test.check('...and nothing is left unread', (select count(*) from public.notifications where read_at is null) = 0);
+select test.check('management cannot write notifications directly',
+  test.affected($$update public.notifications set title = 'x'$$) = 0);
+select test.check('a valid Expo token registers', (select count(*) from (select public.register_push_token('ExponentPushToken[abcdefghij123456]', 'android')) x) = 1);
+select test.fails('a malformed token is refused', $$select public.register_push_token('https://evil.example/hook', 'android')$$, '22023');
+select test.fails('an unknown platform is refused', $$select public.register_push_token('ExponentPushToken[abcdefghij999999]', 'symbian')$$, '22023');
+select test.check('push tokens are not readable through the API', (select count(*) from public.push_tokens) = 0);
+select test.fails('the push batch is service-role only', $$select * from public.claim_push_batch()$$, '42501');
+select test.fails('dropping tokens is service-role only', $$select public.drop_push_tokens(array['x'])$$, '42501');
+select test.logout();
+
+select test.login('00000000-0000-0000-0000-0000000000a1', 'aal2');
+select test.check('admin marks all of their own read', public.mark_notifications_read(null) > 0);
+select test.check('...and has none unread', (select count(*) from public.notifications where read_at is null) = 0);
+select test.logout();
+select test.check('...super user rows were not changed by the admin',
+  (select count(*) from public.notifications where recipient_id = '00000000-0000-0000-0000-0000000000b2' and read_at is null) = 0
+  and (select count(*) from public.notifications where recipient_id = '00000000-0000-0000-0000-0000000000b1' and read_at is null) = 0);
+
+select test.login('00000000-0000-0000-0000-0000000000a3');
+select test.check('employees receive no attendance notifications', (select count(*) from public.notifications) = 0);
+select test.check('employee can register their own phone', (select count(*) from (select public.register_push_token('ExponentPushToken[employeephone0001]', 'android')) x) = 1);
+select test.check('mark read as employee changes nothing', public.mark_notifications_read(null) = 0);
+select public.unregister_push_token('ExponentPushToken[abcdefghij123456]'); -- someone else's token: no effect
+select test.logout();
+select test.check('unregister only removes your own token', exists (select 1 from public.push_tokens where token = 'ExponentPushToken[abcdefghij123456]'));
+
+set local role service_role;
+select test.check('service role claims unsent rows with the recipient''s tokens',
+  (select count(*) from public.claim_push_batch() where cardinality(tokens) = 1) >= 1);
+select test.check('a second claim gets nothing new (no double send)', (select count(*) from public.claim_push_batch()) = 0);
+reset role;
+
+select test.anon();
+select test.fails('anon cannot register a push token', $$select public.register_push_token('ExponentPushToken[anonanonanon0001]', 'android')$$, '42501');
+select test.check('anon sees no notifications', (select count(*) from public.notifications) = 0);
+select test.logout();
+
 do $$ begin raise notice 'ALL RLS TESTS PASSED'; end $$;
 rollback;

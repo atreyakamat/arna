@@ -24,7 +24,7 @@ async function signInManager(user: ReturnType<typeof userEvent.setup>) {
 }
 
 describe('Attendance page', () => {
-  it('lists records with plain-language outcomes, filters to location exceptions, and accepts one', async () => {
+  it('lists records with plain-language outcomes and filters to location exceptions (no approval button)', async () => {
     const { services } = renderApp({ requireMfa: false, now: () => Date.now() })
     await seed(services)
     const user = userEvent.setup()
@@ -34,31 +34,29 @@ describe('Attendance page', () => {
     const table = await screen.findByRole('table')
     expect(within(table).getByText('Outside work area')).toBeTruthy()
     expect(within(table).getAllByText('Verified').length).toBeGreaterThan(0)
-    await user.click(screen.getByLabelText('Location not confirmed'))
+    await user.click(screen.getByLabelText('Outside area / no location'))
     expect(await screen.findByText('Delivery to a customer')).toBeTruthy()
     expect(within(screen.getByRole('table')).queryByText('Verified')).toBeNull()
-    await user.click(screen.getByRole('button', { name: 'Accept reason' }))
-    expect(await screen.findByText(/Accepted /)).toBeTruthy()
+    expect(screen.queryByRole('button', { name: /Accept|Approve/ })).toBeNull()
   })
 
-  it('approves a correction request from Approvals and the corrected record appears', async () => {
+  it('approves a correction request from Requests and the corrected record appears', async () => {
     const { services } = renderApp({ requireMfa: false, now: () => Date.now() })
     await seed(services)
     const user = userEvent.setup()
     await signInManager(user)
     await user.click(await screen.findByRole('link', { name: /Attendance/ }))
-    await user.click(await screen.findByRole('tab', { name: /Approvals/ }))
-    const section = (await screen.findByRole('heading', { name: /Correction requests \(1\)/ })).closest('section')!
-    expect(within(section).getByText('“Arrived earlier than I tapped”')).toBeTruthy()
-    expect(within(section).getByRole('button', { name: 'Reject' }).hasAttribute('disabled')).toBe(true) // rejecting needs a note
-    await user.click(within(section).getByRole('button', { name: 'Approve' }))
-    expect(await screen.findByRole('heading', { name: 'Recently decided corrections' })).toBeTruthy()
+    await user.click(await screen.findByRole('tab', { name: 'Requests (1)' }))
+    expect(await screen.findByText('“Arrived earlier than I tapped”')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Reject' }).hasAttribute('disabled')).toBe(true) // rejecting needs a note
+    await user.click(screen.getByRole('button', { name: 'Approve' }))
+    expect(await screen.findByRole('heading', { name: 'Recently decided' })).toBeTruthy()
     expect(screen.getByText('Approved')).toBeTruthy()
     await user.click(screen.getByRole('tab', { name: 'Records' }))
     expect(within(await screen.findByRole('table')).getByText('Corrected by manager')).toBeTruthy()
   })
 
-  it('accepts a location exception with a note and rejects an early check-out (note required); the count drops to zero', async () => {
+  it('flags outside-area, late and early check-outs without approval; only correction requests are counted as waiting', async () => {
     const { services } = renderApp({ requireMfa: false, now: () => Date.now() })
     await seed(services)
     // an early check-out: a required checklist item left open
@@ -70,32 +68,23 @@ describe('Attendance page', () => {
     await services.auth.signIn(DEMO_ACCOUNTS.employee.phone, DEMO_ACCOUNTS.employee.password)
     await services.checklists.myChecklist()
     const [shop] = await services.workplaces.listForEmployee(emp.id)
-    await services.attendance.record({ workplaceId: shop!.id, eventType: 'check_in', gpsState: 'ok', ...NEAR, idempotencyKey: 'web-seed-key-3' }).catch(() => undefined)
+    await services.attendance.record({ workplaceId: shop!.id, eventType: 'check_in', gpsState: 'ok', ...NEAR, idempotencyKey: 'web-seed-key-3' })
     await services.attendance.record({ workplaceId: shop!.id, eventType: 'check_out', gpsState: 'ok', ...NEAR, exceptionReason: 'Bus leaves early', idempotencyKey: 'web-seed-key-4' } as never)
     await services.auth.signOut()
 
     const user = userEvent.setup()
     await signInManager(user)
-    expect(await screen.findByLabelText('3 waiting for your decision')).toBeTruthy()
+    expect(await screen.findByLabelText('1 requests to decide')).toBeTruthy() // only the correction request
     await user.click(screen.getByRole('link', { name: /Attendance/ }))
-    await user.click(await screen.findByRole('tab', { name: 'Approvals (3)' }))
-
-    const gps = (await screen.findByRole('heading', { name: /Location exceptions/ })).closest('section')!
-    await user.type(within(gps).getByLabelText('Note (optional)'), 'Confirmed by phone')
-    await user.click(within(gps).getByRole('button', { name: 'Accept reason' }))
-
-    const early = (await screen.findByRole('heading', { name: /Early check-outs/ })).closest('section')!
-    expect(within(early).getByText('Lock the back door')).toBeTruthy()
-    const reject = within(early).getByRole('button', { name: 'Reject' })
-    expect(reject.hasAttribute('disabled')).toBe(true)
-    await user.type(within(early).getByLabelText('Note (needed to reject)'), 'Please finish the checklist next time')
-    await user.click(reject)
-
-    const corr = (await screen.findByRole('heading', { name: /Correction requests/ })).closest('section')!
-    await user.type(within(corr).getByLabelText('Note (needed to reject)'), 'You tapped on time')
-    await user.click(within(corr).getByRole('button', { name: 'Reject' }))
-    expect(await screen.findByText('All caught up')).toBeTruthy()
-    expect(screen.queryByLabelText(/waiting for your decision/)).toBeNull()
+    await user.click(await screen.findByRole('button', { name: /See flagged/ }))
+    const table = await screen.findByRole('table')
+    expect(within(table).getByText('“Delivery to a customer”')).toBeTruthy()
+    expect(within(table).getAllByText(/Outside work area/).length).toBeGreaterThan(0)
+    expect(within(table).getByText('Left early')).toBeTruthy()
+    expect(within(table).getByText('“Bus leaves early”')).toBeTruthy()
+    expect(within(table).getByText('Not done: Lock the back door')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: /Accept|Approve|Reject/ })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Download CSV' }).hasAttribute('disabled')).toBe(false)
   })
 })
 
@@ -108,8 +97,9 @@ describe('Attendance Today overview', () => {
     await user.click(await screen.findByRole('link', { name: /Attendance/ }))
     const table = await screen.findByRole('table')
     expect(within(table).getByText('Demo Employee')).toBeTruthy()
-    expect(await screen.findByRole('group', { name: /Waiting for your decision: 2/ })).toBeTruthy()
-    await user.click(screen.getByRole('button', { name: 'Open approvals (2)' }))
-    expect(await screen.findByRole('tab', { name: 'Approvals (2)', selected: true })).toBeTruthy()
+    expect(await screen.findByRole('group', { name: /Requests to decide: 1/ })).toBeTruthy()
+    expect(await screen.findByRole('group', { name: /Flagged today \(still counted\): 1/ })).toBeTruthy()
+    await user.click(screen.getByRole('button', { name: 'Decide requests (1)' }))
+    expect(await screen.findByRole('tab', { name: 'Requests (1)', selected: true })).toBeTruthy()
   })
 })

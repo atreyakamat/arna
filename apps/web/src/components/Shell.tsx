@@ -20,7 +20,7 @@ export default function Shell() {
   const { session, signOut } = useSession()
   const role = session!.role
   const services = useServices()
-  // One "waiting for my decision" number, shown on the Attendance link from every page.
+  // Correction requests waiting for a decision, shown on the Attendance link from every page.
   const queue = useQuery({ queryKey: ['review-queue'], queryFn: () => loadReviewQueue(services), refetchInterval: 60_000 })
   const waiting = queue.data?.total ?? 0
   return (
@@ -36,7 +36,7 @@ export default function Shell() {
                     `rounded-md px-3 py-1.5 text-sm ${isActive ? 'bg-brand-soft font-semibold text-brand-ink' : 'text-slate-600 hover:bg-slate-100'}`}>
                   {LABELS[a]}
                   {a === 'attendance' && waiting > 0 && (
-                    <span className="ml-1.5 rounded-full bg-red-600 px-1.5 py-0.5 text-xs font-semibold text-white" aria-label={`${waiting} waiting for your decision`}>{waiting}</span>
+                    <span className="ml-1.5 rounded-full bg-red-600 px-1.5 py-0.5 text-xs font-semibold text-white" aria-label={`${waiting} requests to decide`}>{waiting}</span>
                   )}
                 </NavLink>
               ))}

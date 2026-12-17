@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import type { Session } from '@arna/services';
+import { unregisterPush } from './push';
 import { useServices } from './services';
 
 interface SessionCtx {
@@ -13,7 +14,8 @@ interface SessionCtx {
 const Ctx = createContext<SessionCtx | null>(null);
 
 export function SessionProvider({ children }: { children: ReactNode }) {
-  const { auth } = useServices();
+  const services = useServices();
+  const { auth } = services;
   const [session, setSession] = useState<Session | null>(() => auth.getSession());
   // With a real backend, wait until any stored sign-in has been restored before choosing a screen.
   const [ready, setReady] = useState(!auth.persistsSession);
@@ -35,6 +37,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         return s;
       },
       async signOut() {
+        await unregisterPush(services); // while still signed in, so the server accepts it
         await auth.signOut();
         setSession(null);
       },
@@ -44,9 +47,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         return s;
       },
     }),
-    [auth, session, refresh],
+    [auth, services, session, refresh],
   );
-  if (!ready) return null
   if (!ready) return null;
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

@@ -33,6 +33,13 @@
           "isAndroidBackgroundLocationEnabled": false,
           "isIosBackgroundLocationEnabled": false
         }
+      ],
+      [
+        "expo-notifications",
+        {
+          "color": "#3949AB",
+          "defaultChannel": "attendance"
+        }
       ]
     ]
   }

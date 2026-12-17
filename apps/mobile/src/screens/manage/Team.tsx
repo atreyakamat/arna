@@ -1,7 +1,6 @@
 import { Linking, RefreshControl, Text, View } from 'react-native';
 import type { AppRole } from '@arna/shared';
 import { loadTeamToday } from '@arna/services';
-import { Header } from '../../components/Header';
 import { Avatar, Badge, Button, Card, Empty, ErrorBanner, Loading, Page, SectionTitle, Title, colors } from '../../components/ui';
 import { errorMessage } from '../../errors';
 import { useServices } from '../../services';
@@ -42,7 +41,7 @@ export default function Team() {
   };
 
   return (
-    <Page header={<Header />} refreshControl={<RefreshControl refreshing={loading && !!data} onRefresh={() => void reload()} />}>
+    <Page refreshControl={<RefreshControl refreshing={loading && !!data} onRefresh={() => void reload()} />}>
       <Title>Team</Title>
       <ErrorBanner message={error ? errorMessage(error) : null} />
       {loading && !data ? <Loading /> : null}
