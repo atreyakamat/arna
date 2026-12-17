@@ -1,3 +1,4 @@
+import { DateField } from '../../components/DateField';
 import { useState } from 'react';
 import { Text, View } from 'react-native';
 import { Button, Card, Chip, ChipRow, Empty, ErrorBanner, Field, Loading, Page, SectionTitle, Title, colors } from '../../components/ui';
@@ -34,7 +35,7 @@ export default function Holidays() {
       {note ? <Text accessibilityRole="alert" style={{ color: colors.ok, marginBottom: 8 }}>{note}</Text> : null}
       <Card>
         <Text style={{ fontWeight: '700', color: colors.ink, marginBottom: 6 }}>Add a holiday (for everyone)</Text>
-        <Field label="Date" value={date} onChangeText={setDate} placeholder="YYYY-MM-DD" keyboardType="numbers-and-punctuation" />
+        <DateField label="Date" value={date} onChange={setDate} />
         <Field label="Name" value={name} onChangeText={setName} maxLength={100} />
         <Button title="Add holiday" busy={busy === 'h'} disabled={!date.trim() || !name.trim()} onPress={() => void run('h', async () => { await schedules.addHoliday({ date: date.trim(), name }); setDate(''); setName(''); }, 'Holiday added')} />
         <Text style={{ color: colors.muted, fontSize: 12, marginTop: 6 }}>Importing a whole list from a CSV file is on the web dashboard (Admin).</Text>
@@ -55,7 +56,7 @@ export default function Holidays() {
         <Card>
           <Text style={{ fontWeight: '600', color: colors.ink, marginBottom: 6 }}>Person</Text>
           <ChipRow>{data.staff.map((p) => <Chip key={p.id} label={p.fullName} selected={person === p.id} onPress={() => setWho(p.id)} />)}</ChipRow>
-          <Field label="Date" value={dayDate} onChangeText={setDayDate} placeholder="YYYY-MM-DD" keyboardType="numbers-and-punctuation" />
+          <DateField label="Date" value={dayDate} onChange={setDayDate} />
           <ChipRow>
             <Chip label="Day off" selected={choice === 'off'} onPress={() => setChoice('off')} />
             {data.shifts.map((s) => <Chip key={s.id} label={`Works ${s.name}`} selected={choice === s.id} onPress={() => setChoice(s.id)} />)}

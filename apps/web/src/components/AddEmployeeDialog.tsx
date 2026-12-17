@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { WEEKDAY_DISPLAY_ORDER, WEEKDAY_NAMES } from '@arna/business-logic'
+import { WEEKDAY_DISPLAY_ORDER, WEEKDAY_NAMES, istDate } from '@arna/business-logic'
 import { onboardEmployee } from '@arna/services'
 import type { AppRole } from '@arna/shared'
 import { DepartmentPicker } from './DepartmentPicker'
@@ -99,7 +99,7 @@ export function AddEmployeeDialog({ onCancel, onCreated }: { onCancel(): void; o
             <div className="grid gap-3 sm:grid-cols-3">
               <Field label="Job title" value={jobTitle} onChange={(e) => setJobTitle(e.target.value)} maxLength={80} />
               <DepartmentPicker value={department} onChange={setDepartment} />
-              <Field label="Date of joining" type="date" value={joinedOn} onChange={(e) => setJoinedOn(e.target.value)} />
+              <Field label="Date of joining" type="date" max={istDate()} value={joinedOn} onChange={(e) => setJoinedOn(e.target.value)} />
             </div>
             <p className="mt-2 text-xs text-slate-500">Employee ID: <b>assigned automatically</b> (E-001, E-002 …) when you create the account.</p>
           </fieldset>

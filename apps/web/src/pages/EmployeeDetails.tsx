@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { Link, useParams } from 'react-router'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { canManageAccount, type AppRole } from '@arna/shared'
+import { istDate } from '@arna/business-logic'
 import { EMPLOYMENT_STATUSES, EMPLOYMENT_STATUS_LABEL, type EmployeeDetails as Details } from '@arna/validation'
 import { DepartmentPicker } from '../components/DepartmentPicker'
 import { Badge, Button, Card, ErrorBanner, Field, Loading, PageHeader } from '../components/ui'
@@ -70,7 +71,7 @@ export default function EmployeeDetails() {
           <Field label="Employee code" hint="Assigned automatically; change only if you must. Must be unique." value={form.employeeCode} onChange={set('employeeCode')} disabled={!canEdit} maxLength={30} />
           <Field label="Job title" value={form.jobTitle} onChange={set('jobTitle')} disabled={!canEdit} maxLength={80} />
           <DepartmentPicker value={form.department} onChange={(v) => { setSaved(false); setForm({ ...form, department: v }) }} disabled={!canEdit} />
-          <Field label="Date of joining" type="date" value={form.joinedOn} onChange={set('joinedOn')} disabled={!canEdit} />
+          <Field label="Date of joining" type="date" max={istDate()} value={form.joinedOn} onChange={set('joinedOn')} disabled={!canEdit} />
           <div className="text-sm">
             <label htmlFor="emp-status" className="font-medium text-slate-700">Employment status</label>
             <select id="emp-status" value={form.employmentStatus} onChange={set('employmentStatus')} disabled={!canEdit}

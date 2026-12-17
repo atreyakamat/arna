@@ -5,11 +5,11 @@ import { phoneE164Schema } from './schemas';
 /** Calendar date in Asia/Kolkata, as YYYY-MM-DD. */
 export const isoDateSchema = z
   .string()
-  .regex(/^\d{4}-\d{2}-\d{2}$/)
+  .regex(/^\d{4}-\d{2}-\d{2}$/, 'Choose a date from the calendar')
   .refine((s) => {
     const d = new Date(`${s}T00:00:00Z`);
     return !Number.isNaN(d.getTime()) && d.toISOString().startsWith(s);
-  }, 'Invalid calendar date');
+  }, 'That date does not exist. Choose it from the calendar');
 
 /** 24h wall-clock time, HH:MM. */
 export const timeSchema = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Use HH:MM');

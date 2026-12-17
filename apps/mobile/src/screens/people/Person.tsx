@@ -1,3 +1,4 @@
+import { DateField } from '../../components/DateField';
 import { useEffect, useState } from 'react';
 import { Text, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
@@ -75,7 +76,7 @@ export default function Person() {
       <Field label="Job title" value={form.jobTitle} onChangeText={set('jobTitle')} editable={canEdit} maxLength={80} />
       <DepartmentPicker value={form.department} onChange={set('department')} disabled={!canEdit} />
       <Field label="Employee code" value={form.employeeCode} onChangeText={set('employeeCode')} editable={canEdit} autoCapitalize="characters" maxLength={30} />
-      <Field label="Date of joining" value={form.joinedOn} onChangeText={set('joinedOn')} editable={canEdit} placeholder="YYYY-MM-DD" />
+      <DateField label="Date of joining" optional value={form.joinedOn} onChange={set('joinedOn')} max={istDate()} disabled={!canEdit} />
       <ChipRow>
         {EMPLOYMENT_STATUSES.map((s) => <Chip key={s} label={EMPLOYMENT_STATUS_LABEL[s]} selected={form.employmentStatus === s} onPress={() => canEdit && set('employmentStatus')(s)} />)}
       </ChipRow>

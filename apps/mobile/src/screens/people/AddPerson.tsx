@@ -1,7 +1,8 @@
+import { DateField } from '../../components/DateField';
 import { useState } from 'react';
 import { Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
-import { WEEKDAY_DISPLAY_ORDER, WEEKDAY_NAMES } from '@arna/business-logic';
+import { WEEKDAY_DISPLAY_ORDER, WEEKDAY_NAMES, istDate } from '@arna/business-logic';
 import { onboardEmployee } from '@arna/services';
 import { Button, Card, Chip, ChipRow, ErrorBanner, Field, Page, PhoneField, SectionTitle, Title, colors, mono } from '../../components/ui';
 import { DepartmentPicker } from '../../components/DepartmentPicker';
@@ -90,7 +91,7 @@ export default function AddPerson() {
       <Field label="Job title" value={jobTitle} onChangeText={setJobTitle} maxLength={80} />
       <DepartmentPicker value={department} onChange={setDepartment} />
       <Text style={{ color: colors.muted, marginBottom: 8 }}>Employee ID is assigned automatically.</Text>
-      <Field label="Date of joining" value={joinedOn} onChangeText={setJoinedOn} placeholder="YYYY-MM-DD" keyboardType="numbers-and-punctuation" />
+      <DateField label="Date of joining" optional value={joinedOn} onChange={setJoinedOn} max={istDate()} />
       {role === 'employee' && (places.data ?? []).length > 0 ? (
         <>
           <SectionTitle>Workplaces</SectionTitle>
