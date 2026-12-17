@@ -1,9 +1,18 @@
 import { screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { DEMO_ACCOUNTS } from '@arna/services'
 import { renderApp } from './render'
 
+// Fixed clock: Wednesday 09:05 IST, inside the 10 minute grace of the 09:00 demo shift. A wall-clock `now` made the
+// seeded check-in 'late' after 09:10 IST (and on Sundays no shift applies), so counts changed with the time of day.
+const NOW = Date.parse('2026-12-16T03:35:00Z')
+// Pin the real clock too: the page works out 'today' itself, so both must agree.
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(NOW)
+})
+afterEach(() => vi.useRealTimers())
 const NEAR = { latitude: 15.594, longitude: 73.8081 }
 const FAR = { latitude: 15.65, longitude: 73.8081 }
 
@@ -13,7 +22,7 @@ async function seed(services: ReturnType<typeof renderApp>['services']) {
   const [shop] = await services.workplaces.listForEmployee(me)
   const ci = await services.attendance.record({ workplaceId: shop!.id, eventType: 'check_in', gpsState: 'ok', ...NEAR, idempotencyKey: 'web-seed-key-1' })
   await services.attendance.record({ workplaceId: shop!.id, eventType: 'check_out', gpsState: 'ok', ...FAR, reason: 'Delivery to a customer', idempotencyKey: 'web-seed-key-2' })
-  await services.attendance.requestCorrection({ attendanceEventId: ci.id, eventType: 'check_in', requestedTime: new Date(Date.now() - 3_600_000).toISOString(), reason: 'Arrived earlier than I tapped' })
+  await services.attendance.requestCorrection({ attendanceEventId: ci.id, eventType: 'check_in', requestedTime: new Date(NOW - 3_600_000).toISOString(), reason: 'Arrived earlier than I tapped' })
   await services.auth.signOut()
 }
 
@@ -25,7 +34,7 @@ async function signInManager(user: ReturnType<typeof userEvent.setup>) {
 
 describe('Attendance page', () => {
   it('lists records with plain-language outcomes and filters to location exceptions (no approval button)', async () => {
-    const { services } = renderApp({ requireMfa: false, now: () => Date.now() })
+    const { services } = renderApp({ requireMfa: false, now: () => NOW })
     await seed(services)
     const user = userEvent.setup()
     await signInManager(user)
@@ -41,7 +50,7 @@ describe('Attendance page', () => {
   })
 
   it('approves a correction request from Requests and the corrected record appears', async () => {
-    const { services } = renderApp({ requireMfa: false, now: () => Date.now() })
+    const { services } = renderApp({ requireMfa: false, now: () => NOW })
     await seed(services)
     const user = userEvent.setup()
     await signInManager(user)
@@ -57,7 +66,7 @@ describe('Attendance page', () => {
   })
 
   it('flags outside-area, late and early check-outs without approval; only correction requests are counted as waiting', async () => {
-    const { services } = renderApp({ requireMfa: false, now: () => Date.now() })
+    const { services } = renderApp({ requireMfa: false, now: () => NOW })
     await seed(services)
     // an early check-out: a required checklist item left open
     await services.auth.signIn(DEMO_ACCOUNTS.admin.phone, DEMO_ACCOUNTS.admin.password)
@@ -90,7 +99,7 @@ describe('Attendance page', () => {
 
 describe('Attendance Today overview', () => {
   it('opens on Today with counts and one row per employee', async () => {
-    const { services } = renderApp({ requireMfa: false, now: () => Date.now() })
+    const { services } = renderApp({ requireMfa: false, now: () => NOW })
     await seed(services)
     const user = userEvent.setup()
     await signInManager(user)
