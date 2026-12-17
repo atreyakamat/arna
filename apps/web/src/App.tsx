@@ -7,6 +7,7 @@ import Mfa from './pages/Mfa'
 import MobileOnly from './pages/MobileOnly'
 import Attendance from './pages/Attendance'
 import Checklists from './pages/Checklists'
+import Insights from './pages/Insights'
 import Audit from './pages/Audit'
 import Employees from './pages/Employees'
 import EmployeeDetails from './pages/EmployeeDetails'
@@ -25,7 +26,8 @@ export default function App() {
   return (
     <Routes>
       <Route element={<Shell />}>
-        <Route index element={<Navigate to="/employees" replace />} />
+        <Route index element={<Navigate to="/insights" replace />} />
+        <Route path="insights" element={<Insights />} />
         <Route path="employees" element={<Employees />} />
         <Route path="employees/:id" element={<EmployeeDetails />} />
         <Route path="attendance" element={<Attendance />} />
@@ -33,7 +35,7 @@ export default function App() {
         <Route path="workplaces" element={<Workplaces />} />
         <Route path="schedules" element={<Schedules />} />
         <Route path="audit" element={<Audit />} />
-        <Route path="*" element={<Navigate to="/employees" replace />} />
+        <Route path="*" element={<Navigate to="/insights" replace />} />
       </Route>
     </Routes>
   )

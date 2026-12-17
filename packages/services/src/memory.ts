@@ -20,6 +20,7 @@ import {
   type ChecklistItem,
   type ChecklistOccurrence,
   type CheckoutException,
+  type AppNotification,
   type BlockedItem,
   type AttendanceCorrection,
   type Shift,
@@ -30,7 +31,9 @@ import {
   type EmployeeDetails,
 } from '@arna/validation';
 import { isManagement, type AppRole } from '@arna/shared';
-import { decideGps, istDate, isLate, isChecklistDue, resolveDay, shiftStartInstant } from '@arna/business-logic';
+import {
+  attendanceNotificationText, decideGps, earlyCheckoutNotificationText, istDate, isLate, isChecklistDue, resolveDay, shiftStartInstant,
+} from '@arna/business-logic';
 import {
   ServiceError,
   type AuditEntry,
@@ -121,6 +124,21 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
   const occurrences: ChecklistOccurrence[] = [];
   const occurrenceAssignment = new Map<string, string>(); // occurrence id -> assignment id
   const exceptions: CheckoutException[] = [];
+  type StoredNotification = AppNotification & { recipientId: string };
+  const notifications: StoredNotification[] = [];
+  const pushTokens = new Map<string, string>(); // token -> profile id
+  /** Same as the 0014 trigger: one notification per active Admin/Super User for each check-in/out. */
+  const notifyAttendance = (ev: AttendanceEvent) => {
+    const text = attendanceNotificationText({
+      employeeName: profiles.get(ev.employeeId)?.fullName ?? 'Employee', eventType: ev.eventType, occurredAt: ev.occurredAt,
+      workplaceName: ev.workplaceId ? workplaces.get(ev.workplaceId)?.name ?? null : null, verification: ev.verification,
+      distanceM: ev.distanceM, isLate: ev.isLate, shiftStart: ev.shiftStart, reason: ev.reason,
+    });
+    for (const p of profiles.values()) {
+      if (p.role === 'employee' || !p.isActive || p.id === ev.employeeId) continue;
+      notifications.push({ id: newId(), recipientId: p.id, kind: 'attendance', entityId: ev.id, readAt: null, createdAt: ev.occurredAt, ...text });
+    }
+  };
   let session: Session | null = null;
   const auditLog: AuditEntry[] = [];
 
@@ -512,12 +530,16 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
           graceMinutes: shift?.graceMinutes ?? null, reviewedAt: null, reviewNote: null, idempotencyKey: v.idempotencyKey,
         };
         attendance.push(ev);
+        notifyAttendance(ev);
         if (blocked.length > 0) {
           exceptions.push({
             id: newId(), attendanceEventId: ev.id, employeeId: s.profileId,
             employeeName: profiles.get(s.profileId)?.fullName ?? null, reason: exc, blockedItems: blocked,
             status: 'pending', createdAt: ev.occurredAt,
           });
+          for (const n of notifications.filter((x) => x.entityId === ev.id && x.kind === 'attendance')) {
+            Object.assign(n, earlyCheckoutNotificationText(n, profiles.get(s.profileId)?.fullName ?? 'Employee', blocked.map((b) => b.title), exc), { kind: 'attendance_early' });
+          }
         }
         return clone(stripKey(ev));
       },
@@ -705,12 +727,61 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
         requireManagement();
         return clone([...exceptions].reverse());
       },
+      async decideException(input) {
+        const s = requireManagement();
+        const v = parse(() => decideCorrectionSchema.parse(input));
+        const note = v.note && v.note.length > 0 ? v.note : null;
+        if (!v.approve && !note) throw new ServiceError('VALIDATION', 'Say why it was rejected');
+        const x = mustFind(exceptions.find((e) => e.id === v.id), 'Early check-out');
+        if (x.status !== 'pending') throw new ServiceError('CONFLICT', 'Already decided');
+        if (x.employeeId === s.profileId) throw new ServiceError('FORBIDDEN', 'You cannot decide your own check-out');
+        x.status = v.approve ? 'approved' : 'rejected';
+        x.decisionNote = note;
+        x.decidedAt = new Date(now()).toISOString();
+        audit(s.profileId, v.approve ? 'attendance.early_checkout_accepted' : 'attendance.early_checkout_rejected', 'checkout_exception', x.id,
+          `${v.approve ? 'Accepted' : 'Rejected'} early check-out of ${x.employeeName ?? 'employee'}`);
+        return clone(x);
+      },
     },
 
     audit: {
       async list() {
         requireManagement();
         return clone([...auditLog].reverse());
+      },
+    },
+
+    notifications: {
+      async listMine(filter = {}) {
+        const s = requireSession();
+        const limit = Math.min(Math.max(filter.limit ?? 100, 1), 500);
+        return clone(
+          notifications
+            .filter((n) => n.recipientId === s.profileId && (!filter.flaggedOnly || n.flagged))
+            .reverse().slice(0, limit)
+            .map(({ recipientId: _r, ...n }) => n),
+        );
+      },
+      async markRead(ids) {
+        const s = requireSession();
+        let n = 0;
+        for (const x of notifications) {
+          if (x.recipientId === s.profileId && !x.readAt && (ids === null || ids.includes(x.id))) { x.readAt = new Date(now()).toISOString(); n++; }
+        }
+        return n;
+      },
+      async registerPushToken(token, platform) {
+        const s = requireSession();
+        if (!/^ExponentPushToken\[[A-Za-z0-9_-]{10,100}\]$/.test(token)) throw new ServiceError('VALIDATION', 'Invalid push token');
+        if (platform !== 'android' && platform !== 'ios') throw new ServiceError('VALIDATION', 'Invalid platform');
+        pushTokens.set(token, s.profileId);
+      },
+      async unregisterPushToken(token) {
+        const s = requireSession();
+        if (pushTokens.get(token) === s.profileId) pushTokens.delete(token);
+      },
+      async dispatchPush() {
+        // nothing to send in the demo adapter; the real one asks the push-dispatch Edge Function
       },
     },
 

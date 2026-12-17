@@ -19,6 +19,7 @@
     "build": "npm run build --workspaces --if-present",
     "check": "npm run check:deps && npm run lint && npm run typecheck && npm run test",
     "db:test": "scripts/db.sh test",
+    "db:concurrency": "scripts/concurrency.sh",
     "db:reset": "scripts/db.sh reset",
     "db:stop": "scripts/db.sh stop",
     "check:deps": "node scripts/check-deps.mjs"

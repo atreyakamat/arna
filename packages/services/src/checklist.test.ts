@@ -117,6 +117,17 @@ describe('checklists (in-memory adapter mirrors 0011)', () => {
     expect(ex).toHaveLength(1);
     expect(ex[0]).toMatchObject({ attendanceEventId: out.id, reason: 'Family emergency', status: 'pending', employeeName: 'Demo Employee' });
     expect(ex[0]!.blockedItems.map((x) => x.title)).toEqual(['Count the till', 'Open the shutters']);
+
+    // management decides it once; rejecting needs a note; employees cannot decide
+    await expect(w.s.checklists.decideException({ id: ex[0]!.id, approve: false, note: ' ' })).rejects.toMatchObject({ code: 'VALIDATION' });
+    const done = await w.s.checklists.decideException({ id: ex[0]!.id, approve: true, note: 'Fine' });
+    expect(done).toMatchObject({ status: 'approved', decisionNote: 'Fine' });
+    expect(done.decidedAt).toBeTruthy();
+    await expect(w.s.checklists.decideException({ id: ex[0]!.id, approve: false, note: 'No' })).rejects.toMatchObject({ code: 'CONFLICT' });
+    await expect(w.s.checklists.decideException({ id: 'nope', approve: true })).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    expect((await w.s.audit.list()).some((a) => a.action === 'attendance.early_checkout_accepted')).toBe(true);
+    await w.asEmployee();
+    await expect(w.s.checklists.decideException({ id: ex[0]!.id, approve: true })).rejects.toMatchObject({ code: 'FORBIDDEN' });
   });
 
   it('an exception reason on a check-out with nothing blocking records no exception; on check-in it is ignored', async () => {

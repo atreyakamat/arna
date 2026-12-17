@@ -1,88 +1,6 @@
 -- Row-level-security and integrity tests. Plain SQL (no pgTAP needed). Runs inside one transaction
 -- that is rolled back, and aborts on the first failure. Run with: scripts/db.sh test
-\set ON_ERROR_STOP on
-begin;
-
-create schema test;
-grant usage on schema test to anon, authenticated;
-
-create function test.check(name text, ok boolean) returns void language plpgsql as $$
-begin
-  if ok is not true then raise exception 'FAILED - %', name; end if;
-  raise notice 'ok - %', name;
-end $$;
-
--- run a statement and require it to fail (optionally with a given SQLSTATE)
-create function test.fails(name text, stmt text, state text default null) returns void language plpgsql as $$
-begin
-  begin
-    execute stmt;
-  exception when others then
-    if state is not null and sqlstate <> state then
-      raise exception 'FAILED - % (expected %, got % %)', name, state, sqlstate, sqlerrm;
-    end if;
-    raise notice 'ok - %', name;
-    return;
-  end;
-  raise exception 'FAILED - % (statement succeeded)', name;
-end $$;
-
--- run a statement and return how many rows it changed
-create function test.affected(stmt text) returns bigint language plpgsql as $$
-declare n bigint;
-begin
-  execute stmt;
-  get diagnostics n = row_count;
-  return n;
-end $$;
-
-create function test.login(uid uuid, aal text default 'aal1') returns void language plpgsql as $$
-begin
-  perform set_config('request.jwt.claims', json_build_object('sub', uid, 'aal', aal)::text, true);
-  set local role authenticated;
-end $$;
-create function test.anon() returns void language plpgsql as $$
-begin
-  perform set_config('request.jwt.claims', '', true);
-  set local role anon;
-end $$;
-create function test.logout() returns void language plpgsql as $$
-begin
-  reset role;
-  perform set_config('request.jwt.claims', '', true);
-end $$;
-
--- ---------- fixtures (as superuser, bypassing RLS) ----------
--- auth ids a*, profile ids b*
-insert into auth.users(id, email) values
-  ('00000000-0000-0000-0000-0000000000a1', 'admin@t'), ('00000000-0000-0000-0000-0000000000a2', 'super@t'),
-  ('00000000-0000-0000-0000-0000000000a3', 'e1@t'),    ('00000000-0000-0000-0000-0000000000a4', 'e2@t'),
-  ('00000000-0000-0000-0000-0000000000a5', 'gone@t'),  ('00000000-0000-0000-0000-0000000000a6', 'new@t');
-insert into public.profiles(id, auth_user_id, phone_e164, full_name, role, must_change_password, is_active) values
-  ('00000000-0000-0000-0000-0000000000b1', '00000000-0000-0000-0000-0000000000a1', '+919000000001', 'Admin',    'admin',      false, true),
-  ('00000000-0000-0000-0000-0000000000b2', '00000000-0000-0000-0000-0000000000a2', '+919000000002', 'Super',    'super_user', false, true),
-  ('00000000-0000-0000-0000-0000000000b3', '00000000-0000-0000-0000-0000000000a3', '+919000000003', 'Emp One',  'employee',   false, true),
-  ('00000000-0000-0000-0000-0000000000b4', '00000000-0000-0000-0000-0000000000a4', '+919000000004', 'Emp Two',  'employee',   false, true),
-  ('00000000-0000-0000-0000-0000000000b5', '00000000-0000-0000-0000-0000000000a5', '+919000000005', 'Gone',     'employee',   false, false),
-  ('00000000-0000-0000-0000-0000000000b6', '00000000-0000-0000-0000-0000000000a6', '+919000000006', 'Newbie',   'employee',   true,  true);
-insert into public.workplaces(id, name, latitude, longitude) values
-  ('00000000-0000-0000-0000-0000000000c1', 'W1', 15.5, 73.8), ('00000000-0000-0000-0000-0000000000c2', 'W2', 15.6, 73.9),
-  ('00000000-0000-0000-0000-0000000000c3', 'W3 unassigned', 15.7, 74.0);
-insert into public.employee_workplaces(employee_id, workplace_id) values
-  ('00000000-0000-0000-0000-0000000000b3', '00000000-0000-0000-0000-0000000000c1'),
-  ('00000000-0000-0000-0000-0000000000b4', '00000000-0000-0000-0000-0000000000c2'),
-  ('00000000-0000-0000-0000-0000000000b5', '00000000-0000-0000-0000-0000000000c1'),
-  ('00000000-0000-0000-0000-0000000000b6', '00000000-0000-0000-0000-0000000000c1');
-insert into public.shifts(id, name, start_time, end_time) values ('00000000-0000-0000-0000-0000000000d1', 'Day', '09:00', '18:00');
-insert into public.employee_schedules(employee_id, weekday, shift_id, valid_from) values
-  ('00000000-0000-0000-0000-0000000000b3', 1, '00000000-0000-0000-0000-0000000000d1', '2026-01-01'),
-  ('00000000-0000-0000-0000-0000000000b4', 1, '00000000-0000-0000-0000-0000000000d1', '2026-01-01');
-insert into public.holidays(holiday_date, name) values ('2026-01-26', 'Republic Day');
-insert into public.schedule_overrides(employee_id, override_date, is_off) values
-  ('00000000-0000-0000-0000-0000000000b3', '2026-02-02', true), ('00000000-0000-0000-0000-0000000000b4', '2026-02-02', true);
-insert into public.audit_logs(actor_id, action, entity_type) values ('00000000-0000-0000-0000-0000000000b2', 'test.seed', 'profile');
-insert into public.attendance_events(id, employee_id, event_type, verification, idempotency_key) values
-  ('00000000-0000-0000-0000-0000000000e1', '00000000-0000-0000-0000-0000000000b3', 'check_in', 'verified', 'k1');
+\ir fixtures.sql
 
 -- ---------- 1. guard: every public table has RLS enabled ----------
 select test.check('every public table has RLS enabled',
@@ -630,6 +548,8 @@ select test.check('the exception is recorded with a snapshot of what was blockin
 select test.check('a retried exception check-out returns the original and adds no second exception',
   (select (public.record_attendance('00000000-0000-0000-0000-0000000000c1', 'check_out', 'ok', 15.5, 73.8, 5, null, 'key-b7-0302', 'Family emergency, leaving now')).event_type = 'check_out')
   and (select count(*) from public.checkout_exceptions) = 1);
+select test.fails('employee cannot decide an early check-out',
+  $$select public.decide_checkout_exception((select id from public.checkout_exceptions), true, null)$$, '42501');
 select test.check('employee cannot edit the exception record (0 rows)',
   test.affected($$update public.checkout_exceptions set status = 'approved'$$) = 0);
 select test.logout();
@@ -654,6 +574,18 @@ select test.check('...the pending occurrence is now waived, the assignment close
         where employee_id = '00000000-0000-0000-0000-0000000000b7' and item_id = (select id from public.checklist_items where title = 'Wipe counter')));
 select test.check('a paused or inactive item stops generating (check generator directly)',
   (select status = 'paused' from public.save_checklist_item((select id from public.checklist_items where title = 'Wipe counter'), 'Wipe counter', null, '{"kind":"daily"}', null, false, 'paused')));
+-- 0013: deciding early check-outs
+select test.fails('rejecting an early check-out needs a note',
+  $$select public.decide_checkout_exception((select id from public.checkout_exceptions), false, '  ')$$, '23514');
+select test.fails('unknown early check-out',
+  $$select public.decide_checkout_exception(gen_random_uuid(), true, null)$$, 'P0002');
+select test.check('management accepts an early check-out',
+  (select status = 'approved' and decided_by = '00000000-0000-0000-0000-0000000000b2' and decided_at is not null
+     from public.decide_checkout_exception((select id from public.checkout_exceptions), true, 'Family emergency is fine')));
+select test.fails('an early check-out cannot be decided twice',
+  $$select public.decide_checkout_exception((select id from public.checkout_exceptions), false, 'changed mind')$$, '55000');
+select test.check('the decision is audited',
+  exists (select 1 from public.audit_logs where action = 'attendance.early_checkout_accepted'));
 select test.check('checklist actions are audited',
   (select count(*) from public.audit_logs where action in ('checklist.item_create','checklist.item_update','checklist.assign','checklist.unassign')) >= 8);
 select test.logout();
@@ -676,6 +608,69 @@ select test.logout();
 select test.fails('generator is not callable by API roles',
   $$set local role authenticated; select public.generate_checklist_occurrences('00000000-0000-0000-0000-0000000000b4', current_date)$$, '42501');
 reset role;
+
+-- ---------- 0014: notifications on every check-in/out; flags, not approvals ----------
+select test.check('every punch notifies each active Admin and Super User once (not employees, not corrections)',
+  (select count(*) from public.notifications where kind like 'attendance%')
+    = 2 * (select count(*) from public.attendance_events where verification <> 'manual_correction')
+  and not exists (select 1 from public.notifications n join public.profiles p on p.id = n.recipient_id where p.role = 'employee'));
+select test.check('a verified on-time check-in is not flagged and reads plainly',
+  (select not flagged and title = 'Emp One checked in' and body like '__:__%' from public.notifications
+     where entity_id = '00000000-0000-0000-0000-0000000000e1' and recipient_id = '00000000-0000-0000-0000-0000000000b2'));
+select test.check('an outside-area punch is flagged with distance and the employee''s reason',
+  (select flagged and body like '%Outside work area (%m)%' and body like '%“Left for supplier”%' from public.notifications
+     where entity_id = (select id from public.attendance_events where idempotency_key = 'key-b4-0004')
+       and recipient_id = '00000000-0000-0000-0000-0000000000b2'));
+select test.check('an early check-out becomes "left early" with the unfinished items and the reason',
+  (select flagged and kind = 'attendance_early' and title like '% left early' and body like '%Not done: Open the shop%' and body like '%Family emergency%'
+     from public.notifications where entity_id = (select attendance_event_id from public.checkout_exceptions limit 1) limit 1));
+
+select test.login('00000000-0000-0000-0000-0000000000a2', 'aal2');
+select set_config('test.notes_before', (select count(*)::text from public.notifications where read_at is null), true);
+select test.check('management reads only their own notifications',
+  (select count(*) from public.notifications) > 0
+  and not exists (select 1 from public.notifications where recipient_id <> '00000000-0000-0000-0000-0000000000b2'));
+select test.check('marking one read changes exactly one row',
+  public.mark_notifications_read(array[(select id from public.notifications where read_at is null limit 1)]) = 1);
+select test.check('marking all read changes the rest',
+  public.mark_notifications_read(null) = current_setting('test.notes_before')::int - 1);
+select test.check('...and nothing is left unread', (select count(*) from public.notifications where read_at is null) = 0);
+select test.check('management cannot write notifications directly',
+  test.affected($$update public.notifications set title = 'x'$$) = 0);
+select test.check('a valid Expo token registers', (select count(*) from (select public.register_push_token('ExponentPushToken[abcdefghij123456]', 'android')) x) = 1);
+select test.fails('a malformed token is refused', $$select public.register_push_token('https://evil.example/hook', 'android')$$, '22023');
+select test.fails('an unknown platform is refused', $$select public.register_push_token('ExponentPushToken[abcdefghij999999]', 'symbian')$$, '22023');
+select test.check('push tokens are not readable through the API', (select count(*) from public.push_tokens) = 0);
+select test.fails('the push batch is service-role only', $$select * from public.claim_push_batch()$$, '42501');
+select test.fails('dropping tokens is service-role only', $$select public.drop_push_tokens(array['x'])$$, '42501');
+select test.logout();
+
+select test.login('00000000-0000-0000-0000-0000000000a1', 'aal2');
+select test.check('admin marks all of their own read', public.mark_notifications_read(null) > 0);
+select test.check('...and has none unread', (select count(*) from public.notifications where read_at is null) = 0);
+select test.logout();
+select test.check('...super user rows were not changed by the admin',
+  (select count(*) from public.notifications where recipient_id = '00000000-0000-0000-0000-0000000000b2' and read_at is null) = 0
+  and (select count(*) from public.notifications where recipient_id = '00000000-0000-0000-0000-0000000000b1' and read_at is null) = 0);
+
+select test.login('00000000-0000-0000-0000-0000000000a3');
+select test.check('employees receive no attendance notifications', (select count(*) from public.notifications) = 0);
+select test.check('employee can register their own phone', (select count(*) from (select public.register_push_token('ExponentPushToken[employeephone0001]', 'android')) x) = 1);
+select test.check('mark read as employee changes nothing', public.mark_notifications_read(null) = 0);
+select public.unregister_push_token('ExponentPushToken[abcdefghij123456]'); -- someone else's token: no effect
+select test.logout();
+select test.check('unregister only removes your own token', exists (select 1 from public.push_tokens where token = 'ExponentPushToken[abcdefghij123456]'));
+
+set local role service_role;
+select test.check('service role claims unsent rows with the recipient''s tokens',
+  (select count(*) from public.claim_push_batch() where cardinality(tokens) = 1) >= 1);
+select test.check('a second claim gets nothing new (no double send)', (select count(*) from public.claim_push_batch()) = 0);
+reset role;
+
+select test.anon();
+select test.fails('anon cannot register a push token', $$select public.register_push_token('ExponentPushToken[anonanonanon0001]', 'android')$$, '42501');
+select test.check('anon sees no notifications', (select count(*) from public.notifications) = 0);
+select test.logout();
 
 do $$ begin raise notice 'ALL RLS TESTS PASSED'; end $$;
 rollback;

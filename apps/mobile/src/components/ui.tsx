@@ -1,30 +1,104 @@
-import { useState, type ReactNode } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View, type TextInputProps } from 'react-native';
+// Arna mobile design system. Tokens follow the Stitch "Workforce" direction: indigo primary, teal for
+// management identity, and status colours that always come with words (colour is never the only signal).
+import { useState, type ComponentProps, type ReactNode } from 'react';
+import { ActivityIndicator, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type TextInputProps } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { Ionicons } from '@expo/vector-icons';
+import { initials } from '@arna/business-logic';
 
 export const colors = {
-  ink: '#0f172a', muted: '#64748b', line: '#e2e8f0', bg: '#f8fafc', card: '#ffffff',
-  danger: '#dc2626', dangerBg: '#fef2f2', ok: '#166534', okBg: '#dcfce7',
+  primary: '#3949AB', onPrimary: '#FFFFFF', primarySoft: '#DEE0FF', onPrimarySoft: '#0E2288',
+  teal: '#00695C', tealSoft: '#D7F5EF',
+  ink: '#1B1B21', muted: '#5F6170', line: '#E3E4EC', outline: '#C6C8D4', bg: '#F5F6FA', card: '#FFFFFF', subtle: '#F1F2F7',
+  ok: '#2E7D32', okBg: '#E8F5E9', onOkBg: '#1B5E20',
+  warn: '#B26A00', warnBg: '#FFF4E5', onWarnBg: '#663C00',
+  danger: '#D32F2F', dangerBg: '#FFE4E1', onDangerBg: '#8C1D18',
+  info: '#3949AB', infoBg: '#E8EAF6',
 };
+
+/** Times, distances and coordinates read better in a fixed-width face (09:04, 48 m). */
+export const mono = Platform.select({ ios: 'Menlo', android: 'monospace', default: 'monospace' });
+
+export type IconName = ComponentProps<typeof Ionicons>['name'];
+export const Icon = ({ name, size = 20, color = colors.ink }: { name: IconName; size?: number; color?: string }) => (
+  <Ionicons name={name} size={size} color={color} accessibilityElementsHidden importantForAccessibility="no" />
+);
+
+/** Tab bar icon: filled when selected, outline otherwise. */
+export const tabIcon = (name: IconName) => ({ color, focused }: { color: unknown; focused: boolean }) => (
+  <Icon name={(focused ? name : `${name}-outline`) as IconName} color={String(color)} size={22} />
+);
 
 export const Screen = ({ children }: { children: ReactNode }) => (
   <SafeAreaView style={styles.screen}>{children}</SafeAreaView>
 );
 
+/** Scrolling page with the app header on top. `refresh` adds pull-to-refresh. */
+export function Page({ children, header, refreshControl }: { children: ReactNode; header?: ReactNode; refreshControl?: ComponentProps<typeof ScrollView>['refreshControl'] }) {
+  return (
+    <SafeAreaView edges={['top']} style={styles.screen}>
+      {header}
+      <ScrollView contentContainerStyle={{ padding: 20, paddingBottom: 40 }} refreshControl={refreshControl} keyboardShouldPersistTaps="handled">
+        {children}
+      </ScrollView>
+    </SafeAreaView>
+  );
+}
+
+export function Avatar({ name, tone = 'primary', size = 40 }: { name: string; tone?: 'primary' | 'teal'; size?: number }) {
+  const bg = tone === 'teal' ? colors.teal : colors.primarySoft;
+  const fg = tone === 'teal' ? '#fff' : colors.onPrimarySoft;
+  return (
+    <View style={{ width: size, height: size, borderRadius: size / 2, backgroundColor: bg, alignItems: 'center', justifyContent: 'center' }}>
+      <Text style={{ color: fg, fontWeight: '700', fontSize: size * 0.36 }}>{initials(name)}</Text>
+    </View>
+  );
+}
+
+/** Top bar: who is signed in and in what role. */
+export function AppHeader({ name, subtitle, management }: { name: string; subtitle: string; management?: boolean }) {
+  return (
+    <View style={styles.header} accessibilityRole="header">
+      <Avatar name={name || '?'} tone={management ? 'teal' : 'primary'} />
+      <View style={{ flex: 1 }}>
+        <Text style={{ fontSize: 16, fontWeight: '700', color: colors.ink }} numberOfLines={1}>{name}</Text>
+        <Text style={{ fontSize: 13, color: management ? colors.teal : colors.muted, fontWeight: management ? '600' : '400' }} numberOfLines={1}>{subtitle}</Text>
+      </View>
+    </View>
+  );
+}
+
+type ButtonVariant = 'primary' | 'secondary' | 'success' | 'danger' | 'dangerOutline' | 'ghost';
+const BUTTON: Record<ButtonVariant, { bg: string; fg: string; border?: string }> = {
+  primary: { bg: colors.primary, fg: colors.onPrimary },
+  secondary: { bg: colors.card, fg: colors.ink, border: colors.outline },
+  success: { bg: colors.ok, fg: '#fff' },
+  danger: { bg: colors.danger, fg: '#fff' },
+  dangerOutline: { bg: colors.card, fg: colors.danger, border: colors.danger },
+  ghost: { bg: 'transparent', fg: colors.primary },
+};
+
 export function Button({
-  title, onPress, variant = 'primary', disabled, large,
-}: { title: string; onPress: () => void; variant?: 'primary' | 'secondary' | 'success' | 'danger'; disabled?: boolean; large?: boolean }) {
-  const primary = variant !== 'secondary';
-  const bg = variant === 'success' ? '#15803d' : variant === 'danger' ? colors.danger : undefined;
+  title, onPress, variant = 'primary', disabled, large, icon, busy,
+}: { title: string; onPress: () => void; variant?: ButtonVariant; disabled?: boolean; large?: boolean; icon?: IconName; busy?: boolean }) {
+  const v = BUTTON[variant];
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityState={{ disabled: !!disabled }}
+      accessibilityLabel={title}
+      accessibilityState={{ disabled: !!disabled, busy: !!busy }}
       onPress={onPress}
-      disabled={disabled}
-      style={[styles.button, primary ? styles.buttonPrimary : styles.buttonSecondary, bg ? { backgroundColor: bg } : null, large ? { paddingVertical: 18, borderRadius: 14 } : null, disabled && { opacity: 0.5 }]}
+      disabled={disabled || busy}
+      style={({ pressed }) => [
+        styles.button,
+        { backgroundColor: v.bg, borderColor: v.border ?? v.bg, borderWidth: v.border ? 1.5 : 0 },
+        large ? { minHeight: 60, borderRadius: 30 } : null,
+        pressed && { opacity: 0.85 },
+        (disabled || busy) && { opacity: 0.5 },
+      ]}
     >
-      <Text style={[styles.buttonText, !primary && { color: colors.ink }, large ? { fontSize: 20 } : null]}>{title}</Text>
+      {busy ? <ActivityIndicator color={v.fg} /> : icon ? <Icon name={icon} size={large ? 24 : 18} color={v.fg} /> : null}
+      <Text style={[styles.buttonText, { color: v.fg }, large ? { fontSize: 18 } : null]}>{title}</Text>
     </Pressable>
   );
 }
@@ -33,7 +107,7 @@ export function Field({ label, error, hint, ...p }: TextInputProps & { label: st
   return (
     <View style={{ marginBottom: 12 }}>
       <Text style={styles.label}>{label}</Text>
-      <TextInput {...p} accessibilityLabel={label} placeholderTextColor={colors.muted} style={styles.input} />
+      <TextInput {...p} accessibilityLabel={label} placeholderTextColor={colors.muted} style={[styles.input, p.multiline ? { minHeight: 72, textAlignVertical: 'top' } : null]} />
       {hint && !error ? <Text style={styles.hint}>{hint}</Text> : null}
       {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
     </View>
@@ -43,78 +117,199 @@ export function Field({ label, error, hint, ...p }: TextInputProps & { label: st
 export const ErrorBanner = ({ message }: { message?: string | null }) =>
   message ? (
     <View accessibilityRole="alert" style={styles.banner}>
-      <Text style={{ color: colors.danger }}>{message}</Text>
+      <Icon name="alert-circle" size={18} color={colors.danger} />
+      <Text style={{ color: colors.onDangerBg, flex: 1 }}>{message}</Text>
     </View>
   ) : null;
 
 export const Loading = () => (
-  <View style={styles.center}><ActivityIndicator accessibilityLabel="Loading" /></View>
+  <View style={styles.center}><ActivityIndicator color={colors.primary} accessibilityLabel="Loading" /></View>
 );
 
-export const Empty = ({ title, hint }: { title: string; hint?: string }) => (
+export const Empty = ({ title, hint, icon = 'checkmark-done-circle-outline' }: { title: string; hint?: string; icon?: IconName }) => (
   <View style={styles.empty}>
-    <Text style={{ fontWeight: '600', color: colors.ink }}>{title}</Text>
+    <Icon name={icon} size={28} color={colors.muted} />
+    <Text style={{ fontWeight: '600', color: colors.ink, marginTop: 6 }}>{title}</Text>
     {hint ? <Text style={{ color: colors.muted, marginTop: 4, textAlign: 'center' }}>{hint}</Text> : null}
   </View>
 );
 
-export const Card = ({ children }: { children: ReactNode }) => <View style={styles.card}>{children}</View>;
+export const Card = ({ children, tone }: { children: ReactNode; tone?: 'danger' | 'primary' }) => (
+  <View style={[styles.card, tone === 'danger' ? { borderColor: colors.danger } : tone === 'primary' ? { borderColor: colors.primary, borderWidth: 2 } : null]}>{children}</View>
+);
 
-type Tone = 'ok' | 'bad' | 'warn' | 'info' | 'neutral';
-const TONES: Record<Tone, { bg: string; fg: string }> = {
-  ok: { bg: colors.okBg, fg: colors.ok }, bad: { bg: colors.dangerBg, fg: colors.danger },
-  warn: { bg: '#fef3c7', fg: '#92400e' }, info: { bg: '#e0f2fe', fg: '#075985' }, neutral: { bg: '#f1f5f9', fg: colors.muted },
+export type Tone = 'ok' | 'bad' | 'warn' | 'info' | 'neutral';
+export const TONES: Record<Tone, { bg: string; fg: string; strong: string }> = {
+  ok: { bg: colors.okBg, fg: colors.onOkBg, strong: colors.ok },
+  bad: { bg: colors.dangerBg, fg: colors.onDangerBg, strong: colors.danger },
+  warn: { bg: colors.warnBg, fg: colors.onWarnBg, strong: colors.warn },
+  info: { bg: colors.infoBg, fg: colors.onPrimarySoft, strong: colors.primary },
+  neutral: { bg: colors.subtle, fg: colors.muted, strong: colors.ink },
 };
+const TONE_ICON: Partial<Record<Tone, IconName>> = { ok: 'checkmark-circle', bad: 'alert-circle', warn: 'time' };
 
-/** Small coloured label. Always carries text, so colour is never the only signal. */
-export function Badge({ text, tone = 'neutral' }: { text: string; tone?: Tone }) {
+/** Small coloured label with words (and an icon for status tones). */
+export function Badge({ text, tone = 'neutral', icon }: { text: string; tone?: Tone; icon?: IconName | null }) {
   const t = TONES[tone];
+  const name = icon === null ? undefined : (icon ?? TONE_ICON[tone]);
   return (
-    <View style={{ backgroundColor: t.bg, borderRadius: 999, paddingHorizontal: 10, paddingVertical: 3, alignSelf: 'flex-start' }}>
+    <View style={{ backgroundColor: t.bg, borderRadius: 999, paddingHorizontal: 10, paddingVertical: 4, alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+      {name ? <Icon name={name} size={13} color={t.fg} /> : null}
       <Text style={{ color: t.fg, fontSize: 12, fontWeight: '700' }}>{text}</Text>
     </View>
   );
 }
 
 /** Horizontal progress bar with an accessible value. */
-export function ProgressBar({ done, total, label }: { done: number; total: number; label: string }) {
+export function ProgressBar({ done, total, label, color }: { done: number; total: number; label: string; color?: string }) {
   const pct = total <= 0 ? 0 : Math.max(0, Math.min(100, Math.round((done / total) * 100)));
   return (
     <View accessible accessibilityRole="progressbar" accessibilityLabel={label} accessibilityValue={{ min: 0, max: 100, now: pct }}>
       <View style={{ height: 8, borderRadius: 4, backgroundColor: colors.line, overflow: 'hidden' }}>
-        <View style={{ width: `${pct}%`, height: 8, backgroundColor: pct === 100 ? colors.ok : '#2563eb' }} />
+        <View style={{ width: `${pct}%`, height: 8, backgroundColor: color ?? (pct === 100 ? colors.ok : colors.teal) }} />
       </View>
     </View>
   );
 }
 
-/** Big number with a caption, for overview rows. */
+/** Overview tile: label, big number, one line that explains the number. */
+export function StatCard({ label, value, caption, tone = 'neutral', onPress }: { label: string; value: string | number; caption?: string; tone?: Tone; onPress?: () => void }) {
+  const body = (
+    <>
+      <Text style={{ fontSize: 13, fontWeight: '600', color: colors.muted }}>{label}</Text>
+      <Text style={{ fontSize: 30, fontWeight: '800', color: TONES[tone].strong, marginTop: 6 }}>{value}</Text>
+      {caption ? <Text style={{ fontSize: 12, color: tone === 'bad' ? colors.danger : colors.muted, marginTop: 2 }}>{caption}</Text> : null}
+    </>
+  );
+  const style = [styles.card, { flex: 1, minWidth: 140, marginBottom: 0 }];
+  return onPress ? (
+    <Pressable accessibilityRole="button" accessibilityLabel={`${label}: ${value}. ${caption ?? ''}`} onPress={onPress} style={style}>{body}</Pressable>
+  ) : (
+    <View accessible accessibilityLabel={`${label}: ${value}. ${caption ?? ''}`} style={style}>{body}</View>
+  );
+}
+
+/** Compact variant used inside cards. */
 export function StatTile({ value, label, tone = 'neutral' }: { value: number | string; label: string; tone?: Tone }) {
   return (
-    <View accessible accessibilityLabel={`${label}: ${value}`} style={{ flex: 1, minWidth: 90, backgroundColor: TONES[tone].bg, borderRadius: 12, padding: 12 }}>
-      <Text style={{ fontSize: 26, fontWeight: '800', color: TONES[tone].fg }}>{value}</Text>
-      <Text style={{ fontSize: 12, color: TONES[tone].fg }}>{label}</Text>
+    <View accessible accessibilityLabel={`${label}: ${value}`} style={{ flex: 1, minWidth: 90, backgroundColor: colors.subtle, borderRadius: 14, padding: 12 }}>
+      <Text style={{ fontSize: 22, fontWeight: '800', color: TONES[tone].strong }}>{value}</Text>
+      <Text style={{ fontSize: 12, color: colors.muted }}>{label}</Text>
     </View>
   );
 }
 
-export const Title = ({ children }: { children: ReactNode }) => <Text style={styles.title}>{children}</Text>;
+export const Grid = ({ children }: { children: ReactNode }) => (
+  <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12, marginBottom: 16 }}>{children}</View>
+);
+
+/** Tappable alert strip, e.g. "3 waiting for your decision". */
+export function Banner({ title, detail, tone, icon, onPress }: { title: string; detail?: string; tone: Tone; icon: IconName; onPress?: () => void }) {
+  const t = TONES[tone];
+  return (
+    <Pressable accessibilityRole={onPress ? 'button' : 'summary'} onPress={onPress} disabled={!onPress}
+      style={{ backgroundColor: t.bg, borderRadius: 20, padding: 16, flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 16 }}>
+      <Icon name={icon} size={24} color={t.fg} />
+      <View style={{ flex: 1 }}>
+        <Text style={{ color: t.fg, fontWeight: '700', fontSize: 16 }}>{title}</Text>
+        {detail ? <Text style={{ color: t.fg, marginTop: 2 }}>{detail}</Text> : null}
+      </View>
+      {onPress ? <Icon name="chevron-forward" size={20} color={t.fg} /> : null}
+    </Pressable>
+  );
+}
+
+/** Two to four mutually exclusive options in a pill track. */
+export function Segmented<T extends string>({ value, options, onChange }: { value: T; options: { value: T; label: string }[]; onChange: (v: T) => void }) {
+  return (
+    <View style={{ flexDirection: 'row', backgroundColor: colors.subtle, borderRadius: 999, padding: 4, marginBottom: 16 }} accessibilityRole="tablist">
+      {options.map((o) => {
+        const on = o.value === value;
+        return (
+          <Pressable key={o.value} accessibilityRole="tab" accessibilityState={{ selected: on }} onPress={() => onChange(o.value)}
+            style={{ flex: 1, paddingVertical: 10, borderRadius: 999, backgroundColor: on ? colors.card : 'transparent', alignItems: 'center' }}>
+            <Text style={{ fontWeight: '700', fontSize: 13, color: on ? colors.primary : colors.muted }} numberOfLines={1}>{o.label}</Text>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}
+
+/** Selectable filter pill. */
+export function Chip({ label, selected, onPress }: { label: string; selected: boolean; onPress: () => void }) {
+  return (
+    <Pressable accessibilityRole="button" accessibilityState={{ selected }} onPress={onPress}
+      style={{ paddingHorizontal: 14, paddingVertical: 8, borderRadius: 999, borderWidth: 1, borderColor: selected ? colors.primary : colors.outline, backgroundColor: selected ? colors.primary : colors.card }}>
+      <Text style={{ color: selected ? '#fff' : colors.ink, fontWeight: '600', fontSize: 13 }}>{label}</Text>
+    </Pressable>
+  );
+}
+
+export const ChipRow = ({ children }: { children: ReactNode }) => (
+  <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingBottom: 12 }}>{children}</ScrollView>
+);
+
+/** Row in a settings-style list. */
+export function ListRow({ title, detail, icon, onPress }: { title: string; detail?: string; icon: IconName; onPress: () => void }) {
+  return (
+    <Pressable accessibilityRole="button" onPress={onPress} style={({ pressed }) => [styles.card, { flexDirection: 'row', alignItems: 'center', gap: 14 }, pressed && { opacity: 0.85 }]}>
+      <View style={{ width: 40, height: 40, borderRadius: 12, backgroundColor: colors.primarySoft, alignItems: 'center', justifyContent: 'center' }}>
+        <Icon name={icon} color={colors.primary} />
+      </View>
+      <View style={{ flex: 1 }}>
+        <Text style={{ fontWeight: '700', color: colors.ink, fontSize: 16 }}>{title}</Text>
+        {detail ? <Text style={{ color: colors.muted, marginTop: 2 }}>{detail}</Text> : null}
+      </View>
+      <Icon name="chevron-forward" color={colors.muted} />
+    </Pressable>
+  );
+}
+
+export const Title = ({ children, overline }: { children: ReactNode; overline?: string }) => (
+  <View style={{ marginBottom: 16 }}>
+    {overline ? <Text style={{ color: colors.muted, fontWeight: '600', fontSize: 13, marginBottom: 2 }}>{overline}</Text> : null}
+    <Text style={styles.title} accessibilityRole="header">{children}</Text>
+  </View>
+);
+
+export const SectionTitle = ({ children, right }: { children: ReactNode; right?: ReactNode }) => (
+  <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 8, marginBottom: 10 }}>
+    <Text style={{ fontWeight: '700', fontSize: 18, color: colors.ink }} accessibilityRole="header">{children}</Text>
+    {right}
+  </View>
+);
+
+/** "label ........ value" line used in detail boxes. */
+export const InfoLine = ({ label, value, valueColor }: { label: string; value: string; valueColor?: string }) => (
+  <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 12, paddingVertical: 3 }}>
+    <Text style={{ color: colors.muted }}>{label}</Text>
+    <Text style={{ color: valueColor ?? colors.ink, fontFamily: mono, flexShrink: 1, textAlign: 'right' }}>{value}</Text>
+  </View>
+);
+
+export const Quote = ({ children }: { children: ReactNode }) => (
+  <View style={{ backgroundColor: colors.subtle, borderRadius: 12, padding: 12, marginVertical: 8 }}>
+    <Text style={{ color: colors.ink }}>“{children}”</Text>
+  </View>
+);
 
 export const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.bg },
+  header: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 20, paddingVertical: 12, backgroundColor: colors.card, borderBottomWidth: 1, borderBottomColor: colors.line },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 },
-  title: { fontSize: 22, fontWeight: '700', color: colors.ink, marginBottom: 12 },
-  label: { fontSize: 13, fontWeight: '600', color: colors.ink, marginBottom: 4 },
-  input: { borderWidth: 1, borderColor: '#cbd5e1', borderRadius: 8, paddingHorizontal: 12, paddingVertical: 10, fontSize: 16, color: colors.ink, backgroundColor: '#fff' },
+  title: { fontSize: 28, fontWeight: '800', color: colors.ink },
+  label: { fontSize: 13, fontWeight: '600', color: colors.ink, marginBottom: 6 },
+  input: { borderWidth: 1, borderColor: colors.outline, borderRadius: 12, paddingHorizontal: 14, paddingVertical: 12, fontSize: 16, color: colors.ink, backgroundColor: '#fff' },
   hint: { fontSize: 12, color: colors.muted, marginTop: 4 },
   error: { fontSize: 12, color: colors.danger, marginTop: 4 },
-  button: { borderRadius: 8, paddingVertical: 12, alignItems: 'center', marginTop: 4 },
-  buttonPrimary: { backgroundColor: colors.ink },
-  buttonSecondary: { backgroundColor: '#fff', borderWidth: 1, borderColor: '#cbd5e1' },
-  buttonText: { color: '#fff', fontWeight: '600', fontSize: 16 },
-  banner: { backgroundColor: colors.dangerBg, padding: 10, borderRadius: 8, marginBottom: 12 },
-  empty: { alignItems: 'center', justifyContent: 'center', paddingVertical: 40, paddingHorizontal: 16, borderWidth: 1, borderStyle: 'dashed', borderColor: '#cbd5e1', borderRadius: 8 },
-  card: { backgroundColor: colors.card, borderRadius: 10, borderWidth: 1, borderColor: colors.line, padding: 14, marginBottom: 10 },
+  button: { minHeight: 48, borderRadius: 24, paddingHorizontal: 18, alignItems: 'center', justifyContent: 'center', flexDirection: 'row', gap: 8, marginTop: 4 },
+  buttonPrimary: { backgroundColor: colors.primary },
+  buttonSecondary: { backgroundColor: '#fff', borderWidth: 1, borderColor: colors.outline },
+  buttonText: { color: '#fff', fontWeight: '700', fontSize: 16 },
+  banner: { backgroundColor: colors.dangerBg, padding: 12, borderRadius: 12, marginBottom: 12, flexDirection: 'row', gap: 8, alignItems: 'center' },
+  empty: { alignItems: 'center', justifyContent: 'center', paddingVertical: 28, paddingHorizontal: 16, borderWidth: 1, borderStyle: 'dashed', borderColor: colors.outline, borderRadius: 20, marginBottom: 12 },
+  card: { backgroundColor: colors.card, borderRadius: 20, borderWidth: 1, borderColor: colors.line, padding: 18, marginBottom: 12 },
 });
 
 /** Password input with a show/hide toggle. */
@@ -128,7 +323,7 @@ export function PasswordField({ label, error, hint, ...p }: TextInputProps & { l
           placeholderTextColor={colors.muted} style={[styles.input, { paddingRight: 64 }]} />
         <Pressable onPress={() => setShown((v) => !v)} accessibilityRole="button" accessibilityLabel={shown ? `Hide ${label}` : `Show ${label}`}
           style={{ position: 'absolute', right: 0, top: 0, bottom: 0, justifyContent: 'center', paddingHorizontal: 14 }}>
-          <Text style={{ color: colors.muted, fontWeight: '600' }}>{shown ? 'Hide' : 'Show'}</Text>
+          <Text style={{ color: colors.primary, fontWeight: '600' }}>{shown ? 'Hide' : 'Show'}</Text>
         </Pressable>
       </View>
       {hint && !error ? <Text style={styles.hint}>{hint}</Text> : null}

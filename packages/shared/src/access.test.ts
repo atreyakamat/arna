@@ -12,8 +12,8 @@ describe('access', () => {
   });
   it('mobile tabs differ by role', () => {
     expect(mobileTabsFor('employee')).toEqual(['today', 'history', 'workplaces', 'profile']);
-    expect(mobileTabsFor('admin')).toContain('employees');
-    expect(mobileTabsFor('employee')).not.toContain('employees');
+    expect(mobileTabsFor('admin')).toEqual(['overview', 'activity', 'requests', 'reports', 'more']);
+    expect(mobileTabsFor('employee')).not.toContain('activity');
   });
 });
 

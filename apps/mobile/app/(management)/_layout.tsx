@@ -1,14 +1,36 @@
-import { Tabs } from 'expo-router';
-import { colors } from '../../src/components/ui';
+import { useEffect } from 'react';
+import { Tabs, useRouter } from 'expo-router';
+import { colors, tabIcon as icon } from '../../src/components/ui';
+import { onPushTapped, registerForPush } from '../../src/push';
+import { CountsProvider, useCounts } from '../../src/reviewCount';
+import { useServices } from '../../src/services';
+
+function ManagementTabs() {
+  const { requests, unread } = useCounts();
+  const services = useServices();
+  const router = useRouter();
+  useEffect(() => {
+    void registerForPush(services);
+    return onPushTapped(() => router.navigate('/activity'));
+  }, [services, router]);
+  return (
+    <Tabs screenOptions={{
+      headerShown: false, tabBarActiveTintColor: colors.primary, tabBarInactiveTintColor: colors.muted,
+      tabBarLabelStyle: { fontSize: 12, fontWeight: '600' }, tabBarStyle: { height: 64, paddingTop: 6 },
+    }}>
+      <Tabs.Screen name="overview" options={{ title: 'Overview', tabBarIcon: icon('grid') }} />
+      <Tabs.Screen name="activity" options={{ title: 'Activity', tabBarIcon: icon('notifications'), tabBarBadge: unread > 0 ? (unread > 99 ? '99+' : unread) : undefined }} />
+      <Tabs.Screen name="requests" options={{ title: 'Requests', tabBarIcon: icon('document-text'), tabBarBadge: requests > 0 ? requests : undefined }} />
+      <Tabs.Screen name="reports" options={{ title: 'Reports', tabBarIcon: icon('bar-chart') }} />
+      <Tabs.Screen name="more" options={{ title: 'More', tabBarIcon: icon('ellipsis-horizontal-circle') }} />
+    </Tabs>
+  );
+}
 
 export default function Layout() {
   return (
-    <Tabs screenOptions={{ headerShown: false, tabBarActiveTintColor: colors.ink, tabBarInactiveTintColor: colors.muted, tabBarLabelStyle: { fontSize: 13 }, tabBarIcon: () => null }}>
-      <Tabs.Screen name="employees" options={{ title: 'Employees' }} />
-      <Tabs.Screen name="attendance" options={{ title: 'Attendance' }} />
-      <Tabs.Screen name="checklists" options={{ title: 'Checklists' }} />
-      <Tabs.Screen name="workplaces" options={{ title: 'Workplaces' }} />
-      <Tabs.Screen name="profile" options={{ title: 'Profile' }} />
-    </Tabs>
+    <CountsProvider>
+      <ManagementTabs />
+    </CountsProvider>
   );
 }

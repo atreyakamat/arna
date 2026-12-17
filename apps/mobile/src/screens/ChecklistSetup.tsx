@@ -52,9 +52,9 @@ export default function ChecklistSetup() {
         <Card key={i.id}>
           <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
             <Text style={{ color: colors.ink, fontWeight: '700', flex: 1 }}>{i.title}</Text>
-            <Badge text={i.isRequired ? 'Required' : 'Optional'} tone={i.isRequired ? 'bad' : 'neutral'} />
+            <Badge text={i.isRequired ? 'Required' : 'Optional'} tone={i.isRequired ? 'info' : 'neutral'} icon={null} />
           </View>
-          <Text style={{ color: colors.muted, marginBottom: 6 }}>{describe(i.recurrence)}{i.status !== 'active' ? ` · ${i.status}` : ''}</Text>
+          <Text style={{ color: colors.muted, marginBottom: 6 }}>{describe(i.recurrence)}{i.status === 'paused' ? ' · Paused' : i.status === 'inactive' ? ' · Stopped' : ''}</Text>
           {data.staff.map((p) => {
             const on = data.assignments.some((a) => a.itemId === i.id && a.employeeId === p.id);
             return (

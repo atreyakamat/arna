@@ -24,6 +24,11 @@
       "favicon": "./assets/favicon.png"
     },
     "scheme": "arna",
+    "extra": {
+      "eas": {
+        "projectId": "dd0084c2-b72c-4bee-880f-0c9c0375bd51"
+      }
+    },
     "plugins": [
       "expo-router",
       [
@@ -32,6 +37,13 @@
           "locationWhenInUsePermission": "Arna uses your location only when you check in or out, to confirm you are at your workplace.",
           "isAndroidBackgroundLocationEnabled": false,
           "isIosBackgroundLocationEnabled": false
+        }
+      ],
+      [
+        "expo-notifications",
+        {
+          "color": "#3949AB",
+          "defaultChannel": "attendance"
         }
       ]
     ]

@@ -1,0 +1,68 @@
+import { istDate } from '@arna/business-logic';
+import type { AttendanceEvent } from '@arna/validation';
+import type { Services } from './types';
+
+export type FlagKind = 'late' | 'outside' | 'no_location' | 'left_early';
+
+/** One flagged check-in or check-out. It still counts as attendance; the flag says why it is worth a look. */
+export interface FlaggedItem {
+  event: AttendanceEvent;
+  employeeName: string;
+  workplaceName: string | null;
+  flags: FlagKind[];
+  /** The employee's own words (location reason, or why they left early). */
+  reasons: string[];
+  /** Required checklist items left undone (left early only). */
+  notDone: string[];
+}
+
+export const FLAG_LABEL: Record<FlagKind, string> = {
+  late: 'Late',
+  outside: 'Outside work area',
+  no_location: 'Location not confirmed',
+  left_early: 'Left early',
+};
+
+/** Flags of one record, in a fixed order so every screen shows them the same way. */
+export function flagsOf(e: AttendanceEvent, leftEarly: boolean): FlagKind[] {
+  const f: FlagKind[] = [];
+  if (e.isLate) f.push('late');
+  if (e.verification === 'outside_geofence') f.push('outside');
+  if (e.verification === 'unverified_gps_unavailable' || e.verification === 'permission_denied') f.push('no_location');
+  if (leftEarly) f.push('left_early');
+  return f;
+}
+
+/**
+ * Flagged attendance for an inclusive IST date range, newest first: late, outside the area, no location,
+ * or left with required checklist items open. Management only. Nothing here needs approval.
+ */
+export async function loadFlagged(services: Services, q: { from: string; to: string; employeeId?: string }): Promise<FlaggedItem[]> {
+  const [events, people, places, exceptions] = await Promise.all([
+    services.attendance.list({ from: q.from, to: q.to, employeeId: q.employeeId }),
+    services.employees.list(),
+    services.workplaces.list(),
+    services.checklists.listExceptions(),
+  ]);
+  const name = new Map(people.map((p) => [p.id, p.fullName]));
+  const place = new Map(places.map((w) => [w.id, w.name]));
+  const early = new Map(exceptions.filter((x) => {
+    const d = istDate(new Date(x.createdAt));
+    return d >= q.from && d <= q.to;
+  }).map((x) => [x.attendanceEventId, x]));
+  return events
+    .filter((e) => e.verification !== 'manual_correction')
+    .map((e): FlaggedItem => {
+      const x = early.get(e.id);
+      return {
+        event: e,
+        employeeName: name.get(e.employeeId) ?? 'Employee',
+        workplaceName: e.workplaceId ? place.get(e.workplaceId) ?? null : null,
+        flags: flagsOf(e, !!x),
+        reasons: [e.reason, x?.reason].filter((r): r is string => !!r),
+        notDone: x ? x.blockedItems.map((b) => b.title) : [],
+      };
+    })
+    .filter((i) => i.flags.length > 0)
+    .sort((a, b) => b.event.occurredAt.localeCompare(a.event.occurredAt));
+}

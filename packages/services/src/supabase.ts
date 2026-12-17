@@ -29,6 +29,7 @@ import {
   type ChecklistRecurrence,
   type ChecklistItemStatus,
   type CheckoutException,
+  type AppNotification,
   type BlockedItem,
 } from '@arna/validation';
 import { isManagement, type AppRole } from '@arna/shared';
@@ -117,10 +118,19 @@ export const toOccurrence = (r: OccurrenceRow): ChecklistOccurrence => ({
 type ExceptionRow = {
   id: string; attendance_event_id: string; employee_id: string; reason: string; blocked_items: BlockedItem[];
   status: CheckoutException['status']; created_at: string; employee?: { full_name: string } | null;
+  decision_note?: string | null; decided_at?: string | null;
 };
 export const toException = (r: ExceptionRow): CheckoutException => ({
   id: r.id, attendanceEventId: r.attendance_event_id, employeeId: r.employee_id, employeeName: r.employee?.full_name ?? null,
   reason: r.reason, blockedItems: r.blocked_items ?? [], status: r.status, createdAt: r.created_at,
+  decisionNote: r.decision_note ?? null, decidedAt: r.decided_at ?? null,
+});
+
+type NotificationRow = {
+  id: string; title: string; body: string; kind: string; entity_id: string | null; flagged: boolean; read_at: string | null; created_at: string;
+};
+export const toNotification = (r: NotificationRow): AppNotification => ({
+  id: r.id, title: r.title, body: r.body, kind: r.kind, entityId: r.entity_id, flagged: r.flagged, readAt: r.read_at, createdAt: r.created_at,
 });
 
 /** The database puts the blocking items in the error detail as JSON; anything unreadable yields an empty list. */
@@ -607,9 +617,16 @@ export function createSupabaseServices(client: SupabaseClient, opts: SupabaseSer
         requireManagement();
         return check<ExceptionRow[]>(
           (await client.from('checkout_exceptions')
-            .select('id, attendance_event_id, employee_id, reason, blocked_items, status, created_at, employee:profiles!checkout_exceptions_employee_id_fkey(full_name)')
+            .select('id, attendance_event_id, employee_id, reason, blocked_items, status, created_at, decision_note, decided_at, employee:profiles!checkout_exceptions_employee_id_fkey(full_name)')
             .order('created_at', { ascending: false }).limit(200)) as never,
         ).map(toException);
+      },
+      async decideException(input) {
+        requireManagement();
+        const v = parse(() => decideCorrectionSchema.parse(input));
+        const res = await client.rpc('decide_checkout_exception', { p_id: v.id, p_approve: v.approve, p_note: v.note ?? null });
+        if (res.error) throw mapAttendanceError(res.error);
+        return toException(res.data as ExceptionRow);
       },
     },
 
@@ -627,6 +644,37 @@ export function createSupabaseServices(client: SupabaseClient, opts: SupabaseSer
           id: r.id, at: r.created_at, actorId: r.actor_id ?? '', actorName: r.actor?.full_name ?? 'System',
           action: r.action, entityType: r.entity_type, entityId: r.entity_id, summary: r.summary ?? r.action,
         }));
+      },
+    },
+
+    notifications: {
+      async listMine(filter = {}) {
+        requireReady();
+        const limit = Math.min(Math.max(filter.limit ?? 100, 1), 500);
+        let q = client.from('notifications')
+          .select('id, title, body, kind, entity_id, flagged, read_at, created_at')
+          .order('created_at', { ascending: false }).limit(limit);
+        if (filter.flaggedOnly) q = q.eq('flagged', true);
+        return check<NotificationRow[]>((await q) as never).map(toNotification);
+      },
+      async markRead(ids) {
+        requireReady();
+        const res = await client.rpc('mark_notifications_read', { p_ids: ids });
+        if (res.error) throw mapAttendanceError(res.error);
+        return Number(res.data ?? 0);
+      },
+      async registerPushToken(token, platform) {
+        requireReady();
+        const res = await client.rpc('register_push_token', { p_token: token, p_platform: platform });
+        if (res.error) throw mapAttendanceError(res.error);
+      },
+      async unregisterPushToken(token) {
+        const res = await client.rpc('unregister_push_token', { p_token: token });
+        if (res.error) throw mapAttendanceError(res.error);
+      },
+      async dispatchPush() {
+        // Best effort: the in-app list already has the notification; a missed push is picked up by the next call.
+        try { await client.functions.invoke('push-dispatch', { body: {} }); } catch { /* ignore */ }
       },
     },
 

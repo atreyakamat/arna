@@ -83,12 +83,29 @@ describe('password UX helpers', () => {
   it('ticks off each rule as the password improves', () => {
     expect(passwordChecks('').every((c) => !c.ok)).toBe(true);
     expect(passwordChecks('Abc!12').every((c) => c.ok)).toBe(true);
-    expect(passwordChecks('abcdef').map((c) => c.ok)).toEqual([true, false, true, false]);
+    expect(passwordChecks('abcdef').map((c) => c.ok)).toEqual([true, false, true, false, true]);
   });
   it('turns a Zod failure into readable text, not JSON', () => {
     const r = passwordSchema.safeParse('abcdef');
     const msg = validationMessage(r.success ? null : r.error);
     expect(msg).toBe('Include an uppercase letter. Include a symbol.');
     expect(msg).not.toContain('{');
+  });
+});
+
+describe('common-password floor (stand-in for leaked-password protection)', () => {
+  it('rejects common passwords, swaps, trailing digits and repeats', async () => {
+    const { isCommonPassword, passwordSchema } = await import('./domain');
+    for (const p of ['Password1!', 'P@ssw0rd', 'Welcome123!', 'Qwerty@123', 'Admin#123', 'aaaaaa!A', 'Arna-123', 'Goa@1234'.slice(0, 8)]) {
+      expect(isCommonPassword(p), p).toBe(true);
+    }
+    expect(passwordSchema.safeParse('Password1!').success).toBe(false);
+  });
+  it('accepts ordinary strong passwords, including the demo and temporary-style ones', async () => {
+    const { isCommonPassword, passwordSchema } = await import('./domain');
+    for (const p of ['Tulsi-Ghar-84', 'Blue.Heron.27', 'Temp-Pass-1', 'Nimbu!Pani9']) {
+      expect(isCommonPassword(p), p).toBe(false);
+      expect(passwordSchema.safeParse(p).success, p).toBe(true);
+    }
   });
 });

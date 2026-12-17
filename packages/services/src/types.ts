@@ -23,6 +23,7 @@ import type {
   ChecklistAssignment,
   CheckoutException,
   BlockedItem,
+  AppNotification,
 } from '@arna/validation';
 import type { AppRole } from '@arna/shared';
 import type { ResolvedDay } from '@arna/business-logic';
@@ -190,6 +191,20 @@ export interface ChecklistService {
   complete(occurrenceId: string, done: boolean): Promise<ChecklistOccurrence>;
   /** Management only. Check-outs made with required items still pending, newest first. */
   listExceptions(): Promise<CheckoutException[]>;
+  /** Admin or Super User. Accept or reject an early check-out; rejecting needs a note. Same rules as corrections. */
+  decideException(input: { id: string; approve: boolean; note?: string | null }): Promise<CheckoutException>;
+}
+
+export interface NotificationService {
+  /** Own notifications, newest first (management receive one per employee check-in/out). */
+  listMine(filter?: { flaggedOnly?: boolean; limit?: number }): Promise<AppNotification[]>;
+  /** Mark some (ids) or all (null) of your own notifications read. Returns how many changed. */
+  markRead(ids: string[] | null): Promise<number>;
+  /** Save this phone's Expo push token for the signed-in person. */
+  registerPushToken(token: string, platform: 'android' | 'ios'): Promise<void>;
+  unregisterPushToken(token: string): Promise<void>;
+  /** Ask the server to send any queued phone pushes now. Best effort; never throws. */
+  dispatchPush(): Promise<void>;
 }
 
 export interface Services {
@@ -200,4 +215,5 @@ export interface Services {
   attendance: AttendanceService;
   checklists: ChecklistService;
   audit: AuditService;
+  notifications: NotificationService;
 }

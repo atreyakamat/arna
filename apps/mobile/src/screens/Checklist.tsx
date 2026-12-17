@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
-import { Card, ErrorBanner, ProgressBar, colors } from '../components/ui';
+import { Card, ErrorBanner, Icon, ProgressBar, colors } from '../components/ui';
 import { errorMessage } from '../errors';
 import { useServices } from '../services';
 import { useAsync } from '../useAsync';
@@ -31,9 +31,12 @@ export function Checklist({ version = 0 }: { version?: number }) {
   const left = data?.filter((o) => o.isRequired && o.status === 'pending').length ?? 0;
   return (
     <Card>
-      <Text style={{ fontWeight: '700', color: colors.ink }}>Today's checklist</Text>
-      <Text style={{ color: left > 0 ? colors.danger : colors.ok, marginVertical: 4 }}>
-        {left > 0 ? `${left} required item${left === 1 ? '' : 's'} left before you can check out` : 'All required items done. You can check out.'}
+      <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+        <Text style={{ fontWeight: '700', color: colors.ink, fontSize: 16 }}>Today's checklist</Text>
+        <Text style={{ color: colors.primary, fontWeight: '700' }}>{data?.filter((o) => o.status === 'completed').length ?? 0}/{data?.filter((o) => o.status !== 'waived').length ?? 0}</Text>
+      </View>
+      <Text style={{ color: left > 0 ? colors.warn : colors.ok, marginTop: 2, marginBottom: 10 }}>
+        {left > 0 ? `${left} required before check-out` : 'Required items done'}
       </Text>
       <ProgressBar done={data?.filter((o) => o.status === 'completed').length ?? 0} total={data?.filter((o) => o.status !== 'waived').length ?? 0} label="Checklist progress" />
       <View style={{ height: 6 }} />
@@ -50,8 +53,8 @@ export function Checklist({ version = 0 }: { version?: number }) {
             onPress={() => void toggle(o.id, !done)}
             style={{ flexDirection: 'row', alignItems: 'center', paddingVertical: 12, gap: 12, minHeight: 48, opacity: waived ? 0.5 : 1 }}
           >
-            <View style={{ width: 28, height: 28, borderRadius: 8, borderWidth: 2, borderColor: done ? colors.ok : colors.muted, alignItems: 'center', justifyContent: 'center' }}>
-              {done ? <Text style={{ color: colors.ok, fontWeight: '800' }}>✓</Text> : null}
+            <View style={{ width: 28, height: 28, borderRadius: 8, borderWidth: 2, borderColor: done ? colors.ok : colors.outline, backgroundColor: done ? colors.ok : 'transparent', alignItems: 'center', justifyContent: 'center' }}>
+              {done ? <Icon name="checkmark" color="#fff" size={18} /> : null}
             </View>
             <View style={{ flex: 1 }}>
               <Text style={{ color: colors.ink, textDecorationLine: done || waived ? 'line-through' : 'none' }}>{o.title}</Text>

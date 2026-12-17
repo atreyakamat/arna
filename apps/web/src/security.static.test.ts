@@ -1,0 +1,66 @@
+/// <reference types="node" />
+// Static guards over both apps' source: the classes of mistakes that turn user-typed text into code
+// or leak secrets into a client bundle.
+import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { join } from 'node:path';
+import { describe, expect, it } from 'vitest';
+
+const root = join(__dirname, '..', '..', '..');
+function walk(dir: string, out: string[] = []): string[] {
+  for (const n of readdirSync(dir)) {
+    if (['node_modules', 'dist', '.expo', 'android', 'ios', '.git'].includes(n)) continue;
+    const p = join(dir, n);
+    if (statSync(p).isDirectory()) walk(p, out);
+    else if (/\.(ts|tsx)$/.test(n) && !/\.test\.tsx?$/.test(n)) out.push(p);
+  }
+  return out;
+}
+const files = [...walk(join(root, 'apps')), ...walk(join(root, 'packages'))];
+const read = (f: string) => readFileSync(f, 'utf8');
+
+describe('static security guards', () => {
+  it('scans a realistic number of files', () => expect(files.length).toBeGreaterThan(50));
+
+  it('never renders raw HTML or evaluates strings', () => {
+    const bad = files.filter((f) => /dangerouslySetInnerHTML|\binnerHTML\s*=|\beval\(|new Function\(|document\.write\(/.test(read(f)));
+    expect(bad).toEqual([]);
+  });
+
+  it('never puts a service-role or secret key in client code', () => {
+    const bad = files.filter((f) => /service_role|SERVICE_ROLE|sb_secret_|BEGIN PRIVATE KEY/.test(read(f)));
+    expect(bad).toEqual([]);
+  });
+
+  it('only EXPO_PUBLIC_/VITE_ variables are read by app code (no secret env in bundles)', () => {
+    const offenders: string[] = [];
+    for (const f of files.filter((x) => x.includes('/apps/'))) {
+      for (const m of read(f).matchAll(/process\.env\.(\w+)|import\.meta\.env\.(\w+)/g)) {
+        const name = m[1] ?? m[2]!;
+        if (!/^(EXPO_PUBLIC_|VITE_|NODE_ENV$|MODE$|DEV$|PROD$|BASE_URL$)/.test(name)) offenders.push(`${f}: ${name}`);
+      }
+    }
+    expect(offenders).toEqual([]);
+  });
+
+  it('logs no passwords or tokens', () => {
+    const bad = files.filter((f) => /console\.(log|info|debug)\([^)]*(password|token|access_token|refresh_token)/i.test(read(f)));
+    expect(bad).toEqual([]);
+  });
+
+  it('migrations never grant execute to anon or PUBLIC on API functions', () => {
+    const dir = join(root, 'supabase', 'migrations');
+    const sql = readdirSync(dir).sort().map((f) => read(join(dir, f))).join('\n');
+    expect(sql).not.toMatch(/grant\s+execute\s+on\s+(all\s+functions|function)[^;]*\bto\s+(public|anon)\b/i);
+  });
+});
+
+describe('mobile navigation matches the shared tab list', () => {
+  it('every tab in mobileTabsFor has a route file and every Tabs.Screen is listed', async () => {
+    const { mobileTabsFor } = await import('@arna/shared');
+    for (const [group, role] of [['(employee)', 'employee'], ['(management)', 'admin']] as const) {
+      const layout = read(join(root, 'apps', 'mobile', 'app', group, '_layout.tsx'));
+      const screens = [...layout.matchAll(/Tabs\.Screen name="([\w-]+)"/g)].map((m) => m[1]);
+      expect(screens).toEqual([...mobileTabsFor(role)]);
+    }
+  });
+});

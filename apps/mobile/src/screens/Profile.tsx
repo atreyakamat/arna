@@ -1,7 +1,9 @@
-import { Text, View } from 'react-native';
+import { Text } from 'react-native';
+import { isManagement } from '@arna/shared';
 import type { AppRole } from '@arna/shared';
 import type { Profile as ProfileType } from '@arna/validation';
-import { Button, Card, ErrorBanner, Loading, Title, colors } from '../components/ui';
+import { Header } from '../components/Header';
+import { Avatar, Button, Card, ErrorBanner, InfoLine, Loading, Page, Title, colors } from '../components/ui';
 import { errorMessage } from '../errors';
 import { useServices } from '../services';
 import { useSession } from '../session';
@@ -15,18 +17,19 @@ export default function Profile() {
   const { data, error, loading } = useAsync<ProfileType>(() => employees.get(session!.profileId));
 
   return (
-    <View style={{ flex: 1, padding: 20 }}>
+    <Page header={isManagement(session!.role) ? undefined : <Header />}>
       <Title>Profile</Title>
       <ErrorBanner message={error ? errorMessage(error) : null} />
       {loading ? <Loading /> : null}
       {data ? (
         <Card>
-          <Text style={{ fontSize: 18, fontWeight: '600', color: colors.ink }}>{data.fullName}</Text>
-          <Text style={{ color: colors.muted, marginTop: 4 }}>{data.phone}</Text>
-          <Text style={{ color: colors.muted, marginTop: 2 }}>{ROLE[data.role]}</Text>
+          <Avatar name={data.fullName} size={56} tone={isManagement(data.role) ? 'teal' : 'primary'} />
+          <Text style={{ fontSize: 20, fontWeight: '700', color: colors.ink, marginTop: 12, marginBottom: 8 }}>{data.fullName}</Text>
+          <InfoLine label="Phone" value={data.phone} />
+          <InfoLine label="Role" value={ROLE[data.role]} />
         </Card>
       ) : null}
-      <Button title="Sign out" variant="secondary" onPress={() => void signOut()} />
-    </View>
+      <Button title="Sign out" variant="dangerOutline" icon="log-out-outline" onPress={() => void signOut()} />
+    </Page>
   );
 }

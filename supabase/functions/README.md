@@ -4,6 +4,7 @@
 |---|---|---|
 | `provision-user` | MFA-verified Admin / Super User (only Admin may create management accounts) | Creates the Auth user (internal login ID `91XXXXXXXXXX@phone.arna.internal`, one-time temporary password) and its profile; audit entry |
 | `admin-user-ops` | Same | `set_active` (also bans the Auth user), `reset_password` (new temporary password, change forced), `reset_mfa` (Admin only) |
+| `push-dispatch` | Any active signed-in user (the app calls it after a check-in/out) | Claims queued notifications (`claim_push_batch`, 0014) and sends them to management phones through Expo Push; removes dead tokens. The caller cannot choose what is sent |
 
 Rules (ADR-002/004): public sign-up is off, so these are the only way an account exists; the service-role key is
 injected by Supabase and never appears in the repo or any client; nothing secret is logged; every action writes an audit row.

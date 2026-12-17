@@ -11,6 +11,7 @@ describe('Audit page', () => {
     await user.type(screen.getByLabelText('Phone number'), DEMO_ACCOUNTS.superUser.phone)
     await user.type(screen.getByLabelText('Password'), DEMO_ACCOUNTS.superUser.password)
     await user.click(screen.getByRole('button', { name: 'Sign in' }))
+    await user.click(await screen.findByRole('link', { name: 'Employees' }))
     await user.click(await screen.findByRole('button', { name: 'Add employee' }))
     await user.type(screen.getByLabelText('Full name'), 'Riya Naik')
     await user.type(screen.getByLabelText('Phone (+91)'), '9876543210')
