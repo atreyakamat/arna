@@ -64,3 +64,20 @@ describe('mobile navigation matches the shared tab list', () => {
     }
   });
 });
+
+describe('mobile app opens on a real screen', () => {
+  // The app launches at "/", which has no screen of its own: without app/index.tsx the phone shows "Unmatched Route".
+  const app = join(root, 'apps', 'mobile', 'app');
+  const exists = (p: string) => { try { return statSync(p).isFile(); } catch { return false; } };
+
+  it('has an index route that sends each session state to an existing screen', () => {
+    expect(exists(join(app, 'index.tsx'))).toBe(true);
+    const src = read(join(app, 'index.tsx'));
+    const targets = Object.fromEntries([...src.matchAll(/'?([\w-]+)'?: '\/([\w-]+)'/g)].map((m) => [m[1], m[2]]));
+    expect(Object.keys(targets).sort()).toEqual(['change-password', 'employee', 'management', 'mfa', 'sign-in']);
+    const groups: Record<string, string> = { 'sign-in': '(auth)', 'change-password': '(auth)', mfa: '(auth)', employee: '(employee)', management: '(management)' };
+    for (const [state, screen] of Object.entries(targets)) {
+      expect(exists(join(app, groups[state]!, `${screen}.tsx`)), `${state} -> /${screen}`).toBe(true);
+    }
+  });
+});
