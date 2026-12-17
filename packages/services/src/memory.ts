@@ -271,7 +271,9 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
     return session;
   };
 
-  return {
+  const liveListeners = new Set<() => void>();
+  const svc: Services = {
+    live: { subscribe(l) { liveListeners.add(l); return () => void liveListeners.delete(l); } },
     auth: {
       persistsSession: false,
       async signIn(phone, password) {
@@ -395,6 +397,10 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
         requireSelfOrManagement(id);
         mustFind(profiles.get(id), 'Employee');
         return clone(details.get(id) ?? EMPTY_EMPLOYEE_DETAILS);
+      },
+      async listDetails() {
+        requireManagement();
+        return clone(Object.fromEntries(details));
       },
       async saveDetails(id, input) {
         const s = requireManagement();
@@ -908,4 +914,19 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
       },
     },
   };
+
+  // Every write (anything that is not a read) tells subscribers, like a database change feed would.
+  const READ = /^(list|get|load|resolve|is|my|persists|subscribe|on|current|session)/;
+  for (const [name, group] of Object.entries(svc) as [string, Record<string, unknown>][]) {
+    if (name === 'live' || name === 'auth') continue;
+    for (const [fn, impl] of Object.entries(group)) {
+      if (typeof impl !== 'function' || READ.test(fn)) continue;
+      group[fn] = async (...args: unknown[]) => {
+        const out = await (impl as (...a: unknown[]) => Promise<unknown>)(...args);
+        for (const l of [...liveListeners]) l();
+        return out;
+      };
+    }
+  }
+  return svc;
 }

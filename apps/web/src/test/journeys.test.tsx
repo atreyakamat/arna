@@ -103,7 +103,7 @@ describe('negative scenarios through the UI', () => {
   it('ambiguous: an unknown URL falls back to the dashboard for signed-in management', async () => {
     renderApp(opts, '/does/not/exist')
     await signIn(DEMO_ACCOUNTS.admin.phone, DEMO_ACCOUNTS.admin.password)
-    expect(await screen.findByRole('heading', { name: 'Dashboard' })).toBeTruthy()
+    expect(await screen.findByRole('heading', { name: /^Today/ })).toBeTruthy()
   })
 
   it('deep link while signed out shows sign-in, not data', async () => {

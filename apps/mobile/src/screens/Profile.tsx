@@ -1,4 +1,5 @@
 import { Text } from 'react-native';
+import { useRouter } from 'expo-router';
 import { isManagement } from '@arna/shared';
 import type { AppRole } from '@arna/shared';
 import type { Profile as ProfileType } from '@arna/validation';
@@ -14,6 +15,7 @@ const ROLE: Record<AppRole, string> = { admin: 'Admin', super_user: 'Super User'
 export default function Profile() {
   const { employees } = useServices();
   const { session, signOut } = useSession();
+  const router = useRouter();
   const { data, error, loading } = useAsync<ProfileType>(() => employees.get(session!.profileId));
 
   return (
@@ -29,6 +31,7 @@ export default function Profile() {
           <InfoLine label="Role" value={ROLE[data.role]} />
         </Card>
       ) : null}
+      <Button title="Phone permissions" variant="secondary" icon="shield-checkmark-outline" onPress={() => router.push('/permissions')} />
       <Button title="Sign out" variant="dangerOutline" icon="log-out-outline" onPress={() => void signOut()} />
     </Page>
   );

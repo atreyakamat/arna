@@ -234,6 +234,12 @@ const PROFILE_COLS = 'id, phone_e164, full_name, role, must_change_password, is_
 const WORKPLACE_COLS = 'id, name, address, latitude, longitude, geofence_radius_m, is_active';
 const SHIFT_COLS = 'id, name, start_time, end_time, grace_minutes';
 
+/** Tables whose changes should refresh screens. Must match the 0018 publication. */
+export const LIVE_TABLES = [
+  'attendance_events', 'attendance_corrections', 'checkout_exceptions', 'notifications', 'checklist_occurrences',
+  'profiles', 'employee_details', 'departments', 'workplaces', 'employee_workplaces', 'employee_schedules', 'schedule_overrides',
+] as const;
+
 export interface SupabaseServicesOptions {
   /** Clock, injectable for tests (ms since epoch). */
   now?: () => number;
@@ -314,7 +320,25 @@ export function createSupabaseServices(client: SupabaseClient, opts: SupabaseSer
     };
   };
 
+  // Live changes: one Realtime channel; row-level security decides which rows a person is told about.
+  const liveListeners = new Set<() => void>();
+  let channel: ReturnType<SupabaseClient['channel']> | null = null;
+  const startLive = () => {
+    if (channel) return;
+    let ch = client.channel('arna-live');
+    for (const table of LIVE_TABLES) ch = ch.on('postgres_changes', { event: '*', schema: 'public', table }, () => liveListeners.forEach((l) => l()));
+    channel = ch.subscribe();
+  };
+  const stopLive = () => { if (channel) { void client.removeChannel(channel); channel = null; } };
+
   return {
+    live: {
+      subscribe(listener) {
+        liveListeners.add(listener);
+        startLive();
+        return () => { liveListeners.delete(listener); if (liveListeners.size === 0) stopLive(); };
+      },
+    },
     auth: {
       persistsSession: true,
       async signIn(phone, password) {
@@ -425,6 +449,13 @@ export function createSupabaseServices(client: SupabaseClient, opts: SupabaseSer
           .maybeSingle();
         if (error) throw mapDbError(error);
         return data ? toDetails(data as DetailsRow) : { ...EMPTY_EMPLOYEE_DETAILS };
+      },
+      async listDetails() {
+        requireManagement();
+        const rows = check<(DetailsRow & { employee_id: string })[]>(
+          await client.from('employee_details').select('employee_id, employee_code, job_title, department, joined_on, employment_status').limit(2000),
+        );
+        return Object.fromEntries(rows.map((r) => [r.employee_id, toDetails(r)]));
       },
       async saveDetails(id, input) {
         requireManagement();

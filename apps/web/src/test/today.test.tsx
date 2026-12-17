@@ -1,0 +1,35 @@
+import { screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { describe, expect, it } from 'vitest'
+import { DEMO_ACCOUNTS } from '@arna/services'
+import { renderApp } from './render'
+
+describe('Today dashboard', () => {
+  it('is the landing page for management: tiles, who is in, live activity', async () => {
+    renderApp({ requireMfa: false })
+    const user = userEvent.setup()
+    await user.type(screen.getByLabelText('Phone number'), DEMO_ACCOUNTS.superUser.phone)
+    await user.type(screen.getByLabelText('Password'), DEMO_ACCOUNTS.superUser.password)
+    await user.click(screen.getByRole('button', { name: 'Sign in' }))
+    expect(await screen.findByRole('heading', { name: /^Today/ })).toBeTruthy()
+    expect(screen.getByRole('group', { name: /^Checked in:/ })).toBeTruthy()
+    expect(screen.getByRole('group', { name: /^To decide:/ })).toBeTruthy()
+    expect(screen.getByRole('heading', { name: 'Live activity' })).toBeTruthy()
+    expect(await screen.findByText('Demo Employee')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'All' }).getAttribute('aria-pressed')).toBe('true')
+  })
+
+  it('shows a change made elsewhere without reloading', async () => {
+    const { services } = renderApp({ requireMfa: false })
+    const user = userEvent.setup()
+    await user.type(screen.getByLabelText('Phone number'), DEMO_ACCOUNTS.superUser.phone)
+    await user.type(screen.getByLabelText('Password'), DEMO_ACCOUNTS.superUser.password)
+    await user.click(screen.getByRole('button', { name: 'Sign in' }))
+    await screen.findByText('Demo Employee')
+    await services.departments.create('Kitchen')
+    await services.employees.saveDetails((await services.employees.list()).find((p) => p.role === 'employee')!.id,
+      { employeeCode: '', jobTitle: '', department: 'Kitchen', joinedOn: '', employmentStatus: 'working' })
+    const chip = await screen.findByRole('button', { name: /Kitchen/ }, { timeout: 3000 })
+    expect(within(chip).getByText(/\d+\/\d+/)).toBeTruthy()
+  })
+})

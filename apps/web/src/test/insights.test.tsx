@@ -22,13 +22,14 @@ async function setup() {
   await user.type(screen.getByLabelText('Phone number'), DEMO_ACCOUNTS.superUser.phone)
   await user.type(screen.getByLabelText('Password'), DEMO_ACCOUNTS.superUser.password)
   await user.click(screen.getByRole('button', { name: 'Sign in' }))
+  await user.click(await screen.findByRole('link', { name: 'Insights' }))
   return { user, services }
 }
 
-describe('Dashboard (insights)', () => {
-  it('is the landing page; shows KPI tiles, chart summary and one row per employee', async () => {
+describe('Insights', () => {
+  it('shows KPI tiles, chart summary and one row per employee', async () => {
     await setup()
-    expect(await screen.findByRole('heading', { name: 'Dashboard' })).toBeTruthy()
+    expect(await screen.findByRole('heading', { name: 'Insights' })).toBeTruthy()
     const table = await screen.findByRole('table')
     expect(within(table).getByText('Demo Employee')).toBeTruthy()
     expect(screen.getByRole('group', { name: /^Attendance:/ })).toBeTruthy()

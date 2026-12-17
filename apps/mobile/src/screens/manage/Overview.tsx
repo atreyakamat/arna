@@ -1,9 +1,10 @@
+import { useState } from 'react';
 import { RefreshControl, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { formatDateLong, formatDuration, formatTimeIst, istDate } from '@arna/business-logic';
-import { FLAG_LABEL, loadFlagged, loadReviewQueue, loadTeamToday, type FlagKind, type TeamStatus } from '@arna/services';
+import { FLAG_LABEL, loadDashboard, type FlagKind, type TeamStatus } from '@arna/services';
 import { Header } from '../../components/Header';
-import { Avatar, Badge, Banner, Card, Empty, ErrorBanner, Grid, Loading, Page, SectionTitle, StatCard, Title, colors, mono } from '../../components/ui';
+import { Avatar, Badge, Banner, Card, Chip, ChipRow, Empty, ErrorBanner, Grid, Loading, Page, SectionTitle, StatCard, Title, colors, mono } from '../../components/ui';
 import { errorMessage } from '../../errors';
 import { useServices } from '../../services';
 import { useAsync, useReloadOnFocus } from '../../useAsync';
@@ -17,11 +18,8 @@ const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one :
 export default function Overview() {
   const services = useServices();
   const router = useRouter();
-  const { data, error, loading, reload } = useAsync(async () => {
-    const today = istDate();
-    const [team, queue, flagged] = await Promise.all([loadTeamToday(services), loadReviewQueue(services), loadFlagged(services, { from: today, to: today })]);
-    return { team, queue, flagged };
-  });
+  const { data, error, loading, reload } = useAsync(() => loadDashboard(services));
+  const [dept, setDept] = useState<string | null>(null);
   useReloadOnFocus(reload);
 
   const c = data?.team.counts;
@@ -60,8 +58,16 @@ export default function Overview() {
           </Grid>
 
           <SectionTitle>Who is in</SectionTitle>
-          {data.team.rows.length === 0 ? <Empty title="No employees yet" hint="Add employees from the web dashboard." icon="people-outline" /> : null}
-          {data.team.rows.map((r) => (
+          {data.groups.length > 1 ? (
+            <ChipRow>
+              <Chip label="All" selected={dept === null} onPress={() => setDept(null)} />
+              {data.groups.map((g) => (
+                <Chip key={g.department} label={`${g.department || 'No department'} ${g.counts.in}/${g.counts.total}`} selected={dept === g.department} onPress={() => setDept(g.department)} />
+              ))}
+            </ChipRow>
+          ) : null}
+          {data.team.rows.length === 0 ? <Empty title="No employees yet" hint="Add people from More, then Team." icon="people-outline" /> : null}
+          {data.groups.filter((g) => dept === null || g.department === dept).flatMap((g) => g.rows).map((r) => (
             <Card key={r.employee.id}>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
                 <Avatar name={r.employee.fullName} size={36} />
@@ -78,6 +84,19 @@ export default function Overview() {
                   {r.summary.late ? <Badge text="Late" tone="warn" /> : null}
                 </View>
               </View>
+            </Card>
+          ))}
+
+          <SectionTitle>Live activity</SectionTitle>
+          {data.feed.length === 0 ? <Text style={{ color: colors.muted }}>No check-ins yet today. They appear here the moment they happen.</Text> : null}
+          {data.feed.map(({ event, name }) => (
+            <Card key={event.id}>
+              <Text style={{ color: colors.ink }}>
+                <Text style={{ fontWeight: '700' }}>{name}</Text> {event.eventType === 'check_in' ? 'checked in' : 'checked out'}
+              </Text>
+              <Text style={{ color: colors.muted, fontFamily: mono, fontSize: 13, marginTop: 2 }}>
+                {formatTimeIst(event.occurredAt)}{event.verification !== 'verified' ? ' · flagged' : ''}
+              </Text>
             </Card>
           ))}
         </>

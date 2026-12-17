@@ -6,6 +6,8 @@ export default function MoreLayout() {
     <Stack screenOptions={{ headerTintColor: colors.primary, headerTitleStyle: { color: colors.ink, fontWeight: '700' }, headerStyle: { backgroundColor: colors.card }, contentStyle: { backgroundColor: colors.bg } }}>
       <Stack.Screen name="index" options={{ headerShown: false }} />
       <Stack.Screen name="team" options={{ title: '', headerBackTitle: 'More', headerShadowVisible: false }} />
+      <Stack.Screen name="person" options={{ title: '', headerBackTitle: 'Team', headerShadowVisible: false }} />
+      <Stack.Screen name="add-person" options={{ title: '', headerBackTitle: 'Team', headerShadowVisible: false }} />
       <Stack.Screen name="checklists" options={{ title: '', headerBackTitle: 'More', headerShadowVisible: false }} />
       <Stack.Screen name="workplaces" options={{ title: '', headerBackTitle: 'More', headerShadowVisible: false }} />
       <Stack.Screen name="profile" options={{ title: '', headerBackTitle: 'More', headerShadowVisible: false }} />

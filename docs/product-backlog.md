@@ -57,3 +57,24 @@ data, new employees showed "missed days", a time-of-day dependent test, tab bar 
 - Location exceptions, late arrivals and early check-outs count as attendance, are flagged, reason kept, no approval.
 - Correction requests keep approval.
 - Dropped: walk-the-fence tool, phone-test tracker.
+
+
+## Web vs phone parity (17 Dec, after Sprint 1)
+
+| Operation | Web | Phone (management) |
+| --- | --- | --- |
+| Live "Today" board (tiles, who is in by department, live activity) | Yes | Yes (Overview) |
+| Screens refresh by themselves (live feed + 30 s safety poll), no pull-down | Yes | Yes |
+| Add person with work details, department, workplaces | Yes (workplaces: edit person) | Yes, one flow |
+| Create a department while adding/editing | Yes | Yes |
+| Person page: details, workplaces, work days, reset password, deactivate, reset 2-step | Yes (work days on Schedules) | Yes |
+| Phone permissions asked up front, with a safe "no" | n/a | Yes (Set up your phone) |
+| Workplaces: create/edit, geofence | Yes | Yes (More, Workplaces) |
+| Checklists: create/assign | Yes | Yes (More, Checklists) |
+| Shifts: create | Yes | Not yet |
+| Holidays and one-off schedule changes | Yes | Not yet |
+| Audit log | Yes | Not yet |
+| Insights (date range, CSV) | Yes | Reports tab (no CSV) |
+
+Not verified: Realtime delivery on staging with a real signed-in session (needs a phone/browser session; the 30 s poll covers it
+if the live connection is down).

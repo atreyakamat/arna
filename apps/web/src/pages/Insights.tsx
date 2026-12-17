@@ -134,7 +134,7 @@ export default function InsightsPage() {
 
   return (
     <>
-      <PageHeader title="Dashboard" actions={<Button variant="secondary" onClick={exportCsv} disabled={rows.length === 0}>Download CSV</Button>} />
+      <PageHeader title="Insights" actions={<Button variant="secondary" onClick={exportCsv} disabled={rows.length === 0}>Download CSV</Button>} />
       <Card className="mb-4 p-4">
         <div className="mb-3 flex flex-wrap gap-2" role="group" aria-label="Date range">
           {presets(today).map((p) => (

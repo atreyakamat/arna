@@ -97,6 +97,8 @@ export interface EmployeeService {
   resetPassword(id: string): Promise<{ profile: Profile; temporaryPassword: string }>;
   /** Admin only. Forces re-enrolment at next sign-in (lost phone). */
   resetMfa(id: string): Promise<Profile>;
+  /** Management. Work details of everyone in one call (keyed by profile id; people never saved have no entry). */
+  listDetails(): Promise<Record<string, EmployeeDetails>>;
   /** Work details. Management: anyone. Employee: own only. Empty defaults when never saved. */
   getDetails(id: string): Promise<EmployeeDetails>;
   /** Management. Super User: employees only. Employee code must be unique. */
@@ -108,6 +110,11 @@ export interface DepartmentService {
   list(): Promise<string[]>;
   /** Management. Returns the canonical name; an existing one (any letter case) is returned, not duplicated. */
   create(name: string): Promise<string>;
+}
+
+/** "Something changed" signal so screens refresh themselves. Carries no data: screens just reload what they show. */
+export interface LiveService {
+  subscribe(listener: () => void): () => void;
 }
 
 export interface WorkplaceService {
@@ -219,6 +226,7 @@ export interface Services {
   employees: EmployeeService;
   workplaces: WorkplaceService;
   departments: DepartmentService;
+  live: LiveService;
   schedules: ScheduleService;
   attendance: AttendanceService;
   checklists: ChecklistService;

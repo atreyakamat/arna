@@ -51,3 +51,27 @@ describe('one Admin, many Super Users', () => {
     await expect(s.employees.provision({ fullName: 'X', phone: '+919876500003', role: 'super_user' })).rejects.toMatchObject({ code: 'FORBIDDEN' });
   });
 });
+
+describe('live changes and bulk details', () => {
+  it('writes notify subscribers, reads do not, and unsubscribing stops it', async () => {
+    await asSuper();
+    let n = 0;
+    const off = s.live.subscribe(() => { n++; });
+    await s.employees.list();
+    await s.departments.list();
+    expect(n).toBe(0);
+    await s.departments.create('Kitchen');
+    expect(n).toBe(1);
+    off();
+    await s.departments.create('Office');
+    expect(n).toBe(1);
+  });
+  it('listDetails returns everyone saved, management only', async () => {
+    await asSuper();
+    const id = await emp();
+    await s.employees.saveDetails(id, details('Kitchen'));
+    expect((await s.employees.listDetails())[id]).toMatchObject({ department: 'Kitchen' });
+    await s.auth.signIn(DEMO_ACCOUNTS.employee.phone, DEMO_ACCOUNTS.employee.password);
+    await expect(s.employees.listDetails()).rejects.toMatchObject({ code: 'FORBIDDEN' });
+  });
+});
