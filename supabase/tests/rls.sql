@@ -261,8 +261,9 @@ select test.check('distance_m matches the TS haversine (Goa to Mumbai 411,205 m)
   abs(public.distance_m(15.4909, 73.8278, 19.0760, 72.8777) - 411204.87) < 1);
 
 select test.login('00000000-0000-0000-0000-0000000000a4');
-select test.check('verified check-in inside the fence; first check-in of the day is late for a 00:00 shift with no grace',
-  (select verification = 'verified' and is_late and not review_required and distance_from_workplace_m < 5
+select test.check('a new employee''s very first check-in is allowed, not counted late, and flagged "New to the job"',
+  (select verification = 'verified' and not is_late and review_required and distance_from_workplace_m < 5
+          and exception_reason = 'New to the job (automatic)'
           and shift_id = '00000000-0000-0000-0000-0000000000d2' and shift_start = '00:00' and shift_grace_minutes = 0
      from public.record_attendance('00000000-0000-0000-0000-0000000000c2', 'check_in', 'ok', 15.6, 73.9, 12, null, 'key-b4-0001')));
 select test.check('a retried request (same key) returns the original and adds no row',
@@ -317,6 +318,24 @@ select test.logout();
 select test.login('00000000-0000-0000-0000-0000000000a8');
 select test.check('day off by override: attendance still recorded, never late, no shift',
   (select not is_late and shift_id is null from public.record_attendance('00000000-0000-0000-0000-0000000000c1', 'check_in', 'ok', 15.5, 73.8, 5, null, 'key-b8-0001')));
+select test.logout();
+
+-- an employee who has checked in before is late by the normal rule (shift 00:00, no grace) and not flagged as new
+insert into auth.users(id, email, raw_app_meta_data) values
+  ('00000000-0000-0000-0000-0000000000e9', 'f1@t', '{"arna_provisioned":true}');
+insert into public.profiles(id, auth_user_id, phone_e164, full_name, role, must_change_password, is_active) values
+  ('00000000-0000-0000-0000-0000000000ea', '00000000-0000-0000-0000-0000000000e9', '+919000000071', 'Emp Nine', 'employee', false, true);
+insert into public.employee_workplaces(employee_id, workplace_id) values
+  ('00000000-0000-0000-0000-0000000000ea', '00000000-0000-0000-0000-0000000000c1');
+insert into public.schedule_overrides(employee_id, override_date, is_off, shift_id) values
+  ('00000000-0000-0000-0000-0000000000ea', (now() at time zone 'Asia/Kolkata')::date, false, '00000000-0000-0000-0000-0000000000d2');
+insert into public.attendance_events(employee_id, workplace_id, event_type, occurred_at, ist_date, verification, idempotency_key)
+  values ('00000000-0000-0000-0000-0000000000ea', '00000000-0000-0000-0000-0000000000c1', 'check_in',
+          now() - interval '3 days', ((now() - interval '3 days') at time zone 'Asia/Kolkata')::date, 'verified', 'key-b9-hist1');
+select test.login('00000000-0000-0000-0000-0000000000e9');
+select test.check('not new any more: late by the normal rule, no "New to the job" note, not flagged for review',
+  (select is_late and not review_required and exception_reason is null
+     from public.record_attendance('00000000-0000-0000-0000-0000000000c1', 'check_in', 'ok', 15.5, 73.8, 5, null, 'key-b9-0001')));
 select test.logout();
 
 update public.profiles set must_change_password = true where id = '00000000-0000-0000-0000-0000000000b6';
@@ -422,7 +441,7 @@ select test.check('management reviews a flagged event',
 select test.fails('reviewing twice is refused',
   $$select public.review_attendance((select id from public.attendance_events where idempotency_key = 'key-b4-0004'), null)$$, '55000');
 select test.fails('a verified (unflagged) event has nothing to review',
-  $$select public.review_attendance((select id from public.attendance_events where idempotency_key = 'key-b4-0001'), null)$$, '55000');
+  $$select public.review_attendance((select id from public.attendance_events where idempotency_key = 'key-b4-0006'), null)$$, '55000');
 select test.check('a decided correction cannot be changed even by management (0 rows via RLS)',
   test.affected($$update public.attendance_corrections set decision_note = 'edited'$$) = 0);
 select test.logout();
@@ -654,6 +673,10 @@ select test.check('a verified on-time check-in is not flagged and reads plainly'
 select test.check('an outside-area punch is flagged with distance and the employee''s reason',
   (select flagged and body like '%Outside work area (%m)%' and body like '%“Left for supplier”%' from public.notifications
      where entity_id = (select id from public.attendance_events where idempotency_key = 'key-b4-0004')
+       and recipient_id = '00000000-0000-0000-0000-0000000000b2'));
+select test.check('a first-ever check-in tells management "New to the job" and is flagged',
+  (select flagged and body like '%New to the job (first check-in)%' and body like '%“New to the job (automatic)”%' from public.notifications
+     where entity_id = (select id from public.attendance_events where idempotency_key = 'key-b4-0001')
        and recipient_id = '00000000-0000-0000-0000-0000000000b2'));
 select test.check('an early check-out becomes "left early" with the unfinished items and the reason',
   (select flagged and kind = 'attendance_early' and title like '% left early' and body like '%Not done: Open the shop%' and body like '%Family emergency%'

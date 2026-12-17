@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createInMemoryServices, DEMO_ACCOUNTS } from './memory';
 import { ServiceError, type Services } from './types';
+import { onboardEmployee } from './onboarding';
 import { mapAttendanceError, toAttendance } from './supabase';
 
 // 16 Dec 2026 is a Wednesday; 10:00 IST = 04:30 UTC. The demo shift is Mon-Sat 09:00-18:00, grace 10.
@@ -278,5 +279,45 @@ describe('corrections and review', () => {
     expect(r.reviewedAt).not.toBeNull();
     await expect(s.attendance.reviewEvent(flagged.id)).rejects.toMatchObject({ code: 'CONFLICT' });
     await expect(s.attendance.reviewEvent(ok.id)).rejects.toMatchObject({ code: 'CONFLICT' });
+  });
+});
+
+describe('a new employee\'s very first check-in (M2)', () => {
+  async function newbie(timeIst: string) {
+    let t = Date.parse(`2026-12-16T${timeIst}:00+05:30`);
+    const s = createInMemoryServices({ seed: 'full', now: () => t, tempPassword: () => 'Temp-Pass-1' });
+    await s.auth.signIn(DEMO_ACCOUNTS.superUser.phone, DEMO_ACCOUNTS.superUser.password);
+    const [shop] = await s.workplaces.list();
+    const r = await onboardEmployee(s, { fullName: 'Fresh Joiner', phone: '+919855555555', workplaceIds: [shop!.id] }, '2026-12-16');
+    await s.auth.signOut();
+    await s.auth.signIn('+919855555555', 'Temp-Pass-1');
+    await s.auth.changePassword('Brand-New-Pass-9');
+    const go = (over: Record<string, unknown> = {}) =>
+      s.attendance.record({ workplaceId: shop!.id, eventType: 'check_in', gpsState: 'ok', ...NEAR, accuracyM: 10, idempotencyKey: `nh-${Math.random().toString(36).slice(2)}-pad`, ...over } as never);
+    return { s, go, id: r.profile.id, at: (x: string) => { t = at(x); } };
+  }
+  it('is allowed, not late, flagged "New to the job" and managers are told', async () => {
+    const { s, go } = await newbie('11:00');
+    const e = await go();
+    expect(e).toMatchObject({ isLate: false, reviewRequired: true, verification: 'verified' });
+    expect(e.reason).toContain('New to the job');
+    await s.auth.signOut();
+    await s.auth.signIn(DEMO_ACCOUNTS.admin.phone, DEMO_ACCOUNTS.admin.password);
+    const n = (await s.notifications.listMine()).find((x) => x.title === 'Fresh Joiner checked in')!;
+    expect(n.flagged).toBe(true);
+    expect(n.body).toContain('New to the job (first check-in)');
+  });
+  it('only once: the next day the normal late rule applies again', async () => {
+    const { s, go, at: clock } = await newbie('11:00');
+    await go();
+    clock('12:00'); await go({ eventType: 'check_out' });
+    clock('13:00'); // the same day, later check-in is not "first" either
+    expect((await go()).reviewRequired).toBe(false);
+  });
+  it('a reason is still needed outside the work area, and both notes are kept', async () => {
+    const { go } = await newbie('11:00');
+    await expect(go({ ...FAR })).rejects.toMatchObject({ code: 'VALIDATION' });
+    const e = await go({ ...FAR, reason: 'Visiting the supplier' });
+    expect(e.reason).toBe('Visiting the supplier; New to the job (automatic)');
   });
 });

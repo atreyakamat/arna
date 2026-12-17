@@ -33,7 +33,7 @@ import {
 } from '@arna/validation';
 import { canManageAccount, isManagement, type AppRole } from '@arna/shared';
 import {
-  addDays, attendanceNotificationText, decideGps, earlyCheckoutNotificationText, istDate, isLate, isChecklistDue, resolveDay, shiftStartInstant,
+  addDays, attendanceNotificationText, NEW_HIRE_NOTE, decideGps, earlyCheckoutNotificationText, istDate, isLate, isChecklistDue, resolveDay, shiftStartInstant,
 } from '@arna/business-logic';
 import {
   ServiceError,
@@ -118,6 +118,8 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
   const holidays = new Map<string, Holiday>();
   const overrides: ScheduleOverride[] = [];
   const attendance: StoredAttendance[] = [];
+  /** Demo staff who count as having worked here before (so the sample employee is never "new to the job"). */
+  const seasoned = new Set<string>();
   const corrections: AttendanceCorrection[] = [];
   const checklistItems = new Map<string, ChecklistItem>();
   type StoredAssignment = { id: string; itemId: string; employeeId: string; startsOn: string; endsOn: string | null; active: boolean };
@@ -251,6 +253,7 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
       };
       workplaces.set(w.id, w);
       assignments.add(`${emp.id}|${w.id}`);
+      seasoned.add(emp.id);
       const day: Shift = { id: newId(), name: 'Day', startTime: '09:00', endTime: '18:00', graceMinutes: 10 };
       shifts.set(day.id, day);
       for (const weekday of [1, 2, 3, 4, 5, 6]) {
@@ -534,6 +537,7 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
         const reason = v.reason && v.reason.trim().length > 0 ? v.reason.trim() : null;
         if (d.reasonRequired && (!reason || reason.length < 3)) throw new ServiceError('VALIDATION', 'A reason is required');
         let late = false;
+        let newHire = false;
         let shift: Shift | undefined;
         if (v.eventType === 'check_in' && !mine.some((e) => e.istDate === today && e.eventType === 'check_in')) {
           const day = resolveDay(today, { employeeId: s.profileId, weekly, holidays: [...holidays.values()], overrides });
@@ -541,13 +545,20 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
             shift = shifts.get(day.shiftId);
             if (shift) late = isLate(new Date(nowMs), shiftStartInstant(today, shift.startTime), shift.graceMinutes);
           }
+          // a person's very first check-in ever is allowed once, never counted late, and flagged for review
+          if (!seasoned.has(s.profileId) && !mine.some((e) => e.eventType === 'check_in')) {
+            newHire = late || !shift;
+            if (newHire) late = false;
+          }
         }
         const ev: StoredAttendance = {
           id: newId(), employeeId: s.profileId, workplaceId: w.id, eventType: v.eventType,
           occurredAt: new Date(nowMs).toISOString(), istDate: today,
           latitude: v.gpsState === 'ok' ? v.latitude : null, longitude: v.gpsState === 'ok' ? v.longitude : null,
           accuracyM: v.gpsState === 'ok' ? v.accuracyM : null, distanceM: d.distanceM,
-          verification: d.verification, reason: d.reviewRequired ? reason : null, reviewRequired: d.reviewRequired,
+          verification: d.verification,
+          reason: d.reviewRequired || newHire ? ([d.reviewRequired ? reason : null, newHire ? NEW_HIRE_NOTE : null].filter(Boolean).join('; ') || null) : null,
+          reviewRequired: d.reviewRequired || newHire,
           isLate: late, shiftId: shift?.id ?? null, shiftStart: shift?.startTime ?? null, shiftEnd: shift?.endTime ?? null,
           graceMinutes: shift?.graceMinutes ?? null, reviewedAt: null, reviewNote: null, idempotencyKey: v.idempotencyKey,
         };
