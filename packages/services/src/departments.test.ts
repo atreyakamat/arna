@@ -23,12 +23,13 @@ describe('departments', () => {
     await expect(s.departments.create('   ')).rejects.toMatchObject({ code: 'VALIDATION' });
   });
 
-  it('details only accept a department that exists', async () => {
+  it('saving details with a new department name creates it; a known one keeps its spelling', async () => {
     await asSuper();
     const id = await emp();
-    await expect(s.employees.saveDetails(id, details('Nope'))).rejects.toMatchObject({ code: 'VALIDATION' });
-    await s.departments.create('Kitchen');
-    expect(await s.employees.saveDetails(id, details('Kitchen'))).toMatchObject({ department: 'Kitchen' });
+    expect(await s.employees.saveDetails(id, details('Accounts'))).toMatchObject({ department: 'Accounts' });
+    expect(await s.departments.list()).toEqual(['Accounts']);
+    expect(await s.employees.saveDetails(id, details('ACCOUNTS'))).toMatchObject({ department: 'Accounts' });
+    expect(await s.departments.list()).toEqual(['Accounts']);
   });
 
   it('an employee cannot list or create departments; signed out neither', async () => {

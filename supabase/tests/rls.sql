@@ -706,8 +706,16 @@ select test.fails('blank department name is rejected', $$insert into public.depa
 select test.check('super user sees departments', (select count(*) from public.departments) = 1);
 select test.check('details accept an existing department',
   test.affected($$update public.employee_details set department = 'Housekeeping' where employee_id = '00000000-0000-0000-0000-0000000000b3'$$) = 1);
-select test.fails('details reject an unknown department',
-  $$update public.employee_details set department = 'Nope' where employee_id = '00000000-0000-0000-0000-0000000000b3'$$, '23503');
+-- the release already out sends free text: that must keep working (0017)
+select test.check('details with a new free-text department create it',
+  test.affected($$update public.employee_details set department = ' Accounts ' where employee_id = '00000000-0000-0000-0000-0000000000b3'$$) = 1);
+select test.check('...and it is in the list, trimmed', exists (select 1 from public.departments where name = 'Accounts'));
+select test.check('...a different letter case reuses the stored spelling',
+  test.affected($$update public.employee_details set department = 'ACCOUNTS' where employee_id = '00000000-0000-0000-0000-0000000000b3'$$) = 1);
+select test.check('...without a duplicate', (select count(*) from public.departments where lower(name) = 'accounts') = 1);
+select test.check('...and the details keep the stored spelling',
+  (select department from public.employee_details where employee_id = '00000000-0000-0000-0000-0000000000b3') = 'Accounts');
+select test.check('put the department back', test.affected($$update public.employee_details set department = 'Housekeeping' where employee_id = '00000000-0000-0000-0000-0000000000b3'$$) = 1);
 select test.check('super user renames a department',
   test.affected($$update public.departments set name = 'Front office' where name = 'Housekeeping'$$) = 1);
 select test.check('the rename follows into the details',

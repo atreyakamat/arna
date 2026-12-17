@@ -404,8 +404,10 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
         }
         const parsed = parse(() => employeeDetailsSchema.parse(input));
         if (parsed.department) {
-          const known = departments.get(parsed.department.toLowerCase());
-          if (known !== parsed.department) throw new ServiceError('VALIDATION', 'Pick a department from the list, or create it first');
+          // same as the database: a new name creates the department, a known one keeps its stored spelling
+          const key = parsed.department.toLowerCase();
+          if (!departments.has(key)) departments.set(key, parsed.department);
+          parsed.department = departments.get(key)!;
         }
         if (parsed.employeeCode) {
           for (const [other, d] of details) {
