@@ -1,0 +1,1 @@
+{"root":["./src/attendance.test.ts","./src/attendance.ts","./src/checklist.test.ts","./src/dayview.test.ts","./src/dayview.ts","./src/edge.test.ts","./src/format.test.ts","./src/format.ts","./src/index.ts","./src/insights.test.ts","./src/insights.ts","./src/rules.test.ts","./src/rules.ts","./src/schedule.test.ts","./src/schedule.ts"],"version":"6.0.3"}

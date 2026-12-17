@@ -2,7 +2,7 @@
 // management identity, and status colours that always come with words (colour is never the only signal).
 import { useState, type ComponentProps, type ReactNode } from 'react';
 import { ActivityIndicator, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type TextInputProps } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { initials } from '@arna/business-logic';
 
@@ -28,6 +28,15 @@ export const Icon = ({ name, size = 20, color = colors.ink }: { name: IconName; 
 export const tabIcon = (name: IconName) => ({ color, focused }: { color: unknown; focused: boolean }) => (
   <Icon name={(focused ? name : `${name}-outline`) as IconName} color={String(color)} size={22} />
 );
+
+/**
+ * Bottom tab bar style. The bar must grow by the system bar at the bottom (gesture line, 3-button navigation,
+ * tablet taskbar); a fixed height makes that bar squash the icons underneath it.
+ */
+export function useTabBarStyle() {
+  const { bottom } = useSafeAreaInsets();
+  return { height: 58 + bottom, paddingTop: 6, paddingBottom: Math.max(bottom, 6) };
+}
 
 export const Screen = ({ children }: { children: ReactNode }) => (
   <SafeAreaView style={styles.screen}>{children}</SafeAreaView>

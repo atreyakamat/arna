@@ -77,6 +77,8 @@ export const profileSchema = z.object({
   role: z.enum(APP_ROLES),
   mustChangePassword: z.boolean(),
   isActive: z.boolean(),
+  /** When the account was created (ISO). Attendance statistics start counting absences from this day. */
+  createdAt: z.string().optional(),
 });
 export type Profile = z.infer<typeof profileSchema>;
 

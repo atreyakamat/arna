@@ -3,8 +3,9 @@ import { createInMemoryServices, DEMO_ACCOUNTS } from './memory';
 import { loadInsights } from './insights';
 
 const NEAR = { latitude: 15.594, longitude: 73.8081 };
-async function world() {
-  let t = Date.parse('2026-12-16T09:00:00+05:30');
+/** `since` = when the demo accounts were created; absences are only counted from that day on. */
+async function world(since = '2026-12-01T09:00:00+05:30') {
+  let t = Date.parse(since);
   const s = createInMemoryServices({ seed: 'full', now: () => t });
   await s.auth.signIn(DEMO_ACCOUNTS.employee.phone, DEMO_ACCOUNTS.employee.password);
   const me = s.auth.getSession()!.profileId;
@@ -56,6 +57,23 @@ describe('loadInsights (in-memory adapter)', () => {
     await expect(loadInsights(w.s, { from: 'x', to: '2026-12-01' })).rejects.toMatchObject({ code: 'VALIDATION' });
     await expect(loadInsights(w.s, { from: '2026-01-01', to: '2026-12-01' })).rejects.toMatchObject({ code: 'VALIDATION' });
     await expect(loadInsights(w.s, { from: '2026-12-01', to: '2026-12-02', nowMs: w.now() })).rejects.toMatchObject({ code: 'FORBIDDEN' });
+  });
+});
+
+describe('a new joiner is not marked absent for days before the account existed', () => {
+  it('employee view: only the days since the account was created count', async () => {
+    const { loadMyInsights } = await import('./insights');
+    const w = await world('2026-12-16T09:00:00+05:30'); // created Wed 16 Dec
+    const r = await loadMyInsights(w.s, { from: '2026-12-01', to: '2026-12-17', nowMs: w.now() });
+    // 16 Dec (over, no punch) is the only past scheduled day; 17 Dec is today (pending). Not 14 missed days.
+    expect(r.perEmployee[0]).toMatchObject({ scheduledDays: 1, absentDays: 1, presentDays: 0 });
+  });
+  it('management view: same rule, and a punch before the start still counts as worked', async () => {
+    const w = await world('2026-12-16T09:00:00+05:30');
+    await w.day('2026-12-15', '09:00', '18:00'); // worked the day before the account existed
+    await w.admin();
+    const r = await loadInsights(w.s, { from: '2026-12-01', to: '2026-12-17', nowMs: w.now() });
+    expect(r.perEmployee[0]).toMatchObject({ scheduledDays: 1, absentDays: 1, extraDays: 1 });
   });
 });
 
