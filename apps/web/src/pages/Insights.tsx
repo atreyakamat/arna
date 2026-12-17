@@ -5,6 +5,7 @@ import { addDays, formatDuration, formatPercent, insightPresets, istDate, needsA
 import { loadInsights } from '@arna/services'
 import { Badge, Button, Card, Empty, ErrorBanner, Loading, PageHeader } from '../components/ui'
 import { errorMessage } from '../lib/errors'
+import { downloadCsv } from '../lib/download'
 import { useServices } from '../lib/services'
 
 type SortKey = 'name' | 'attendance' | 'punctuality' | 'absent' | 'late' | 'avg' | 'hours' | 'exceptions'
@@ -119,12 +120,7 @@ export default function InsightsPage() {
     const body = rows.map((r) => [r.name, r.scheduledDays, r.presentDays, r.absentDays, r.lateDays, r.extraDays,
       r.attendanceRate === null ? null : Math.round(r.attendanceRate * 100), r.punctualityRate === null ? null : Math.round(r.punctualityRate * 100),
       Math.round((r.workedMinutes / 60) * 10) / 10, r.exceptionDays])
-    const url = URL.createObjectURL(new Blob([toCsv([header, ...body])], { type: 'text/csv;charset=utf-8' }))
-    const a = document.createElement('a')
-    a.href = url
-    a.download = `attendance-${from}-to-${to}.csv`
-    a.click()
-    URL.revokeObjectURL(url)
+    downloadCsv(`attendance-${from}-to-${to}.csv`, toCsv([header, ...body]))
   }
 
   const t = q.data?.totals

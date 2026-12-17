@@ -6,6 +6,7 @@ import { FLAG_LABEL, loadFlagged, loadReviewQueue, loadTeamToday, type FlagKind,
 import { ATTENDANCE_VERIFICATIONS, type AttendanceFilter, type AttendanceVerification } from '@arna/validation'
 import { Badge, Button, Card, Empty, ErrorBanner, Field, Loading, PageHeader } from '../components/ui'
 import { errorMessage } from '../lib/errors'
+import { downloadCsv } from '../lib/download'
 import { useServices } from '../lib/services'
 
 const fmt = new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short' })
@@ -179,11 +180,7 @@ function Flagged() {
       i.workplaceName ?? '', i.flags.map((f) => FLAG_LABEL[f]).join('; '), i.reasons.join(' / '), i.notDone.join('; '),
     ])
     const csv = toCsv([['Date', 'Time (IST)', 'Employee', 'Event', 'Workplace', 'Flags', "Employee's reason", 'Checklist not done'], ...rows])
-    const a = document.createElement('a')
-    a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }))
-    a.download = `arna-flagged-${range.from}-to-${range.to}.csv`
-    a.click()
-    URL.revokeObjectURL(a.href)
+    downloadCsv(`arna-flagged-${range.from}-to-${range.to}.csv`, csv)
   }
   return (
     <>
