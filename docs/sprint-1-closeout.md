@@ -29,6 +29,21 @@ fence on site once (inside, edge, outside) and widen or narrow the radius if nee
 - Black-box probe of staging with the public key only: all anon probes pass.
 - CI on main: check, database, SonarCloud green.
 
+## Staging end-to-end (17 Dec, rolled back, nothing left behind)
+
+Ran the real `record_attendance` on staging as the staging employee (signed-in claims, role `authenticated`),
+inside a transaction that was rolled back. All 12 behaviours below matched the rules:
+
+- Outside the fence with no reason is refused ("A reason is required"); with a reason it is saved, counted, flagged, reason kept (305 m).
+- Retrying the same request key returns the same row (no duplicate).
+- Double check-in, and check-out with no open check-in, are refused.
+- Latitude 91, accuracy 500 km, unknown GPS state, a 600-character reason and a too-short request key are refused.
+- A second session the same day after check-out is allowed and is not marked late again.
+- Management gets one notification per check-in/out; flagged ones are marked and carry place, distance and the reason; the employee gets none.
+
+Findings: the staging employee is not yet assigned to the new workplace (assign it on web, Employees, before the
+phone test). Management on the phone signs in with the MFA code, as on web.
+
 ## Not covered by automated tests (do on the phones)
 
 1. Install the APK; Super User on phone A, employee on phone B.
