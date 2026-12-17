@@ -19,7 +19,7 @@ for t in profiles employee_details workplaces employee_workplaces shifts employe
 done
 
 for fn in record_attendance request_correction decide_correction review_attendance save_checklist_item \
-          set_checklist_assignment ensure_checklist_day my_checklist complete_checklist_item generate_checklist_occurrences set_weekly_schedule; do
+          set_checklist_assignment ensure_checklist_day my_checklist complete_checklist_item generate_checklist_occurrences set_weekly_schedule decide_checkout_exception; do
   expect_refused "anon cannot call $fn" "$(code -X POST "${H[@]}" -d '{}' "$SUPABASE_URL/rest/v1/rpc/$fn")"
 done
 

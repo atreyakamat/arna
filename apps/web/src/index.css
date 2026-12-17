@@ -1,1 +1,10 @@
 @import "tailwindcss";
+
+/* Brand tokens from the Stitch "Workforce" direction (shared with the mobile app). */
+@theme {
+  --color-brand: #3949ab;
+  --color-brand-hover: #2f3d94;
+  --color-brand-soft: #dee0ff;
+  --color-brand-ink: #0e2288;
+  --color-teal-brand: #00695c;
+}

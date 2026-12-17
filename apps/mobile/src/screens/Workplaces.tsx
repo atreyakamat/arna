@@ -1,7 +1,8 @@
-import { FlatList, Linking, RefreshControl, Text, View } from 'react-native';
+import { Linking, RefreshControl, Text } from 'react-native';
 import { isManagement } from '@arna/shared';
 import { type Workplace } from '@arna/validation';
-import { Button, Card, Empty, ErrorBanner, Loading, Title, colors } from '../components/ui';
+import { Header } from '../components/Header';
+import { Button, Card, Empty, ErrorBanner, Loading, Page, Title, colors, mono } from '../components/ui';
 import { errorMessage } from '../errors';
 import { useServices } from '../services';
 import { useSession } from '../session';
@@ -15,29 +16,24 @@ export default function Workplaces() {
   const { data, error, loading, reload } = useAsync<Workplace[]>(() => workplaces.list());
 
   return (
-    <View style={{ flex: 1, padding: 20 }}>
+    <Page header={manager ? undefined : <Header />} refreshControl={<RefreshControl refreshing={loading && !!data} onRefresh={() => void reload()} />}>
       <Title>{manager ? 'Workplaces' : 'My workplaces'}</Title>
       <ErrorBanner message={error ? errorMessage(error) : null} />
       {loading && !data ? <Loading /> : null}
       {data && data.length === 0 ? (
-        <Empty title="No workplaces" hint={manager ? 'Add workplaces from the web dashboard.' : 'Ask your manager to assign you to a workplace.'} />
+        <Empty title="No workplaces" icon="business-outline" hint={manager ? 'Add workplaces from the web dashboard.' : 'Ask your manager to assign you to a workplace.'} />
       ) : null}
-      {data ? (
-        <FlatList
-          data={data}
-          keyExtractor={(w) => w.id}
-          refreshControl={<RefreshControl refreshing={loading} onRefresh={() => void reload()} />}
-          renderItem={({ item }) => (
-            <Card>
-              <Text style={{ fontWeight: '600', color: colors.ink }}>{item.name}{item.isActive ? '' : ' (inactive)'}</Text>
-              {item.address ? <Text style={{ color: colors.muted, marginTop: 2 }}>{item.address}</Text> : null}
-              <Text style={{ color: colors.muted, marginTop: 2 }}>Geofence {item.geofenceRadiusM} m</Text>
-              <Button title="Open in Maps" variant="secondary"
-                onPress={() => void Linking.openURL(`https://www.google.com/maps?q=${item.latitude},${item.longitude}`)} />
-            </Card>
-          )}
-        />
-      ) : null}
-    </View>
+      {data?.map((item) => (
+        <Card key={item.id}>
+          <Text style={{ fontWeight: '700', fontSize: 16, color: colors.ink }}>{item.name}{item.isActive ? '' : ' (inactive)'}</Text>
+          {item.address ? <Text style={{ color: colors.muted, marginTop: 2 }}>{item.address}</Text> : null}
+          <Text style={{ color: colors.muted, marginTop: 6 }}>
+            Check-in works within <Text style={{ fontFamily: mono, color: colors.ink }}>{item.geofenceRadiusM} m</Text> of this place.
+          </Text>
+          <Button title="Open in Maps" variant="secondary" icon="navigate-outline"
+            onPress={() => void Linking.openURL(`https://www.google.com/maps?q=${item.latitude},${item.longitude}`)} />
+        </Card>
+      ))}
+    </Page>
   );
 }

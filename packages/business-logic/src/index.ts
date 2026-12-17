@@ -3,3 +3,4 @@ export * from './schedule';
 export * from './attendance';
 export * from './dayview';
 export * from './insights';
+export * from './format';

@@ -18,7 +18,7 @@ export default class ErrorBoundary extends Component<{ children: ReactNode }, St
       <div role="alert" className="flex min-h-screen flex-col items-center justify-center gap-3 p-6 text-center">
         <h1 className="text-lg font-semibold">Something went wrong</h1>
         <p className="text-sm text-slate-500">Reload the page. If it keeps happening, tell your administrator.</p>
-        <button className="rounded-md bg-slate-900 px-3 py-2 text-sm text-white" onClick={() => location.reload()}>Reload</button>
+        <button className="rounded-md bg-brand px-3 py-2 text-sm text-white" onClick={() => location.reload()}>Reload</button>
       </div>
     )
   }

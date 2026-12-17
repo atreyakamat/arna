@@ -23,7 +23,7 @@ Run locally: `npm run check`, `npm run db:test`, `npm run db:concurrency`,
 
 | # | Finding | Severity | Status |
 |---|---|---|---|
-| 1 | `anon` and `authenticated` hold TRUNCATE on every public table (Supabase default grants). RLS does not apply to TRUNCATE. Not reachable through PostgREST, so only exploitable with raw SQL access. | Low (defence in depth) | Fixed in migration `0012_revoke_excess_grants.sql` + test A7/A8. **Not yet applied to staging: needs owner approval.** |
+| 1 | `anon` and `authenticated` hold TRUNCATE on every public table (Supabase default grants). RLS does not apply to TRUNCATE. Not reachable through PostgREST, so only exploitable with raw SQL access. | Low (defence in depth) | Fixed in `0012_revoke_excess_grants.sql` + tests A7/A8. Applied to staging 17 Dec (verified: no TRUNCATE, no anon writes). |
 | 2 | `anon` also holds INSERT/UPDATE/DELETE grants (blocked by RLS, never used). | Low | Same migration. |
 | 3 | pgcrypto helper functions (`crypt`, `digest`, ...) are executable by anon where the extension sits in `public` (local scratch DB). They cannot reach data. Staging installs extensions in `extensions`; verify with the advisor before production. | Info | Documented |
 | 4 | Leaked-password protection is unavailable on the free plan. Replaced by a common-password floor (ADR-010). | Medium until upgrade | Mitigated |
@@ -41,7 +41,18 @@ No finding allowed data access across employees, privilege escalation, or an att
 - Race conditions: duplicate retries and double taps (concurrency script).
 - API surface drift: the list of callable SECURITY DEFINER functions is pinned (A4); a new RPC fails CI until reviewed.
 
+## Added 17 Dec (attendance close-out)
+
+- `decide_checkout_exception` (0013): RLS suite covers note-required reject, unknown id, double decision, audit, employee refused; security suite pins it in the API surface (A4) and refuses it to employees (E8b); anon probe refuses it on staging.
+- `loadReviewQueue` integration test (all three queues, one count, empties after decisions, employee refused).
+- Display helpers (`format.ts`) unit tests: IST times across midnight, dates, greeting, initials, late explanation.
+- `insightPresets` / `needsAttention` shared by web and mobile, unit tested.
+- Web: Approvals flow end to end (accept location exception with note, reject early check-out needs a note, nav badge drops to zero).
+- Static guard: mobile tab files match `mobileTabsFor` for both roles.
+
 ## Known gaps (not covered yet)
+
+- Mobile screens have no render tests (no React Native test runner in the repo); checked by typecheck, lint and an Android bundle export only. Needs a look on a real phone.
 
 - No device test of GPS, permissions, background behaviour or the APK (needs a phone).
 - No browser end-to-end run against staging (Playwright is available; add after PR merge with demo accounts).

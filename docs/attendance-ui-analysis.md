@@ -46,3 +46,28 @@ Method: a heuristic review of the shipped screens against the user's goals, plus
 1. Super User: "Who was late most this week?" under 15 seconds from the Dashboard.
 2. Employee: "How many days did you miss this month?" under 10 seconds.
 3. Admin: export last month and open it in Excel without warnings.
+
+## Close-out, 17 Dec 2026: Stitch direction applied
+
+Source: the Stitch "Workforce Management System" export (17 HTML screens). Taken from it:
+- Tokens: indigo primary `#3949AB`, teal for management identity, status colours with soft backgrounds
+  (green / amber / red), monospaced times and distances, 20 px rounded cards, pill buttons, icon tab bar.
+- Employee home: greeting, status badge, "On time until 09:10", shift box, one big check-in button,
+  checklist progress, coming week. Workplace choice as radio cards.
+- Management mobile: Overview (one "waiting for your decision" banner + tiles + who is in),
+  Approvals (segmented: Location / Corrections / Left early, Reject + Approve with a note), Reports (same
+  numbers and filters as the web Dashboard), Team, More.
+
+Left out on purpose (no meaning in the product, or not attendance):
+- The "Foreground GPS Verification State" chip row (Verified / Acquiring / ...): that was a design-state
+  switcher, not something a user chooses. The app shows the real outcome after the punch instead.
+- Raw coordinates on the employee screen: replaced by "48 m from Shop · GPS ±12 m".
+- Tasks, daily reports, notifications, dark-mode toggle: later sprints.
+
+Copy rewritten so every label says what it means: "Exception: outside area" -> "Outside work area";
+"To review / exception days" -> "GPS not confirmed / days with a location exception"; "Mark reviewed" ->
+"Accept reason"; "Late" now explains itself ("Shift starts 09:00; check-in was allowed until 09:10.").
+
+New behaviour: early check-outs (left with required checklist items open) can now be accepted or rejected
+(migration 0013, `decide_checkout_exception`), and one "waiting for your decision" count drives the web nav
+badge, the web Today tile, the mobile Overview banner and the Approvals tab badge (`loadReviewQueue`).

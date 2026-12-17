@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useFocusEffect } from 'expo-router';
 
 interface State<T> {
   data: T | null;
@@ -19,7 +20,8 @@ export function useAsync<T>(fn: () => Promise<T>, deps: readonly unknown[] = [])
       const data = await fnRef.current();
       if (alive.current) setState({ data, error: null, loading: false });
     } catch (error) {
-      if (alive.current) setState({ data: null, error, loading: false });
+      // keep what was on screen; a failed refresh should not blank the page
+      if (alive.current) setState((s) => ({ data: s.data, error, loading: false }));
     }
   }, []);
 
@@ -33,4 +35,15 @@ export function useAsync<T>(fn: () => Promise<T>, deps: readonly unknown[] = [])
   }, deps);
 
   return { ...state, reload };
+}
+
+/** Reload when the screen comes back into view (e.g. after deciding something on another tab). Skips the first focus. */
+export function useReloadOnFocus(reload: () => unknown) {
+  const first = useRef(true);
+  useFocusEffect(
+    useCallback(() => {
+      if (first.current) { first.current = false; return; }
+      void reload();
+    }, [reload]),
+  );
 }

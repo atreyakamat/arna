@@ -548,6 +548,8 @@ select test.check('the exception is recorded with a snapshot of what was blockin
 select test.check('a retried exception check-out returns the original and adds no second exception',
   (select (public.record_attendance('00000000-0000-0000-0000-0000000000c1', 'check_out', 'ok', 15.5, 73.8, 5, null, 'key-b7-0302', 'Family emergency, leaving now')).event_type = 'check_out')
   and (select count(*) from public.checkout_exceptions) = 1);
+select test.fails('employee cannot decide an early check-out',
+  $$select public.decide_checkout_exception((select id from public.checkout_exceptions), true, null)$$, '42501');
 select test.check('employee cannot edit the exception record (0 rows)',
   test.affected($$update public.checkout_exceptions set status = 'approved'$$) = 0);
 select test.logout();
@@ -572,6 +574,18 @@ select test.check('...the pending occurrence is now waived, the assignment close
         where employee_id = '00000000-0000-0000-0000-0000000000b7' and item_id = (select id from public.checklist_items where title = 'Wipe counter')));
 select test.check('a paused or inactive item stops generating (check generator directly)',
   (select status = 'paused' from public.save_checklist_item((select id from public.checklist_items where title = 'Wipe counter'), 'Wipe counter', null, '{"kind":"daily"}', null, false, 'paused')));
+-- 0013: deciding early check-outs
+select test.fails('rejecting an early check-out needs a note',
+  $$select public.decide_checkout_exception((select id from public.checkout_exceptions), false, '  ')$$, '23514');
+select test.fails('unknown early check-out',
+  $$select public.decide_checkout_exception(gen_random_uuid(), true, null)$$, 'P0002');
+select test.check('management accepts an early check-out',
+  (select status = 'approved' and decided_by = '00000000-0000-0000-0000-0000000000b2' and decided_at is not null
+     from public.decide_checkout_exception((select id from public.checkout_exceptions), true, 'Family emergency is fine')));
+select test.fails('an early check-out cannot be decided twice',
+  $$select public.decide_checkout_exception((select id from public.checkout_exceptions), false, 'changed mind')$$, '55000');
+select test.check('the decision is audited',
+  exists (select 1 from public.audit_logs where action = 'attendance.early_checkout_accepted'));
 select test.check('checklist actions are audited',
   (select count(*) from public.audit_logs where action in ('checklist.item_create','checklist.item_update','checklist.assign','checklist.unassign')) >= 8);
 select test.logout();

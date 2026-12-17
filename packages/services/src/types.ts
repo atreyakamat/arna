@@ -190,6 +190,8 @@ export interface ChecklistService {
   complete(occurrenceId: string, done: boolean): Promise<ChecklistOccurrence>;
   /** Management only. Check-outs made with required items still pending, newest first. */
   listExceptions(): Promise<CheckoutException[]>;
+  /** Admin or Super User. Accept or reject an early check-out; rejecting needs a note. Same rules as corrections. */
+  decideException(input: { id: string; approve: boolean; note?: string | null }): Promise<CheckoutException>;
 }
 
 export interface Services {

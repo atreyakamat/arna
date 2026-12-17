@@ -1,9 +1,11 @@
 import { useRef, useState } from 'react';
-import { Text, View } from 'react-native';
-import { decideGps, formatDuration, istDate, summarizeDay } from '@arna/business-logic';
+import { Pressable, Text, View } from 'react-native';
+import {
+  VERIFICATION_LABEL, addMinutesToTime, decideGps, formatDuration, formatTimeIst, istDate, lateExplanation, summarizeDay,
+} from '@arna/business-logic';
 import { ServiceError } from '@arna/services';
-import type { AttendanceEvent, BlockedItem, Workplace } from '@arna/validation';
-import { Badge, Button, Card, ErrorBanner, Field, colors } from '../components/ui';
+import type { AttendanceEvent, BlockedItem, Shift, Workplace } from '@arna/validation';
+import { Badge, Button, Card, ErrorBanner, Field, Icon, InfoLine, colors, mono } from '../components/ui';
 import { errorMessage } from '../errors';
 import { acquireFix, type Fix } from '../location';
 import { useServices } from '../services';
@@ -12,12 +14,13 @@ import { useAsync } from '../useAsync';
 const newKey = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
 
 const OUTCOME_TEXT: Record<AttendanceEvent['verification'], string> = {
-  verified: 'Verified at your workplace',
-  outside_geofence: 'Recorded as an exception: outside the workplace area',
-  unverified_gps_unavailable: 'Recorded as unverified: GPS unavailable',
-  permission_denied: 'Recorded as unverified: location permission refused',
-  manual_correction: 'Manual correction',
+  verified: 'Location confirmed at your workplace.',
+  outside_geofence: 'Saved. You were outside the work area, so your manager will look at your reason.',
+  unverified_gps_unavailable: 'Saved without location. Your manager will look at your reason.',
+  permission_denied: 'Saved without location. Your manager will look at your reason.',
+  manual_correction: 'Corrected by your manager.',
 };
+const OFF_TEXT = { override: 'You have the day off', holiday: 'Holiday', weekly_off: 'Weekly day off' } as const;
 
 interface Pending {
   fix: Fix;
@@ -29,12 +32,18 @@ interface Pending {
   blocked?: BlockedItem[];
 }
 
-/** Check in / out with GPS. The server makes the final decision; this screen only gathers the fix and the reason. */
-export function CheckIn({ workplaces, onChanged }: { workplaces: Workplace[]; onChanged?: () => void }) {
+export interface TodayPlan {
+  shift: Shift | null;
+  offReason: keyof typeof OFF_TEXT | null;
+}
+
+/** Check in / out with GPS. The server makes the final decision; this card only gathers the fix and the reason. */
+export function CheckIn({ workplaces, plan, onChanged, refreshKey = 0 }: { workplaces: Workplace[]; plan: TodayPlan; onChanged?: () => void; refreshKey?: number }) {
   const { attendance } = useServices();
   const today = istDate();
-  const { data: mine, reload } = useAsync(() => attendance.listMine({ from: today, to: today }));
+  const { data: mine, reload } = useAsync(() => attendance.listMine({ from: today, to: today }), [refreshKey]);
   const last = mine?.[0]; // newest first
+  const firstIn = mine ? [...mine].reverse().find((e) => e.eventType === 'check_in') : undefined;
   const summary = mine ? summarizeDay(mine, Date.now()) : null;
   const open = last?.eventType === 'check_in';
   const [workplaceId, setWorkplaceId] = useState<string | null>(null);
@@ -48,6 +57,8 @@ export function CheckIn({ workplaces, onChanged }: { workplaces: Workplace[]; on
   const eventType = open ? 'check_out' : 'check_in';
   const chosen = open && last?.workplaceId ? last.workplaceId : (workplaceId ?? workplaces[0]?.id ?? null);
   const place = workplaces.find((w) => w.id === chosen);
+  const shift = plan.shift;
+  const deadline = shift ? addMinutesToTime(shift.startTime, shift.graceMinutes) : null;
 
   async function submit(fix: Fix, why: string | null, wpId: string, type: 'check_in' | 'check_out', key: string, exceptionReason: string | null = null) {
     setBusy(true);
@@ -65,7 +76,7 @@ export function CheckIn({ workplaces, onChanged }: { workplaces: Workplace[]; on
       onChanged?.();
     } catch (e) {
       if (e instanceof ServiceError && e.blockedItems.length > 0) {
-        // Not an error to retry: ask the employee to finish the items, or check out as an exception with a reason.
+        // Not an error to retry: ask the employee to finish the items, or check out early with a reason.
         setPending({ fix, why: '', workplaceId: wpId, eventType: type, key, blocked: e.blockedItems });
         setReason('');
       } else {
@@ -88,9 +99,9 @@ export function CheckIn({ workplaces, onChanged }: { workplaces: Workplace[]; on
       const d = decideGps({ ...fix, workplace: place });
       if (d.reasonRequired) {
         const why =
-          fix.gpsState === 'denied' ? 'Location permission was refused.'
-          : fix.gpsState === 'unavailable' ? 'Your location could not be read.'
-          : `You are about ${Math.round(d.distanceM ?? 0)} m from ${place.name} (allowed: ${place.geofenceRadiusM} m).`;
+          fix.gpsState === 'denied' ? 'Location is turned off for this app, so we cannot confirm where you are.'
+          : fix.gpsState === 'unavailable' ? 'Your phone could not find your location.'
+          : `You are about ${Math.round(d.distanceM ?? 0)} m from ${place.name}. Check-in works within ${place.geofenceRadiusM} m.`;
         setPending({ fix, why, workplaceId: place.id, eventType, key });
         setBusy(false);
         return;
@@ -103,67 +114,107 @@ export function CheckIn({ workplaces, onChanged }: { workplaces: Workplace[]; on
   }
 
   if (workplaces.length === 0) {
-    return <Card><Text style={{ color: colors.ink }}>No workplace is assigned to you yet. Ask your manager.</Text></Card>;
+    return (
+      <Card>
+        <Text style={{ color: colors.ink, fontWeight: '700' }}>No workplace yet</Text>
+        <Text style={{ color: colors.muted, marginTop: 4 }}>You can check in once your manager assigns you to a workplace.</Text>
+      </Card>
+    );
   }
+
+  const status = open ? { text: 'Checked in', tone: 'ok' as const } : mine && mine.length > 0 ? { text: 'Checked out', tone: 'info' as const } : { text: 'Not checked in', tone: 'warn' as const };
 
   return (
     <Card>
-      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 4 }}>
-        <Badge text={open ? 'Checked in' : mine && mine.length > 0 ? 'Checked out' : 'Not checked in'} tone={open ? 'ok' : 'neutral'} />
-        {summary && summary.workedMinutes > 0 ? <Text style={{ color: colors.ink, fontWeight: '700' }}>{formatDuration(summary.workedMinutes)} today</Text> : null}
-      </View>
-      {summary?.firstIn ? (
-        <Text style={{ color: colors.muted }}>
-          In {new Date(summary.firstIn).toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit' })}
-          {summary.lastOut && !open ? ` · Out ${new Date(summary.lastOut).toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit' })}` : ''}
-          {summary.late ? ' · Late' : ''}
-        </Text>
-      ) : null}
-      {!open && workplaces.length > 1 ? (
-        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginVertical: 8 }}>
-          {workplaces.map((w) => (
-            <Button key={w.id} title={w.name} variant={w.id === chosen ? 'primary' : 'secondary'} onPress={() => setWorkplaceId(w.id)} />
-          ))}
+      <View style={{ flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between' }}>
+        <View>
+          <Text style={{ color: colors.muted, fontWeight: '600', fontSize: 13, marginBottom: 6 }}>Attendance</Text>
+          <Badge text={status.text} tone={status.tone} icon={open ? 'checkmark-circle' : null} />
         </View>
-      ) : (
-        <Text style={{ fontWeight: '600', color: colors.ink, marginVertical: 6 }}>{place?.name}</Text>
-      )}
+        {!open && !summary?.firstIn && deadline ? (
+          <View style={{ alignItems: 'flex-end' }}>
+            <Text style={{ color: colors.muted, fontSize: 12 }}>On time until</Text>
+            <Text style={{ fontFamily: mono, fontSize: 18, color: colors.ink, fontWeight: '700' }}>{deadline}</Text>
+          </View>
+        ) : summary && summary.workedMinutes > 0 ? (
+          <View style={{ alignItems: 'flex-end' }}>
+            <Text style={{ color: colors.muted, fontSize: 12 }}>{open ? 'Working for' : 'Worked today'}</Text>
+            <Text style={{ fontFamily: mono, fontSize: 18, color: colors.ink, fontWeight: '700' }}>{formatDuration(summary.workedMinutes)}</Text>
+          </View>
+        ) : null}
+      </View>
+
+      <View style={{ backgroundColor: colors.subtle, borderRadius: 14, padding: 14, marginTop: 14, flexDirection: 'row', gap: 12, alignItems: 'center' }}>
+        <Icon name="briefcase-outline" color={colors.primary} size={24} />
+        <View style={{ flex: 1 }}>
+          <Text style={{ fontWeight: '700', color: colors.ink, fontSize: 16 }}>{shift ? shift.name : plan.offReason ? OFF_TEXT[plan.offReason] : 'No shift today'}</Text>
+          <Text style={{ color: colors.muted, marginTop: 2 }}>
+            {shift ? `${shift.startTime} – ${shift.endTime}${place ? ` · ${place.name}` : ''}` : 'Working anyway? You can still check in.'}
+          </Text>
+        </View>
+      </View>
+
+      {summary?.firstIn ? (
+        <View style={{ marginTop: 12 }}>
+          <InfoLine label="Checked in" value={formatTimeIst(summary.firstIn)} />
+          {summary.lastOut && !open ? <InfoLine label="Checked out" value={formatTimeIst(summary.lastOut)} /> : null}
+          {firstIn?.isLate ? <Text style={{ color: colors.warn, marginTop: 4 }}>Late. {lateExplanation(firstIn.shiftStart, firstIn.graceMinutes)}</Text> : null}
+        </View>
+      ) : null}
+
+      {!open && !pending && workplaces.length > 1 ? (
+        <View style={{ marginTop: 12, gap: 8 }} accessibilityRole="radiogroup" accessibilityLabel="Workplace">
+          {workplaces.map((w) => {
+            const on = w.id === chosen;
+            return (
+              <Pressable key={w.id} accessibilityRole="radio" accessibilityState={{ checked: on }} onPress={() => setWorkplaceId(w.id)}
+                style={{ flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14, borderRadius: 14, borderWidth: on ? 2 : 1, borderColor: on ? colors.primary : colors.outline }}>
+                <Icon name={on ? 'radio-button-on' : 'radio-button-off'} color={on ? colors.primary : colors.muted} />
+                <View style={{ flex: 1 }}>
+                  <Text style={{ fontWeight: '700', color: colors.ink }}>{w.name}</Text>
+                  <Text style={{ color: colors.muted, fontSize: 12 }}>Check-in area {w.geofenceRadiusM} m</Text>
+                </View>
+              </Pressable>
+            );
+          })}
+        </View>
+      ) : null}
+
+      <View style={{ height: 14 }} />
       <ErrorBanner message={error} />
       {pending?.blocked ? (
         <View>
-          <Text style={{ color: colors.danger, fontWeight: '600', marginBottom: 4 }}>Finish your checklist before checking out:</Text>
+          <Text style={{ color: colors.danger, fontWeight: '700', marginBottom: 4 }}>Finish your checklist before checking out</Text>
           {pending.blocked.map((b) => (
-            <Text key={b.id} style={{ color: colors.ink }}>• {b.title}</Text>
+            <Text key={b.id} style={{ color: colors.ink, marginBottom: 2 }}>• {b.title}</Text>
           ))}
-          <Text style={{ color: colors.ink, marginVertical: 8 }}>If you cannot finish them, check out anyway with a reason. Your manager will see it.</Text>
-          <Field label="Reason for leaving early" value={reason} onChangeText={setReason} maxLength={500} multiline />
-          <Button
-            title="Check out as an exception"
-            disabled={busy || reason.trim().length < 3}
-            onPress={() => void submit(pending.fix, null, pending.workplaceId, pending.eventType, pending.key, reason.trim())}
-          />
-          <View style={{ height: 8 }} />
-          <Button title="Go back to checklist" variant="secondary" disabled={busy} onPress={() => { setPending(null); attemptKey.current = null; }} />
+          <Text style={{ color: colors.muted, marginVertical: 8 }}>Can't finish them today? Check out early and say why. Your manager will see it.</Text>
+          <Field label="Why are you leaving early?" value={reason} onChangeText={setReason} maxLength={500} multiline />
+          <Button title="Check out early" variant="danger" busy={busy} disabled={reason.trim().length < 3}
+            onPress={() => void submit(pending.fix, null, pending.workplaceId, pending.eventType, pending.key, reason.trim())} />
+          <Button title="Back to my checklist" variant="ghost" disabled={busy} onPress={() => { setPending(null); attemptKey.current = null; }} />
         </View>
       ) : pending ? (
         <View>
-          <Text style={{ color: colors.ink, marginBottom: 8 }}>{pending.why} Add a short reason and we will record it for your manager to review.</Text>
-          <Field label="Reason" value={reason} onChangeText={setReason} maxLength={500} multiline />
-          <Button
-            title="Submit with reason"
-            disabled={busy || reason.trim().length < 3}
-            onPress={() => void submit(pending.fix, reason.trim(), pending.workplaceId, pending.eventType, pending.key)}
-          />
-          <View style={{ height: 8 }} />
-          <Button title="Cancel" variant="secondary" disabled={busy} onPress={() => { setPending(null); attemptKey.current = null; }} />
+          <Text style={{ color: colors.ink, marginBottom: 8 }}>{pending.why}</Text>
+          <Field label="Reason for your manager" hint="For example: at the supplier, or no signal in the basement." value={reason} onChangeText={setReason} maxLength={500} multiline />
+          <Button title={pending.eventType === 'check_in' ? 'Check in with reason' : 'Check out with reason'} busy={busy} disabled={reason.trim().length < 3}
+            onPress={() => void submit(pending.fix, reason.trim(), pending.workplaceId, pending.eventType, pending.key)} />
+          <Button title="Cancel" variant="ghost" disabled={busy} onPress={() => { setPending(null); attemptKey.current = null; }} />
         </View>
       ) : (
-        <Button large variant={open ? 'danger' : 'success'} title={busy ? 'Getting your location…' : open ? 'Check out' : 'Check in'} disabled={busy} onPress={() => void tap()} />
+        <Button large icon={open ? 'log-out-outline' : 'log-in-outline'} variant={open ? 'danger' : 'primary'}
+          title={busy ? 'Finding your location…' : open ? 'Check out' : 'Check in now'} busy={busy} onPress={() => void tap()} />
       )}
       {result ? (
-        <View style={{ marginTop: 10 }}>
-          <Text style={{ color: result.verification === 'verified' ? colors.ok : colors.danger, fontWeight: '600' }}>{OUTCOME_TEXT[result.verification]}</Text>
-          {result.isLate ? <Text style={{ color: colors.danger }}>Marked late for the {result.shiftStart} shift.</Text> : null}
+        <View style={{ marginTop: 12, gap: 6 }} accessibilityLiveRegion="polite">
+          <Badge text={VERIFICATION_LABEL[result.verification]} tone={result.verification === 'verified' ? 'ok' : 'warn'} />
+          <Text style={{ color: colors.ink }}>{OUTCOME_TEXT[result.verification]}</Text>
+          {result.distanceM !== null ? (
+            <Text style={{ color: colors.muted, fontFamily: mono, fontSize: 12 }}>
+              {Math.round(result.distanceM)} m from {place?.name ?? 'workplace'}{result.accuracyM !== null ? ` · GPS ±${Math.round(result.accuracyM)} m` : ''}
+            </Text>
+          ) : null}
         </View>
       ) : null}
     </Card>

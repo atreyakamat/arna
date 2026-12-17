@@ -1,7 +1,7 @@
 import { useMemo } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { useQuery } from '@tanstack/react-query'
-import { addDays, formatDuration, formatPercent, istDate, toCsv, type EmployeeStats, type Insights as InsightsData } from '@arna/business-logic'
+import { addDays, formatDuration, formatPercent, insightPresets, istDate, needsAttention, toCsv, type EmployeeStats, type Insights as InsightsData } from '@arna/business-logic'
 import { loadInsights } from '@arna/services'
 import { Badge, Button, Card, Empty, ErrorBanner, Loading, PageHeader } from '../components/ui'
 import { errorMessage } from '../lib/errors'
@@ -11,14 +11,7 @@ type SortKey = 'name' | 'attendance' | 'punctuality' | 'absent' | 'late' | 'avg'
 
 const selectClass = 'mt-1 block w-full rounded-md border border-slate-300 px-3 py-2 text-sm'
 
-function presets(today: string) {
-  return [
-    { id: 'today', label: 'Today', from: today, to: today },
-    { id: '7', label: 'Last 7 days', from: addDays(today, -6), to: today },
-    { id: '30', label: 'Last 30 days', from: addDays(today, -29), to: today },
-    { id: 'month', label: 'This month', from: `${today.slice(0, 7)}-01`, to: today },
-  ]
-}
+const presets = insightPresets
 
 function Tile({ label, value, sub, tone = 'slate' }: { label: string; value: string; sub?: string; tone?: 'slate' | 'green' | 'red' | 'amber' | 'blue' }) {
   const cls = { slate: 'bg-white', green: 'bg-green-50 text-green-900', red: 'bg-red-50 text-red-900', amber: 'bg-amber-50 text-amber-900', blue: 'bg-sky-50 text-sky-900' }[tone]
@@ -73,21 +66,7 @@ function TrendChart({ data }: { data: InsightsData }) {
   )
 }
 
-function attentionLines(rows: EmployeeStats[]): { id: string; text: string }[] {
-  return rows
-    .filter((r) => r.absentDays > 0 || r.lateDays >= 2 || r.exceptionDays > 0)
-    .sort((a, b) => b.absentDays * 3 + b.lateDays + b.exceptionDays - (a.absentDays * 3 + a.lateDays + a.exceptionDays))
-    .slice(0, 5)
-    .map((r) => ({
-      id: r.employeeId,
-      text: [
-        `${r.name}:`,
-        r.absentDays > 0 ? `${r.absentDays} absent` : '',
-        r.lateDays > 0 ? `${r.lateDays} late` : '',
-        r.exceptionDays > 0 ? `${r.exceptionDays} to review` : '',
-      ].filter(Boolean).join(' ').replace(':', ':'),
-    }))
-}
+const attentionLines = (rows: EmployeeStats[]) => needsAttention(rows).map((a) => ({ id: a.employeeId, text: `${a.name}: ${a.text}` }))
 
 export default function InsightsPage() {
   const services = useServices()
@@ -136,7 +115,7 @@ export default function InsightsPage() {
   )
 
   function exportCsv() {
-    const header = ['Employee', 'Scheduled days', 'Present', 'Absent', 'Late', 'Extra days', 'Attendance %', 'On-time %', 'Hours worked', 'Exceptions to review']
+    const header = ['Employee', 'Scheduled days', 'Present', 'Absent', 'Late', 'Extra days', 'Attendance %', 'On-time %', 'Hours worked', 'Days GPS not confirmed']
     const body = rows.map((r) => [r.name, r.scheduledDays, r.presentDays, r.absentDays, r.lateDays, r.extraDays,
       r.attendanceRate === null ? null : Math.round(r.attendanceRate * 100), r.punctualityRate === null ? null : Math.round(r.punctualityRate * 100),
       Math.round((r.workedMinutes / 60) * 10) / 10, r.exceptionDays])
@@ -185,7 +164,7 @@ export default function InsightsPage() {
         </div>
         <label className="mt-3 flex items-center gap-2 text-sm">
           <input type="checkbox" checked={problemsOnly} onChange={(e) => set({ problems: e.target.checked ? '1' : null })} />
-          Only people with absences, late arrivals or exceptions
+          Only people with absences, late arrivals or location exceptions
         </label>
       </Card>
 
@@ -194,12 +173,12 @@ export default function InsightsPage() {
       {t && q.data && (
         <>
           <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-6">
-            <Tile label="Attendance" value={formatPercent(t.attendanceRate)} sub={`${t.presentDays} of ${t.scheduledDays} scheduled days`} tone={t.attendanceRate !== null && t.attendanceRate < 0.75 ? 'red' : 'green'} />
-            <Tile label="On time" value={formatPercent(t.punctualityRate)} sub="of days present" tone={t.punctualityRate !== null && t.punctualityRate < 0.8 ? 'amber' : 'green'} />
-            <Tile label="Absences" value={String(t.absentDays)} tone={t.absentDays > 0 ? 'red' : 'slate'} />
-            <Tile label="Late arrivals" value={String(t.lateDays)} tone={t.lateDays > 0 ? 'amber' : 'slate'} />
-            <Tile label="Hours worked" value={formatDuration(t.workedMinutes).replace(' min', 'm').replace(' h', 'h')} />
-            <Tile label="To review" value={String(t.exceptionDays)} tone={t.exceptionDays > 0 ? 'blue' : 'slate'} sub="exception days" />
+            <Tile label="Attendance" value={formatPercent(t.attendanceRate)} sub={`${t.presentDays} of ${t.scheduledDays} scheduled days`} tone={t.attendanceRate === null ? 'slate' : t.attendanceRate < 0.75 ? 'red' : 'green'} />
+            <Tile label="On time" value={formatPercent(t.punctualityRate)} sub="of days present" tone={t.punctualityRate === null ? 'slate' : t.punctualityRate < 0.8 ? 'amber' : 'green'} />
+            <Tile label="Absences" value={String(t.absentDays)} tone={t.absentDays > 0 ? 'red' : 'slate'} sub="scheduled, never checked in" />
+            <Tile label="Late arrivals" value={String(t.lateDays)} tone={t.lateDays > 0 ? 'amber' : 'slate'} sub="after shift start + grace" />
+            <Tile label="Hours worked" value={formatDuration(t.workedMinutes).replace(' min', 'm').replace(' h', 'h')} sub="check-in to check-out" />
+            <Tile label="GPS not confirmed" value={String(t.exceptionDays)} tone={t.exceptionDays > 0 ? 'amber' : 'slate'} sub="days with a location exception" />
           </div>
 
           <div className="mb-4 grid gap-4 lg:grid-cols-3">
@@ -214,7 +193,7 @@ export default function InsightsPage() {
             </Card>
             <Card className="p-4">
               <h2 className="mb-2 text-sm font-semibold">Needs attention</h2>
-              {attention.length === 0 ? <p className="text-sm text-slate-600">Nobody. Everyone scheduled has been on time.</p> : (
+              {attention.length === 0 ? <p className="text-sm text-slate-600">Nobody. No absences, repeated late days or location exceptions in this range.</p> : (
                 <ul className="space-y-2 text-sm">
                   {attention.map((a) => (
                     <li key={a.id}><Link className="underline" to={`/employees/${a.id}`}>{a.text}</Link></li>
@@ -229,7 +208,7 @@ export default function InsightsPage() {
               <table className="w-full text-left text-sm">
                 <caption className="sr-only">Attendance by employee</caption>
                 <thead className="border-b border-slate-200 text-xs text-slate-500">
-                  <tr>{head('name', 'Employee')}{head('attendance', 'Attendance')}{head('punctuality', 'On time')}{head('absent', 'Absent')}{head('late', 'Late')}{head('avg', 'Avg day')}{head('hours', 'Total')}{head('exceptions', 'Review')}</tr>
+                  <tr>{head('name', 'Employee')}{head('attendance', 'Attendance')}{head('punctuality', 'On time')}{head('absent', 'Absent')}{head('late', 'Late')}{head('avg', 'Avg day')}{head('hours', 'Total')}{head('exceptions', 'GPS not confirmed')}</tr>
                 </thead>
                 <tbody>
                   {rows.map((r) => (

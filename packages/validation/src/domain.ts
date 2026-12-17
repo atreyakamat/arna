@@ -352,6 +352,9 @@ export interface CheckoutException {
   blockedItems: BlockedItem[];
   status: 'pending' | 'approved' | 'rejected';
   createdAt: string;
+  /** Set once management has accepted or rejected the early check-out. */
+  decisionNote?: string | null;
+  decidedAt?: string | null;
 }
 
 export interface ChecklistAssignment {

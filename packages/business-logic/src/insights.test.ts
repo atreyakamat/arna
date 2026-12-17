@@ -86,3 +86,23 @@ describe('helpers', () => {
     expect(toCsv([['name', 'n'], ['A, "B"', 3], ['=SUM(A1)', null], ['x\ny', 1]])).toBe('name,n\r\n"A, ""B""",3\r\n\'=SUM(A1),\r\n"x\ny",1');
   });
 });
+
+describe('insightPresets / needsAttention', () => {
+  it('presets end today and start where the label says', async () => {
+    const { insightPresets } = await import('./insights');
+    const p = insightPresets('2026-12-17');
+    expect(p.map((x) => [x.id, x.from, x.to])).toEqual([
+      ['today', '2026-12-17', '2026-12-17'], ['7', '2026-12-11', '2026-12-17'], ['30', '2026-11-18', '2026-12-17'], ['month', '2026-12-01', '2026-12-17'],
+    ]);
+  });
+  it('ranks absences first, ignores one late day, and words it plainly', async () => {
+    const { needsAttention } = await import('./insights');
+    const row = (name: string, absentDays: number, lateDays: number, exceptionDays: number) =>
+      ({ employeeId: name, name, absentDays, lateDays, exceptionDays } as never);
+    const out = needsAttention([row('Asha', 0, 1, 0), row('Ben', 0, 3, 0), row('Cy', 1, 0, 0), row('Di', 0, 0, 2)]);
+    expect(out.map((x) => x.name)).toEqual(['Ben', 'Cy', 'Di']);
+    expect(out[0]!.text).toBe('3 late');
+    expect(out[2]!.text).toBe('2 not confirmed by GPS');
+    expect(needsAttention([row('A', 1, 0, 0), row('B', 1, 0, 0)], 1)).toHaveLength(1);
+  });
+});

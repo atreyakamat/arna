@@ -18,7 +18,7 @@ export default function Schedules() {
       <div role="tablist" aria-label="Schedule sections" className="mb-4 flex gap-1 border-b border-slate-200">
         {TABS.map((t) => (
           <button key={t.id} role="tab" aria-selected={tab === t.id} onClick={() => setTab(t.id)}
-            className={`-mb-px border-b-2 px-3 py-2 text-sm ${tab === t.id ? 'border-slate-900 font-medium text-slate-900' : 'border-transparent text-slate-500 hover:text-slate-800'}`}>
+            className={`-mb-px border-b-2 px-3 py-2 text-sm ${tab === t.id ? 'border-brand font-medium text-brand-ink' : 'border-transparent text-slate-500 hover:text-slate-800'}`}>
             {t.label}
           </button>
         ))}

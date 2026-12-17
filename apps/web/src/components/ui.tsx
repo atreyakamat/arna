@@ -6,14 +6,14 @@ export function Button({
   ...p
 }: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: 'primary' | 'secondary' | 'danger' }) {
   const styles = {
-    primary: 'bg-slate-900 text-white hover:bg-slate-700',
+    primary: 'bg-brand text-white hover:bg-brand-hover',
     secondary: 'bg-white text-slate-900 ring-1 ring-slate-300 hover:bg-slate-50',
     danger: 'bg-red-600 text-white hover:bg-red-500',
   }[variant]
   return (
     <button
       {...p}
-      className={`inline-flex items-center justify-center rounded-md px-3 py-2 text-sm font-medium disabled:cursor-not-allowed disabled:opacity-50 ${styles} ${className}`}
+      className={`inline-flex items-center justify-center rounded-lg px-3.5 py-2 text-sm font-medium disabled:cursor-not-allowed disabled:opacity-50 ${styles} ${className}`}
     />
   )
 }
@@ -36,7 +36,7 @@ export function Field({
         id={inputId}
         aria-invalid={error ? true : undefined}
         aria-describedby={error || hint ? noteId : undefined}
-        className="mt-1 block w-full rounded-md border border-slate-300 px-3 py-2 text-slate-900 focus:border-slate-900 focus:outline-none"
+        className="mt-1 block w-full rounded-md border border-slate-300 px-3 py-2 text-slate-900 focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand-soft"
       />
       {error ? (
         <span id={noteId} role="alert" className="mt-1 block text-xs text-red-600">{error}</span>
@@ -94,7 +94,7 @@ export function PasswordField({ label, error, hint, id, ...p }: Omit<InputHTMLAt
       <label htmlFor={inputId} className="font-medium text-slate-700">{label}</label>
       <div className="relative mt-1">
         <input {...p} id={inputId} type={shown ? 'text' : 'password'} aria-invalid={error ? true : undefined}
-          className="block w-full rounded-md border border-slate-300 py-2 pl-3 pr-16 text-slate-900 focus:border-slate-900 focus:outline-none" />
+          className="block w-full rounded-md border border-slate-300 py-2 pl-3 pr-16 text-slate-900 focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand-soft" />
         <button type="button" onClick={() => setShown((v) => !v)} aria-pressed={shown}
           className="absolute inset-y-0 right-0 px-3 text-xs font-medium text-slate-600 hover:text-slate-900">
           {shown ? 'Hide' : 'Show'}<span className="sr-only"> {label.toLowerCase()}</span>

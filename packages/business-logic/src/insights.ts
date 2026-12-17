@@ -163,3 +163,36 @@ export function toCsv(rows: (string | number | null)[][]): string {
   };
   return rows.map((r) => r.map(cell).join(',')).join('\r\n');
 }
+
+/** Date-range shortcuts used by the web dashboard and the mobile Reports tab. */
+export function insightPresets(today: string): { id: 'today' | '7' | '30' | 'month'; label: string; from: string; to: string }[] {
+  return [
+    { id: 'today', label: 'Today', from: today, to: today },
+    { id: '7', label: 'Last 7 days', from: addDays(today, -6), to: today },
+    { id: '30', label: 'Last 30 days', from: addDays(today, -29), to: today },
+    { id: 'month', label: 'This month', from: `${today.slice(0, 7)}-01`, to: today },
+  ];
+}
+
+export interface AttentionItem { employeeId: string; name: string; text: string }
+
+/**
+ * Up to `limit` people worth a conversation: any absence, two or more late days, or a location exception.
+ * Absences weigh most. `text` is plain language, e.g. "2 absent · 1 late".
+ */
+export function needsAttention(rows: readonly EmployeeStats[], limit = 5): AttentionItem[] {
+  const score = (r: EmployeeStats) => r.absentDays * 3 + r.lateDays + r.exceptionDays;
+  return rows
+    .filter((r) => r.absentDays > 0 || r.lateDays >= 2 || r.exceptionDays > 0)
+    .sort((a, b) => score(b) - score(a) || a.name.localeCompare(b.name))
+    .slice(0, limit)
+    .map((r) => ({
+      employeeId: r.employeeId,
+      name: r.name,
+      text: [
+        r.absentDays > 0 ? `${r.absentDays} absent` : '',
+        r.lateDays > 0 ? `${r.lateDays} late` : '',
+        r.exceptionDays > 0 ? `${r.exceptionDays} not confirmed by GPS` : '',
+      ].filter(Boolean).join(' · '),
+    }));
+}

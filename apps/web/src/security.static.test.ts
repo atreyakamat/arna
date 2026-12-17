@@ -53,3 +53,14 @@ describe('static security guards', () => {
     expect(sql).not.toMatch(/grant\s+execute\s+on\s+(all\s+functions|function)[^;]*\bto\s+(public|anon)\b/i);
   });
 });
+
+describe('mobile navigation matches the shared tab list', () => {
+  it('every tab in mobileTabsFor has a route file and every Tabs.Screen is listed', async () => {
+    const { mobileTabsFor } = await import('@arna/shared');
+    for (const [group, role] of [['(employee)', 'employee'], ['(management)', 'admin']] as const) {
+      const layout = read(join(root, 'apps', 'mobile', 'app', group, '_layout.tsx'));
+      const screens = [...layout.matchAll(/Tabs\.Screen name="([\w-]+)"/g)].map((m) => m[1]);
+      expect(screens).toEqual([...mobileTabsFor(role)]);
+    }
+  });
+});

@@ -705,6 +705,21 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
         requireManagement();
         return clone([...exceptions].reverse());
       },
+      async decideException(input) {
+        const s = requireManagement();
+        const v = parse(() => decideCorrectionSchema.parse(input));
+        const note = v.note && v.note.length > 0 ? v.note : null;
+        if (!v.approve && !note) throw new ServiceError('VALIDATION', 'Say why it was rejected');
+        const x = mustFind(exceptions.find((e) => e.id === v.id), 'Early check-out');
+        if (x.status !== 'pending') throw new ServiceError('CONFLICT', 'Already decided');
+        if (x.employeeId === s.profileId) throw new ServiceError('FORBIDDEN', 'You cannot decide your own check-out');
+        x.status = v.approve ? 'approved' : 'rejected';
+        x.decisionNote = note;
+        x.decidedAt = new Date(now()).toISOString();
+        audit(s.profileId, v.approve ? 'attendance.early_checkout_accepted' : 'attendance.early_checkout_rejected', 'checkout_exception', x.id,
+          `${v.approve ? 'Accepted' : 'Rejected'} early check-out of ${x.employeeName ?? 'employee'}`);
+        return clone(x);
+      },
     },
 
     audit: {

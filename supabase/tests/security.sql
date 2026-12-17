@@ -32,7 +32,7 @@ select test.check('A4 callable SECURITY DEFINER surface is exactly the reviewed 
   (select array_agg(p.proname::text order by p.proname) from pg_proc p join pg_namespace n on n.oid = p.pronamespace
     where n.nspname = 'public' and p.prosecdef and has_function_privilege('authenticated', p.oid, 'execute')
       and p.proname not in ('can_manage','can_manage_profile','current_app_role','current_profile_id','is_admin','is_management','is_ready','password_ok','shift_for'))
-  = array['complete_checklist_item','decide_correction','ensure_checklist_day','my_checklist','record_attendance',
+  = array['complete_checklist_item','decide_checkout_exception','decide_correction','ensure_checklist_day','my_checklist','record_attendance',
           'request_correction','review_attendance','save_checklist_item','set_checklist_assignment']);
 
 select test.check('A5 the nightly generator is not callable by API roles',
@@ -149,6 +149,8 @@ select test.fails('E7 ...ensure_checklist_day',
   $$select public.ensure_checklist_day(current_date)$$, '42501');
 select test.fails('E8 ...set_checklist_assignment',
   $$select public.set_checklist_assignment(gen_random_uuid(), '00000000-0000-0000-0000-0000000000b4', true)$$, '42501');
+select test.fails('E8b ...decide_checkout_exception',
+  $$select public.decide_checkout_exception(gen_random_uuid(), true, null)$$, '42501');
 select test.fails('E9 employee cannot complete a checklist item that is not theirs',
   $$select public.complete_checklist_item(gen_random_uuid(), true)$$);
 select test.logout();

@@ -117,10 +117,12 @@ export const toOccurrence = (r: OccurrenceRow): ChecklistOccurrence => ({
 type ExceptionRow = {
   id: string; attendance_event_id: string; employee_id: string; reason: string; blocked_items: BlockedItem[];
   status: CheckoutException['status']; created_at: string; employee?: { full_name: string } | null;
+  decision_note?: string | null; decided_at?: string | null;
 };
 export const toException = (r: ExceptionRow): CheckoutException => ({
   id: r.id, attendanceEventId: r.attendance_event_id, employeeId: r.employee_id, employeeName: r.employee?.full_name ?? null,
   reason: r.reason, blockedItems: r.blocked_items ?? [], status: r.status, createdAt: r.created_at,
+  decisionNote: r.decision_note ?? null, decidedAt: r.decided_at ?? null,
 });
 
 /** The database puts the blocking items in the error detail as JSON; anything unreadable yields an empty list. */
@@ -607,9 +609,16 @@ export function createSupabaseServices(client: SupabaseClient, opts: SupabaseSer
         requireManagement();
         return check<ExceptionRow[]>(
           (await client.from('checkout_exceptions')
-            .select('id, attendance_event_id, employee_id, reason, blocked_items, status, created_at, employee:profiles!checkout_exceptions_employee_id_fkey(full_name)')
+            .select('id, attendance_event_id, employee_id, reason, blocked_items, status, created_at, decision_note, decided_at, employee:profiles!checkout_exceptions_employee_id_fkey(full_name)')
             .order('created_at', { ascending: false }).limit(200)) as never,
         ).map(toException);
+      },
+      async decideException(input) {
+        requireManagement();
+        const v = parse(() => decideCorrectionSchema.parse(input));
+        const res = await client.rpc('decide_checkout_exception', { p_id: v.id, p_approve: v.approve, p_note: v.note ?? null });
+        if (res.error) throw mapAttendanceError(res.error);
+        return toException(res.data as ExceptionRow);
       },
     },
 
