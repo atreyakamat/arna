@@ -75,9 +75,8 @@ M12. **"Set up your phone" screen not found by one tester (employee build).** Ve
      button in Profile easy to find.
 M13. **Empty checklist on day one reads like a fault** ("no work item found"). Expected today, because duties start
      tomorrow. Show "Your duties start tomorrow" with the date, and the same for the schedule.
-M14. **Live indicator not visible on the web (tester).** Verify at phone width and on desktop; the indicator exists in
-     the web header. If it is hidden on small screens or needs the live connection, show a clear state (Live,
-     Reconnecting, Offline).
+M14. **Live indicator not visible on the web (tester).** Cause found: the indicator is hidden below the medium screen width (`hidden md:inline-flex`),
+     so it never shows in a phone browser. Show it at every width and give it clear states (Live, Reconnecting, Offline).
 M15. **Shifts: edit and delete. Holidays: edit.** Today shifts can only be created, holidays only added and removed.
      Deleting a shift in use by a schedule must be blocked with a plain message (or require choosing another).
 M16. **Export does not export results correctly** (needs steps: which export, which date range, what was wrong or
