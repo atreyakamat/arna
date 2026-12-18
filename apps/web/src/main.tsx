@@ -7,6 +7,9 @@ import App from './App'
 import ErrorBoundary from './components/ErrorBoundary'
 import { ServicesProvider } from './lib/services'
 import { SessionProvider } from './lib/session'
+import { initTheme } from './lib/theme'
+
+initTheme()
 
 const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, refetchOnWindowFocus: true, refetchInterval: 30_000, refetchIntervalInBackground: false } } })
 

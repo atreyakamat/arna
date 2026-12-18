@@ -13,7 +13,7 @@ const STATUS_TONE = { working: 'green', done: 'green', not_in: 'amber', off: 'sl
 const pct = (r: number | null) => (r === null ? '—' : `${Math.round(r * 100)}%`)
 
 function Tile({ label, value, sub, tone = 'slate', to }: { label: string; value: string | number; sub?: string; tone?: 'slate' | 'green' | 'red' | 'amber'; to?: string }) {
-  const cls = { slate: 'bg-white', green: 'bg-green-50 text-green-900', red: 'bg-red-50 text-red-900', amber: 'bg-amber-50 text-amber-900' }[tone]
+  const cls = { slate: 'bg-surface', green: 'bg-green-50 text-green-900', red: 'bg-red-50 text-red-900', amber: 'bg-amber-50 text-amber-900' }[tone]
   const body = (
     <div role="group" aria-label={`${label}: ${value}`} className={`h-full rounded-xl border border-slate-200 p-4 transition hover:shadow-md ${cls}`}>
       <div className="text-xs font-medium uppercase tracking-wide opacity-70">{label}</div>

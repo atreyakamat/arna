@@ -31,7 +31,7 @@ export function TaskChat({ itemId, open }: { itemId: string; open: boolean }) {
       ) : (
         <ol className="mb-3 space-y-2" aria-label="Messages">
           {thread.data!.map((m) => (
-            <li key={m.id} className="rounded-md bg-white px-3 py-2 text-sm shadow-sm">
+            <li key={m.id} className="rounded-md bg-surface px-3 py-2 text-sm shadow-sm">
               <div className="flex justify-between gap-2 text-xs text-slate-500"><b className="text-slate-700">{m.authorName ?? 'Someone'}</b><span>{fmt.format(new Date(m.createdAt))}</span></div>
               <p className="whitespace-pre-wrap">{m.body}</p>
             </li>

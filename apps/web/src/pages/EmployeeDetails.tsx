@@ -77,7 +77,7 @@ export default function EmployeeDetails() {
           <div className="text-sm">
             <label htmlFor="emp-status" className="font-medium text-slate-700">Employment status</label>
             <select id="emp-status" value={form.employmentStatus} onChange={set('employmentStatus')} disabled={!canEdit}
-              className="mt-1 block w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-slate-900 focus:border-brand focus:outline-none disabled:bg-slate-50">
+              className="mt-1 block w-full rounded-md border border-slate-300 bg-surface px-3 py-2 text-slate-900 focus:border-brand focus:outline-none disabled:bg-slate-50">
               {EMPLOYMENT_STATUSES.map((s) => <option key={s} value={s}>{EMPLOYMENT_STATUS_LABEL[s]}</option>)}
             </select>
             <span className="mt-1 block text-xs text-slate-500">Informational. Sign-in access is controlled by Deactivate on the Employees list.</span>

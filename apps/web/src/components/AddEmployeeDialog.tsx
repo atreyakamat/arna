@@ -71,8 +71,8 @@ export function AddEmployeeDialog({ onCancel, onCreated }: { onCancel(): void; o
   const fieldset = 'rounded-lg border border-slate-200 p-4'
   const legend = 'px-1 text-sm font-semibold text-slate-800'
   return (
-    <div className="fixed inset-0 z-40 flex items-start justify-center overflow-y-auto bg-slate-900/40 p-4" role="dialog" aria-modal="true" aria-labelledby="add-title">
-      <div className="my-6 w-full max-w-3xl rounded-xl bg-white p-5 shadow-xl">
+    <div className="fixed inset-0 z-40 flex items-start justify-center overflow-y-auto bg-black/40 p-4" role="dialog" aria-modal="true" aria-labelledby="add-title">
+      <div className="my-6 w-full max-w-3xl rounded-xl bg-surface p-5 shadow-xl">
         <div className="mb-3 flex items-start justify-between gap-3">
           <div>
             <h2 id="add-title" className="text-lg font-semibold">New account</h2>

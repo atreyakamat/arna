@@ -1,0 +1,30 @@
+import { parseThemePreference, resolveTheme, THEME_STORAGE_KEY, type ThemePreference } from '@arna/shared'
+
+const systemIsDark = () => {
+  try { return typeof matchMedia === 'function' && matchMedia('(prefers-color-scheme: dark)').matches } catch { return false }
+}
+
+/** The saved choice. A blocked, empty or edited store just means "match my device". */
+export function readThemePreference(): ThemePreference {
+  try { return parseThemePreference(localStorage.getItem(THEME_STORAGE_KEY)) } catch { return 'system' }
+}
+
+export function writeThemePreference(pref: ThemePreference): void {
+  try { localStorage.setItem(THEME_STORAGE_KEY, pref) } catch { /* private window or full store: the choice lasts until reload */ }
+}
+
+export function applyTheme(pref: ThemePreference): void {
+  const dark = resolveTheme(pref, systemIsDark()) === 'dark'
+  document.documentElement.classList.toggle('dark', dark)
+  document.documentElement.style.colorScheme = dark ? 'dark' : 'light'
+}
+
+/** Call once before the first render so there is no white flash; follows the device while set to "system". */
+export function initTheme(): void {
+  applyTheme(readThemePreference())
+  try {
+    matchMedia?.('(prefers-color-scheme: dark)').addEventListener?.('change', () => {
+      if (readThemePreference() === 'system') applyTheme('system')
+    })
+  } catch { /* no matchMedia: nothing to follow */ }
+}
