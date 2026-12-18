@@ -1049,5 +1049,60 @@ set local role service_role;
 select test.check('...the 6th request in the month is refused', not public.create_password_reset_request('+919000000021'));
 reset role;
 
+-- ---------- 0029 no-check-in alert to management ----------
+insert into auth.users(id, email, raw_app_meta_data) values
+  ('00000000-0000-0000-0000-0000000000d2', 'n1@t', '{"arna_provisioned":true}'), ('00000000-0000-0000-0000-0000000000d3', 'n2@t', '{"arna_provisioned":true}'),
+  ('00000000-0000-0000-0000-0000000000d4', 'n3@t', '{"arna_provisioned":true}'), ('00000000-0000-0000-0000-0000000000d5', 'n4@t', '{"arna_provisioned":true}'),
+  ('00000000-0000-0000-0000-0000000000d6', 'n5@t', '{"arna_provisioned":true}');
+insert into public.profiles(id, auth_user_id, phone_e164, full_name, role, must_change_password, is_active) values
+  ('00000000-0000-0000-0000-0000000000e2', '00000000-0000-0000-0000-0000000000d2', '+919000000031', 'Missing One', 'employee', false, true),
+  ('00000000-0000-0000-0000-0000000000e3', '00000000-0000-0000-0000-0000000000d3', '+919000000032', 'Present Two', 'employee', false, true),
+  ('00000000-0000-0000-0000-0000000000e4', '00000000-0000-0000-0000-0000000000d4', '+919000000033', 'DayOff Three', 'employee', false, true),
+  ('00000000-0000-0000-0000-0000000000e5', '00000000-0000-0000-0000-0000000000d5', '+919000000034', 'NoShift Four', 'employee', false, true),
+  ('00000000-0000-0000-0000-0000000000e6', '00000000-0000-0000-0000-0000000000d6', '+919000000035', 'Inactive Five', 'employee', false, false);
+insert into public.employee_schedules(employee_id, weekday, shift_id, valid_from) values  -- Saturdays 10:00-18:00, grace 10 minutes
+  ('00000000-0000-0000-0000-0000000000e2', 6, '00000000-0000-0000-0000-0000000000f8', '2020-01-01'),
+  ('00000000-0000-0000-0000-0000000000e3', 6, '00000000-0000-0000-0000-0000000000f8', '2020-01-01'),
+  ('00000000-0000-0000-0000-0000000000e4', 6, '00000000-0000-0000-0000-0000000000f8', '2020-01-01'),
+  ('00000000-0000-0000-0000-0000000000e6', 6, '00000000-0000-0000-0000-0000000000f8', '2020-01-01');
+insert into public.schedule_overrides(employee_id, override_date, is_off) values ('00000000-0000-0000-0000-0000000000e4', '2026-12-26', true);
+insert into public.attendance_events(employee_id, event_type, occurred_at, ist_date, verification, idempotency_key)
+  values ('00000000-0000-0000-0000-0000000000e3', 'check_in', '2026-12-26 10:02+05:30', '2026-12-26', 'verified', 'key-0029-present');
+-- (other fixtures also have Saturday shifts, so the checks look only at this block's five people)
+create temp table cohort(id uuid);
+insert into cohort values ('00000000-0000-0000-0000-0000000000e2'), ('00000000-0000-0000-0000-0000000000e3'), ('00000000-0000-0000-0000-0000000000e4'),
+  ('00000000-0000-0000-0000-0000000000e5'), ('00000000-0000-0000-0000-0000000000e6');
+grant select on cohort to service_role, authenticated;
+create function pg_temp.cohort_alerts() returns bigint language sql as $f$ select count(*) from public.notifications where kind = 'no_checkin' and entity_id in (select id from cohort) $f$;
+set local role service_role;
+select public.notify_missing_checkins('2026-12-26 10:05+05:30');
+select test.check('0029 nothing before the grace period ends (Sat 10:05 IST, grace 10)', pg_temp.cohort_alerts() = 0);
+select public.notify_missing_checkins('2026-12-26 18:30+05:30');
+select test.check('0029 nothing after the shift ended (Sat 18:30 IST)', pg_temp.cohort_alerts() = 0);
+select public.notify_missing_checkins('2026-12-25 10:30+05:30');
+select test.check('0029 nothing on a day with no shift (Fri 10:30 IST)', pg_temp.cohort_alerts() = 0);
+select public.notify_missing_checkins('2026-12-26 10:30+05:30');
+select test.check('0029 late with no check-in: one alert per active manager, only for the person who is missing',
+  pg_temp.cohort_alerts() = (select count(*) from public.profiles where role in ('admin','super_user') and is_active));
+select public.notify_missing_checkins('2026-12-26 11:00+05:30');
+select test.check('0029 running it again creates nothing more (once per person per day)',
+  pg_temp.cohort_alerts() = (select count(*) from public.profiles where role in ('admin','super_user') and is_active));
+reset role;
+select test.check('0029 only Missing One is named', (select count(distinct body) from public.notifications where kind = 'no_checkin' and entity_id in (select id from cohort)) = 1
+  and (select bool_and(body like '%Missing One%') from public.notifications where kind = 'no_checkin' and entity_id in (select id from cohort)));
+select test.check('0029 alerts are flagged and go to management only',
+  (select bool_and(flagged) from public.notifications where kind = 'no_checkin')
+  and not exists (select 1 from public.notifications n join public.profiles p on p.id = n.recipient_id where n.kind = 'no_checkin' and p.role = 'employee'));
+select test.check('0029 the person who checked in, the day off, the person without a shift and the inactive person are not alerted',
+  not exists (select 1 from public.notifications where kind = 'no_checkin' and (body like '%Present Two%' or body like '%DayOff Three%' or body like '%NoShift Four%' or body like '%Inactive Five%')));
+select test.login('00000000-0000-0000-0000-0000000000e2');
+select test.fails('0029 employees cannot run the alert job', $$select public.notify_missing_checkins()$$, '42501');
+select test.logout();
+-- a holiday silences the alert for everyone
+insert into public.holidays(holiday_date, name) values ('2027-01-02', 'Test holiday');
+set local role service_role;
+select test.check('0029 a holiday sends nothing (Sat 2 Jan 2027 10:30 IST)', public.notify_missing_checkins('2027-01-02 10:30+05:30') = 0);
+reset role;
+
 do $$ begin raise notice 'ALL RLS TESTS PASSED'; end $$;
 rollback;
