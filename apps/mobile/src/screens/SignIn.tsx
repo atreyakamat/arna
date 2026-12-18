@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { KeyboardAvoidingView, Platform, ScrollView, Text, View } from 'react-native';
 import { DEMO_ACCOUNTS } from '@arna/services';
 import { Banner, Button, ErrorBanner, Field, PhoneField, Screen, Title, colors } from '../components/ui';
+import Logo from '../components/Logo';
 import { errorMessage } from '../errors';
 import { useServices, usingSupabase } from '../services';
 import { useSession } from '../session';
@@ -48,7 +49,7 @@ export default function SignIn() {
           {!usingSupabase ? (
             <Banner tone="bad" icon="alert-circle" title="Demo mode: not connected" detail="This build is not connected to the real system. Nothing you do here is saved. Tell the developer." />
           ) : null}
-          <Title>Arna</Title>
+          <View style={{ marginBottom: 16 }}><Logo size={64} descriptor /></View>
           <Text style={{ color: colors.muted, marginBottom: 16 }}>{forgot ? 'Ask the Admin for a new code' : 'Sign in with your phone number'}</Text>
           <ErrorBanner message={error} />
           {forgot && asked ? (

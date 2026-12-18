@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest';
+import { BRAND } from './brand';
 import { contrastRatio, DARK_PALETTE, LIGHT_PALETTE, paletteFor } from './palette';
 
 const AA = 4.5;
 const PAIRS: [string, keyof typeof LIGHT_PALETTE, keyof typeof LIGHT_PALETTE][] = [
   ['body text on screen', 'ink', 'bg'], ['body text on cards', 'ink', 'card'], ['quiet text on screen', 'muted', 'bg'],
   ['quiet text on cards', 'muted', 'card'], ['quiet text on subtle tiles', 'muted', 'subtle'],
-  ['button text on primary', 'onPrimary', 'primary'], ['link/ghost text on cards', 'primary', 'card'],
+  ['button text on primary', 'onPrimary', 'primary'], ['link/ghost text on cards', 'accent', 'card'], ['link text on screen', 'accent', 'bg'],
   ['text on the soft primary tint', 'onPrimarySoft', 'primarySoft'], ['text on ok tint', 'onOkBg', 'okBg'],
   ['text on warning tint', 'onWarnBg', 'warnBg'], ['text on danger tint', 'onDangerBg', 'dangerBg'],
   ['white on the success button', 'onSolid', 'ok'], ['white on the danger button', 'onSolid', 'danger'],
@@ -36,5 +37,31 @@ describe('palettes', () => {
     expect(contrastRatio('#000000', '#FFFFFF')).toBeCloseTo(21, 1);
     expect(contrastRatio('#FFFFFF', '#000000')).toBeCloseTo(21, 1);
     expect(contrastRatio('#3949AB', '#3949AB')).toBe(1);
+  });
+});
+
+describe('Arna One brand', () => {
+  it('uses the four brand colours exactly', () => {
+    expect(BRAND).toEqual({ ivory: '#F8F6F2', gold: '#D4AF7A', charcoal: '#2B2B2B', onyx: '#0B0B0B' });
+  });
+  it('light mode: Ivory surface, Onyx text, Gold actions', () => {
+    expect(LIGHT_PALETTE.bg).toBe(BRAND.ivory);
+    expect(LIGHT_PALETTE.ink).toBe(BRAND.onyx);
+    expect(LIGHT_PALETTE.primary).toBe(BRAND.gold);
+    expect(LIGHT_PALETTE.onPrimary).toBe(BRAND.onyx);
+  });
+  it('dark mode: Onyx surface, Ivory text, Gold actions', () => {
+    expect(DARK_PALETTE.bg).toBe(BRAND.onyx);
+    expect(DARK_PALETTE.ink).toBe(BRAND.ivory);
+    expect(DARK_PALETTE.primary).toBe(BRAND.gold);
+    expect(DARK_PALETTE.onPrimary).toBe(BRAND.onyx);
+  });
+  it('Charcoal is the dark-mode divider', () => {
+    expect(DARK_PALETTE.line).toBe(BRAND.charcoal);
+  });
+  it('gold text is only used where it is readable (the deeper gold in light mode)', () => {
+    expect(contrastRatio(LIGHT_PALETTE.accent, LIGHT_PALETTE.card)).toBeGreaterThanOrEqual(4.5);
+    expect(contrastRatio(DARK_PALETTE.accent, DARK_PALETTE.card)).toBeGreaterThanOrEqual(4.5);
+    expect(contrastRatio(BRAND.gold, LIGHT_PALETTE.card)).toBeLessThan(4.5); // why the deeper gold exists
   });
 });

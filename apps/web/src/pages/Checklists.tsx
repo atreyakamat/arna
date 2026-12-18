@@ -239,7 +239,7 @@ function Items() {
                       {p.fullName}
                     </label>
                     {note && <span className="rounded bg-brand-soft px-1.5 py-0.5 text-xs text-brand-ink" title="This person's own settings">{note}</span>}
-                    <button type="button" className="text-xs text-brand underline" aria-label={`Own settings for ${p.fullName}`}
+                    <button type="button" className="text-xs text-brand-ink underline" aria-label={`Own settings for ${p.fullName}`}
                       onClick={() => setTuning(tuning === key ? null : key)}>{a ? 'Own settings' : 'Assign with own settings'}</button>
                     {tuning === key && <PersonSettings item={i} employeeId={p.id} name={p.fullName} current={a} onDone={() => setTuning(null)} />}
                   </div>

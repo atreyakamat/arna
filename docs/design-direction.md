@@ -17,5 +17,11 @@
 - Phone: press-scale on buttons and list rows, one gentle fade-in per screen (native driver, no new native module).
 
 ## Not yet (backlog)
-- Arna One brand pack (palette, type) adoption.
+- Inter on the phone (needs bundling the font files and per-weight font names; the web already uses Inter).
+- Vector (SVG) version of the symbol for print.
 - Skeleton loaders and list-item enter animations.
+
+## Brand (Arna One, adopted 18 Dec 2026)
+- Colours: Ivory #F8F6F2, Arna Gold #D4AF7A, Charcoal #2B2B2B, Onyx #0B0B0B. Light: Ivory surfaces, Onyx text. Dark: Onyx surfaces, Ivory text. Gold marks actions only (dark text on it).
+- Plain gold is too pale to read as text on Ivory, so links and gold text use a deeper gold (`accent` on the phone, `brand-ink` on the web). Tests check contrast.
+- Logo, favicons, app icon and splash come from `docs/brand/corrected/` (the pack's light symbol was white on Ivory and unreadable; see `docs/brand/README.md`).

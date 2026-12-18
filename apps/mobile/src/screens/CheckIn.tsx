@@ -152,7 +152,7 @@ export function CheckIn({ workplaces, plan, onChanged, refreshKey = 0 }: { workp
       </View>
 
       <View style={{ backgroundColor: colors.subtle, borderRadius: 14, padding: 14, marginTop: 14, flexDirection: 'row', gap: 12, alignItems: 'center' }}>
-        <Icon name="briefcase-outline" color={colors.primary} size={24} />
+        <Icon name="briefcase-outline" color={colors.accent} size={24} />
         <View style={{ flex: 1 }}>
           <Text style={{ fontWeight: '700', color: colors.ink, fontSize: 16 }}>{shift ? shift.name : plan.offReason ? OFF_TEXT[plan.offReason] : 'No shift today'}</Text>
           <Text style={{ color: colors.muted, marginTop: 2 }}>
@@ -175,8 +175,8 @@ export function CheckIn({ workplaces, plan, onChanged, refreshKey = 0 }: { workp
             const on = w.id === chosen;
             return (
               <Pressable key={w.id} accessibilityRole="radio" accessibilityState={{ checked: on }} onPress={() => setWorkplaceId(w.id)}
-                style={{ flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14, borderRadius: 14, borderWidth: on ? 2 : 1, borderColor: on ? colors.primary : colors.outline }}>
-                <Icon name={on ? 'radio-button-on' : 'radio-button-off'} color={on ? colors.primary : colors.muted} />
+                style={{ flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14, borderRadius: 14, borderWidth: on ? 2 : 1, borderColor: on ? colors.accent : colors.outline }}>
+                <Icon name={on ? 'radio-button-on' : 'radio-button-off'} color={on ? colors.accent : colors.muted} />
                 <View style={{ flex: 1 }}>
                   <Text style={{ fontWeight: '700', color: colors.ink }}>{w.name}</Text>
                   <Text style={{ color: colors.muted, fontSize: 12 }}>Check-in area {w.geofenceRadiusM} m</Text>

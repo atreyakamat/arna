@@ -123,7 +123,7 @@ export function AddEmployeeDialog({ onCancel, onCreated }: { onCancel(): void; o
                 </div>
                 {newPlace
                   ? <QuickWorkplace onCancel={() => setNewPlace(false)} onCreated={(id) => { setNewPlace(false); setPlaceIds((p) => [...p, id]); void qc.invalidateQueries({ queryKey: ['workplaces'] }) }} />
-                  : <button type="button" className="mt-2 text-sm text-brand underline" onClick={() => setNewPlace(true)}>+ New workplace</button>}
+                  : <button type="button" className="mt-2 text-sm text-brand-ink underline" onClick={() => setNewPlace(true)}>+ New workplace</button>}
               </fieldset>
 
               <fieldset className={fieldset}>
@@ -134,7 +134,7 @@ export function AddEmployeeDialog({ onCancel, onCreated }: { onCancel(): void; o
                   <>
                     <div className="flex flex-wrap gap-2" role="group" aria-label="Work days">
                       {WEEKDAY_DISPLAY_ORDER.map((d) => (
-                        <label key={d} className={`cursor-pointer rounded-full border px-3 py-1 text-sm ${days.includes(d) ? 'border-brand bg-brand text-white' : 'border-slate-300'}`}>
+                        <label key={d} className={`cursor-pointer rounded-full border px-3 py-1 text-sm ${days.includes(d) ? 'border-brand bg-brand text-brand-on' : 'border-slate-300'}`}>
                           <input type="checkbox" className="sr-only" checked={days.includes(d)} onChange={() => setDays(toggle(days, d))} aria-label={WEEKDAY_NAMES[d]} />
                           {WEEKDAY_NAMES[d]!.slice(0, 3)}
                         </label>
@@ -151,7 +151,7 @@ export function AddEmployeeDialog({ onCancel, onCreated }: { onCancel(): void; o
                 )}
                 {newShift
                   ? <QuickShift onCancel={() => setNewShift(false)} onCreated={(id) => { setNewShift(false); setShiftId(id); void qc.invalidateQueries({ queryKey: ['shifts'] }) }} />
-                  : <button type="button" className="mt-2 block text-sm text-brand underline" onClick={() => setNewShift(true)}>+ New shift</button>}
+                  : <button type="button" className="mt-2 block text-sm text-brand-ink underline" onClick={() => setNewShift(true)}>+ New shift</button>}
               </fieldset>
 
               <fieldset className={fieldset}>
