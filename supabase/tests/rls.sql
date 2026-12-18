@@ -896,10 +896,21 @@ select public.create_assigned_items('task', 'Water the plants', null, array['000
 select test.logout();
 insert into public.attendance_events(employee_id, workplace_id, event_type, occurred_at, verification, idempotency_key)
   values ('00000000-0000-0000-0000-0000000000bc', '00000000-0000-0000-0000-0000000000c1', 'check_in', now() - interval '3 hours', 'verified', 'key-bc-0001');
-select test.check('a reminder is made for the person checked in 3 hours ago', public.create_due_reminders() >= 1);
-select test.check('...it lists what is left',
-  (select body like '%Water the plants%' and kind = 'reminder' and title = '1 thing still to do' from public.notifications
-    where recipient_id = '00000000-0000-0000-0000-0000000000bc' and kind = 'reminder'));
+-- 0034: prompts only inside the person's own hours. Outside them: nothing. (Shifts are set here so the test does not
+-- depend on the time of day it runs.)
+insert into public.shifts(id, name, start_time, end_time) values
+  ('00000000-0000-0000-0000-0000000000d7', 'Whole day', '00:00', '23:59'),
+  ('00000000-0000-0000-0000-0000000000d8', 'Not now', case when (now() at time zone 'Asia/Kolkata')::time < '12:00' then time '13:00' else time '00:30' end,
+                                           case when (now() at time zone 'Asia/Kolkata')::time < '12:00' then time '23:00' else time '01:00' end);
+insert into public.schedule_overrides(employee_id, override_date, is_off, shift_id)
+  values ('00000000-0000-0000-0000-0000000000bc', (now() at time zone 'Asia/Kolkata')::date, false, '00000000-0000-0000-0000-0000000000d8');
+select test.check('0034 no prompt outside the person''s own work hours', public.create_due_reminders() = 0);
+update public.schedule_overrides set shift_id = '00000000-0000-0000-0000-0000000000d7'
+ where employee_id = '00000000-0000-0000-0000-0000000000bc' and override_date = (now() at time zone 'Asia/Kolkata')::date;
+select test.check('a check-in prompt is made for the person checked in 3 hours ago, inside their hours', public.create_due_reminders() >= 1);
+select test.check('...it asks them to tick their list and names what is left',
+  (select body like 'Open your list and tick what you have done. Left: %Water the plants%' and kind = 'reminder' and title = 'Quick check-in: 1 thing left'
+     from public.notifications where recipient_id = '00000000-0000-0000-0000-0000000000bc' and kind = 'reminder'));
 select test.check('running again in the same 2-hour mark makes nothing new', public.create_due_reminders() = 0);
 select test.check('nobody else got a reminder (checked out / not checked in / under 2 hours)',
   (select count(*) from public.notifications where kind = 'reminder') = 1);
@@ -1378,6 +1389,129 @@ select test.check('0032 carry: they are still on the list of things to do',
   public.pending_things('00000000-0000-0000-0000-0000000000bd', (now() at time zone 'Asia/Kolkata')::date) @> array['Old count', 'Old undated job']);
 select test.fails('0032 a bad state is refused by the table itself', $$update public.assigned_items set status = 'waiting' where id = (select id from gate_item)$$, '23514');
 select test.fails('0032 waiting for approval without a time is refused', $$update public.assigned_items set status = 'submitted', submitted_at = null where id = (select id from plain_item)$$, '23514');
+
+
+-- ---------- 0033 daily work report, monthly report, carry-forward ----------
+insert into auth.users(id, email, raw_app_meta_data) values ('00000000-0000-0000-0000-0000000000ae', 'p4@t', '{"arna_provisioned":true}');
+insert into public.profiles(id, auth_user_id, phone_e164, full_name, role, must_change_password, is_active) values
+  ('00000000-0000-0000-0000-0000000000be', '00000000-0000-0000-0000-0000000000ae', '+919000000024', 'Report Person', 'employee', false, true);
+insert into public.employee_workplaces(employee_id, workplace_id) values ('00000000-0000-0000-0000-0000000000be', '00000000-0000-0000-0000-0000000000c1');
+insert into public.employee_schedules(employee_id, weekday, shift_id, valid_from)
+  select '00000000-0000-0000-0000-0000000000be', d, '00000000-0000-0000-0000-0000000000d1', '2026-01-01' from generate_series(0, 6) d;
+create temp table rd as select (now() at time zone 'Asia/Kolkata')::date as today;
+grant select on rd to public;
+select test.login('00000000-0000-0000-0000-0000000000a2', 'aal2');
+create temp table rep_items as
+  select (public.save_checklist_item(null, 'Report duty A', null, '{"kind":"daily"}', '10:00', true, 'active')).id as a,
+         (public.save_checklist_item(null, 'Report duty B', null, '{"kind":"daily"}', null, true, 'active')).id as b;
+select test.logout();
+insert into public.checklist_assignments(item_id, employee_id, starts_on)
+  select a, '00000000-0000-0000-0000-0000000000be'::uuid, (select today from rd) - 5 from rep_items
+  union all select b, '00000000-0000-0000-0000-0000000000be'::uuid, (select today from rd) - 5 from rep_items;
+-- day -3: in, both done on the day (A before its 10:00 target) = complete
+-- day -2: in, only A done = partial; a task due that day was done
+-- day -1: no check-in = absent
+-- day -4: in, nothing done = not done
+insert into public.attendance_events(employee_id, workplace_id, event_type, occurred_at, verification, idempotency_key, ist_date)
+  select '00000000-0000-0000-0000-0000000000be', '00000000-0000-0000-0000-0000000000c1', 'check_in',
+         ((select today from rd) - k + time '09:05') at time zone 'Asia/Kolkata', 'verified', 'key-be-in-' || k, (select today from rd) - k
+    from unnest(array[2, 3, 4]) k;
+select public.generate_checklist_occurrences('00000000-0000-0000-0000-0000000000be', (select today from rd) - k) from unnest(array[2, 3, 4]) k;
+update public.checklist_occurrences set status = 'completed', completed_at = (scheduled_date + time '09:30') at time zone 'Asia/Kolkata'
+ where employee_id = '00000000-0000-0000-0000-0000000000be' and scheduled_date in ((select today from rd) - 3, (select today from rd) - 2) and title_snapshot = 'Report duty A';
+update public.checklist_occurrences set status = 'completed', completed_at = (scheduled_date + time '15:00') at time zone 'Asia/Kolkata'
+ where employee_id = '00000000-0000-0000-0000-0000000000be' and scheduled_date = (select today from rd) - 3 and title_snapshot = 'Report duty B';
+insert into public.assigned_items(kind, title, assignee_id, assigned_by, due_date, status, completed_at, created_at)
+  values ('task', 'Report task', '00000000-0000-0000-0000-0000000000be', '00000000-0000-0000-0000-0000000000b2', (select today from rd) - 2, 'done',
+          ((select today from rd) - 2 + time '12:00') at time zone 'Asia/Kolkata', now() - interval '3 days');
+
+select test.login('00000000-0000-0000-0000-0000000000a2', 'aal2');
+select test.check('0033 a complete day: everything due was done that day, on time',
+  (select status = 'complete' and checklist_due = 2 and checklist_done = 2 and checklist_on_time = 2 and first_in is not null
+     from public.daily_work_report((select today from rd) - 3) where employee_id = '00000000-0000-0000-0000-0000000000be'));
+select test.check('0033 a partial day lists what was missed, and counts the task due that day',
+  (select status = 'partial' and checklist_due = 2 and checklist_done = 1 and tasks_due = 1 and tasks_done = 1 and missed = array['Report duty B']
+     from public.daily_work_report((select today from rd) - 2) where employee_id = '00000000-0000-0000-0000-0000000000be'));
+select test.check('0033 a working day with no check-in is absent, and its duties are filled in as missed',
+  (select status = 'absent' and checklist_due = 2 and checklist_done = 0 and day_kind = 'working'
+     from public.daily_work_report((select today from rd) - 1) where employee_id = '00000000-0000-0000-0000-0000000000be'));
+select test.check('0033 present but nothing ticked is not done',
+  (select status = 'not_done' from public.daily_work_report((select today from rd) - 4) where employee_id = '00000000-0000-0000-0000-0000000000be'));
+select test.check('0033 the report has every active employee once, and nobody else',
+  (select count(*) = count(distinct employee_id) and count(*) = (select count(*) from public.profiles where role = 'employee' and is_active)
+     from public.daily_work_report((select today from rd) - 1)));
+select test.check('0033 a day off shows as off, not absent',
+  (select status = 'off' from public.daily_work_report((select today from rd) - 1) where employee_id = '00000000-0000-0000-0000-0000000000b3')
+   or extract(dow from (select today from rd) - 1) = 1);
+select test.fails('0033 a future day is refused', $$select * from public.daily_work_report((select today from rd) + 1)$$, '22023');
+select test.fails('0033 no day is refused', $$select * from public.daily_work_report(null)$$, '22023');
+select test.logout();
+
+-- carry-forward from the employee's side
+select test.login('00000000-0000-0000-0000-0000000000ae');
+select test.fails('0033 an employee cannot see the daily report', $$select * from public.daily_work_report((select today from rd) - 1)$$, '42501');
+select test.fails('0033 an employee cannot see the monthly report', $$select * from public.monthly_work_report((select today from rd))$$, '42501');
+select test.fails('0033 an employee cannot see the duty breakdown', $$select * from public.monthly_checklist_breakdown((select today from rd))$$, '42501');
+select test.fails('0033 an employee cannot see the task list', $$select * from public.monthly_task_list((select today from rd))$$, '42501');
+select test.check('0033 missed duties of the last 7 days are listed (newest first), today''s are not',
+  (select count(*) = 7 and max(scheduled_date) = (select today from rd) - 1 and min(scheduled_date) = (select today from rd) - 5
+     from public.my_missed_checklist()));
+select test.check('0033 a missed duty can be ticked now',
+  (select status = 'completed' from public.complete_missed_checklist_item(
+     (select id from public.checklist_occurrences where employee_id = '00000000-0000-0000-0000-0000000000be'
+        and scheduled_date = (select today from rd) - 2 and title_snapshot = 'Report duty B'))));
+select test.check('0033 ticking again changes nothing',
+  (select status = 'completed' from public.complete_missed_checklist_item(
+     (select id from public.checklist_occurrences where employee_id = '00000000-0000-0000-0000-0000000000be'
+        and scheduled_date = (select today from rd) - 2 and title_snapshot = 'Report duty B'))));
+select test.check('0033 it is no longer on the missed list', (select count(*) = 6 from public.my_missed_checklist()));
+select test.fails('0033 today''s items are ticked on today''s list, not here',
+  $$select public.complete_missed_checklist_item((select id from public.my_checklist() limit 1))$$, '55000');
+select test.logout();
+select test.login('00000000-0000-0000-0000-0000000000ab');
+select test.fails('0033 someone else''s missed duty cannot be ticked',
+  $$select public.complete_missed_checklist_item((select id from public.checklist_occurrences where employee_id = '00000000-0000-0000-0000-0000000000be' limit 1))$$, 'P0002');
+select test.logout();
+update public.checklist_occurrences set scheduled_date = (select today from rd) - 9
+ where id = (select id from public.checklist_occurrences where employee_id = '00000000-0000-0000-0000-0000000000be' and scheduled_date = (select today from rd) - 5 and title_snapshot = 'Report duty A');
+select test.login('00000000-0000-0000-0000-0000000000ae');
+select test.fails('0033 older than 7 days cannot be caught up',
+  $$select public.complete_missed_checklist_item((select id from public.checklist_occurrences where employee_id = '00000000-0000-0000-0000-0000000000be' and scheduled_date = (select today from rd) - 9))$$, '55000');
+select test.logout();
+
+select test.login('00000000-0000-0000-0000-0000000000a1', 'aal2');
+select test.check('0033 a duty ticked late shows as done late; the day stays partial',
+  (select status = 'partial' and checklist_done = 1 and checklist_done_late = 1 and missed = array['Report duty B']
+     from public.daily_work_report((select today from rd) - 2) where employee_id = '00000000-0000-0000-0000-0000000000be'));
+select test.check('0033 the monthly report adds the days up the same way as the daily report',
+  (select m.checklist_due = s.due and m.checklist_done = s.done and m.checklist_done_late = s.late and m.checklist_missed = s.due - s.done - s.late
+            and m.absent_days = s.absent and m.complete_days = s.complete
+     from public.monthly_work_report((select today from rd) - 1) m,
+          (select sum(checklist_due) due, sum(checklist_done) done, sum(checklist_done_late) late,
+                  count(*) filter (where status = 'absent') absent, count(*) filter (where status = 'complete') complete
+             from generate_series(date_trunc('month', (select today from rd) - 1)::date, (select today from rd), interval '1 day') g,
+                  lateral public.daily_work_report(g::date) d
+            where d.employee_id = '00000000-0000-0000-0000-0000000000be') s
+    where m.employee_id = '00000000-0000-0000-0000-0000000000be'));
+select test.check('0033 the duty breakdown says who fell short on which duty, and how it repeats',
+  exists (select 1 from public.monthly_checklist_breakdown((select today from rd) - 1)
+           where employee_id = '00000000-0000-0000-0000-0000000000be' and title = 'Report duty B' and missed >= 1 and recurrence ->> 'kind' = 'daily'));
+select test.check('0033 the monthly task list shows a task done on time',
+  exists (select 1 from public.monthly_task_list((select today from rd)) where title = 'Report task' and on_time)
+  or date_trunc('month', now() - interval '3 days') <> date_trunc('month', now()));
+select test.fails('0033 a future month is refused', $$select * from public.monthly_work_report((select today from rd) + 40)$$, '22023');
+select test.logout();
+select test.login('00000000-0000-0000-0000-0000000000a2');
+select test.fails('0033 management without MFA cannot see reports', $$select * from public.daily_work_report((select today from rd))$$, '42501');
+select test.logout();
+select test.anon();
+select test.fails('0033 anon cannot see reports', $$select * from public.monthly_work_report((select today from rd))$$, '42501');
+select test.fails('0033 anon cannot list missed duties', $$select * from public.my_missed_checklist()$$, '42501');
+select test.logout();
+select test.fails('0033 internal report helpers are not callable by API roles',
+  $$set local role authenticated; select * from public.work_day_rows(current_date, current_date)$$, '42501');
+reset role;
+select test.check('0033 the nightly job makes every active employee''s list for a day', public.generate_all_checklist_days((select today from rd) + 1) >= 2);
 
 do $$ begin raise notice 'ALL RLS TESTS PASSED'; end $$;
 rollback;

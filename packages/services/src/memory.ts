@@ -248,7 +248,20 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
       .sort((a, b) => Number(a.kind === 'info') - Number(b.kind === 'info') || a.title.localeCompare(b.title))
       .map((x) => x.title),
   ];
-  /** Mirrors create_due_reminders() (pg_cron every 5 minutes): one reminder per person per 2 hours after check-in. */
+  /** Mirrors in_work_window() (0034): inside today's shift, from 15 minutes before it starts until it ends. */
+  const inWorkWindow = (employeeId: string, atMs: number): boolean => {
+    const date = istDate(new Date(atMs));
+    const day = resolveDay(date, { employeeId, weekly, holidays: [...holidays.values()], overrides });
+    if (day.kind !== 'working') return false;
+    const shift = shifts.get(day.shiftId);
+    if (!shift) return false;
+    const ist = new Date(atMs + 330 * 60_000);
+    const mins = ist.getUTCHours() * 60 + ist.getUTCMinutes();
+    const toMins = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
+    return mins >= toMins(shift.startTime) - 15 && mins <= toMins(shift.endTime);
+  };
+  /** Mirrors create_due_reminders() (0034, pg_cron every 5 minutes): a check-in prompt every 2 hours after check-in,
+   *  only inside the person's own work hours, only while something is left. */
   const createDueReminders = () => {
     const nowMs = now();
     const today = istDate(new Date(nowMs));
@@ -262,6 +275,7 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
       const slot = Math.floor(elapsed / (2 * 3_600_000));
       const key = `${last.id}:${slot}`;
       if (remindersSent.has(key)) continue;
+      if (!inWorkWindow(p.id, nowMs)) continue;
       generateChecklist(p.id, today);
       const things = pendingThings(p.id, today);
       if (things.length === 0) continue;
@@ -269,8 +283,9 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
       notifications.push({
         id: newId(), recipientId: p.id, kind: 'reminder', entityId: last.id, flagged: false, readAt: null,
         createdAt: new Date(nowMs).toISOString(),
-        title: things.length === 1 ? '1 thing still to do' : `${things.length} things still to do`,
-        body: things.slice(0, 5).join(', ') + (things.length > 5 ? ` and ${things.length - 5} more` : ''),
+        title: `Quick check-in: ${things.length === 1 ? '1 thing left' : `${things.length} things left`}`,
+        body: ('Open your list and tick what you have done. Left: ' + things.slice(0, 5).join(', ')
+          + (things.length > 5 ? ` and ${things.length - 5} more` : '')).slice(0, 300),
       });
     }
   };

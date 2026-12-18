@@ -123,6 +123,17 @@ describe('one-time tasks, follow-ups and information (in-memory adapter mirrors 
     expect(await w.s.checklists.listExceptions().catch((e) => e.code)).toBe('FORBIDDEN');
   });
 
+  it('check-in prompts stop at the end of the person\'s own shift, even if they stay checked in (0034)', async () => {
+    const w = await world();
+    await w.s.assigned.create({ kind: 'task', title: 'Water the plants', assigneeIds: [w.empId] });
+    await w.as('employee');
+    const prompts = async () => (await w.s.notifications.listMine()).filter((n) => n.kind === 'reminder');
+    await w.punch('check_in');
+    w.setTime(at('2026-12-16', '17:10'));
+    expect(await prompts()).toHaveLength(1); // 8 hours in, inside 09:00-18:00
+    w.setTime(at('2026-12-16', '19:10'));
+    expect(await prompts()).toHaveLength(1); // still checked in, but the shift ended at 18:00
+  });
   it('reminders: one every 2 hours after check-in, only while checked in and something is left, never twice for the same mark', async () => {
     const w = await world();
     await w.s.assigned.create({ kind: 'task', title: 'Water the plants', assigneeIds: [w.empId] });
@@ -135,8 +146,8 @@ describe('one-time tasks, follow-ups and information (in-memory adapter mirrors 
     w.setTime(at('2026-12-16', '11:10'));
     expect(await reminders()).toHaveLength(1);
     expect(await reminders()).toHaveLength(1); // same mark: nothing new
-    expect((await reminders())[0]).toMatchObject({ title: '1 thing still to do' });
-    expect((await reminders())[0]!.body).toContain('Water the plants');
+    expect((await reminders())[0]).toMatchObject({ title: 'Quick check-in: 1 thing left' });
+    expect((await reminders())[0]!.body).toMatch(/^Open your list and tick what you have done\. Left: .*Water the plants/);
     w.setTime(at('2026-12-16', '13:20'));
     expect(await reminders()).toHaveLength(2);
     // finishing everything stops the reminders
