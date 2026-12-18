@@ -4,7 +4,7 @@ import { useState, type ComponentProps, type ReactNode } from 'react';
 import { ActivityIndicator, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type TextInputProps } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
-import { initials } from '@arna/business-logic';
+import { avatarFor } from '@arna/shared';
 import { tidyLocalPhone } from '@arna/validation';
 
 export const colors = {
@@ -55,12 +55,15 @@ export function Page({ children, header, refreshControl }: { children: ReactNode
   );
 }
 
-export function Avatar({ name, tone = 'primary', size = 40 }: { name: string; tone?: 'primary' | 'teal'; size?: number }) {
-  const bg = tone === 'teal' ? colors.teal : colors.primarySoft;
-  const fg = tone === 'teal' ? '#fff' : colors.onPrimarySoft;
+export function Avatar({ name, tone = 'primary', size = 40, seed }: { name: string; tone?: 'primary' | 'teal'; size?: number; seed?: string }) {
+  // Generated, never a stored photo: a stable colour per person plus initials. Management gets a teal ring.
+  const look = avatarFor(name, seed);
   return (
-    <View style={{ width: size, height: size, borderRadius: size / 2, backgroundColor: bg, alignItems: 'center', justifyContent: 'center' }}>
-      <Text style={{ color: fg, fontWeight: '700', fontSize: size * 0.36 }}>{initials(name)}</Text>
+    <View
+      accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
+      style={{ width: size, height: size, borderRadius: size / 2, backgroundColor: look.background, alignItems: 'center', justifyContent: 'center',
+        borderWidth: tone === 'teal' ? 2 : 0, borderColor: colors.teal }}>
+      <Text style={{ color: look.foreground, fontWeight: '700', fontSize: size * 0.36 }}>{look.initials}</Text>
     </View>
   );
 }

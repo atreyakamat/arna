@@ -25,7 +25,7 @@ export default function Profile() {
       {loading ? <Loading /> : null}
       {data ? (
         <Card>
-          <Avatar name={data.fullName} size={56} tone={isManagement(data.role) ? 'teal' : 'primary'} />
+          <Avatar name={data.fullName} seed={data.id} size={56} tone={isManagement(data.role) ? 'teal' : 'primary'} />
           <Text style={{ fontSize: 20, fontWeight: '700', color: colors.ink, marginTop: 12, marginBottom: 8 }}>{data.fullName}</Text>
           <InfoLine label="Phone" value={data.phone} />
           <InfoLine label="Role" value={ROLE[data.role]} />

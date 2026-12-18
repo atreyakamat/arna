@@ -70,7 +70,7 @@ export default function Overview() {
           {data.groups.filter((g) => dept === null || g.department === dept).flatMap((g) => g.rows).map((r) => (
             <Card key={r.employee.id}>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-                <Avatar name={r.employee.fullName} size={36} />
+                <Avatar name={r.employee.fullName} seed={r.employee.id} size={36} />
                 <View style={{ flex: 1 }}>
                   <Text style={{ color: colors.ink, fontWeight: '700' }}>{r.employee.fullName}</Text>
                   <Text style={{ color: colors.muted, marginTop: 2, fontFamily: r.summary.firstIn ? mono : undefined, fontSize: 13 }}>

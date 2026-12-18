@@ -1,3 +1,4 @@
+import { Avatar } from '../components/Avatar'
 import { useEffect, useState, type FormEvent } from 'react'
 import { Link, useParams } from 'react-router'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -50,7 +51,7 @@ export default function EmployeeDetails() {
   return (
     <>
       <p className="mb-2 text-sm"><Link to="/employees" className="text-slate-600 underline">← Employees</Link></p>
-      <PageHeader title={p.fullName} />
+      <div className="mb-2 flex items-center gap-4"><Avatar name={p.fullName} seed={p.id} size={56} ring={p.role !== 'employee'} /><div className="min-w-0 flex-1"><PageHeader title={p.fullName} /></div></div>
 
       <Card className="mb-4">
         <h2 className="mb-3 font-medium">Account</h2>

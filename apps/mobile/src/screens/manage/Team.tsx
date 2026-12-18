@@ -29,7 +29,7 @@ export default function Team() {
     return (
       <Card key={p.id}>
         <Pressable accessibilityRole="button" accessibilityLabel={`Open ${p.fullName}`} onPress={() => router.push({ pathname: '/more/person', params: { id: p.id } })} style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-          <Avatar name={p.fullName} size={40} tone={p.role === 'employee' ? 'primary' : 'teal'} />
+          <Avatar name={p.fullName} seed={p.id} size={40} tone={p.role === 'employee' ? 'primary' : 'teal'} />
           <View style={{ flex: 1 }}>
             <Text style={{ fontWeight: '700', color: colors.ink }}>{p.fullName}</Text>
             <Text style={{ color: colors.muted, marginTop: 2 }}>{ROLE[p.role]} · {p.phone}</Text>
