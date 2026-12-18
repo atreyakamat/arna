@@ -1,0 +1,32 @@
+ARNA ONE — BRAND IDENTITY
+
+Name: Arna One
+Descriptor: Workforce Management
+Brand idea: One platform. One team. Complete control.
+
+COLOURS
+Ivory #F8F6F2
+Arna Gold #D4AF7A
+Charcoal #2B2B2B
+Onyx #0B0B0B
+
+TYPOGRAPHY
+Recommended typeface: Inter
+Headings: Inter SemiBold
+Body: Inter Regular
+Buttons: Inter Medium
+
+LOGO USAGE
+Use dark lockup on Onyx/Charcoal surfaces.
+Use light lockup on Ivory/light surfaces.
+Use symbol-only assets for app icons and favicons.
+Do not stretch, rotate, distort or add effects.
+Keep sufficient clear space and contrast.
+
+THEME GUIDANCE
+Dark mode: Onyx surfaces, Ivory text, Gold accents.
+Light mode: Ivory surfaces, Onyx text, Gold accents.
+Use gold sparingly for actions and highlights.
+
+Production note: These PNG assets are exports from the approved generated logo concept.
+For infinitely scalable artwork, recreate the symbol as a clean vector SVG before release.

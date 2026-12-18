@@ -233,7 +233,9 @@ no build. M12, M17, M18 still need Atreya's screenshots or role details. Nothing
 ## New ISSUE items (enhancements)
 - [ISSUE] Generated avatars from the person's name (no photos stored).
 - [ISSUE] Tasks: priority, deadline with overdue highlighting, notes, roomy layout.
-- [ISSUE] Password reset by email through Supabase Auth (forgot password). Needs custom SMTP before real employees use it.
+- [DONE] Password reset by Admin approval (replaces email reset): Forgot password on sign-in, request goes to the Admin only, Admin generates a new one-time code, data and history stay, max 5 per month. Super Users cannot reset passwords. (migration 0027, edge functions on staging)
+- [DONE] Phone push only during the person's work hours (migration 0028); management always pushed.
+- [DROPPED] Leaked-password (breached password) check: Supabase Pro feature, the app is to stay free.
 - [ISSUE] "Send test notification" button for management to prove push works on a phone.
 - [ISSUE] Mark an employee as test data and hide or archive them, instead of leaving them in lists (M22).
 - [ISSUE] Show remaining password resets for the month on the person page.
@@ -241,3 +243,17 @@ no build. M12, M17, M18 still need Atreya's screenshots or role details. Nothing
 
 ## New BUG items to check
 - [BUG] None open that is known and unfixed. Anything found on the new APK goes here with a screenshot.
+
+## Brand: "Arna One" identity (added 18 Dec 2026, from Atreya)
+Source pack kept in `docs/brand/` (logos, icons, favicons, backgrounds, `brand-tokens.css`, `brand-guidelines.txt`).
+- Palette: Ivory #F8F6F2, Arna Gold #D4AF7A, Charcoal #2B2B2B, Onyx #0B0B0B. Inter (headings SemiBold, body Regular, buttons Medium).
+- Themes: dark = Onyx surfaces, Ivory text, Gold accents. Light = Ivory surfaces, Onyx text, Gold accents. Gold only for actions and highlights.
+- [ISSUE] Apply the brand with the dark/light mode work (#42): theme tokens for web and phone, app icon, favicon, splash, sign-in logo.
+- [BUG] In the pack, `logos/light/arna-one-horizontal-light.png` draws the symbol's "A" and people in ivory on an ivory
+  background, so they almost vanish (only the gold swoosh and ticks show). The dark versions are fine. Needs a light-surface
+  version of the symbol (Onyx strokes).
+- [ISSUE] The logos are PNG exports. Recreate the symbol as a clean SVG before release (needed for crisp app icon, splash, favicon).
+- [ISSUE] Gold #D4AF7A on Ivory has low contrast for text (about 2:1). Use gold for fills and accents, and a darker gold
+  (for example #9A7440) or Onyx for gold-coloured text on light surfaces.
+- [ISSUE] Improve the symbol: it is detailed (A, ladder lines, clipboard, people, swoosh) and will not read at 16 to 32 px.
+  Design a simplified small-size mark for favicon and notification icon.
