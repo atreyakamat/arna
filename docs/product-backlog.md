@@ -208,3 +208,36 @@ M22. **Housekeeping on staging (needs Atreya's OK to delete):** test data left b
 
 Not verified: Realtime delivery on staging with a real signed-in session (needs a phone/browser session; the 30 s poll covers it
 if the live connection is down).
+
+# Status and follow-ups (18 Dec 2026)
+
+Tags: **[BUG]** something that is wrong, **[ISSUE]** an enhancement worth doing. Every item has a short status.
+
+## Manual-test findings M1 to M21: status
+All of M1 to M21 are fixed on PR #29 and checked by unit tests, database tests and a browser smoke test. M6 (voice) needs
+no build. M12, M17, M18 still need Atreya's screenshots or role details. Nothing is "ready" until it has run on the new APK.
+
+## From the 17 Dec 16:06 screenshots
+- [BUG] After "Account created" the phone showed "Work details not saved (Invalid string: must match pattern YYYY-MM-DD)".
+  Cause: a free-text joining date. Fixed in #29 by the calendar date picker (no future dates). Re-check on the new APK.
+- [BUG] Joining date accepted "2026/02/2026". Same fix.
+- [BUG] "Work days" list: the Sunday row sits under the bottom bar and the long shift label wraps badly. Re-check on the
+  new APK; a 7-row grid with day names on the left is the planned layout.
+- [ISSUE] One "Save" for the whole person page. Today there are "Save details" and "Save work days" (see M21).
+- [ISSUE] Test shift "Asdasdas" is still used by real testers' schedules. Rename it instead of deleting.
+
+## Done in the Sprint 2 follow-ups (branch feat/sprint-2-followups)
+- Optional note at check-out (migration 0024). Management sees it in Attendance.
+- Password reset limit: 5 per person per calendar month (edge function and in-memory adapter).
+
+## New ISSUE items (enhancements)
+- [ISSUE] Generated avatars from the person's name (no photos stored).
+- [ISSUE] Tasks: priority, deadline with overdue highlighting, notes, roomy layout.
+- [ISSUE] Password reset by email through Supabase Auth (forgot password). Needs custom SMTP before real employees use it.
+- [ISSUE] "Send test notification" button for management to prove push works on a phone.
+- [ISSUE] Mark an employee as test data and hide or archive them, instead of leaving them in lists (M22).
+- [ISSUE] Show remaining password resets for the month on the person page.
+- [ISSUE] Management dashboard card: overdue tasks and follow-ups.
+
+## New BUG items to check
+- [BUG] None open that is known and unfixed. Anything found on the new APK goes here with a screenshot.
