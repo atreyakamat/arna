@@ -175,7 +175,7 @@ describe('Leave page', () => {
       await user.upload(screen.getByLabelText('Add photo'), file('shelf.jpg', 'image/jpeg'))
       expect(await screen.findByRole('img', { name: 'Task photo 1' })).toBeTruthy()
       expect(screen.getByText(/1 of 5 photos/)).toBeTruthy()
-      expect(screen.getByText(/removed automatically after 7 days/i)).toBeTruthy()
+      expect(screen.getByText(/removed automatically after 30 days/i)).toBeTruthy()
       const [item] = await services.assigned.list()
       expect(await services.assigned.photos(item!.id)).toHaveLength(1)
     })

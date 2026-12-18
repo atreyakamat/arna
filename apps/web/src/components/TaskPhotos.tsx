@@ -13,7 +13,7 @@ function Thumb({ photo, n }: { photo: TaskPhoto; n: number }) {
     : <span className="flex h-20 w-20 items-center justify-center rounded-md bg-slate-100 text-xs text-slate-500" role="img" aria-label={`Task photo ${n}`}>{url.isError ? 'Unavailable' : '…'}</span>
 }
 
-/** Photos on one task: up to 5, 6 MB each, removed automatically after 7 days. */
+/** Photos on one task: up to 5, 6 MB each, removed automatically after 30 days. */
 export function TaskPhotos({ itemId, open }: { itemId: string; open: boolean }) {
   const { assigned } = useServices()
   const qc = useQueryClient()
@@ -50,7 +50,7 @@ export function TaskPhotos({ itemId, open }: { itemId: string; open: boolean }) 
           <input type="file" accept="image/jpeg,image/png,image/webp" aria-label="Add photo" className="sr-only" disabled={add.isPending} onChange={pick} />
         </label>
       ) : null}
-      <p className="mt-1 text-xs text-slate-500">{photos.length} of {PHOTO_MAX_PER_TASK} photos · JPEG, PNG or WebP up to 6 MB · removed automatically after 7 days</p>
+      <p className="mt-1 text-xs text-slate-500">{photos.length} of {PHOTO_MAX_PER_TASK} photos · JPEG, PNG or WebP up to 6 MB · removed automatically after 30 days</p>
     </section>
   )
 }

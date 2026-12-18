@@ -1154,8 +1154,8 @@ create function pg_temp.p(n text) returns text language sql as $f$ select (selec
 select test.check('0031 the assignee may use the task''s folder', public.can_use_item_folder(pg_temp.p('11111111-1111-1111-1111-111111111111.jpg')));
 select test.check('0031 a folder that is not a task id is refused', not public.can_use_item_folder('../etc/passwd') and not public.can_use_item_folder('not-a-uuid/x.jpg') and not public.can_use_item_folder(''));
 select test.check('0031 a folder of an unknown task is refused', not public.can_use_item_folder('00000000-0000-0000-0000-00000000dead/x.jpg'));
-select test.check('0031 registering a photo stores it for 7 days',
-  (select (r).expires_at between now() + interval '6 days 23 hours' and now() + interval '7 days 1 hour' and (r).size_bytes = 250000
+select test.check('0031 registering a photo stores it for 30 days',
+  (select (r).expires_at between now() + interval '29 days 23 hours' and now() + interval '30 days 1 hour' and (r).size_bytes = 250000
      from (select public.register_task_photo((select id from photo_item), pg_temp.p('11111111-1111-1111-1111-111111111111.jpg'), 250000, 'image/jpeg') as r) x));
 select test.check('0031 exactly 6 MB is allowed', (select (public.register_task_photo((select id from photo_item), pg_temp.p('22222222-2222-2222-2222-222222222222.png'), 6291456, 'image/png')).size_bytes = 6291456));
 select test.fails('0031 over 6 MB is refused', $$select public.register_task_photo((select id from photo_item), pg_temp.p('33333333-3333-3333-3333-333333333333.jpg'), 6291457, 'image/jpeg')$$, '22023');
@@ -1185,14 +1185,14 @@ select test.anon();
 select test.fails('0031 signed-out users cannot use any folder', $$select public.can_use_item_folder(pg_temp.p('99999999-9999-9999-9999-999999999999.jpg'))$$, '42501');
 select test.fails('0031 signed-out users cannot register', $$select public.register_task_photo('00000000-0000-0000-0000-00000000dead', 'x/y.jpg', 1, 'image/jpeg')$$, '42501');
 select test.logout();
--- a finished task takes no more photos but its photos stay for the 7 days
+-- a finished task takes no more photos but its photos stay for the 30 days
 select test.login('00000000-0000-0000-0000-0000000000ab');
 select public.complete_assigned_item((select id from photo_item), 'done');
 select test.fails('0031 no new photos once the task is done', $$select public.register_task_photo((select id from photo_item), pg_temp.p('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa.jpg'), 1000, 'image/jpeg')$$, '55000');
 select test.check('0031 no new folder use once the task is done', not public.can_use_item_folder(pg_temp.p('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa.jpg')));
 select test.check('0031 the photos are still visible after completion', (select count(*) = 5 from public.task_photos where item_id = (select id from photo_item)));
 select test.logout();
--- expiry: after 7 days nobody sees the photo or can open its file
+-- expiry: after 30 days nobody sees the photo or can open its file
 reset role;
 update public.task_photos set expires_at = now() - interval '1 minute' where path like '%/11111111-1111-1111-1111-111111111111.jpg';
 select test.login('00000000-0000-0000-0000-0000000000a2', 'aal2');
@@ -1228,6 +1228,25 @@ select test.check('0031 asking again the same day warns nobody again', public.ch
 reset role;
 select test.check('0031 the warning is flagged and names the percentage', (select bool_and(flagged and kind = 'storage_warning' and title = 'Photo storage is 89% full') from public.notifications where kind = 'storage_warning')
   and not exists (select 1 from public.notifications n join public.profiles p on p.id = n.recipient_id where n.kind = 'storage_warning' and p.role <> 'admin'));
+
+-- backup reminder 5 days before photos are deleted
+reset role;
+delete from public.notifications where kind = 'photo_backup';
+update public.task_photos set expires_at = now() + interval '4 days' where path like '%/22222222-2222-2222-2222-222222222222.png';
+update public.task_photos set expires_at = now() + interval '4 days 1 hour' where path like '%/44444444-4444-4444-4444-444444444444.webp';
+update public.task_photos set expires_at = now() + interval '10 days' where path like '%/55555555-5555-5555-5555-555555555555.jpg';
+select test.login('00000000-0000-0000-0000-0000000000ab');
+select test.fails('0031 employees cannot run the backup reminder', $$select public.notify_photo_backup()$$, '42501');
+select test.logout();
+set local role service_role;
+select test.check('0031 photos due within 5 days warn every active Admin and Super User, one message per deletion day',
+  public.notify_photo_backup() >= (select count(*) from public.profiles where role in ('admin', 'super_user') and is_active));
+select test.check('0031 asking again sends nothing more', public.notify_photo_backup() = 0);
+reset role;
+select test.check('0031 the reminder is flagged, names the count and goes to managers only',
+  (select bool_and(flagged and title like 'Back up photos before %') from public.notifications where kind = 'photo_backup')
+  and not exists (select 1 from public.notifications n join public.profiles p on p.id = n.recipient_id where n.kind = 'photo_backup' and p.role not in ('admin', 'super_user')));
+select test.check('0031 a photo 10 days away is not mentioned yet', not exists (select 1 from public.notifications where kind = 'photo_backup' and body like '3 photos%'));
 
 do $$ begin raise notice 'ALL RLS TESTS PASSED'; end $$;
 rollback;

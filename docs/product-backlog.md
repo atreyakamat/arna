@@ -260,6 +260,6 @@ Source pack kept in `docs/brand/` (logos, icons, favicons, backgrounds, `brand-t
 
 
 ## Photos on tasks (built 18 Dec, needs migration 0031 on staging + new APK)
-- DONE (tested locally): private bucket `task-photos`, 6 MB cap, max 5 photos per task, JPEG/PNG/WebP, auto-removed after 7 days (expired photos vanish at once; daily purge deletes files), Admin warning at 80% of storage, web upload (task chat panel), phone camera or gallery (expo-image-picker, quality lowered on the phone).
+- DONE (tested locally): private bucket `task-photos`, 6 MB cap, max 5 photos per task, JPEG/PNG/WebP, auto-removed after 30 days (Admins and Super Users get a backup reminder 5 days before) (expired photos vanish at once; daily purge deletes files), Admin warning at 80% of storage, web upload (task chat panel), phone camera or gallery (expo-image-picker, quality lowered on the phone).
 - TO VERIFY ON STAGING: upload/open through real Storage policies, purge function, cron, Admin warning, camera on a real phone.
 - LATER: attach photos to a check-out note; web banner for storage usage.

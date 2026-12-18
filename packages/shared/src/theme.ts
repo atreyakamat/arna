@@ -7,6 +7,9 @@ export type ResolvedTheme = 'light' | 'dark';
 export const parseThemePreference = (v: unknown): ThemePreference =>
   (THEME_PREFERENCES as readonly unknown[]).includes(v) ? (v as ThemePreference) : 'system';
 
+/** True when a stored value is one of the three real choices. */
+export const hasThemeChoice = (v: unknown): boolean => (THEME_PREFERENCES as readonly unknown[]).includes(v);
+
 export const resolveTheme = (pref: ThemePreference, systemIsDark: boolean): ResolvedTheme =>
   pref === 'system' ? (systemIsDark ? 'dark' : 'light') : pref;
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { nextThemePreference, parseThemePreference, resolveTheme, THEME_PREFERENCES, themeLabel } from './theme';
+import { hasThemeChoice, nextThemePreference, parseThemePreference, resolveTheme, THEME_PREFERENCES, themeLabel } from './theme';
 
 describe('theme preference', () => {
   it('only accepts the three known values; anything else (null, junk, other types) becomes "system"', () => {
@@ -19,5 +19,9 @@ describe('theme preference', () => {
   });
   it('has a plain label for each choice', () => {
     expect(THEME_PREFERENCES.map(themeLabel)).toEqual(['Match my device', 'Light', 'Dark']);
+  });
+  it('knows whether a real choice was saved (so the first-launch popup is shown only once)', () => {
+    for (const v of THEME_PREFERENCES) expect(hasThemeChoice(v)).toBe(true);
+    for (const bad of [null, undefined, '', 'neon', 3]) expect(hasThemeChoice(bad)).toBe(false);
   });
 });

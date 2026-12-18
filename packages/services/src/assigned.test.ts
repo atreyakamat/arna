@@ -295,22 +295,22 @@ describe('photos on a task (in-memory adapter mirrors 0031)', () => {
     await w.as('employee');
     return { ...w, item: item! };
   }
-  it('the assignee adds a photo; management sees it; it is kept for 7 days', async () => {
+  it('the assignee adds a photo; management sees it; it is kept for 30 days', async () => {
     const w = await photoWorld();
     const p = await w.s.assigned.addPhoto({ itemId: w.item.id, ...jpeg() });
     expect(p.sizeBytes).toBe(200_000);
     expect(p.path).toMatch(new RegExp(`^${w.item.id}/[^/]+\\.jpg$`));
-    expect(Date.parse(p.expiresAt) - Date.parse(p.createdAt)).toBe(7 * DAY);
+    expect(Date.parse(p.expiresAt) - Date.parse(p.createdAt)).toBe(30 * DAY);
     await w.as('superUser');
     expect(await w.s.assigned.photos(w.item.id)).toHaveLength(1);
     expect(await w.s.assigned.photoUrl(p.path)).toMatch(/\S/);
   });
-  it('after 7 days the photo is gone from the list and its link stops working', async () => {
+  it('after 30 days the photo is gone from the list and its link stops working', async () => {
     const w = await photoWorld();
     const p = await w.s.assigned.addPhoto({ itemId: w.item.id, ...jpeg() });
-    w.setTime(at('2026-12-16', '09:05') + 7 * DAY - 1000);
+    w.setTime(at('2026-12-16', '09:05') + 30 * DAY - 1000);
     expect(await w.s.assigned.photos(w.item.id)).toHaveLength(1);
-    w.setTime(at('2026-12-16', '09:05') + 7 * DAY + 1000);
+    w.setTime(at('2026-12-16', '09:05') + 30 * DAY + 1000);
     expect(await w.s.assigned.photos(w.item.id)).toHaveLength(0);
     await expect(w.s.assigned.photoUrl(p.path)).rejects.toMatchObject({ code: 'NOT_FOUND' });
   });
@@ -325,7 +325,7 @@ describe('photos on a task (in-memory adapter mirrors 0031)', () => {
     const w = await photoWorld();
     for (let i = 0; i < 5; i++) await w.s.assigned.addPhoto({ itemId: w.item.id, ...jpeg(1000) });
     await expect(w.s.assigned.addPhoto({ itemId: w.item.id, ...jpeg(1000) })).rejects.toMatchObject({ code: 'CONFLICT' });
-    w.setTime(at('2026-12-16', '09:05') + 8 * DAY);
+    w.setTime(at('2026-12-16', '09:05') + 31 * DAY);
     await expect(w.s.assigned.addPhoto({ itemId: w.item.id, ...jpeg(1000) })).resolves.toBeTruthy();
   });
   it('no photos on an unknown, finished or cancelled task; nothing when signed out', async () => {

@@ -1,4 +1,4 @@
--- 0031 Photos on one-time tasks (private bucket, 6 MB each, at most 5 per task, removed automatically after 7 days).
+-- 0031 Photos on one-time tasks (private bucket, 6 MB each, at most 5 per task, removed automatically after 30 days).
 -- The file lives in Storage bucket `task-photos` under <task id>/<uuid>.<jpg|png|webp>; this table is the register of live photos.
 -- Who may upload or open a file is decided here (can_use_item_folder / can_open_photo), and the same rules guard Storage itself.
 -- Expired photos vanish from every screen the moment they expire; the daily purge then deletes the files (edge function purge-photos)
@@ -22,7 +22,7 @@ create table public.task_photos (
   size_bytes integer not null check (size_bytes between 1 and 6291456),
   content_type text not null check (content_type in ('image/jpeg', 'image/png', 'image/webp')),
   created_at timestamptz not null default now(),
-  expires_at timestamptz not null default now() + interval '7 days'
+  expires_at timestamptz not null default now() + interval '30 days'
 );
 create index task_photos_item_idx on public.task_photos(item_id, created_at);
 create index task_photos_expiry_idx on public.task_photos(expires_at);
@@ -146,7 +146,7 @@ begin
   with ins as (
     insert into public.notifications(recipient_id, title, body, kind, flagged, idempotency_key)
     select p.id, 'Photo storage is ' || pct || '% full',
-           'Photos use ' || round(used / 1048576.0, 1) || ' MB of ' || round(lim / 1048576.0, 0) || ' MB. They are removed by themselves 7 days after upload. If this stays high, ask people to attach fewer photos or upgrade storage.',
+           'Photos use ' || round(used / 1048576.0, 1) || ' MB of ' || round(lim / 1048576.0, 0) || ' MB. They are removed by themselves 30 days after upload. If this stays high, ask people to attach fewer photos or upgrade storage.',
            'storage_warning', true,
            'storagewarn:' || lvl || ':' || to_char(now() at time zone 'Asia/Kolkata', 'YYYY-MM-DD') || ':' || p.id
       from public.profiles p where p.role = 'admin' and p.is_active
@@ -158,6 +158,35 @@ end $$;
 revoke all on function public.check_photo_storage() from public, anon, authenticated;
 grant execute on function public.check_photo_storage() to service_role;
 
+-- Five days before photos are deleted, every active Admin and Super User is told to back up what they need (once per deletion day).
+create or replace function public.notify_photo_backup() returns integer
+language plpgsql security definer set search_path = '' as
+$$
+declare d record; n integer := 0; k integer;
+begin
+  for d in
+    select (expires_at at time zone 'Asia/Kolkata')::date as day, count(*) as cnt
+      from public.task_photos
+     where expires_at > now() and expires_at <= now() + interval '5 days'
+     group by 1
+  loop
+    with ins as (
+      insert into public.notifications(recipient_id, title, body, kind, flagged, idempotency_key)
+      select p.id, 'Back up photos before ' || to_char(d.day, 'DD Mon'),
+             d.cnt || ' photo' || case when d.cnt = 1 then '' else 's' end || ' will be deleted on ' || to_char(d.day, 'DD Mon YYYY') || '. Open the task, tap a photo and save the ones you need to keep.',
+             'photo_backup', true,
+             'photobackup:' || d.day || ':' || p.id
+        from public.profiles p where p.role in ('admin', 'super_user') and p.is_active
+      on conflict (idempotency_key) do nothing
+      returning 1)
+    select count(*) into k from ins;
+    n := n + k;
+  end loop;
+  return n;
+end $$;
+revoke all on function public.notify_photo_backup() from public, anon, authenticated;
+grant execute on function public.notify_photo_backup() to service_role;
+
 -- Calls the purge-photos edge function (it needs the service key to delete files, so the database only pokes it; no secret is stored here).
 -- The function URL is per project and not secret: insert into app_config(key, value) values ('functions_url', 'https://<ref>.supabase.co/functions/v1').
 create or replace function public.run_photo_purge() returns void
@@ -166,6 +195,7 @@ $$
 declare base text := (select value from public.app_config where key = 'functions_url');
 begin
   perform public.check_photo_storage();
+  perform public.notify_photo_backup();
   if base is null then raise warning 'photo purge skipped: app_config functions_url is not set'; return; end if;
   if exists (select 1 from pg_namespace where nspname = 'net') then
     perform net.http_post(url := base || '/purge-photos', body := '{}'::jsonb, headers := '{"Content-Type":"application/json"}'::jsonb);

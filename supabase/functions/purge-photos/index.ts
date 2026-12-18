@@ -1,6 +1,6 @@
 // Daily purge of expired task photos. Called by the database job (public.run_photo_purge) at 02:00 IST.
 // verify_jwt is off on purpose and nothing here is secret: the caller cannot choose what is deleted. The function only removes
-// photos whose 7 days are already over (the list comes from the database), so calling it early or often does nothing extra.
+// photos whose 30 days are already over (the list comes from the database), so calling it early or often does nothing extra.
 // The service-role key is injected by Supabase and never leaves this function.
 import { createClient } from 'jsr:@supabase/supabase-js@2';
 

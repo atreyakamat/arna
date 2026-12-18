@@ -34,6 +34,10 @@ function useLive() {
     })
     return () => { off(); clearTimeout(timer.current) }
   }, [services, qc])
+  // The time shown is the last time fresh data really arrived: live events, the 30-second safety refresh, coming back to the tab.
+  useEffect(() => qc.getQueryCache().subscribe((e) => {
+    if (e.type === 'updated' && e.action.type === 'success') setLastAt(Date.now())
+  }), [qc])
   const [online, setOnline] = useState(() => typeof navigator === 'undefined' || navigator.onLine !== false)
   useEffect(() => {
     const up = () => { setOnline(true); void qc.invalidateQueries(); setLastAt(Date.now()) }

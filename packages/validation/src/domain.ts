@@ -475,7 +475,7 @@ export type PostItemMessageInput = z.input<typeof postItemMessageSchema>;
 // ---------- photos on tasks (0031) ----------
 export const PHOTO_MAX_BYTES = 6 * 1024 * 1024;
 export const PHOTO_MAX_PER_TASK = 5;
-export const PHOTO_KEEP_DAYS = 7;
+export const PHOTO_KEEP_DAYS = 30;
 const PHOTO_TYPES = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' } as const;
 
 /** File extension for an allowed photo type, or null. */

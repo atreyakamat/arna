@@ -5,7 +5,7 @@ describe('photo rules (mirror of migration 0031)', () => {
   it('constants are the agreed ones', () => {
     expect(PHOTO_MAX_BYTES).toBe(6 * 1024 * 1024);
     expect(PHOTO_MAX_PER_TASK).toBe(5);
-    expect(PHOTO_KEEP_DAYS).toBe(7);
+    expect(PHOTO_KEEP_DAYS).toBe(30);
   });
   it('accepts jpeg, png, webp up to exactly 6 MB', () => {
     for (const t of ['image/jpeg', 'image/png', 'image/webp']) expect(checkPhoto({ size: 1, contentType: t })).toBeNull();

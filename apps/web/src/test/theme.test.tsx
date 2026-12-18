@@ -74,3 +74,47 @@ describe('theme switch in the app', () => {
     expect(screen.getByRole('button', { name: /^Appearance:/ }).textContent).toMatch(/Dark/)
   })
 })
+
+describe('first-launch theme popup', () => {
+  async function chooser() {
+    const { render } = await import('@testing-library/react')
+    const { default: ThemeChooser } = await import('../components/ThemeChooser')
+    return render(<ThemeChooser />)
+  }
+  it('asks once when nothing is saved, with the three choices', async () => {
+    await chooser()
+    expect(await screen.findByRole('dialog', { name: 'Choose how Arna looks' })).toBeTruthy()
+    for (const n of ['Match my device', 'Light', 'Dark']) expect(screen.getByRole('button', { name: new RegExp(n) })).toBeTruthy()
+  })
+  it('choosing Dark saves it, switches the page and closes the popup', async () => {
+    const user = userEvent.setup()
+    await chooser()
+    await user.click(await screen.findByRole('button', { name: /^Dark/ }))
+    expect(localStorage.getItem(THEME_STORAGE_KEY)).toBe('dark')
+    expect(html().classList.contains('dark')).toBe(true)
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+  it('Escape means "match my device" and still saves, so it never asks again', async () => {
+    const user = userEvent.setup()
+    await chooser()
+    await screen.findByRole('dialog')
+    await user.keyboard('{Escape}')
+    expect(localStorage.getItem(THEME_STORAGE_KEY)).toBe('system')
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+  it('does not ask when a choice is already saved (any of the three)', async () => {
+    for (const v of ['light', 'dark', 'system']) {
+      localStorage.setItem(THEME_STORAGE_KEY, v)
+      const { unmount } = await chooser()
+      expect(screen.queryByRole('dialog')).toBeNull()
+      unmount()
+    }
+  })
+  it('asks again if the saved value is junk, and survives a blocked store', async () => {
+    localStorage.setItem(THEME_STORAGE_KEY, 'neon')
+    const a = await chooser(); expect(await screen.findByRole('dialog')).toBeTruthy(); a.unmount()
+    vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => { throw new Error('blocked') })
+    const b = await chooser(); expect(await screen.findByRole('dialog')).toBeTruthy(); b.unmount()
+    vi.restoreAllMocks()
+  })
+})

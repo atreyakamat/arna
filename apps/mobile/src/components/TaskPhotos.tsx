@@ -18,7 +18,7 @@ function Thumb({ photo }: { photo: TaskPhoto }) {
   );
 }
 
-/** Photos on one task: camera or gallery, picture quality lowered on the phone, up to 5 per task, removed automatically after 7 days. */
+/** Photos on one task: camera or gallery, picture quality lowered on the phone, up to 5 per task, removed automatically after 30 days. */
 export function TaskPhotos({ itemId, open }: { itemId: string; open: boolean }) {
   const { assigned } = useServices();
   const { data, error, reload } = useAsync(() => assigned.photos(itemId), [itemId]);
@@ -59,7 +59,7 @@ export function TaskPhotos({ itemId, open }: { itemId: string; open: boolean }) 
           <View style={{ flex: 1 }}><Button title="Gallery" icon="images-outline" variant="secondary" busy={busy} onPress={() => void add('gallery')} /></View>
         </View>
       ) : null}
-      <Text style={{ color: colors.muted, fontSize: 12, marginTop: 6 }}>{photos.length} of {PHOTO_MAX_PER_TASK} photos · removed automatically after 7 days</Text>
+      <Text style={{ color: colors.muted, fontSize: 12, marginTop: 6 }}>{photos.length} of {PHOTO_MAX_PER_TASK} photos · removed automatically after 30 days</Text>
     </View>
   );
 }
