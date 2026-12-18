@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { useLocalSearchParams } from 'expo-router';
 import { Switch, Text, View } from 'react-native';
 import { istDate } from '@arna/business-logic';
 import { TaskChat } from '../../components/TaskChat';
@@ -42,7 +43,9 @@ export default function Tasks() {
   const [fail, setFail] = useState<string | null>(null);
   const [sent, setSent] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<string | null>(null);
-  const [chatId, setChatId] = useState<string | null>(null);
+  const params = useLocalSearchParams<{ item?: string }>();
+  const [chatId, setChatId] = useState<string | null>(params.item ?? null);
+  useEffect(() => { if (params.item) setChatId(params.item); }, [params.item]);
 
   const toggle = (id: string) => setChosen((c) => (c.includes(id) ? c.filter((x) => x !== id) : [...c, id]));
   async function send() {

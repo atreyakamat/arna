@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Text, View } from 'react-native';
 import { istDate } from '@arna/business-logic';
 import { ASSIGNED_ITEM_KIND_LABEL, type AssignedItem } from '@arna/validation';
@@ -11,11 +11,12 @@ import { useAsync } from '../useAsync';
 const TONE = { task: 'info', follow_up: 'warn', info: 'neutral' } as const;
 
 /** Tasks, follow-ups and information that a manager gave this person. Finish a task with an optional note; read information with "Got it". */
-export function AssignedList({ version = 0, onChanged }: { version?: number; onChanged?: () => void }) {
+export function AssignedList({ version = 0, onChanged, focusId }: { version?: number; onChanged?: () => void; focusId?: string }) {
   const { assigned } = useServices();
   const { data, error, reload } = useAsync(() => assigned.listMine(), [version]);
   const [openId, setOpenId] = useState<string | null>(null);
-  const [chatId, setChatId] = useState<string | null>(null);
+  const [chatId, setChatId] = useState<string | null>(focusId ?? null);
+  useEffect(() => { if (focusId) setChatId(focusId); }, [focusId]);
   const [note, setNote] = useState('');
   const [busyId, setBusyId] = useState<string | null>(null);
   const [fail, setFail] = useState<string | null>(null);
