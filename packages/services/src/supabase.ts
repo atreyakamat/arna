@@ -155,14 +155,14 @@ export const toException = (r: ExceptionRow): CheckoutException => ({
 
 type AssignedRow = {
   id: string; kind: AssignedItem['kind']; title: string; details: string | null; assignee_id: string; assigned_by: string;
-  due_date: string | null; is_required: boolean; status: AssignedItem['status']; completed_at: string | null;
+  due_date: string | null; is_required: boolean; priority?: 'normal' | 'high'; status: AssignedItem['status']; completed_at: string | null;
   completed_note: string | null; created_at: string;
   assignee?: { full_name: string } | null; giver?: { full_name: string } | null;
 };
-const ASSIGNED_COLS = 'id, kind, title, details, assignee_id, assigned_by, due_date, is_required, status, completed_at, completed_note, created_at';
+const ASSIGNED_COLS = 'id, kind, title, details, assignee_id, assigned_by, due_date, is_required, priority, status, completed_at, completed_note, created_at';
 export const toAssignedItem = (r: AssignedRow): AssignedItem => ({
   id: r.id, kind: r.kind, title: r.title, details: r.details, assigneeId: r.assignee_id, assigneeName: r.assignee?.full_name ?? null,
-  assignedById: r.assigned_by, assignedByName: r.giver?.full_name ?? null, dueDate: r.due_date, isRequired: r.is_required,
+  assignedById: r.assigned_by, assignedByName: r.giver?.full_name ?? null, dueDate: r.due_date, isRequired: r.is_required, priority: r.priority ?? 'normal',
   status: r.status, completedAt: r.completed_at, completedNote: r.completed_note, createdAt: r.created_at,
 });
 
@@ -760,7 +760,7 @@ export function createSupabaseServices(client: SupabaseClient, opts: SupabaseSer
         const v = parse(() => assignedItemInputSchema.parse(input));
         const res = await client.rpc('create_assigned_items', {
           p_kind: v.kind, p_title: v.title, p_details: v.details, p_assignees: [...new Set(v.assigneeIds)],
-          p_due: v.dueDate, p_required: v.isRequired,
+          p_due: v.dueDate, p_required: v.isRequired, p_priority: v.priority,
         });
         if (res.error) throw mapAttendanceError(res.error);
         return (res.data as AssignedRow[]).map(toAssignedItem);
@@ -781,7 +781,7 @@ export function createSupabaseServices(client: SupabaseClient, opts: SupabaseSer
             .neq('status', 'cancelled').order('created_at', { ascending: false }).limit(300)) as never,
         ).map(toAssignedItem);
         const open = rows.filter((x) => x.status === 'open')
-          .sort((a, b) => (a.dueDate ?? '9999').localeCompare(b.dueDate ?? '9999') || a.createdAt.localeCompare(b.createdAt));
+          .sort((a, b) => Number(b.priority === 'high') - Number(a.priority === 'high') || (a.dueDate ?? '9999').localeCompare(b.dueDate ?? '9999') || a.createdAt.localeCompare(b.createdAt));
         const done = rows.filter((x) => x.status === 'done')
           .sort((a, b) => (b.completedAt ?? '').localeCompare(a.completedAt ?? '')).slice(0, 20);
         return [...open, ...done];

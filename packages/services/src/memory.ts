@@ -920,14 +920,15 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
           const p = profiles.get(id);
           if (!p || p.role !== 'employee' || !p.isActive) throw new ServiceError('NOT_FOUND', 'Every person must be an active employee');
         }
-        const label = v.kind === 'task' ? 'New task' : v.kind === 'follow_up' ? 'Follow-up' : 'For your information';
+        const base = v.kind === 'task' ? 'New task' : v.kind === 'follow_up' ? 'Follow-up' : 'For your information';
+        const label = v.priority === 'high' ? `Urgent: ${base.toLowerCase()}` : base;
         const made: AssignedItem[] = [];
         for (const id of ids) {
           const item: AssignedItem = {
             id: newId(), kind: v.kind, title: v.title, details: v.details && v.details.length > 0 ? v.details : null,
             assigneeId: id, assigneeName: profiles.get(id)?.fullName ?? null, assignedById: s.profileId,
             assignedByName: profiles.get(s.profileId)?.fullName ?? null, dueDate: v.dueDate,
-            isRequired: v.kind === 'info' ? false : v.isRequired, status: 'open', completedAt: null, completedNote: null,
+            isRequired: v.kind === 'info' ? false : v.isRequired, priority: v.priority, status: 'open', completedAt: null, completedNote: null,
             createdAt: new Date(now()).toISOString(),
           };
           assignedItems.push(item);
@@ -952,7 +953,7 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
         createDueReminders();
         const mine = assignedItems.filter((x) => x.assigneeId === s.profileId && x.status !== 'cancelled');
         const open = mine.filter((x) => x.status === 'open')
-          .sort((a, b) => (a.dueDate ?? '9999').localeCompare(b.dueDate ?? '9999') || a.createdAt.localeCompare(b.createdAt));
+          .sort((a, b) => Number(b.priority === 'high') - Number(a.priority === 'high') || (a.dueDate ?? '9999').localeCompare(b.dueDate ?? '9999') || a.createdAt.localeCompare(b.createdAt));
         const done = mine.filter((x) => x.status === 'done').sort((a, b) => (b.completedAt ?? '').localeCompare(a.completedAt ?? '')).slice(0, 20);
         return clone([...open, ...done]);
       },

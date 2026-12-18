@@ -434,6 +434,8 @@ export const assignedItemInputSchema = z.object({
   dueDate: isoDateSchema.nullable().default(null),
   /** Must be finished (or a reason given) before check-out. Information is never required. */
   isRequired: z.boolean().default(true),
+  /** Urgent items are shown first and labelled in the notification. */
+  priority: z.enum(['normal', 'high']).default('normal'),
 });
 export type AssignedItemInput = z.input<typeof assignedItemInputSchema>;
 
@@ -448,6 +450,7 @@ export interface AssignedItem {
   assignedByName: string | null;
   dueDate: string | null;
   isRequired: boolean;
+  priority: 'normal' | 'high';
   status: AssignedItemStatus;
   completedAt: string | null;
   completedNote: string | null;
