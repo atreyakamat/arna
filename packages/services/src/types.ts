@@ -1,4 +1,7 @@
 import type {
+  ItemMessage,
+  TaskPhoto,
+  PostItemMessageInput,
   EmployeeScheduleRow,
   Holiday,
   Profile,
@@ -89,6 +92,29 @@ export interface AuthService {
   confirmMfaEnrolment(code: string): Promise<Session>;
   /** Verifies a code at sign-in for an already-enrolled account. */
   verifyMfa(code: string): Promise<Session>;
+  /**
+   * "Forgot password", signed out. Asks the Admin for a new code. Always resolves the same way, so it never reveals whether
+   * the number has an account. An unknown number, a second open request and the monthly limit (5) are ignored silently.
+   */
+  requestPasswordReset(phone: string): Promise<void>;
+}
+
+/** A person asking the Admin for a new sign-in code. Admin only. */
+export interface PasswordResetRequest {
+  id: string;
+  employeeId: string;
+  employeeName: string;
+  employeePhone: string;
+  status: 'pending' | 'done' | 'dismissed';
+  requestedAt: string;
+  decidedAt: string | null;
+}
+
+export interface PasswordResetService {
+  /** Admin only. Newest first. Open requests are `pending`. */
+  list(): Promise<PasswordResetRequest[]>;
+  /** Admin only. Closes a request without a new code. */
+  dismiss(id: string): Promise<void>;
 }
 
 export interface EmployeeService {
@@ -100,6 +126,7 @@ export interface EmployeeService {
   provision(input: ProvisionEmployeeInput): Promise<{ profile: Profile; temporaryPassword: string }>;
   setActive(id: string, active: boolean): Promise<Profile>;
   /** Management. New one-time temporary password (shown once); the user must change it at next sign-in. */
+  /** Admin only (not Super Users). Max 5 per person per month. Closes any open request from that person. */
   resetPassword(id: string): Promise<{ profile: Profile; temporaryPassword: string }>;
   /** Admin only. Forces re-enrolment at next sign-in (lost phone). */
   resetMfa(id: string): Promise<Profile>;
@@ -242,6 +269,18 @@ export interface AssignedItemService {
   complete(input: { id: string; note?: string | null }): Promise<AssignedItem>;
   /** Management only. Takes back an open item. */
   cancel(id: string): Promise<AssignedItem>;
+  /** The giver or any manager, and the assignee. Oldest first. Stays readable after the item is finished. */
+  messages(itemId: string): Promise<ItemMessage[]>;
+  /** The giver or any manager, and the assignee, while the item is open (max 200 messages). The other side is notified. */
+  postMessage(input: PostItemMessageInput): Promise<ItemMessage>;
+  /** Live photos of a task (they disappear 7 days after upload). */
+  photos(itemId: string): Promise<TaskPhoto[]>;
+  /** Attach a photo (assignee or any manager, while the task is open): at most 6 MB, JPEG/PNG/WebP, 5 per task. */
+  addPhoto(input: { itemId: string; data: ArrayBuffer | Blob; contentType: string }): Promise<TaskPhoto>;
+  /** A temporary link to open a live photo (private storage). */
+  photoUrl(path: string): Promise<string>;
+  /** How full photo storage is (management only). */
+  photoStorage(): Promise<{ usedBytes: number; limitBytes: number; photos: number }>;
 }
 
 /** Leave: employees ask at least 3 days ahead; any Admin or Super User decides. Approved leave becomes a day off. */
@@ -283,4 +322,5 @@ export interface Services {
   leave: LeaveService;
   audit: AuditService;
   notifications: NotificationService;
+  passwordResets: PasswordResetService;
 }

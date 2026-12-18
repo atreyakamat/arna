@@ -63,7 +63,7 @@ export function Checklist({ version = 0 }: { version?: number }) {
             style={{ flexDirection: 'row', alignItems: 'center', paddingVertical: 12, gap: 12, minHeight: 48, opacity: waived ? 0.5 : 1 }}
           >
             <View style={{ width: 28, height: 28, borderRadius: 8, borderWidth: 2, borderColor: done ? colors.ok : colors.outline, backgroundColor: done ? colors.ok : 'transparent', alignItems: 'center', justifyContent: 'center' }}>
-              {done ? <Icon name="checkmark" color="#fff" size={18} /> : null}
+              {done ? <Icon name="checkmark" color={colors.onSolid} size={18} /> : null}
             </View>
             <View style={{ flex: 1 }}>
               <Text style={{ color: colors.ink, textDecorationLine: done || waived ? 'line-through' : 'none' }}>{o.title}</Text>

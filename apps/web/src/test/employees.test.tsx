@@ -143,4 +143,23 @@ describe('Employees page', () => {
     const rows = await services.schedules.listWeekly(ravi.id)
     expect(rows).toHaveLength(6)
   })
+
+  it('only the Admin can reset a password; a Super User sees no Reset button', async () => {
+    renderApp(opts)
+    await signInAs(DEMO_ACCOUNTS.superUser)
+    await screen.findByText('Demo Employee')
+    expect(screen.queryByRole('button', { name: 'Reset password' })).toBeNull()
+    expect(screen.queryByText('Password requests')).toBeNull()
+  })
+
+  it('the Admin sees a password request and generates a new code from it', async () => {
+    const { services } = renderApp(opts)
+    await services.auth.requestPasswordReset(DEMO_ACCOUNTS.employee.phone)
+    const user = await signInAs(DEMO_ACCOUNTS.admin)
+    expect(await screen.findByText('Password requests')).toBeTruthy()
+    await user.click(await screen.findByRole('button', { name: 'Generate new code' }))
+    expect(await screen.findByText(/New temporary password for/)).toBeTruthy()
+    expect(screen.getByText('Temp-Pass-1')).toBeTruthy()
+    await waitFor(() => expect(screen.queryByText('Password requests')).toBeNull())
+  })
 })

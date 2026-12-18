@@ -53,4 +53,60 @@ describe('loadTeamToday', () => {
     const w = await world('2026-12-16T09:00:00+05:30');
     await expect(loadTeamToday(w.s, w.now())).rejects.toMatchObject({ code: 'FORBIDDEN' });
   });
+
+  describe('on leave versus day off', () => {
+    // Employee asks on Wed 16 Dec for Sat 26 - Mon 28 Dec; Sunday 27 Dec is the weekly day off.
+    async function leaveWorld() {
+      const w = await world('2026-12-16T10:00:00+05:30');
+      const leave = await w.s.leave.request({ startDate: '2026-12-26', endDate: '2026-12-28', reason: 'Family function' });
+      await w.asAdmin();
+      return { ...w, leave };
+    }
+    it('approved leave shows On leave; the weekly day off inside the same leave still shows Day off', async () => {
+      const w = await leaveWorld();
+      await w.s.leave.decide({ id: w.leave.id, approve: true });
+      w.set('2026-12-26T10:00:00+05:30'); // Saturday, normally a working day
+      let t = await loadTeamToday(w.s, w.now());
+      expect(t.rows[0]!.status).toBe('on_leave');
+      expect(t.counts).toMatchObject({ onLeave: 1, off: 0, notIn: 0 });
+      w.set('2026-12-27T10:00:00+05:30'); // Sunday: weekly day off
+      t = await loadTeamToday(w.s, w.now());
+      expect(t.rows[0]!.status).toBe('off');
+      expect(t.counts).toMatchObject({ onLeave: 0, off: 1 });
+    });
+    it('a pending, rejected or cancelled request is not "On leave"', async () => {
+      const w = await leaveWorld();
+      w.set('2026-12-26T10:00:00+05:30');
+      expect((await loadTeamToday(w.s, w.now())).rows[0]!.status).toBe('not_in'); // still pending
+      w.set('2026-12-16T10:00:00+05:30');
+      await w.s.leave.decide({ id: w.leave.id, approve: false, note: 'Busy week' });
+      w.set('2026-12-26T10:00:00+05:30');
+      expect((await loadTeamToday(w.s, w.now())).rows[0]!.status).toBe('not_in');
+    });
+    it('someone on approved leave who checks in anyway is shown by what they did', async () => {
+      const w = await leaveWorld();
+      await w.s.leave.decide({ id: w.leave.id, approve: true });
+      await w.s.auth.signOut(); await w.s.auth.signIn(DEMO_ACCOUNTS.employee.phone, DEMO_ACCOUNTS.employee.password);
+      w.set('2026-12-26T09:05:00+05:30');
+      await w.punch('check_in', 'leave-key-0001');
+      await w.asAdmin();
+      expect((await loadTeamToday(w.s, w.now())).rows[0]!.status).toBe('working');
+    });
+    it('the day after the leave ends the person is expected again', async () => {
+      const w = await leaveWorld();
+      await w.s.leave.decide({ id: w.leave.id, approve: true });
+      w.set('2026-12-29T10:00:00+05:30'); // Tuesday
+      expect((await loadTeamToday(w.s, w.now())).rows[0]!.status).toBe('not_in');
+    });
+    it('a public holiday inside the leave stays "Day off"', async () => {
+      const w = await world('2026-12-16T10:00:00+05:30');
+      const l = await w.s.leave.request({ startDate: '2026-12-19', endDate: '2026-12-21', reason: 'Short trip' });
+      await w.asAdmin();
+      await w.s.leave.decide({ id: l.id, approve: true });
+      w.set('2026-12-19T10:00:00+05:30'); // Goa Liberation Day
+      expect((await loadTeamToday(w.s, w.now())).rows[0]!.status).toBe('off');
+      w.set('2026-12-21T10:00:00+05:30'); // Monday, leave day
+      expect((await loadTeamToday(w.s, w.now())).rows[0]!.status).toBe('on_leave');
+    });
+  });
 });

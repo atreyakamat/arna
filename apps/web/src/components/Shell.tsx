@@ -6,6 +6,7 @@ import { useServices } from '../lib/services'
 import { WEB_AREAS, canAccessWebArea, type WebArea } from '@arna/shared'
 import { Button } from './ui'
 import { useSession } from '../lib/session'
+import ThemeToggle from './ThemeToggle'
 
 const LABELS: Record<WebArea, string> = {
   today: 'Dashboard',
@@ -33,6 +34,10 @@ function useLive() {
     })
     return () => { off(); clearTimeout(timer.current) }
   }, [services, qc])
+  // The time shown is the last time fresh data really arrived: live events, the 30-second safety refresh, coming back to the tab.
+  useEffect(() => qc.getQueryCache().subscribe((e) => {
+    if (e.type === 'updated' && e.action.type === 'success') setLastAt(Date.now())
+  }), [qc])
   const [online, setOnline] = useState(() => typeof navigator === 'undefined' || navigator.onLine !== false)
   useEffect(() => {
     const up = () => { setOnline(true); void qc.invalidateQueries(); setLastAt(Date.now()) }
@@ -53,7 +58,7 @@ export default function Shell() {
   const waiting = queue.data?.total ?? 0
   return (
     <div className="min-h-screen bg-slate-50">
-      <header className="border-b border-slate-200 bg-white">
+      <header className="border-b border-slate-200 bg-surface">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-4 py-3">
           <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
             <span className="font-semibold text-brand">Arna</span>
@@ -81,6 +86,7 @@ export default function Shell() {
             <NavLink to="/account" className="text-slate-600 underline-offset-2 hover:underline" title="My email and password">
               {role === 'admin' ? 'Admin' : 'Super User'}
             </NavLink>
+            <ThemeToggle />
             <Button variant="secondary" onClick={() => void signOut()}>Sign out</Button>
           </div>
         </div>

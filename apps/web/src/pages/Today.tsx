@@ -7,11 +7,13 @@ import { Badge, Card, Empty, ErrorBanner, Loading, PageHeader } from '../compone
 import { errorMessage } from '../lib/errors'
 import { useServices } from '../lib/services'
 
-const STATUS_TEXT: Record<TeamStatus, string> = { working: 'At work', done: 'Left for the day', not_in: 'Not in yet', off: 'Day off' }
-const STATUS_TONE = { working: 'green', done: 'green', not_in: 'amber', off: 'slate' } as const
+const STATUS_TEXT: Record<TeamStatus, string> = { working: 'At work', done: 'Left for the day', not_in: 'Not in yet', off: 'Day off', on_leave: 'On leave' }
+const STATUS_TONE = { working: 'green', done: 'green', not_in: 'amber', off: 'slate', on_leave: 'slate' } as const
+
+const pct = (r: number | null) => (r === null ? '—' : `${Math.round(r * 100)}%`)
 
 function Tile({ label, value, sub, tone = 'slate', to }: { label: string; value: string | number; sub?: string; tone?: 'slate' | 'green' | 'red' | 'amber'; to?: string }) {
-  const cls = { slate: 'bg-white', green: 'bg-green-50 text-green-900', red: 'bg-red-50 text-red-900', amber: 'bg-amber-50 text-amber-900' }[tone]
+  const cls = { slate: 'bg-surface', green: 'bg-green-50 text-green-900', red: 'bg-red-50 text-red-900', amber: 'bg-amber-50 text-amber-900' }[tone]
   const body = (
     <div role="group" aria-label={`${label}: ${value}`} className={`h-full rounded-xl border border-slate-200 p-4 transition hover:shadow-md ${cls}`}>
       <div className="text-xs font-medium uppercase tracking-wide opacity-70">{label}</div>
@@ -40,7 +42,7 @@ export default function Today() {
   if (q.isError && !d) return <ErrorBanner message={errorMessage(q.error)} />
   if (!d) return null
   const c = d.team.counts
-  const scheduled = d.team.rows.length - c.off
+  const scheduled = d.team.rows.length - c.off - c.onLeave
   const deptLabel = (s: string) => s || 'No department'
 
   return (
@@ -48,12 +50,19 @@ export default function Today() {
       <PageHeader title={`Today · ${formatDateLong(istDate())}`} />
       <ErrorBanner message={q.isError ? errorMessage(q.error) : null} />
 
-      <div className="mb-5 grid grid-cols-2 gap-3 md:grid-cols-5">
+      <div className="mb-5 grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
         <Tile label="Checked in" value={`${c.working + c.done} / ${scheduled}`} sub={`${c.working} at work now`} tone="green" />
         <Tile label="Late" value={c.late} sub="After shift start + grace" tone={c.late ? 'amber' : 'slate'} />
         <Tile label="Not in yet" value={c.notIn} sub="Scheduled, no check-in" tone={c.notIn ? 'red' : 'slate'} />
+        <Tile label="On leave" value={c.onLeave} sub="Approved leave" />
         <Tile label="Flagged today" value={d.flagged.length} sub={[...flagCounts].map(([f, n]) => `${n} ${FLAG_LABEL[f].toLowerCase()}`).join(' · ') || 'Nothing flagged'} tone={d.flagged.length ? 'amber' : 'slate'} to="/attendance" />
         <Tile label="To decide" value={d.queue.total} sub="Correction requests" tone={d.queue.total ? 'red' : 'slate'} to="/attendance" />
+      </div>
+
+      <div className="mb-5 grid grid-cols-1 gap-3 sm:grid-cols-3">
+        <Tile label="Average time worked, last 7 days" value={d.week.presentDays ? formatDuration(d.week.avgMinutesPerPresentDay) : '—'} sub="Per person, on days they were in" />
+        <Tile label="On time, last 7 days" value={pct(d.week.punctualityRate)} sub={`${d.week.lateDays} late ${d.week.lateDays === 1 ? 'day' : 'days'}`} tone={d.week.lateDays ? 'amber' : 'slate'} />
+        <Tile label="Attendance, last 7 days" value={pct(d.week.attendanceRate)} sub={`${d.week.absentDays} missed ${d.week.absentDays === 1 ? 'day' : 'days'}`} tone={d.week.absentDays ? 'red' : 'slate'} />
       </div>
 
       <div className="grid gap-4 lg:grid-cols-3">
@@ -79,7 +88,7 @@ export default function Today() {
                       <div className="text-xs text-slate-500">
                         {r.summary.firstIn
                           ? `In ${formatTimeIst(r.summary.firstIn)}${r.summary.lastOut && r.status === 'done' ? ` · Out ${formatTimeIst(r.summary.lastOut)}` : ''} · ${formatDuration(r.summary.workedMinutes)}`
-                          : r.status === 'off' ? 'Not scheduled today' : 'No check-in yet'}
+                          : r.status === 'on_leave' ? 'On approved leave' : r.status === 'off' ? 'Not scheduled today' : 'No check-in yet'}
                       </div>
                     </div>
                     <div className="flex shrink-0 gap-1.5">
@@ -112,6 +121,26 @@ export default function Today() {
           )}
         </Card>
       </div>
+
+      <Card className="mt-4 overflow-x-auto p-0">
+        <h2 className="border-b border-slate-200 px-4 py-3 font-medium">Last 7 days by person</h2>
+        <table aria-label="Last 7 days by person" className="w-full min-w-[32rem] text-sm">
+          <thead className="text-left text-xs uppercase tracking-wide text-slate-500">
+            <tr><th className="px-4 py-2">Name</th><th className="px-4 py-2">Days in</th><th className="px-4 py-2">Late</th><th className="px-4 py-2">Missed</th><th className="px-4 py-2">Average per day</th></tr>
+          </thead>
+          <tbody className="divide-y divide-slate-100">
+            {d.week.people.map((p) => (
+              <tr key={p.employeeId}>
+                <td className="px-4 py-2"><Link to={`/employees/${p.employeeId}`} className="font-medium hover:underline">{p.name}</Link></td>
+                <td className="px-4 py-2 tabular-nums">{p.presentDays}</td>
+                <td className="px-4 py-2 tabular-nums">{p.lateDays}</td>
+                <td className="px-4 py-2 tabular-nums">{p.absentDays}</td>
+                <td className="px-4 py-2 tabular-nums">{p.presentDays ? formatDuration(p.avgMinutesPerPresentDay) : '—'}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </Card>
     </>
   )
 }

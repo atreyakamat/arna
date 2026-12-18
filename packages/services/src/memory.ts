@@ -21,6 +21,13 @@ import {
   assignmentOptionsSchema,
   completeAssignedItemSchema,
   type AssignedItem,
+  type ItemMessage,
+  type TaskPhoto,
+  checkPhoto,
+  photoExtension,
+  PHOTO_KEEP_DAYS,
+  PHOTO_MAX_PER_TASK,
+  postItemMessageSchema,
   type LeaveRequest,
   leaveRequestSchema,
   LEAVE_NOTICE_DAYS,
@@ -137,6 +144,8 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
     recurrence: ChecklistItem['recurrence'] | null; targetTime: string | null; isRequired: boolean | null;
   };
   const assignedItems: AssignedItem[] = [];
+  const itemMessages: ItemMessage[] = [];
+  const taskPhotos: TaskPhoto[] = [];
   const leaves: LeaveRequest[] = [];
   const leaveDays = new Map<string, string[]>(); // leave id -> the day-off overrides it created (`${employeeId}|${date}`)
   const remindersSent = new Set<string>(); // `${check-in id}:${2-hour slot}`
@@ -172,6 +181,7 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
   };
 
   let codeSeq = 0;
+  const MAX_PASSWORD_RESETS_PER_MONTH = 5;
   /** Same as the database: E-001, E-002 ... skipping codes already used. */
   const nextCode = (): string => {
     for (;;) {
@@ -245,6 +255,8 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
       });
     }
   };
+  type StoredResetRequest = { id: string; employeeId: string; status: 'pending' | 'done' | 'dismissed'; requestedAt: string; decidedAt: string | null };
+  const resetRequests: StoredResetRequest[] = [];
   const addNotice = (recipientId: string, kind: string, entityId: string, title: string, body: string) => {
     notifications.push({ id: newId(), recipientId, kind, entityId, flagged: false, readAt: null, createdAt: new Date(now()).toISOString(), title, body });
   };
@@ -266,6 +278,11 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
   const requireManagement = (): Session => {
     const s = requireSession();
     if (!isManagement(s.role)) throw new ServiceError('FORBIDDEN', 'Management only');
+    return s;
+  };
+  const requireAdmin = (): Session => {
+    const s = requireSession();
+    if (s.role !== 'admin') throw new ServiceError('FORBIDDEN', 'Only the Admin can do this');
     return s;
   };
   const requireSelfOrManagement = (employeeId: string): Session => {
@@ -344,6 +361,24 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
     live: { subscribe(l) { liveListeners.add(l); return () => void liveListeners.delete(l); } },
     auth: {
       persistsSession: false,
+      async requestPasswordReset(phone) {
+        let normalised: string;
+        try { normalised = normalisePhone(phone); } catch { return; }
+        const p = [...profiles.values()].find((x) => x.phone === normalised);
+        if (!p || !p.isActive) return;
+        if (resetRequests.some((r) => r.employeeId === p.id && r.status === 'pending')) return;
+        const month = istDate(new Date(now())).slice(0, 7);
+        if (resetRequests.filter((r) => r.employeeId === p.id && istDate(new Date(r.requestedAt)).slice(0, 7) === month).length >= MAX_PASSWORD_RESETS_PER_MONTH) return;
+        const req: StoredResetRequest = { id: newId(), employeeId: p.id, status: 'pending', requestedAt: new Date(now()).toISOString(), decidedAt: null };
+        resetRequests.push(req);
+        for (const a of profiles.values()) {
+          if (a.role !== 'admin' || !a.isActive) continue;
+          notifications.push({
+            id: newId(), recipientId: a.id, kind: 'password_reset_request', entityId: req.id, flagged: true, readAt: null,
+            createdAt: req.requestedAt, title: 'Password reset request', body: `${p.fullName} needs a new sign-in code.`,
+          });
+        }
+      },
       async signIn(phone, password) {
         const normalised = normalisePhone(phone);
         const p = [...profiles.values()].find((x) => x.phone === normalised);
@@ -446,16 +481,24 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
         return clone(next);
       },
       async resetPassword(id) {
-        const s = requireManagement();
+        const s = requireAdmin();
         const p = mustFind(profiles.get(id), 'Employee');
         if (!canManageAccount(s.role, p.role)) {
           throw new ServiceError('FORBIDDEN', 'Only the Admin can change the Admin account');
+        }
+        const month = istDate(new Date(now())).slice(0, 7);
+        const used = auditLog.filter((a) => a.action === 'employee.reset_password' && a.entityId === id && istDate(new Date(a.at)).slice(0, 7) === month).length;
+        if (used >= MAX_PASSWORD_RESETS_PER_MONTH) {
+          throw new ServiceError('CONFLICT', `${p.fullName} has already had ${MAX_PASSWORD_RESETS_PER_MONTH} password resets this month. Try again next month.`);
         }
         const temporaryPassword = newTemp();
         passwords.set(id, temporaryPassword);
         const next = { ...p, mustChangePassword: true };
         profiles.set(id, next);
         audit(s.profileId, 'employee.reset_password', 'profile', id, `Reset password for ${p.fullName}`);
+        for (const r of resetRequests) {
+          if (r.employeeId === id && r.status === 'pending') { r.status = 'done'; r.decidedAt = new Date(now()).toISOString(); }
+        }
         return { profile: clone(next), temporaryPassword };
       },
       async getDetails(id) {
@@ -633,7 +676,8 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
           reason: d.reviewRequired || newHire ? ([d.reviewRequired ? reason : null, newHire ? NEW_HIRE_NOTE : null].filter(Boolean).join('; ') || null) : null,
           reviewRequired: d.reviewRequired || newHire,
           isLate: late, shiftId: shift?.id ?? null, shiftStart: shift?.startTime ?? null, shiftEnd: shift?.endTime ?? null,
-          graceMinutes: shift?.graceMinutes ?? null, reviewedAt: null, reviewNote: null, idempotencyKey: v.idempotencyKey,
+          graceMinutes: shift?.graceMinutes ?? null, reviewedAt: null, reviewNote: null,
+          note: v.eventType === 'check_out' && v.note && v.note.trim() ? v.note.trim() : null, idempotencyKey: v.idempotencyKey,
         };
         attendance.push(ev);
         notifyAttendance(ev);
@@ -721,7 +765,7 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
             id: newId(), employeeId: c.employeeId, workplaceId: wp, eventType: c.requestedEventType, occurredAt: c.requestedTime,
             istDate: istDate(new Date(c.requestedTime)), latitude: null, longitude: null, accuracyM: null, distanceM: null,
             verification: 'manual_correction', reason: c.reason, reviewRequired: false, isLate: false, shiftId: null,
-            shiftStart: null, shiftEnd: null, graceMinutes: null, reviewedAt: new Date(now()).toISOString(), reviewNote: note,
+            shiftStart: null, shiftEnd: null, graceMinutes: null, reviewedAt: new Date(now()).toISOString(), reviewNote: note, note: null,
             idempotencyKey: `correction:${c.id}`,
           });
         }
@@ -913,14 +957,15 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
           const p = profiles.get(id);
           if (!p || p.role !== 'employee' || !p.isActive) throw new ServiceError('NOT_FOUND', 'Every person must be an active employee');
         }
-        const label = v.kind === 'task' ? 'New task' : v.kind === 'follow_up' ? 'Follow-up' : 'For your information';
+        const base = v.kind === 'task' ? 'New task' : v.kind === 'follow_up' ? 'Follow-up' : 'For your information';
+        const label = v.priority === 'high' ? `Urgent: ${base.toLowerCase()}` : base;
         const made: AssignedItem[] = [];
         for (const id of ids) {
           const item: AssignedItem = {
             id: newId(), kind: v.kind, title: v.title, details: v.details && v.details.length > 0 ? v.details : null,
             assigneeId: id, assigneeName: profiles.get(id)?.fullName ?? null, assignedById: s.profileId,
             assignedByName: profiles.get(s.profileId)?.fullName ?? null, dueDate: v.dueDate,
-            isRequired: v.kind === 'info' ? false : v.isRequired, status: 'open', completedAt: null, completedNote: null,
+            isRequired: v.kind === 'info' ? false : v.isRequired, priority: v.priority, status: 'open', completedAt: null, completedNote: null,
             createdAt: new Date(now()).toISOString(),
           };
           assignedItems.push(item);
@@ -945,7 +990,7 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
         createDueReminders();
         const mine = assignedItems.filter((x) => x.assigneeId === s.profileId && x.status !== 'cancelled');
         const open = mine.filter((x) => x.status === 'open')
-          .sort((a, b) => (a.dueDate ?? '9999').localeCompare(b.dueDate ?? '9999') || a.createdAt.localeCompare(b.createdAt));
+          .sort((a, b) => Number(b.priority === 'high') - Number(a.priority === 'high') || (a.dueDate ?? '9999').localeCompare(b.dueDate ?? '9999') || a.createdAt.localeCompare(b.createdAt));
         const done = mine.filter((x) => x.status === 'done').sort((a, b) => (b.completedAt ?? '').localeCompare(a.completedAt ?? '')).slice(0, 20);
         return clone([...open, ...done]);
       },
@@ -965,6 +1010,68 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
           }
         }
         return clone(x);
+      },
+      async messages(itemId) {
+        const s = requireSession();
+        const x = assignedItems.find((i) => i.id === itemId);
+        if (!x) throw new ServiceError('NOT_FOUND', 'Task not found');
+        if (s.role === 'employee' && x.assigneeId !== s.profileId) throw new ServiceError('FORBIDDEN', 'Not your task');
+        return clone(itemMessages.filter((m) => m.itemId === itemId));
+      },
+      async postMessage(input) {
+        const s = requireSession();
+        const x = assignedItems.find((i) => i.id === input.itemId);
+        if (!x) throw new ServiceError('NOT_FOUND', 'Task not found');
+        if (s.role === 'employee' && x.assigneeId !== s.profileId) throw new ServiceError('FORBIDDEN', 'Not your task');
+        const v = parse(() => postItemMessageSchema.parse(input));
+        if (x.status !== 'open') throw new ServiceError('CONFLICT', 'This task is closed');
+        if (itemMessages.filter((m) => m.itemId === x.id).length >= 200) throw new ServiceError('CONFLICT', 'This conversation is full');
+        const me = profiles.get(s.profileId);
+        const msg: ItemMessage = { id: newId(), itemId: x.id, authorId: s.profileId, authorName: me?.fullName ?? null, body: v.body, createdAt: new Date(now()).toISOString() };
+        itemMessages.push(msg);
+        const other = s.profileId === x.assigneeId ? x.assignedById : x.assigneeId;
+        if (other !== s.profileId) addNotice(other, 'item_message', x.id, `${me?.fullName ?? 'Someone'} on: ${x.title}`, v.body.slice(0, 200));
+        return clone(msg);
+      },
+      async photos(itemId) {
+        const s = requireSession();
+        const x = assignedItems.find((i) => i.id === itemId);
+        if (!x) throw new ServiceError('NOT_FOUND', 'Task not found');
+        if (s.role === 'employee' && x.assigneeId !== s.profileId) throw new ServiceError('FORBIDDEN', 'Not your task');
+        return clone(taskPhotos.filter((p) => p.itemId === itemId && Date.parse(p.expiresAt) > now()));
+      },
+      async addPhoto(input) {
+        const s = requireSession();
+        const x = assignedItems.find((i) => i.id === input.itemId);
+        if (!x) throw new ServiceError('NOT_FOUND', 'Task not found');
+        if (s.role === 'employee' && x.assigneeId !== s.profileId) throw new ServiceError('FORBIDDEN', 'Not your task');
+        const size = input.data instanceof Blob ? input.data.size : input.data.byteLength;
+        const bad = checkPhoto({ size, contentType: input.contentType });
+        if (bad) throw new ServiceError('VALIDATION', bad);
+        if (x.status !== 'open') throw new ServiceError('CONFLICT', 'This task is closed');
+        if (taskPhotos.filter((p) => p.itemId === x.id && Date.parse(p.expiresAt) > now()).length >= PHOTO_MAX_PER_TASK) {
+          throw new ServiceError('CONFLICT', `At most ${PHOTO_MAX_PER_TASK} photos per task`);
+        }
+        const id = newId();
+        const created = now();
+        const photo: TaskPhoto = {
+          id, itemId: x.id, uploaderId: s.profileId, path: `${x.id}/${id}.${photoExtension(input.contentType)}`, sizeBytes: size,
+          contentType: input.contentType.toLowerCase(), createdAt: new Date(created).toISOString(), expiresAt: new Date(created + PHOTO_KEEP_DAYS * 86_400_000).toISOString(),
+        };
+        taskPhotos.push(photo);
+        return clone(photo);
+      },
+      async photoUrl(path) {
+        const s = requireSession();
+        const p = taskPhotos.find((x) => x.path === path && Date.parse(x.expiresAt) > now());
+        const item = p && assignedItems.find((i) => i.id === p.itemId);
+        if (!p || !item || (s.role === 'employee' && item.assigneeId !== s.profileId)) throw new ServiceError('NOT_FOUND', 'Photo not found');
+        return `memory://photos/${p.path}`;
+      },
+      async photoStorage() {
+        requireManagement();
+        const live = taskPhotos.filter((p) => Date.parse(p.expiresAt) > now());
+        return { usedBytes: live.reduce((a, p) => a + p.sizeBytes, 0), limitBytes: 1_073_741_824, photos: live.length };
       },
       async cancel(id) {
         const s = requireManagement();
@@ -1068,6 +1175,22 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
       async list() {
         requireManagement();
         return clone([...auditLog].reverse());
+      },
+    },
+
+    passwordResets: {
+      async list() {
+        requireAdmin();
+        return resetRequests.slice().reverse().map((r) => {
+          const e = profiles.get(r.employeeId);
+          return { id: r.id, employeeId: r.employeeId, employeeName: e?.fullName ?? 'Unknown', employeePhone: e?.phone ?? '', status: r.status, requestedAt: r.requestedAt, decidedAt: r.decidedAt };
+        });
+      },
+      async dismiss(id) {
+        requireAdmin();
+        const r = resetRequests.find((x) => x.id === id && x.status === 'pending');
+        if (!r) throw new ServiceError('NOT_FOUND', 'No open request');
+        r.status = 'dismissed'; r.decidedAt = new Date(now()).toISOString();
       },
     },
 

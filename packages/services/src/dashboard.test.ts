@@ -26,4 +26,77 @@ describe('loadDashboard', () => {
     expect(g[0]).toBe('Accounts');
     expect(g[g.length - 1]).toBe('');
   });
+
+  describe('last 7 days summary', () => {
+    const NEAR = { latitude: 15.594, longitude: 73.8081 };
+    async function world() {
+      let t = Date.parse('2026-12-01T09:00:00+05:30');
+      const s = createInMemoryServices({ seed: 'full', now: () => t, tempPassword: () => 'Temp-Pass-1' });
+      await s.auth.signIn(DEMO_ACCOUNTS.employee.phone, DEMO_ACCOUNTS.employee.password);
+      const me = s.auth.getSession()!.profileId;
+      const [shop] = await s.workplaces.listForEmployee(me);
+      let n = 0;
+      const day = async (date: string, inT: string, outT: string) => {
+        t = Date.parse(`${date}T${inT}:00+05:30`);
+        await s.attendance.record({ workplaceId: shop!.id, eventType: 'check_in', gpsState: 'ok', ...NEAR, idempotencyKey: `dash-key-${++n}-xx` });
+        t = Date.parse(`${date}T${outT}:00+05:30`);
+        await s.attendance.record({ workplaceId: shop!.id, eventType: 'check_out', gpsState: 'ok', ...NEAR, idempotencyKey: `dash-key-${++n}-xx` });
+      };
+      const asManagement = async (who: 'admin' | 'superUser' = 'admin') => { await s.auth.signOut(); await s.auth.signIn(DEMO_ACCOUNTS[who].phone, DEMO_ACCOUNTS[who].password); };
+      return { s, day, asManagement, setNow: (x: string) => { t = Date.parse(x); } };
+    }
+
+    it('averages worked time per day present, counts late days and gives the on-time and attendance rates', async () => {
+      const w = await world();
+      await w.day('2026-12-14', '09:00', '18:00'); // Mon, 9h, on time
+      await w.day('2026-12-15', '09:45', '17:45'); // Tue, 8h, late
+      await w.asManagement();
+      w.setNow('2026-12-17T10:00:00+05:30');
+      const d = await loadDashboard(w.s, Date.parse('2026-12-17T10:00:00+05:30'));
+      expect(d.week.from).toBe('2026-12-11');
+      expect(d.week.to).toBe('2026-12-17');
+      expect(d.week.avgMinutesPerPresentDay).toBe(8.5 * 60);
+      expect(d.week.lateDays).toBe(1);
+      expect(d.week.punctualityRate).toBe(0.5);
+      expect(d.week.attendanceRate).not.toBeNull();
+      const me = d.week.people.find((p) => p.presentDays === 2)!;
+      expect(me).toMatchObject({ presentDays: 2, lateDays: 1, avgMinutesPerPresentDay: 8.5 * 60 });
+    });
+
+    it('with nobody present the averages are zero, not NaN, and the rates are null', async () => {
+      const w = await world();
+      await w.asManagement('superUser');
+      const d = await loadDashboard(w.s, Date.parse('2026-12-08T10:00:00+05:30'));
+      expect(d.week.avgMinutesPerPresentDay).toBe(0);
+      expect(Number.isNaN(d.week.avgMinutesPerPresentDay)).toBe(false);
+      expect(d.week.punctualityRate).toBeNull();
+    });
+
+    it('is the same for the Admin and a Super User, and an employee cannot load it', async () => {
+      const w = await world();
+      await w.day('2026-12-14', '09:00', '18:00');
+      const now = Date.parse('2026-12-17T10:00:00+05:30');
+      await w.asManagement('admin');
+      const a = (await loadDashboard(w.s, now)).week;
+      await w.asManagement('superUser');
+      const b = (await loadDashboard(w.s, now)).week;
+      expect(b).toEqual(a);
+      await w.s.auth.signOut();
+      await w.s.auth.signIn(DEMO_ACCOUNTS.employee.phone, DEMO_ACCOUNTS.employee.password);
+      await expect(loadDashboard(w.s, now)).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    });
+  });
+
+  it('people on approved leave are not counted as scheduled in their department', async () => {
+    const s = createInMemoryServices({ seed: 'full', now: () => Date.parse('2026-12-16T10:00:00+05:30'), tempPassword: () => 'Temp-Pass-1' });
+    await s.auth.signIn(DEMO_ACCOUNTS.employee.phone, DEMO_ACCOUNTS.employee.password);
+    await s.leave.request({ startDate: '2026-12-22', endDate: '2026-12-22', reason: 'Appointment' });
+    await s.auth.signOut();
+    await s.auth.signIn(DEMO_ACCOUNTS.admin.phone, DEMO_ACCOUNTS.admin.password);
+    const [l] = await s.leave.list({ status: 'pending' });
+    await s.leave.decide({ id: l!.id, approve: true });
+    const d = await loadDashboard(s, Date.parse('2026-12-22T10:00:00+05:30'));
+    expect(d.team.counts).toMatchObject({ onLeave: 1, notIn: 0 });
+    expect(d.groups.reduce((n, g) => n + g.counts.total, 0)).toBe(0);
+  });
 });

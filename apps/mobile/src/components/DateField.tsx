@@ -52,7 +52,7 @@ export function DateField({ label, value, onChange, min, max, optional, hint, er
       <Pressable
         accessibilityRole="button" accessibilityLabel={`${label}: ${value ? prettyDate(value) : 'not set'}. Tap to choose a date`}
         disabled={disabled} onPress={() => { setView({ y: +start.slice(0, 4), m: +start.slice(5, 7) - 1 }); setOpen(true); }}
-        style={{ flexDirection: 'row', alignItems: 'center', gap: 10, borderWidth: 1, borderColor: colors.outline, borderRadius: 12, paddingHorizontal: 14, paddingVertical: 12, backgroundColor: disabled ? colors.subtle : '#fff' }}
+        style={{ flexDirection: 'row', alignItems: 'center', gap: 10, borderWidth: 1, borderColor: colors.outline, borderRadius: 12, paddingHorizontal: 14, paddingVertical: 12, backgroundColor: disabled ? colors.subtle : colors.card }}
       >
         <Icon name="calendar-outline" size={20} color={colors.primary} />
         <Text style={{ flex: 1, fontSize: 16, color: value ? colors.ink : colors.muted }}>{value ? prettyDate(value) : 'Choose a date'}</Text>
@@ -64,7 +64,7 @@ export function DateField({ label, value, onChange, min, max, optional, hint, er
       {error ? <Text accessibilityRole="alert" style={{ fontSize: 12, color: colors.danger, marginTop: 4 }}>{error}</Text> : null}
       <Modal visible={open} transparent animationType="fade" onRequestClose={() => setOpen(false)}>
         <Pressable accessibilityLabel="Close calendar" onPress={() => setOpen(false)} style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.4)', justifyContent: 'center', padding: 20 }}>
-          <Pressable onPress={() => undefined} style={{ backgroundColor: '#fff', borderRadius: 20, padding: 16 }}>
+          <Pressable onPress={() => undefined} style={{ backgroundColor: colors.card, borderRadius: 20, padding: 16 }}>
             <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
               <Pressable accessibilityRole="button" accessibilityLabel="Previous year" disabled={!canPrev} onPress={() => shift(-12)} hitSlop={8} style={{ opacity: canPrev ? 1 : 0.3, padding: 6 }}><Icon name="play-back" size={18} /></Pressable>
               <Pressable accessibilityRole="button" accessibilityLabel="Previous month" disabled={!canPrev} onPress={() => shift(-1)} hitSlop={8} style={{ opacity: canPrev ? 1 : 0.3, padding: 6 }}><Icon name="chevron-back" size={22} /></Pressable>

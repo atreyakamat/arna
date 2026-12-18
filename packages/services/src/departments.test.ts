@@ -40,6 +40,15 @@ describe('departments', () => {
   });
 });
 
+describe('password reset limit', () => {
+  it('a person can have at most 5 resets in a calendar month', async () => {
+    await s.auth.signIn(DEMO_ACCOUNTS.admin.phone, DEMO_ACCOUNTS.admin.password);
+    const { profile } = await s.employees.provision({ fullName: 'Reset Limit', phone: '+919876500009', role: 'employee' });
+    for (let i = 0; i < 5; i += 1) await s.employees.resetPassword(profile.id);
+    await expect(s.employees.resetPassword(profile.id)).rejects.toMatchObject({ code: 'CONFLICT' });
+  });
+});
+
 describe('one Admin, many Super Users', () => {
   it('the Admin can add Super Users but not a second Admin', async () => {
     await s.auth.signIn(DEMO_ACCOUNTS.admin.phone, DEMO_ACCOUNTS.admin.password);
@@ -50,7 +59,7 @@ describe('one Admin, many Super Users', () => {
     await asSuper();
     const { profile } = await s.employees.provision({ fullName: 'X', phone: '+919876500003', role: 'super_user' });
     expect(await s.employees.saveDetails(profile.id, details(''))).toBeTruthy();
-    expect((await s.employees.resetPassword(profile.id)).temporaryPassword).toBeTruthy();
+    await expect(s.employees.resetPassword(profile.id)).rejects.toMatchObject({ code: 'FORBIDDEN' }); // password resets are Admin-only
     const admin = (await s.employees.list()).find((p) => p.role === 'admin')!;
     await expect(s.employees.setActive(admin.id, false)).rejects.toMatchObject({ code: 'FORBIDDEN' });
   });

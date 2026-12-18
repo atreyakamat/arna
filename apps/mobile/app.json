@@ -5,7 +5,7 @@
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
-    "userInterfaceStyle": "light",
+    "userInterfaceStyle": "automatic",
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "app.arna.workforce"
@@ -44,6 +44,14 @@
         {
           "color": "#3949AB",
           "defaultChannel": "attendance"
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "cameraPermission": "Arna uses the camera only when you choose to take a photo for a task.",
+          "photosPermission": "Arna uses your photos only when you choose one to attach to a task.",
+          "microphonePermission": false
         }
       ]
     ]

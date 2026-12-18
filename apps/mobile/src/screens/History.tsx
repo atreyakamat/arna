@@ -109,6 +109,7 @@ export default function History() {
                   </Text>
                 </View>
                 {e.reason ? <Text style={{ color: colors.muted, marginTop: 2 }}>Your reason: {e.reason}</Text> : null}
+                {e.note ? <Text style={{ color: colors.muted, marginTop: 2 }}>Your note: {e.note}</Text> : null}
                 {e.reviewNote ? <Text style={{ color: colors.muted, marginTop: 2 }}>Manager: “{e.reviewNote}”</Text> : null}
                 {e.verification !== 'manual_correction' && !form ? (
                   <Button title="Wrong time? Ask for a fix" variant="ghost" onPress={() => setForm({ event: e })} />

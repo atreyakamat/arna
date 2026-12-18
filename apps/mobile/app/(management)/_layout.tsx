@@ -1,19 +1,24 @@
 import { useEffect } from 'react';
 import { Tabs, useRouter } from 'expo-router';
 import { colors, tabIcon as icon, useTabBarStyle } from '../../src/components/ui';
+import { routeForNotification, type PushRoute } from '@arna/services';
 import { onPushTapped, registerForPush } from '../../src/push';
 import { CountsProvider, useCounts } from '../../src/reviewCount';
 import { useServices } from '../../src/services';
+import { useSession } from '../../src/session';
+
+const goTo = (router: ReturnType<typeof useRouter>, r: PushRoute) => router.navigate({ pathname: r.path, params: r.params });
 
 function ManagementTabs() {
   const { requests, unread } = useCounts();
   const services = useServices();
+  const { session } = useSession();
   const router = useRouter();
   const tabBarStyle = useTabBarStyle();
   useEffect(() => {
     void registerForPush(services);
-    return onPushTapped(() => router.navigate('/activity'));
-  }, [services, router]);
+    return onPushTapped((d) => goTo(router, routeForNotification(session?.role === 'admin' ? 'admin' : 'super_user', d.kind, d.entityId)));
+  }, [services, router, session?.role]);
   return (
     <Tabs screenOptions={{
       headerShown: false, tabBarActiveTintColor: colors.primary, tabBarInactiveTintColor: colors.muted,

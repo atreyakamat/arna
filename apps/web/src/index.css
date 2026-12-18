@@ -1,5 +1,8 @@
 @import "tailwindcss";
 
+/* Dark mode is switched by a `dark` class on <html> (see lib/theme.ts). */
+@custom-variant dark (&:where(.dark, .dark *));
+
 /* Brand tokens from the Stitch "Workforce" direction (shared with the mobile app). */
 @theme {
   --color-brand: #3949ab;
@@ -7,4 +10,41 @@
   --color-brand-soft: #dee0ff;
   --color-brand-ink: #0e2288;
   --color-teal-brand: #00695c;
+  /* Cards, header, dialogs and inputs (white in light mode). */
+  --color-surface: #ffffff;
 }
+
+body { background: var(--color-slate-50); color: var(--color-slate-900); }
+
+/*
+ * Dark palette. Every colour class in the app is a variable, so dark mode only has to re-point the variables:
+ * the slate scale is inverted, and each tint (green, amber, red, sky, emerald) keeps its meaning but gets a dark
+ * background with light text. Unlayered, so it beats the generated theme.
+ */
+.dark {
+  --color-surface: #1b2029;
+  --color-slate-50: #12151b;
+  --color-slate-100: #1f2430;
+  --color-slate-200: #2c3340;
+  --color-slate-300: #3d4555;
+  --color-slate-400: #6b7487;
+  --color-slate-500: #a0a8b8;
+  --color-slate-600: #b4bbc9;
+  --color-slate-700: #cbd1dc;
+  --color-slate-800: #e0e4ea;
+  --color-slate-900: #f1f3f6;
+
+  --color-brand-soft: #27305f;
+  --color-brand-ink: #d3d8ff;
+
+  --color-green-50: #11271a; --color-green-100: #163523; --color-green-300: #2f6d46;
+  --color-green-700: #7fd69b; --color-green-800: #99e0b0; --color-green-900: #b8ecc8;
+  --color-amber-50: #2b2110; --color-amber-100: #3a2c12; --color-amber-200: #5a4416; --color-amber-300: #7a5b19;
+  --color-amber-800: #f0c36d; --color-amber-900: #f6d58f;
+  --color-red-50: #2d1517; --color-red-100: #3d1b1e; --color-red-300: #7d3338;
+  --color-red-700: #f08a8a; --color-red-800: #f4a3a3; --color-red-900: #f8bcbc;
+  --color-sky-50: #10222e; --color-sky-800: #8fd0f3; --color-sky-900: #b0defa;
+  --color-emerald-50: #10271f; --color-emerald-900: #a9ecd0;
+}
+/* Links and text in the brand colour need a lighter shade on dark; buttons keep the solid brand fill. */
+.dark .text-brand { color: #aab4ff; }

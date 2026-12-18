@@ -8,7 +8,7 @@ export function Button({
 }: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: 'primary' | 'secondary' | 'danger' }) {
   const styles = {
     primary: 'bg-brand text-white hover:bg-brand-hover',
-    secondary: 'bg-white text-slate-900 ring-1 ring-slate-300 hover:bg-slate-50',
+    secondary: 'bg-surface text-slate-900 ring-1 ring-slate-300 hover:bg-slate-50',
     danger: 'bg-red-600 text-white hover:bg-red-500',
   }[variant]
   return (
@@ -82,7 +82,7 @@ export function PhoneField({
 }
 
 export const Card = ({ children, className = '' }: { children: ReactNode; className?: string }) => (
-  <div className={`rounded-lg border border-slate-200 bg-white p-5 shadow-sm ${className}`}>{children}</div>
+  <div className={`rounded-lg border border-slate-200 bg-surface p-5 shadow-sm ${className}`}>{children}</div>
 )
 
 export const PageHeader = ({ title, actions }: { title: string; actions?: ReactNode }) => (
