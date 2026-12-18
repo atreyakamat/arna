@@ -1,13 +1,14 @@
 import { Text } from 'react-native';
 import { useRouter } from 'expo-router';
-import { isManagement } from '@arna/shared';
+import { isManagement, themeLabel } from '@arna/shared';
 import type { AppRole } from '@arna/shared';
 import type { Profile as ProfileType } from '@arna/validation';
 import { Header } from '../components/Header';
-import { Avatar, Button, Card, ErrorBanner, InfoLine, Loading, Page, Title, colors } from '../components/ui';
+import { Avatar, Button, Card, ErrorBanner, InfoLine, ListRow, Loading, Page, Title, colors } from '../components/ui';
 import { errorMessage } from '../errors';
 import { useServices } from '../services';
 import { useSession } from '../session';
+import { useTheme } from '../theme';
 import { useAsync } from '../useAsync';
 
 const ROLE: Record<AppRole, string> = { admin: 'Admin', super_user: 'Super User', employee: 'Employee' };
@@ -16,6 +17,7 @@ export default function Profile() {
   const { employees } = useServices();
   const { session, signOut } = useSession();
   const router = useRouter();
+  const theme = useTheme();
   const { data, error, loading } = useAsync<ProfileType>(() => employees.get(session!.profileId));
 
   return (
@@ -34,6 +36,7 @@ export default function Profile() {
       {isManagement(session!.role) ? null : <Button title="Leave" variant="secondary" icon="calendar-outline" onPress={() => router.push('/leave')} />}
       <Button title="Email and password" variant="secondary" icon="key-outline" onPress={() => router.push('/account')} />
       <Button title="Phone permissions" variant="secondary" icon="shield-checkmark-outline" onPress={() => router.push('/permissions')} />
+      <ListRow icon={theme.mode === 'dark' ? 'moon-outline' : 'sunny-outline'} title="Appearance" detail={`${themeLabel(theme.preference)} · tap to change`} onPress={theme.cycle} />
       <Button title="Sign out" variant="dangerOutline" icon="log-out-outline" onPress={() => void signOut()} />
     </Page>
   );

@@ -67,7 +67,7 @@ export default function Account() {
         {pwNote ? <Text accessibilityRole="alert" style={{ color: colors.ok, marginBottom: 8 }}>{pwNote}</Text> : null}
         <PasswordField label="New password" value={next} onChangeText={setNext} />
         {next.length > 0 ? checks.map((c) => (
-          <Text key={c.label} style={{ color: c.ok ? '#15803d' : colors.muted, marginBottom: 2, fontSize: 13 }}>{c.ok ? '✓' : '○'} {c.label}</Text>
+          <Text key={c.label} style={{ color: c.ok ? colors.good : colors.muted, marginBottom: 2, fontSize: 13 }}>{c.ok ? '✓' : '○'} {c.label}</Text>
         )) : null}
         <Text style={{ height: 12 }} />
         <PasswordField label="Confirm new password" value={confirm} onChangeText={setConfirm} error={confirm.length > 0 && !matches ? 'Passwords do not match yet.' : undefined} />
