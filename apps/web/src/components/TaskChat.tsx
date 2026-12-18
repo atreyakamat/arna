@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Button, ErrorBanner } from './ui'
 import { errorMessage } from '../lib/errors'
 import { useServices } from '../lib/services'
+import { TaskPhotos } from './TaskPhotos'
 
 const fmt = new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })
 
@@ -25,6 +26,7 @@ export function TaskChat({ itemId, open }: { itemId: string; open: boolean }) {
 
   return (
     <div className="mt-3 rounded-lg bg-slate-50 p-3">
+      <TaskPhotos itemId={itemId} open={open} />
       <ErrorBanner message={thread.isError ? errorMessage(thread.error) : send.isError ? errorMessage(send.error) : null} />
       {thread.isPending ? <p className="text-sm text-slate-500">Loading…</p> : (thread.data ?? []).length === 0 ? (
         <p className="text-sm text-slate-500">No messages yet.{open ? ' Write the first one below.' : ''}</p>

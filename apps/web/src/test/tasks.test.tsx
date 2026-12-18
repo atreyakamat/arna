@@ -153,4 +153,49 @@ describe('Leave page', () => {
     const [item] = await services.assigned.list()
     expect(await services.assigned.messages(item!.id)).toHaveLength(1)
   })
+
+  describe('photos on a task', () => {
+    async function openChat(user: ReturnType<typeof userEvent.setup>) {
+      const r = renderApp({ requireMfa: false, now: () => NOW })
+      await signInManager(user)
+      await user.click(await screen.findByRole('link', { name: 'Tasks' }))
+      await user.type(await screen.findByLabelText('Title'), 'Photograph the shelf')
+      await user.click(await screen.findByLabelText(/Demo Employee/))
+      await user.click(screen.getByRole('button', { name: 'Send' }))
+      await screen.findByText('Photograph the shelf')
+      await user.click(screen.getByRole('button', { name: 'Chat' }))
+      return r
+    }
+    const file = (name: string, type: string, size = 1000) => { const f = new File(['x'], name, { type }); Object.defineProperty(f, 'size', { value: size }); return f }
+
+    it('adds a photo, shows it with the count, and keeps the 7-day note', async () => {
+      const user = userEvent.setup()
+      const { services } = await openChat(user)
+      expect(await screen.findByText('No photos yet.')).toBeTruthy()
+      await user.upload(screen.getByLabelText('Add photo'), file('shelf.jpg', 'image/jpeg'))
+      expect(await screen.findByRole('img', { name: 'Task photo 1' })).toBeTruthy()
+      expect(screen.getByText(/1 of 5 photos/)).toBeTruthy()
+      expect(screen.getByText(/removed automatically after 7 days/i)).toBeTruthy()
+      const [item] = await services.assigned.list()
+      expect(await services.assigned.photos(item!.id)).toHaveLength(1)
+    })
+    it('refuses a file over 6 MB or the wrong type with a plain message, and stores nothing', async () => {
+      const user = userEvent.setup({ applyAccept: false })
+      const { services } = await openChat(user)
+      await user.upload(screen.getByLabelText('Add photo'), file('huge.jpg', 'image/jpeg', 6 * 1024 * 1024 + 1))
+      expect((await screen.findByRole('alert')).textContent).toMatch(/6 MB/)
+      await user.upload(screen.getByLabelText('Add photo'), file('doc.pdf', 'application/pdf'))
+      await waitFor(() => expect(screen.getByRole('alert').textContent).toMatch(/JPEG, PNG or WebP/))
+      const [item] = await services.assigned.list()
+      expect(await services.assigned.photos(item!.id)).toHaveLength(0)
+    })
+    it('hides the add button once the task is closed', async () => {
+      const user = userEvent.setup()
+      const { services } = await openChat(user)
+      const [item] = await services.assigned.list()
+      await services.assigned.cancel(item!.id)
+      await user.click(await screen.findByRole('tab', { name: 'All' }))
+      await waitFor(() => expect(screen.queryByLabelText('Add photo')).toBeNull())
+    })
+  })
 })
