@@ -1,11 +1,12 @@
 // Arna mobile design system. Tokens follow the Stitch "Workforce" direction: indigo primary, teal for
 // management identity, and status colours that always come with words (colour is never the only signal).
 import { useState, type ComponentProps, type ReactNode } from 'react';
-import { ActivityIndicator, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type TextInputProps } from 'react-native';
+import { ActivityIndicator, Animated, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type TextInputProps } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { avatarFor, LIGHT_PALETTE, type Palette } from '@arna/shared';
 import { tidyLocalPhone } from '@arna/validation';
+import { useFadeIn, usePressScale } from './motion';
 
 /** Live colours. `applyPalette` swaps them for light or dark mode; the theme provider then remounts the screens so every component reads the new values. */
 export const colors: Palette = { ...LIGHT_PALETTE };
@@ -39,11 +40,12 @@ export const Screen = ({ children }: { children: ReactNode }) => (
 
 /** Scrolling page with the app header on top. `refresh` adds pull-to-refresh. */
 export function Page({ children, header, refreshControl }: { children: ReactNode; header?: ReactNode; refreshControl?: ComponentProps<typeof ScrollView>['refreshControl'] }) {
+  const appear = useFadeIn();
   return (
     <SafeAreaView edges={['top']} style={styles.screen}>
       {header}
       <ScrollView contentContainerStyle={{ padding: 20, paddingBottom: 40 }} refreshControl={refreshControl} keyboardShouldPersistTaps="handled">
-        {children}
+        <Animated.View style={appear}>{children}</Animated.View>
       </ScrollView>
     </SafeAreaView>
   );
@@ -89,12 +91,16 @@ export function Button({
   title, onPress, variant = 'primary', disabled, large, icon, busy,
 }: { title: string; onPress: () => void; variant?: ButtonVariant; disabled?: boolean; large?: boolean; icon?: IconName; busy?: boolean }) {
   const v = buttonColors()[variant];
+  const press = usePressScale();
   return (
+    <Animated.View style={press.style}>
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={title}
       accessibilityState={{ disabled: !!disabled, busy: !!busy }}
       onPress={onPress}
+      onPressIn={press.onPressIn}
+      onPressOut={press.onPressOut}
       disabled={disabled || busy}
       style={({ pressed }) => [
         styles.button,
@@ -107,6 +113,7 @@ export function Button({
       {busy ? <ActivityIndicator color={v.fg} /> : icon ? <Icon name={icon} size={large ? 24 : 18} color={v.fg} /> : null}
       <Text style={[styles.buttonText, { color: v.fg }, large ? { fontSize: 18 } : null]}>{title}</Text>
     </Pressable>
+    </Animated.View>
   );
 }
 
@@ -288,8 +295,10 @@ export const ChipRow = ({ children }: { children: ReactNode }) => (
 
 /** Row in a settings-style list. */
 export function ListRow({ title, detail, icon, onPress }: { title: string; detail?: string; icon: IconName; onPress: () => void }) {
+  const press = usePressScale(0.98);
   return (
-    <Pressable accessibilityRole="button" onPress={onPress} style={({ pressed }) => [styles.card, { flexDirection: 'row', alignItems: 'center', gap: 14 }, pressed && { opacity: 0.85 }]}>
+    <Animated.View style={press.style}>
+    <Pressable accessibilityRole="button" onPress={onPress} onPressIn={press.onPressIn} onPressOut={press.onPressOut} style={({ pressed }) => [styles.card, { flexDirection: 'row', alignItems: 'center', gap: 14 }, pressed && { opacity: 0.85 }]}>
       <View style={{ width: 40, height: 40, borderRadius: 12, backgroundColor: colors.primarySoft, alignItems: 'center', justifyContent: 'center' }}>
         <Icon name={icon} color={colors.primary} />
       </View>
@@ -299,6 +308,7 @@ export function ListRow({ title, detail, icon, onPress }: { title: string; detai
       </View>
       <Icon name="chevron-forward" color={colors.muted} />
     </Pressable>
+    </Animated.View>
   );
 }
 
