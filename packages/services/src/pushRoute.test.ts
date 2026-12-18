@@ -25,4 +25,14 @@ describe('where a tapped notification opens', () => {
   it('a super user never gets sent to the Admin-only screen', () => {
     expect(routeForNotification('super_user', 'password_reset_request', 'r-1')).toEqual({ path: '/activity' });
   });
+  it('approvals (0032): a hand-in opens Tasks for management; changes asked or approval opens the task for the employee', () => {
+    expect(routeForNotification('super_user', 'assigned_item_submitted', 'it-3')).toEqual({ path: '/more/tasks', params: { item: 'it-3' } });
+    expect(routeForNotification('admin', 'assigned_item_submitted', 'it-3')).toEqual({ path: '/more/tasks', params: { item: 'it-3' } });
+    expect(routeForNotification('employee', 'assigned_item_changes', 'it-3')).toEqual({ path: '/today', params: { item: 'it-3' } });
+    expect(routeForNotification('employee', 'assigned_item_approved', 'it-3')).toEqual({ path: '/today', params: { item: 'it-3' } });
+  });
+  it('photo backup and storage warnings go to Activity, where management sees them', () => {
+    expect(routeForNotification('admin', 'photo_backup', 'x')).toEqual({ path: '/activity' });
+    expect(routeForNotification('admin', 'storage_warning', undefined)).toEqual({ path: '/activity' });
+  });
 });
