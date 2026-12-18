@@ -21,6 +21,7 @@ import {
   type Workplace,
   validationMessage,
   employeeDetailsSchema,
+  optionalEmailSchema,
   departmentNameSchema,
   EMPTY_EMPLOYEE_DETAILS,
   type EmployeeDetails,
@@ -208,9 +209,9 @@ export const toProfile = (r: ProfileRow): Profile => ({
   mustChangePassword: r.must_change_password, isActive: r.is_active,
   ...(r.created_at ? { createdAt: r.created_at } : {}),
 });
-interface DetailsRow { employee_code: string | null; job_title: string | null; department: string | null; joined_on: string | null; employment_status: EmployeeDetails['employmentStatus'] }
+interface DetailsRow { employee_code: string | null; job_title: string | null; department: string | null; joined_on: string | null; employment_status: EmployeeDetails['employmentStatus']; contact_email?: string | null }
 export const toDetails = (r: DetailsRow): EmployeeDetails => ({
-  employeeCode: r.employee_code, jobTitle: r.job_title, department: r.department, joinedOn: r.joined_on, employmentStatus: r.employment_status,
+  employeeCode: r.employee_code, jobTitle: r.job_title, department: r.department, joinedOn: r.joined_on, employmentStatus: r.employment_status, contactEmail: r.contact_email ?? null,
 });
 interface WorkplaceRow { id: string; name: string; address: string | null; latitude: number; longitude: number; geofence_radius_m: number; is_active: boolean }
 export const toWorkplace = (r: WorkplaceRow): Workplace => ({
@@ -441,7 +442,7 @@ export function createSupabaseServices(client: SupabaseClient, opts: SupabaseSer
         requireReady();
         const { data, error } = await client
           .from('employee_details')
-          .select('employee_code, job_title, department, joined_on, employment_status')
+          .select('employee_code, job_title, department, joined_on, employment_status, contact_email')
           .eq('employee_id', id)
           .maybeSingle();
         if (error) throw mapDbError(error);
@@ -450,7 +451,7 @@ export function createSupabaseServices(client: SupabaseClient, opts: SupabaseSer
       async listDetails() {
         requireManagement();
         const rows = check<(DetailsRow & { employee_id: string })[]>(
-          await client.from('employee_details').select('employee_id, employee_code, job_title, department, joined_on, employment_status').limit(2000),
+          await client.from('employee_details').select('employee_id, employee_code, job_title, department, joined_on, employment_status, contact_email').limit(2000),
         );
         return Object.fromEntries(rows.map((r) => [r.employee_id, toDetails(r)]));
       },
@@ -460,10 +461,10 @@ export function createSupabaseServices(client: SupabaseClient, opts: SupabaseSer
         const { data, error } = await client
           .from('employee_details')
           .upsert(
-            { employee_id: id, employee_code: p.employeeCode, job_title: p.jobTitle, department: p.department, joined_on: p.joinedOn, employment_status: p.employmentStatus },
+            { employee_id: id, employee_code: p.employeeCode, job_title: p.jobTitle, department: p.department, joined_on: p.joinedOn, employment_status: p.employmentStatus, ...(p.contactEmail !== undefined ? { contact_email: p.contactEmail } : {}) },
             { onConflict: 'employee_id' },
           )
-          .select('employee_code, job_title, department, joined_on, employment_status')
+          .select('employee_code, job_title, department, joined_on, employment_status, contact_email')
           .single();
         if (error) {
           if (error.code === '23505') throw new ServiceError('CONFLICT', 'That employee code is already used');
@@ -471,6 +472,13 @@ export function createSupabaseServices(client: SupabaseClient, opts: SupabaseSer
           throw mapDbError(error);
         }
         return toDetails(data as DetailsRow);
+      },
+      async setMyEmail(email) {
+        requireReady();
+        const clean = parse(() => optionalEmailSchema.parse(email ?? ''));
+        const { data, error } = await client.rpc('set_my_contact_email', { p_email: clean });
+        if (error) throw mapDbError(error);
+        return (data as string | null) ?? null;
       },
       async resetMfa(id) {
         const s = requireManagement();
@@ -762,6 +770,32 @@ export function createSupabaseServices(client: SupabaseClient, opts: SupabaseSer
           ),
         );
       },
+      async updateShift(id, input) {
+        requireManagement();
+        const p = parse(() => shiftInputSchema.parse(input));
+        const rows = check<ShiftRow[]>(
+          await client.from('shifts')
+            .update({ name: p.name, start_time: p.startTime, end_time: p.endTime, grace_minutes: p.graceMinutes })
+            .eq('id', id).eq('is_active', true).select(SHIFT_COLS),
+        );
+        if (rows.length === 0) throw new ServiceError('NOT_FOUND', 'Shift not found');
+        return toShift(rows[0]!);
+      },
+      async removeShift(id) {
+        requireManagement();
+        const today = istDate(new Date(now()));
+        const [sched, over] = await Promise.all([
+          client.from('employee_schedules').select('employee_id').eq('shift_id', id).or(`valid_to.is.null,valid_to.gte.${today}`),
+          client.from('schedule_overrides').select('employee_id').eq('shift_id', id).gte('override_date', today),
+        ]);
+        const users = new Set([...check<{ employee_id: string }[]>(sched), ...check<{ employee_id: string }[]>(over)].map((r) => r.employee_id));
+        if (users.size > 0) {
+          throw new ServiceError('CONFLICT', `This shift is still used by ${users.size} ${users.size === 1 ? 'person' : 'people'}. Change their work days first`);
+        }
+        // never deleted: past attendance and schedules point at it
+        const rows = check<{ id: string }[]>(await client.from('shifts').update({ is_active: false }).eq('id', id).eq('is_active', true).select('id'));
+        if (rows.length === 0) throw new ServiceError('NOT_FOUND', 'Shift not found');
+      },
       async setWeekly(employeeId, entries, validFrom) {
         requireManagement();
         parse(() => isoDateSchema.parse(validFrom));
@@ -798,6 +832,17 @@ export function createSupabaseServices(client: SupabaseClient, opts: SupabaseSer
           if (error.code === '23505') throw new ServiceError('CONFLICT', 'A holiday already exists on that date');
           throw mapDbError(error);
         }
+        return h as Holiday;
+      },
+      async updateHoliday(date, holiday) {
+        requireManagement();
+        const h = parse(() => holidaySchema.parse(holiday));
+        const { data, error } = await client.from('holidays').update({ holiday_date: h.date, name: h.name }).eq('holiday_date', date).select('holiday_date');
+        if (error) {
+          if (error.code === '23505') throw new ServiceError('CONFLICT', 'A holiday already exists on that date');
+          throw mapDbError(error);
+        }
+        if (!data || data.length === 0) throw new ServiceError('NOT_FOUND', 'Holiday not found');
         return h as Holiday;
       },
       async removeHoliday(date) {

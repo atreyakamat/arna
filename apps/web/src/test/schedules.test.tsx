@@ -41,6 +41,37 @@ describe('Schedules page', () => {
     expect(await screen.findByText(/12:00–20:00/)).toBeTruthy()
   })
 
+  it('a shift can be edited, and one still in use cannot be removed (an unused one can)', async () => {
+    const { user } = await open('Shifts')
+    await user.type(screen.getByLabelText('Shift name'), 'Spare')
+    fireEvent.change(screen.getByLabelText('Starts'), { target: { value: '12:00' } })
+    fireEvent.change(screen.getByLabelText('Ends'), { target: { value: '20:00' } })
+    await user.click(screen.getByRole('button', { name: 'Add shift' }))
+    await screen.findByText(/12:00–20:00/)
+    await user.click(screen.getByRole('button', { name: 'Edit Spare' }))
+    const name = screen.getAllByLabelText('Shift name').at(-1)!
+    await user.clear(name); await user.type(name, 'Spare evening')
+    await user.click(screen.getByRole('button', { name: 'Save shift' }))
+    expect(await screen.findByText('Spare evening')).toBeTruthy()
+    // the demo "Day" shift is used by the sample employee's work days
+    await user.click(screen.getByRole('button', { name: 'Remove Day' }))
+    await user.click(screen.getByRole('button', { name: 'Yes, remove' }))
+    expect((await screen.findByRole('alert')).textContent).toMatch(/still used by 1 person/)
+    await user.click(screen.getByRole('button', { name: 'No' }))
+    await user.click(screen.getByRole('button', { name: 'Remove Spare evening' }))
+    await user.click(screen.getByRole('button', { name: 'Yes, remove' }))
+    await waitFor(() => expect(screen.queryByText('Spare evening')).toBeNull())
+  })
+
+  it('a holiday can be edited (name and date)', async () => {
+    const { user } = await open('Holidays')
+    await user.click(await screen.findByRole('button', { name: 'Edit Goa Liberation Day' }))
+    const name = screen.getAllByLabelText('Name').at(-1)!
+    await user.clear(name); await user.type(name, 'Goa Liberation Day (observed)')
+    await user.click(screen.getByRole('button', { name: 'Save holiday' }))
+    expect(await screen.findByText('Goa Liberation Day (observed)')).toBeTruthy()
+  })
+
   it('setting every weekday to Off removes all shifts from the preview', async () => {
     const { user } = await open()
     await preview()

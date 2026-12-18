@@ -79,6 +79,9 @@ export function lateExplanation(shiftStart: string | null, graceMinutes: number 
  * The text of the notification management gets for a check-in/out. Mirrors public.notify_attendance and
  * public.notify_early_checkout (0014) so the demo adapter reads exactly like the real backend.
  */
+/** Automatic note on a person's first ever check-in when they were late or had no shift yet (mirrors 0020). */
+export const NEW_HIRE_NOTE = 'New to the job (automatic)';
+
 export function attendanceNotificationText(e: {
   employeeName: string; eventType: 'check_in' | 'check_out'; occurredAt: string; workplaceName: string | null;
   verification: AttendanceVerification; distanceM: number | null; isLate: boolean; shiftStart: string | null; reason: string | null;
@@ -86,9 +89,11 @@ export function attendanceNotificationText(e: {
   let flag: string | null = null;
   if (e.verification === 'outside_geofence') flag = `Outside work area (${Math.round(e.distanceM ?? 0)} m)`;
   else if (e.verification === 'unverified_gps_unavailable' || e.verification === 'permission_denied') flag = 'Location not confirmed';
+  const newHire = !!e.reason && e.reason.includes(NEW_HIRE_NOTE.replace(' (automatic)', ''));
+  if (newHire) flag = ['New to the job (first check-in)', flag].filter(Boolean).join(' · ');
   if (e.isLate) flag = [`Late (shift ${(e.shiftStart ?? '').slice(0, 5)})`, flag].filter(Boolean).join(' · ');
   let body = [formatTimeIst(e.occurredAt), e.workplaceName, flag].filter(Boolean).join(' · ');
-  if (e.reason && e.verification !== 'verified') body += ` · “${e.reason.slice(0, 200)}”`;
+  if (e.reason && (e.verification !== 'verified' || newHire)) body += ` · “${e.reason.slice(0, 200)}”`;
   return { title: `${e.employeeName} ${e.eventType === 'check_in' ? 'checked in' : 'checked out'}`, body, flagged: flag !== null };
 }
 

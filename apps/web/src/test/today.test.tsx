@@ -1,10 +1,27 @@
-import { screen, within } from '@testing-library/react'
+import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it } from 'vitest'
 import { DEMO_ACCOUNTS } from '@arna/services'
 import { renderApp } from './render'
 
 describe('Today dashboard', () => {
+  it('shows the live indicator on every screen width, and Offline when the internet drops', async () => {
+    renderApp({ requireMfa: false })
+    const user = userEvent.setup()
+    await user.type(screen.getByLabelText('Phone number'), DEMO_ACCOUNTS.superUser.phone)
+    await user.type(screen.getByLabelText('Password'), DEMO_ACCOUNTS.superUser.password)
+    await user.click(screen.getByRole('button', { name: 'Sign in' }))
+    const live = () => document.querySelector('[data-live]') as HTMLElement
+    await screen.findByRole('heading', { name: /^Today/ })
+    const status = live()
+    expect(status.textContent).toMatch(/^Live/)
+    expect(status.className).not.toMatch(/hidden/)
+    window.dispatchEvent(new Event('offline'))
+    await waitFor(() => expect(live().textContent).toBe('Offline'))
+    window.dispatchEvent(new Event('online'))
+    await waitFor(() => expect(live().textContent).toMatch(/^Live/))
+  })
+
   it('is the landing page for management: tiles, who is in, live activity', async () => {
     renderApp({ requireMfa: false })
     const user = userEvent.setup()

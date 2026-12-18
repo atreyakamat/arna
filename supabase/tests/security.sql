@@ -33,7 +33,7 @@ select test.check('A4 callable SECURITY DEFINER surface is exactly the reviewed 
     where n.nspname = 'public' and p.prosecdef and has_function_privilege('authenticated', p.oid, 'execute')
       and p.proname not in ('can_manage','can_manage_profile','current_app_role','current_profile_id','is_admin','is_management','is_ready','password_ok','shift_for'))
   = array['complete_checklist_item','decide_checkout_exception','decide_correction','ensure_checklist_day','mark_notifications_read','my_checklist','record_attendance',
-          'register_push_token','request_correction','review_attendance','save_checklist_item','set_checklist_assignment','unregister_push_token']);
+          'register_push_token','request_correction','review_attendance','save_checklist_item','set_checklist_assignment','set_my_contact_email','unregister_push_token']);
 
 select test.check('A5b push dispatch functions and notification triggers are not callable by API roles',
   not has_function_privilege('authenticated', 'public.claim_push_batch()', 'execute')

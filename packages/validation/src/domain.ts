@@ -5,11 +5,11 @@ import { phoneE164Schema } from './schemas';
 /** Calendar date in Asia/Kolkata, as YYYY-MM-DD. */
 export const isoDateSchema = z
   .string()
-  .regex(/^\d{4}-\d{2}-\d{2}$/)
+  .regex(/^\d{4}-\d{2}-\d{2}$/, 'Choose a date from the calendar')
   .refine((s) => {
     const d = new Date(`${s}T00:00:00Z`);
     return !Number.isNaN(d.getTime()) && d.toISOString().startsWith(s);
-  }, 'Invalid calendar date');
+  }, 'That date does not exist. Choose it from the calendar');
 
 /** 24h wall-clock time, HH:MM. */
 export const timeSchema = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Use HH:MM');
@@ -48,6 +48,7 @@ export const passwordSchema = z
   .max(72, 'At most 72 characters')
   .regex(/[A-Z]/, 'Include an uppercase letter')
   .regex(/[a-z]/, 'Include a lowercase letter')
+  .regex(/[0-9]/, 'Include a number')
   .regex(/[^A-Za-z0-9]/, 'Include a symbol')
   .refine((p) => !isCommonPassword(p), 'That password is too easy to guess. Choose something less common');
 /** The same rules as passwordSchema, as a checklist the UI can tick off while the user types. */
@@ -55,6 +56,7 @@ export const passwordChecks = (password: string): { label: string; ok: boolean }
   { label: 'At least 6 characters', ok: password.length >= 6 },
   { label: 'An uppercase letter', ok: /[A-Z]/.test(password) },
   { label: 'A lowercase letter', ok: /[a-z]/.test(password) },
+  { label: 'A number', ok: /[0-9]/.test(password) },
   { label: 'A symbol (for example ! @ # -)', ok: /[^A-Za-z0-9]/.test(password) },
   { label: 'Not a common password', ok: password.length > 0 && !isCommonPassword(password) },
 ];
@@ -68,7 +70,7 @@ export const validationMessage = (error: unknown): string => {
   return error instanceof Error ? error.message : 'Please check the details and try again.';
 };
 
-export const PASSWORD_RULES_HINT = 'At least 6 characters, with an uppercase letter, a lowercase letter and a symbol.';
+export const PASSWORD_RULES_HINT = 'At least 6 characters, with an uppercase letter, a lowercase letter, a number and a symbol.';
 
 export const profileSchema = z.object({
   id: z.string().min(1),
@@ -151,6 +153,17 @@ export const EMPLOYMENT_STATUS_LABEL: Record<(typeof EMPLOYMENT_STATUSES)[number
 const optionalText = (max: number) =>
   z.string().trim().max(max, `At most ${max} characters`).transform((v) => (v === '' ? null : v)).nullable();
 
+/** A plain email address, stored in lower case. */
+export const emailSchema = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .max(120, 'Keep the email under 120 characters')
+  .regex(/^[^@\s]+@[^@\s]+\.[^@\s]+$/, 'Enter a valid email address, like name@example.com');
+
+/** Email or empty text (= remove it). */
+export const optionalEmailSchema = z.union([emailSchema, z.literal('')]);
+
 /** Work details kept per employee. Access is still controlled by is_active, not by this status. */
 export const employeeDetailsSchema = z.object({
   employeeCode: z
@@ -166,12 +179,19 @@ export const employeeDetailsSchema = z.object({
     .transform((v) => (v === '' ? null : v))
     .nullable(),
   employmentStatus: z.enum(EMPLOYMENT_STATUSES),
+  /** Optional. Left out (undefined) = keep what is stored; empty text = remove it. */
+  contactEmail: z
+    .union([emailSchema, z.literal('')])
+    .optional()
+    .transform((v) => (v === undefined ? undefined : v === '' ? null : v))
+    .nullable()
+    .optional(),
 });
 export const departmentNameSchema = z.string().trim().min(1, 'Enter a department name').max(80, 'Keep it under 80 characters');
 export type EmployeeDetailsInput = z.input<typeof employeeDetailsSchema>;
 export type EmployeeDetails = z.output<typeof employeeDetailsSchema>;
 export const EMPTY_EMPLOYEE_DETAILS: EmployeeDetails = {
-  employeeCode: null, jobTitle: null, department: null, joinedOn: null, employmentStatus: 'working',
+  employeeCode: null, jobTitle: null, department: null, joinedOn: null, employmentStatus: 'working', contactEmail: null,
 };
 
 // ---------- attendance [SOW 3.1-3.5] ----------

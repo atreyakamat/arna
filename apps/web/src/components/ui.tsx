@@ -1,3 +1,4 @@
+import { tidyLocalPhone } from '@arna/validation'
 import { useId, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode } from 'react'
 
 export function Button({
@@ -43,6 +44,39 @@ export function Field({
       ) : hint ? (
         <span id={noteId} className="mt-1 block text-xs text-slate-500">{hint}</span>
       ) : null}
+    </div>
+  )
+}
+
+/** A phone field with a fixed "+91" in front: people type just the 10 digits; a pasted +91 / 0 / 91 is tidied on leaving the box. */
+export function PhoneField({
+  label = 'Phone number', value, onChange, hint, error, id, ...p
+}: Omit<InputHTMLAttributes<HTMLInputElement>, 'value' | 'onChange'> & { label?: string; value: string; onChange: (v: string) => void; hint?: string; error?: string }) {
+  const auto = useId()
+  const inputId = id ?? auto
+  const noteId = `${inputId}-note`
+  return (
+    <div className="text-sm">
+      <label htmlFor={inputId} className="font-medium text-slate-700">{label}</label>
+      <div className="mt-1 flex rounded-md border border-slate-300 focus-within:border-brand focus-within:ring-2 focus-within:ring-brand-soft">
+        <span aria-hidden="true" className="flex items-center rounded-l-md border-r border-slate-300 bg-slate-50 px-3 text-slate-600">+91</span>
+        <input
+          {...p}
+          id={inputId}
+          type="tel"
+          inputMode="tel"
+          autoComplete={p.autoComplete ?? 'username'}
+          placeholder="98765 43210"
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          onBlur={() => onChange(tidyLocalPhone(value))}
+          aria-invalid={error ? true : undefined}
+          aria-describedby={error || hint ? noteId : undefined}
+          className="block w-full rounded-r-md px-3 py-2 text-slate-900 focus:outline-none"
+        />
+      </div>
+      {error ? <span id={noteId} role="alert" className="mt-1 block text-xs text-red-600">{error}</span>
+        : hint ? <span id={noteId} className="mt-1 block text-xs text-slate-500">{hint}</span> : null}
     </div>
   )
 }

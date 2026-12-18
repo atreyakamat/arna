@@ -51,14 +51,48 @@ export default function Holidays() {
         <Card className="p-0">
           <ul className="divide-y divide-slate-100">
             {holidays.data.map((h) => (
-              <li key={h.date} className="flex items-center justify-between px-4 py-3 text-sm">
-                <span><span className="font-mono text-xs">{h.date}</span> · <span className="font-medium">{h.name}</span></span>
-                <Button variant="secondary" disabled={remove.isPending} onClick={() => remove.mutate(h.date)}>Remove</Button>
-              </li>
+              <HolidayRow key={h.date} holiday={h} onRemove={() => remove.mutate(h.date)} removing={remove.isPending} onChanged={changed} />
             ))}
           </ul>
         </Card>
       )}
     </div>
+  )
+}
+
+function HolidayRow({ holiday, onRemove, removing, onChanged }: { holiday: { date: string; name: string }; onRemove: () => void; removing: boolean; onChanged: () => Promise<unknown> }) {
+  const { schedules } = useServices()
+  const [editing, setEditing] = useState(false)
+  const [date, setDate] = useState(holiday.date)
+  const [name, setName] = useState(holiday.name)
+  const [error, setError] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  async function save(e: FormEvent) {
+    e.preventDefault(); setBusy(true); setError(null)
+    try { await schedules.updateHoliday(holiday.date, { date, name }); await onChanged(); setEditing(false) } catch (err) { setError(errorMessage(err)) } finally { setBusy(false) }
+  }
+  if (editing) {
+    return (
+      <li className="space-y-2 bg-slate-50 px-4 py-3 text-sm">
+        <ErrorBanner message={error} />
+        <form onSubmit={save} className="grid gap-3 sm:grid-cols-3">
+          <Field label="Date" type="date" value={date} onChange={(e) => setDate(e.target.value)} required />
+          <Field label="Name" value={name} onChange={(e) => setName(e.target.value)} required />
+          <div className="flex items-end gap-2">
+            <Button type="submit" disabled={busy}>{busy ? 'Saving…' : 'Save holiday'}</Button>
+            <Button type="button" variant="secondary" onClick={() => { setEditing(false); setError(null); setDate(holiday.date); setName(holiday.name) }}>Cancel</Button>
+          </div>
+        </form>
+      </li>
+    )
+  }
+  return (
+    <li className="flex items-center justify-between px-4 py-3 text-sm">
+      <span><span className="font-mono text-xs">{holiday.date}</span> · <span className="font-medium">{holiday.name}</span></span>
+      <span className="flex gap-2">
+        <Button variant="secondary" aria-label={`Edit ${holiday.name}`} onClick={() => setEditing(true)}>Edit</Button>
+        <Button variant="secondary" disabled={removing} onClick={onRemove}>Remove</Button>
+      </span>
+    </li>
   )
 }

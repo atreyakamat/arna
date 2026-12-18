@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
+import type { Shift } from '@arna/validation'
 import { Button, Card, Empty, ErrorBanner, Field, Loading } from '../../components/ui'
 import { errorMessage } from '../../lib/errors'
 import { useServices } from '../../lib/services'
@@ -50,14 +51,64 @@ export default function Shifts() {
         <Card className="p-0">
           <ul className="divide-y divide-slate-100">
             {shifts.data.map((s) => (
-              <li key={s.id} className="flex items-center justify-between px-4 py-3 text-sm">
-                <span className="font-medium">{s.name}</span>
-                <span className="text-slate-600">{s.startTime}–{s.endTime} · on time until {s.graceMinutes} min after start</span>
-              </li>
+              <ShiftRow key={s.id} shift={s} onChanged={() => Promise.all([qc.invalidateQueries({ queryKey: ['shifts'] }), qc.invalidateQueries({ queryKey: ['preview'] })])} />
             ))}
           </ul>
         </Card>
       )}
     </div>
+  )
+}
+
+function ShiftRow({ shift, onChanged }: { shift: Shift; onChanged: () => Promise<unknown> }) {
+  const { schedules } = useServices()
+  const [mode, setMode] = useState<'view' | 'edit' | 'confirm'>('view')
+  const [f, setF] = useState({ name: shift.name, start: shift.startTime, end: shift.endTime, grace: String(shift.graceMinutes) })
+  const [error, setError] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  async function act(fn: () => Promise<unknown>) {
+    setBusy(true); setError(null)
+    try { await fn(); await onChanged(); setMode('view') } catch (e) { setError(errorMessage(e)) } finally { setBusy(false) }
+  }
+  if (mode === 'edit') {
+    return (
+      <li className="space-y-2 bg-slate-50 px-4 py-3 text-sm">
+        <ErrorBanner message={error} />
+        <form className="grid gap-3 sm:grid-cols-4" onSubmit={(e) => { e.preventDefault(); void act(() => schedules.updateShift(shift.id, { name: f.name, startTime: f.start, endTime: f.end, graceMinutes: Number(f.grace) })) }}>
+          <Field label="Shift name" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} required />
+          <Field label="Starts" type="time" value={f.start} onChange={(e) => setF({ ...f, start: e.target.value })} required />
+          <Field label="Ends" type="time" value={f.end} onChange={(e) => setF({ ...f, end: e.target.value })} required />
+          <Field label="Grace (minutes)" type="number" min={0} max={60} value={f.grace} onChange={(e) => setF({ ...f, grace: e.target.value })} required />
+          <div className="flex gap-2 sm:col-span-4">
+            <Button type="submit" disabled={busy}>{busy ? 'Saving…' : 'Save shift'}</Button>
+            <Button type="button" variant="secondary" onClick={() => { setMode('view'); setError(null) }}>Cancel</Button>
+          </div>
+        </form>
+        <p className="text-xs text-slate-500">New times apply from the next check-in. Past attendance keeps the times it was recorded with.</p>
+      </li>
+    )
+  }
+  return (
+    <li className="px-4 py-3 text-sm">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="font-medium">{shift.name}</span>
+        <span className="text-slate-600">{shift.startTime}–{shift.endTime} · on time until {shift.graceMinutes} min after start</span>
+        <span className="flex items-center gap-2">
+          {mode === 'confirm' ? (
+            <>
+              <span className="text-xs text-slate-600">Remove this shift?</span>
+              <Button variant="danger" disabled={busy} onClick={() => void act(() => schedules.removeShift(shift.id))}>Yes, remove</Button>
+              <Button variant="secondary" onClick={() => { setMode('view'); setError(null) }}>No</Button>
+            </>
+          ) : (
+            <>
+              <Button variant="secondary" aria-label={`Edit ${shift.name}`} onClick={() => setMode('edit')}>Edit</Button>
+              <Button variant="secondary" aria-label={`Remove ${shift.name}`} onClick={() => setMode('confirm')}>Remove</Button>
+            </>
+          )}
+        </span>
+      </div>
+      {error && <div className="mt-2"><ErrorBanner message={error} /></div>}
+    </li>
   )
 }

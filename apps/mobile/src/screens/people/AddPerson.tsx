@@ -1,9 +1,12 @@
+import { DateField } from '../../components/DateField';
+import { NewShift } from '../../components/NewShift';
+import { NewWorkplace } from '../../components/NewWorkplace';
 import { useState } from 'react';
 import { Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
-import { WEEKDAY_DISPLAY_ORDER, WEEKDAY_NAMES } from '@arna/business-logic';
+import { WEEKDAY_DISPLAY_ORDER, WEEKDAY_NAMES, istDate } from '@arna/business-logic';
 import { onboardEmployee } from '@arna/services';
-import { Button, Card, Chip, ChipRow, ErrorBanner, Field, Page, SectionTitle, Title, colors, mono } from '../../components/ui';
+import { Button, Card, Chip, ChipRow, ErrorBanner, Field, Page, PhoneField, SectionTitle, Title, colors, mono } from '../../components/ui';
 import { DepartmentPicker } from '../../components/DepartmentPicker';
 import { errorMessage } from '../../errors';
 import { useServices } from '../../services';
@@ -23,10 +26,13 @@ export default function AddPerson() {
   const [jobTitle, setJobTitle] = useState('');
   const [department, setDepartment] = useState('');
   const [joinedOn, setJoinedOn] = useState('');
+  const [email, setEmail] = useState('');
   const [picked, setPicked] = useState<string[]>([]);
   const [days, setDays] = useState<number[]>([1, 2, 3, 4, 5, 6]);
   const [shiftId, setShiftId] = useState('');
   const [duties, setDuties] = useState<string[]>([]);
+  const [newPlace, setNewPlace] = useState(false);
+  const [newShift, setNewShift] = useState(false);
   const pick = <T,>(l: T[], v: T) => (l.includes(v) ? l.filter((x) => x !== v) : [...l, v]);
   const shiftList = shifts.data ?? [];
   const chosenShift = shiftId || shiftList[0]?.id || '';
@@ -39,7 +45,7 @@ export default function AddPerson() {
     setError(null);
     try {
       const r = await onboardEmployee(services, {
-        fullName, phone, role, jobTitle, department, joinedOn,
+        fullName, phone, role, jobTitle, department, joinedOn, email,
         workplaceIds: role === 'employee' ? picked : [],
         weekly: role === 'employee' && chosenShift ? days.map((weekday) => ({ weekday, shiftId: chosenShift })) : [],
         checklistItemIds: role === 'employee' ? duties : [],
@@ -75,7 +81,7 @@ export default function AddPerson() {
       <Title>Add person</Title>
       <ErrorBanner message={error} />
       <Field label="Full name" value={fullName} onChangeText={setFullName} autoCapitalize="words" />
-      <Field label="Phone (+91)" value={phone} onChangeText={setPhone} keyboardType="phone-pad" hint="10-digit Indian mobile number" />
+      <PhoneField value={phone} onChange={setPhone} hint="10-digit Indian mobile number; +91 is added for you" />
       {(
         <View style={{ marginBottom: 12 }}>
           <Text style={{ fontWeight: '600', color: colors.ink, marginBottom: 6 }}>Role</Text>
@@ -90,18 +96,21 @@ export default function AddPerson() {
       <Field label="Job title" value={jobTitle} onChangeText={setJobTitle} maxLength={80} />
       <DepartmentPicker value={department} onChange={setDepartment} />
       <Text style={{ color: colors.muted, marginBottom: 8 }}>Employee ID is assigned automatically.</Text>
-      <Field label="Date of joining" value={joinedOn} onChangeText={setJoinedOn} placeholder="YYYY-MM-DD" keyboardType="numbers-and-punctuation" />
-      {role === 'employee' && (places.data ?? []).length > 0 ? (
+      <Field label="Email (optional)" value={email} onChangeText={setEmail} keyboardType="email-address" autoCapitalize="none" hint="Used if they forget their password" />
+      <DateField label="Date of joining" optional value={joinedOn} onChange={setJoinedOn} max={istDate()} />
+      {role === 'employee' ? (
         <>
           <SectionTitle>Workplaces</SectionTitle>
           <ChipRow>
             {(places.data ?? []).filter((w) => w.isActive).map((w) => (
               <Chip key={w.id} label={w.name} selected={picked.includes(w.id)} onPress={() => setPicked((p) => (p.includes(w.id) ? p.filter((x) => x !== w.id) : [...p, w.id]))} />
             ))}
+            <Chip label="+ New workplace" selected={newPlace} onPress={() => setNewPlace((v) => !v)} />
           </ChipRow>
+          {newPlace ? <NewWorkplace onCancel={() => setNewPlace(false)} onCreated={(w) => { setNewPlace(false); setPicked((p) => [...p, w.id]); void places.reload({ silent: true }); }} /> : null}
         </>
       ) : null}
-      {role === 'employee' && shiftList.length > 0 ? (
+      {role === 'employee' ? (
         <>
           <SectionTitle>Work days</SectionTitle>
           <ChipRow>
@@ -109,7 +118,9 @@ export default function AddPerson() {
           </ChipRow>
           <ChipRow>
             {shiftList.map((s) => <Chip key={s.id} label={`${s.name} ${s.startTime}-${s.endTime}`} selected={chosenShift === s.id} onPress={() => setShiftId(s.id)} />)}
+            <Chip label="+ New shift" selected={newShift} onPress={() => setNewShift((v) => !v)} />
           </ChipRow>
+          {newShift ? <NewShift onCancel={() => setNewShift(false)} onCreated={(sh) => { setNewShift(false); setShiftId(sh.id); void shifts.reload({ silent: true }); }} /> : null}
           <Text style={{ color: colors.muted, marginBottom: 8 }}>Starts tomorrow.</Text>
         </>
       ) : null}

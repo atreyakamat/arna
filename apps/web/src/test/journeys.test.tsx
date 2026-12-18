@@ -23,7 +23,7 @@ describe('onboarding journey', () => {
     await admin.click(await screen.findByRole('link', { name: 'Employees' }))
     await admin.click(await screen.findByRole('button', { name: 'Add employee' }))
     await admin.type(screen.getByLabelText('Full name'), 'Riya Naik')
-    await admin.type(screen.getByLabelText('Phone (+91)'), '98765 43210')
+    await admin.type(screen.getByLabelText('Phone number'), '98765 43210')
     await admin.click(screen.getByRole('button', { name: 'Create account' }))
     expect(await screen.findByText('Account created for Riya Naik')).toBeTruthy()
     await admin.click(screen.getByRole('button', { name: 'Done' }))

@@ -103,6 +103,8 @@ export interface EmployeeService {
   getDetails(id: string): Promise<EmployeeDetails>;
   /** Management. Super User: employees only. Employee code must be unique. */
   saveDetails(id: string, input: EmployeeDetailsInput): Promise<EmployeeDetails>;
+  /** Anyone signed in: add, change or (empty text) remove your own contact email. Used for password reset. */
+  setMyEmail(email: string): Promise<string | null>;
 }
 
 export interface DepartmentService {
@@ -133,11 +135,17 @@ export interface WorkplaceService {
 export interface ScheduleService {
   listShifts(): Promise<Shift[]>;
   createShift(input: ShiftInput): Promise<Shift>;
+  /** Changes name / times / grace. Past attendance keeps the shift it was recorded with. */
+  updateShift(id: string, input: ShiftInput): Promise<Shift>;
+  /** Refused while the shift is still used by someone's work days or a future one-off change. */
+  removeShift(id: string): Promise<void>;
   /** Replaces the weekly pattern from `validFrom` onward; earlier rows are closed, never edited. */
   setWeekly(employeeId: string, entries: WeeklyEntry[], validFrom: string): Promise<EmployeeScheduleRow[]>;
   listWeekly(employeeId: string): Promise<EmployeeScheduleRow[]>;
   listHolidays(): Promise<Holiday[]>;
   addHoliday(holiday: Holiday): Promise<Holiday>;
+  /** Change the name and/or date of an existing holiday (`date` is the current date). */
+  updateHoliday(date: string, holiday: Holiday): Promise<Holiday>;
   removeHoliday(date: string): Promise<void>;
   /** Management: anyone. Employee: self only. */
   listOverrides(employeeId: string): Promise<ScheduleOverride[]>;

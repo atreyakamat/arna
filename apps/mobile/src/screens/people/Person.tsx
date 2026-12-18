@@ -1,3 +1,4 @@
+import { DateField } from '../../components/DateField';
 import { useEffect, useState } from 'react';
 import { Text, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
@@ -12,8 +13,8 @@ import { useSession } from '../../session';
 import { useAsync, useReloadOnFocus } from '../../useAsync';
 
 const ROLE = { admin: 'Admin', super_user: 'Super User', employee: 'Employee' } as const;
-type Form = { employeeCode: string; jobTitle: string; department: string; joinedOn: string; employmentStatus: EmployeeDetails['employmentStatus'] };
-const toForm = (d: EmployeeDetails): Form => ({ employeeCode: d.employeeCode ?? '', jobTitle: d.jobTitle ?? '', department: d.department ?? '', joinedOn: d.joinedOn ?? '', employmentStatus: d.employmentStatus });
+type Form = { employeeCode: string; jobTitle: string; department: string; joinedOn: string; employmentStatus: EmployeeDetails['employmentStatus']; contactEmail: string };
+const toForm = (d: EmployeeDetails): Form => ({ employeeCode: d.employeeCode ?? '', jobTitle: d.jobTitle ?? '', department: d.department ?? '', joinedOn: d.joinedOn ?? '', employmentStatus: d.employmentStatus, contactEmail: d.contactEmail ?? '' });
 
 /** Everything about one person, editable on the phone: details, department, workplaces, work days, account. */
 export default function Person() {
@@ -36,6 +37,8 @@ export default function Person() {
   const [problem, setProblem] = useState<string | null>(null);
   const [temp, setTemp] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  /** Where the last result belongs, so "Saved" or an error shows right under the button that was pressed. */
+  const [where, setWhere] = useState<string | null>(null);
 
   // load the form once per person; later background refreshes must not overwrite what is being typed
   const [loadedFor, setLoadedFor] = useState('');
@@ -48,7 +51,7 @@ export default function Person() {
   }, [data, id, loadedFor]);
 
   const run = async (what: string, fn: () => Promise<unknown>, ok: string) => {
-    setBusy(what); setProblem(null); setNote(null);
+    setBusy(what); setProblem(null); setNote(null); setWhere(what);
     try { await fn(); setNote(ok); await reload({ silent: true }); } catch (e) { setProblem(errorMessage(e)); } finally { setBusy(null); }
   };
 
@@ -57,12 +60,15 @@ export default function Person() {
   const canEdit = !!session && canManageAccount(session.role, p.role);
   const isSelf = p.id === session?.profileId;
   const set = (k: keyof Form) => (v: string) => setForm({ ...form, [k]: v } as Form);
+  /** The result of the last action, placed under its own button (the top of the page may be scrolled out of sight). */
+  const result = (...keys: string[]) => (where && keys.includes(where) ? (
+    problem ? <Text accessibilityRole="alert" style={{ color: colors.danger, marginVertical: 6 }}>{problem}</Text>
+    : note ? <Text accessibilityRole="alert" style={{ color: colors.ok, fontWeight: '600', marginVertical: 6 }}>✓ {note}</Text> : null
+  ) : null);
 
   return (
     <Page>
       <Title>{p.fullName}</Title>
-      <ErrorBanner message={problem} />
-      {note ? <Text accessibilityRole="alert" style={{ color: colors.ok, marginBottom: 8 }}>{note}</Text> : null}
       <Card>
         <Text style={{ color: colors.muted }}>{ROLE[p.role]} · {p.phone}</Text>
         <View style={{ flexDirection: 'row', gap: 6, marginTop: 8 }}>
@@ -71,15 +77,17 @@ export default function Person() {
         </View>
       </Card>
 
-      <SectionTitle>Work details</SectionTitle>
+      <SectionTitle>Work details (job, department, email, joining date)</SectionTitle>
       <Field label="Job title" value={form.jobTitle} onChangeText={set('jobTitle')} editable={canEdit} maxLength={80} />
       <DepartmentPicker value={form.department} onChange={set('department')} disabled={!canEdit} />
       <Field label="Employee code" value={form.employeeCode} onChangeText={set('employeeCode')} editable={canEdit} autoCapitalize="characters" maxLength={30} />
-      <Field label="Date of joining" value={form.joinedOn} onChangeText={set('joinedOn')} editable={canEdit} placeholder="YYYY-MM-DD" />
+      <Field label="Email" value={form.contactEmail} onChangeText={set('contactEmail')} editable={canEdit} keyboardType="email-address" autoCapitalize="none" hint="Used if they forget their password" />
+      <DateField label="Date of joining" optional value={form.joinedOn} onChange={set('joinedOn')} max={istDate()} disabled={!canEdit} />
       <ChipRow>
         {EMPLOYMENT_STATUSES.map((s) => <Chip key={s} label={EMPLOYMENT_STATUS_LABEL[s]} selected={form.employmentStatus === s} onPress={() => canEdit && set('employmentStatus')(s)} />)}
       </ChipRow>
-      {canEdit ? <Button title="Save details" onPress={() => void run('details', () => services.employees.saveDetails(id, form), 'Details saved')} busy={busy === 'details'} /> : <Text style={{ color: colors.muted }}>Only the Admin can edit the Admin account.</Text>}
+      {canEdit ? <Button title="Save work details" onPress={() => void run('details', () => services.employees.saveDetails(id, form), 'Work details saved')} busy={busy === 'details'} /> : <Text style={{ color: colors.muted }}>Only the Admin can edit the Admin account.</Text>}
+      {result('details')}
 
       {p.role === 'employee' ? (
         <>
@@ -90,6 +98,7 @@ export default function Person() {
               return <Chip key={w.id} label={w.name} selected={on} onPress={() => canEdit && void run('wp', () => (on ? services.workplaces.unassign(id, w.id) : services.workplaces.assign(id, w.id)), on ? 'Removed' : 'Assigned')} />;
             })}
           </ChipRow>
+          {result('wp')}
 
           <SectionTitle>Work days</SectionTitle>
           <Text style={{ color: colors.muted, marginBottom: 8 }}>Pick the shift for each day, or Off. Applies from tomorrow.</Text>
@@ -103,7 +112,8 @@ export default function Person() {
             </View>
           ))}
           {data.shifts.length === 0 ? <Text style={{ color: colors.muted }}>No shifts yet. Create one under More, Workplaces and shifts on the web dashboard.</Text> : null}
-          {canEdit ? <Button title="Save work days" onPress={() => void run('days', () => services.schedules.setWeekly(id, Object.entries(days).map(([w, shiftId]) => ({ weekday: Number(w), shiftId })), addDays(istDate(), 1)), 'Work days saved (from tomorrow)')} busy={busy === 'days'} /> : null}
+          {canEdit ? <Button title="Save work days (from tomorrow)" onPress={() => void run('days', () => services.schedules.setWeekly(id, Object.entries(days).map(([w, shiftId]) => ({ weekday: Number(w), shiftId })), addDays(istDate(), 1)), 'Work days saved. They apply from tomorrow')} busy={busy === 'days'} /> : null}
+          {result('days')}
 
           <SectionTitle>Daily duties</SectionTitle>
           <Text style={{ color: colors.muted, marginBottom: 8 }}>Tap to give or take away a duty. Changes made today apply from tomorrow.</Text>
@@ -115,6 +125,7 @@ export default function Person() {
               })}
             </ChipRow>
           )}
+          {result('duty')}
           <Button title="Manage checklists" variant="secondary" icon="checkbox-outline" onPress={() => router.push('/more/checklists')} />
         </>
       ) : null}
@@ -122,6 +133,7 @@ export default function Person() {
       {canEdit && !isSelf ? (
         <>
           <SectionTitle>Account</SectionTitle>
+          {result('pw', 'mfa', 'active')}
           {temp ? (
             <Card tone="primary">
               <Text style={{ color: colors.muted }}>New temporary password (shown once):</Text>

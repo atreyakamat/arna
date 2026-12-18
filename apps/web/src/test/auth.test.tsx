@@ -19,6 +19,12 @@ describe('web auth flows', () => {
     expect((await screen.findByRole('alert')).textContent).toBe('Phone number or password is incorrect.')
   })
 
+  it.each(['9000000003', '+91 90000 00003', '91 9000000003', '09000000003'])('sign-in works however the phone is typed: %s', async (typed) => {
+    renderApp()
+    await signIn(typed, DEMO_ACCOUNTS.employee.password)
+    expect(await screen.findByText('Use the Arna mobile app')).toBeTruthy()
+  })
+
   it('sends employees to the mobile-app page', async () => {
     renderApp()
     await signIn(DEMO_ACCOUNTS.employee.phone, DEMO_ACCOUNTS.employee.password)

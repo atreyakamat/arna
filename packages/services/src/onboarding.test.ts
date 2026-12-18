@@ -7,7 +7,7 @@ import type { Services } from './types';
 let s: Services;
 const TODAY = '2026-12-17';
 beforeEach(async () => {
-  s = createInMemoryServices({ tempPassword: () => 'Temp-Pass-1' });
+  s = createInMemoryServices({ tempPassword: () => 'Temp-Pass-1', now: () => Date.parse('2026-12-17T10:00:00+05:30') });
   await s.auth.signIn(DEMO_ACCOUNTS.superUser.phone, DEMO_ACCOUNTS.superUser.password);
 });
 

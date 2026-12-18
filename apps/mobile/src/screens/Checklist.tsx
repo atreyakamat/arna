@@ -27,7 +27,16 @@ export function Checklist({ version = 0 }: { version?: number }) {
   }
 
   if (!data && !error) return null;
-  if (data && data.length === 0) return null; // nothing assigned or due today
+  if (data && data.length === 0) {
+    return (
+      <Card>
+        <Text style={{ fontWeight: '700', color: colors.ink, fontSize: 16 }}>Today's checklist</Text>
+        <Text style={{ color: colors.muted, marginTop: 4 }}>
+          Nothing to do today. New duties your manager adds start from the next day, so a new joiner sees them tomorrow.
+        </Text>
+      </Card>
+    );
+  }
   const left = data?.filter((o) => o.isRequired && o.status === 'pending').length ?? 0;
   return (
     <Card>

@@ -10,6 +10,7 @@ import Checklists from './pages/Checklists'
 import Today from './pages/Today'
 import Insights from './pages/Insights'
 import Audit from './pages/Audit'
+import Account from './pages/Account'
 import Employees from './pages/Employees'
 import EmployeeDetails from './pages/EmployeeDetails'
 import Schedules from './pages/Schedules'
@@ -37,6 +38,7 @@ export default function App() {
         <Route path="workplaces" element={<Workplaces />} />
         <Route path="schedules" element={<Schedules />} />
         <Route path="audit" element={<Audit />} />
+        <Route path="account" element={<Account />} />
         <Route path="*" element={<Navigate to="/today" replace />} />
       </Route>
     </Routes>
