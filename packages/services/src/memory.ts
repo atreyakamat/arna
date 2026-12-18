@@ -246,6 +246,8 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
       });
     }
   };
+  type StoredResetRequest = { id: string; employeeId: string; status: 'pending' | 'done' | 'dismissed'; requestedAt: string; decidedAt: string | null };
+  const resetRequests: StoredResetRequest[] = [];
   const addNotice = (recipientId: string, kind: string, entityId: string, title: string, body: string) => {
     notifications.push({ id: newId(), recipientId, kind, entityId, flagged: false, readAt: null, createdAt: new Date(now()).toISOString(), title, body });
   };
@@ -267,6 +269,11 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
   const requireManagement = (): Session => {
     const s = requireSession();
     if (!isManagement(s.role)) throw new ServiceError('FORBIDDEN', 'Management only');
+    return s;
+  };
+  const requireAdmin = (): Session => {
+    const s = requireSession();
+    if (s.role !== 'admin') throw new ServiceError('FORBIDDEN', 'Only the Admin can do this');
     return s;
   };
   const requireSelfOrManagement = (employeeId: string): Session => {
@@ -345,6 +352,24 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
     live: { subscribe(l) { liveListeners.add(l); return () => void liveListeners.delete(l); } },
     auth: {
       persistsSession: false,
+      async requestPasswordReset(phone) {
+        let normalised: string;
+        try { normalised = normalisePhone(phone); } catch { return; }
+        const p = [...profiles.values()].find((x) => x.phone === normalised);
+        if (!p || !p.isActive) return;
+        if (resetRequests.some((r) => r.employeeId === p.id && r.status === 'pending')) return;
+        const month = istDate(new Date(now())).slice(0, 7);
+        if (resetRequests.filter((r) => r.employeeId === p.id && istDate(new Date(r.requestedAt)).slice(0, 7) === month).length >= MAX_PASSWORD_RESETS_PER_MONTH) return;
+        const req: StoredResetRequest = { id: newId(), employeeId: p.id, status: 'pending', requestedAt: new Date(now()).toISOString(), decidedAt: null };
+        resetRequests.push(req);
+        for (const a of profiles.values()) {
+          if (a.role !== 'admin' || !a.isActive) continue;
+          notifications.push({
+            id: newId(), recipientId: a.id, kind: 'password_reset_request', entityId: req.id, flagged: true, readAt: null,
+            createdAt: req.requestedAt, title: 'Password reset request', body: `${p.fullName} needs a new sign-in code.`,
+          });
+        }
+      },
       async signIn(phone, password) {
         const normalised = normalisePhone(phone);
         const p = [...profiles.values()].find((x) => x.phone === normalised);
@@ -447,7 +472,7 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
         return clone(next);
       },
       async resetPassword(id) {
-        const s = requireManagement();
+        const s = requireAdmin();
         const p = mustFind(profiles.get(id), 'Employee');
         if (!canManageAccount(s.role, p.role)) {
           throw new ServiceError('FORBIDDEN', 'Only the Admin can change the Admin account');
@@ -462,6 +487,9 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
         const next = { ...p, mustChangePassword: true };
         profiles.set(id, next);
         audit(s.profileId, 'employee.reset_password', 'profile', id, `Reset password for ${p.fullName}`);
+        for (const r of resetRequests) {
+          if (r.employeeId === id && r.status === 'pending') { r.status = 'done'; r.decidedAt = new Date(now()).toISOString(); }
+        }
         return { profile: clone(next), temporaryPassword };
       },
       async getDetails(id) {
@@ -1076,6 +1104,22 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
       async list() {
         requireManagement();
         return clone([...auditLog].reverse());
+      },
+    },
+
+    passwordResets: {
+      async list() {
+        requireAdmin();
+        return resetRequests.slice().reverse().map((r) => {
+          const e = profiles.get(r.employeeId);
+          return { id: r.id, employeeId: r.employeeId, employeeName: e?.fullName ?? 'Unknown', employeePhone: e?.phone ?? '', status: r.status, requestedAt: r.requestedAt, decidedAt: r.decidedAt };
+        });
+      },
+      async dismiss(id) {
+        requireAdmin();
+        const r = resetRequests.find((x) => x.id === id && x.status === 'pending');
+        if (!r) throw new ServiceError('NOT_FOUND', 'No open request');
+        r.status = 'dismissed'; r.decidedAt = new Date(now()).toISOString();
       },
     },
 

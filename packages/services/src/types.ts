@@ -89,6 +89,29 @@ export interface AuthService {
   confirmMfaEnrolment(code: string): Promise<Session>;
   /** Verifies a code at sign-in for an already-enrolled account. */
   verifyMfa(code: string): Promise<Session>;
+  /**
+   * "Forgot password", signed out. Asks the Admin for a new code. Always resolves the same way, so it never reveals whether
+   * the number has an account. An unknown number, a second open request and the monthly limit (5) are ignored silently.
+   */
+  requestPasswordReset(phone: string): Promise<void>;
+}
+
+/** A person asking the Admin for a new sign-in code. Admin only. */
+export interface PasswordResetRequest {
+  id: string;
+  employeeId: string;
+  employeeName: string;
+  employeePhone: string;
+  status: 'pending' | 'done' | 'dismissed';
+  requestedAt: string;
+  decidedAt: string | null;
+}
+
+export interface PasswordResetService {
+  /** Admin only. Newest first. Open requests are `pending`. */
+  list(): Promise<PasswordResetRequest[]>;
+  /** Admin only. Closes a request without a new code. */
+  dismiss(id: string): Promise<void>;
 }
 
 export interface EmployeeService {
@@ -100,6 +123,7 @@ export interface EmployeeService {
   provision(input: ProvisionEmployeeInput): Promise<{ profile: Profile; temporaryPassword: string }>;
   setActive(id: string, active: boolean): Promise<Profile>;
   /** Management. New one-time temporary password (shown once); the user must change it at next sign-in. */
+  /** Admin only (not Super Users). Max 5 per person per month. Closes any open request from that person. */
   resetPassword(id: string): Promise<{ profile: Profile; temporaryPassword: string }>;
   /** Admin only. Forces re-enrolment at next sign-in (lost phone). */
   resetMfa(id: string): Promise<Profile>;
@@ -283,4 +307,5 @@ export interface Services {
   leave: LeaveService;
   audit: AuditService;
   notifications: NotificationService;
+  passwordResets: PasswordResetService;
 }

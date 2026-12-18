@@ -14,7 +14,7 @@ import { useSession } from '../lib/session'
 const ROLE_LABEL: Record<AppRole, string> = { admin: 'Admin', super_user: 'Super User', employee: 'Employee' }
 
 export default function Employees() {
-  const { employees } = useServices()
+  const { employees, passwordResets } = useServices()
   const { session } = useSession()
   const qc = useQueryClient()
   const [search, setSearch] = useState('')
@@ -24,6 +24,12 @@ export default function Employees() {
   const [issued, setIssued] = useState<(Issued & { reset?: boolean }) | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
 
+  const requests = useQuery({ queryKey: ['password-resets'], queryFn: () => passwordResets.list(), enabled: isAdmin })
+  const dismissRequest = useMutation({
+    mutationFn: (id: string) => passwordResets.dismiss(id),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['password-resets'] }),
+    onError: (e) => setActionError(errorMessage(e)),
+  })
   const list = useQuery({ queryKey: ['employees'], queryFn: () => employees.list() })
   const refresh = () => qc.invalidateQueries({ queryKey: ['employees'] })
 
@@ -43,6 +49,7 @@ export default function Employees() {
     onSuccess: ({ profile, temporaryPassword }) => {
       setIssued({ name: profile.fullName, phone: profile.phone, password: temporaryPassword, reset: true })
       void refresh()
+      void qc.invalidateQueries({ queryKey: ['password-resets'] })
     },
     onError: (e) => setActionError(errorMessage(e)),
   })
@@ -68,6 +75,23 @@ export default function Employees() {
           {issued.effectiveFrom && <p className="mt-1 text-xs text-slate-600">Work days and duties start on {issued.effectiveFrom}.</p>}
           <p className="mt-1 text-xs text-slate-600">Share this securely. It is shown only once and must be changed at first sign-in.</p>
           <Button variant="secondary" className="mt-3" onClick={() => setIssued(null)}>Done</Button>
+        </Card>
+      )}
+      {isAdmin && (requests.data ?? []).some((r) => r.status === 'pending') && (
+        <Card className="mb-4 border-amber-300 bg-amber-50">
+          <p className="font-medium">Password requests</p>
+          <p className="text-xs text-slate-600">These people asked for a new sign-in code. Generate one and send it to them privately. Their data and history stay.</p>
+          <ul className="mt-2 divide-y divide-amber-200">
+            {(requests.data ?? []).filter((r) => r.status === 'pending').map((r) => (
+              <li key={r.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
+                <span><b>{r.employeeName}</b> <span className="text-sm text-slate-600">{r.employeePhone}</span></span>
+                <span className="flex gap-2">
+                  <Button disabled={resetPassword.isPending} onClick={() => { setActionError(null); setIssued(null); resetPassword.mutate({ id: r.employeeId } as Profile) }}>Generate new code</Button>
+                  <Button variant="secondary" disabled={dismissRequest.isPending} onClick={() => { setActionError(null); dismissRequest.mutate(r.id) }}>Dismiss</Button>
+                </span>
+              </li>
+            ))}
+          </ul>
         </Card>
       )}
       {importing && isAdmin && <ImportEmployeesDialog onClose={() => setImporting(false)} onImported={() => void qc.invalidateQueries()} />}
@@ -104,7 +128,7 @@ export default function Employees() {
                           {p.isActive ? 'Deactivate' : 'Reactivate'}
                         </Button>
                       )}
-                      {canAct(p) && p.isActive && (
+                      {isAdmin && canAct(p) && p.isActive && (
                         <Button variant="secondary" disabled={resetPassword.isPending}
                           onClick={() => { setActionError(null); setIssued(null); resetPassword.mutate(p) }}>Reset password</Button>
                       )}

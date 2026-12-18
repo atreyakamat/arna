@@ -267,7 +267,7 @@ const SHIFT_COLS = 'id, name, start_time, end_time, grace_minutes';
 
 /** Tables whose changes should refresh screens. Must match the 0018 publication. */
 export const LIVE_TABLES = [
-  'attendance_events', 'attendance_corrections', 'checkout_exceptions', 'notifications', 'checklist_occurrences', 'assigned_items', 'leave_requests',
+  'attendance_events', 'attendance_corrections', 'password_reset_requests', 'checkout_exceptions', 'notifications', 'checklist_occurrences', 'assigned_items', 'leave_requests',
   'profiles', 'employee_details', 'departments', 'workplaces', 'employee_workplaces', 'employee_schedules', 'schedule_overrides',
 ] as const;
 
@@ -332,6 +332,11 @@ export function createSupabaseServices(client: SupabaseClient, opts: SupabaseSer
     if (session.mfa === 'enrol_required' || session.mfa === 'verify_required') throw new ServiceError('MFA_REQUIRED');
     return session;
   };
+  const requireAdmin = (): Session => {
+    const s = requireReady();
+    if (s.role !== 'admin') throw new ServiceError('FORBIDDEN', 'Only the Admin can do this');
+    return s;
+  };
   const requireManagement = (): Session => {
     const s = requireReady();
     if (!isManagement(s.role)) throw new ServiceError('FORBIDDEN', 'Management only');
@@ -372,6 +377,13 @@ export function createSupabaseServices(client: SupabaseClient, opts: SupabaseSer
     },
     auth: {
       persistsSession: true,
+      async requestPasswordReset(phone) {
+        let normalised: string;
+        try { normalised = normalisePhone(phone); } catch { return; }
+        // Signed out, so this goes straight to the public function. The answer is always "ok"; a network failure is the only error.
+        const { error } = await client.functions.invoke('request-password-reset', { body: { phone: normalised } });
+        if (error) throw new ServiceError('UNAVAILABLE', 'Could not send the request. Check your connection and try again.');
+      },
       async signIn(phone, password) {
         const { error } = await client.auth.signInWithPassword({ email: loginIdFor(normalisePhone(phone)), password });
         // Same error for unknown phone, wrong password and deactivated users: no account probing.
@@ -465,7 +477,7 @@ export function createSupabaseServices(client: SupabaseClient, opts: SupabaseSer
         return (await callFunction<{ profile: Profile }>('admin-user-ops', { action: 'set_active', id, active })).profile;
       },
       async resetPassword(id) {
-        requireManagement();
+        requireAdmin();
         return callFunction<{ profile: Profile; temporaryPassword: string }>('admin-user-ops', { action: 'reset_password', id });
       },
       async getDetails(id) {
@@ -851,6 +863,26 @@ export function createSupabaseServices(client: SupabaseClient, opts: SupabaseSer
           id: r.id, at: r.created_at, actorId: r.actor_id ?? '', actorName: r.actor?.full_name ?? 'System',
           action: r.action, entityType: r.entity_type, entityId: r.entity_id, summary: r.summary ?? r.action,
         }));
+      },
+    },
+
+    passwordResets: {
+      async list() {
+        requireAdmin();
+        const rows = check<{ id: string; employee_id: string; status: 'pending' | 'done' | 'dismissed'; requested_at: string; decided_at: string | null;
+          profiles: { full_name: string; phone_e164: string } | null }[]>(
+          (await client.from('password_reset_requests')
+            .select('id, employee_id, status, requested_at, decided_at, profiles!password_reset_requests_employee_id_fkey(full_name, phone_e164)')
+            .order('requested_at', { ascending: false }).limit(100)) as never);
+        return rows.map((r) => ({
+          id: r.id, employeeId: r.employee_id, employeeName: r.profiles?.full_name ?? 'Unknown', employeePhone: r.profiles?.phone_e164 ?? '',
+          status: r.status, requestedAt: r.requested_at, decidedAt: r.decided_at,
+        }));
+      },
+      async dismiss(id) {
+        requireAdmin();
+        const res = await client.rpc('dismiss_password_reset', { p_id: id });
+        if (res.error) throw mapAttendanceError(res.error);
       },
     },
 

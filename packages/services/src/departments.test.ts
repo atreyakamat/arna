@@ -59,7 +59,7 @@ describe('one Admin, many Super Users', () => {
     await asSuper();
     const { profile } = await s.employees.provision({ fullName: 'X', phone: '+919876500003', role: 'super_user' });
     expect(await s.employees.saveDetails(profile.id, details(''))).toBeTruthy();
-    expect((await s.employees.resetPassword(profile.id)).temporaryPassword).toBeTruthy();
+    await expect(s.employees.resetPassword(profile.id)).rejects.toMatchObject({ code: 'FORBIDDEN' }); // password resets are Admin-only
     const admin = (await s.employees.list()).find((p) => p.role === 'admin')!;
     await expect(s.employees.setActive(admin.id, false)).rejects.toMatchObject({ code: 'FORBIDDEN' });
   });

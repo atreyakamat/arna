@@ -30,6 +30,8 @@ Deno.serve((req) =>
     }
 
     if (action === 'reset_password') {
+      // Only the Admin gives out new codes. Super Users forward the request to the Admin.
+      if (caller.role !== 'admin') throw new HttpError(403, 'FORBIDDEN', 'Only the Admin can reset a password');
       // At most 5 resets per person per calendar month (IST): protects against abuse and a leaked screen. Counted from the audit log.
       const ist = new Date(Date.now() + 5.5 * 3600_000);
       const monthStart = new Date(Date.UTC(ist.getUTCFullYear(), ist.getUTCMonth(), 1) - 5.5 * 3600_000).toISOString();
@@ -44,6 +46,8 @@ Deno.serve((req) =>
       // The password trigger clears the flag when the password changes; a reset must force a new change.
       const { data } = await admin.from('profiles').update({ must_change_password: true }).eq('id', id).select(COLS).single();
       await audit(caller.profileId, 'employee.reset_password', id, `Reset password for ${target.full_name}`);
+      await admin.from('password_reset_requests').update({ status: 'done', decided_by: caller.profileId, decided_at: new Date().toISOString() })
+        .eq('employee_id', id).eq('status', 'pending');
       return { profile: profileOut(data ?? target), temporaryPassword: password };
     }
 

@@ -730,6 +730,25 @@ select test.check('service role claims unsent rows with the recipient''s tokens'
 select test.check('a second claim gets nothing new (no double send)', (select count(*) from public.claim_push_batch()) = 0);
 reset role;
 
+-- 0028: employees are pushed only during their work hours
+insert into public.shifts(id, name, start_time, end_time) values ('00000000-0000-0000-0000-0000000000f8', 'Push hours', '10:00', '18:00');
+insert into public.employee_schedules(employee_id, weekday, shift_id, valid_from)
+  values ('00000000-0000-0000-0000-0000000000b4', 6, '00000000-0000-0000-0000-0000000000f8', '2020-01-01'); -- Saturdays
+set local role service_role;
+select test.check('0028 inside the shift is a work window (Sat 11:00 IST)', public.in_work_window('00000000-0000-0000-0000-0000000000b4', '2026-12-19 11:00+05:30'));
+select test.check('0028 15 minutes before the start counts (Sat 09:45 IST)', public.in_work_window('00000000-0000-0000-0000-0000000000b4', '2026-12-19 09:45+05:30'));
+select test.check('0028 too early is outside (Sat 09:00 IST)', not public.in_work_window('00000000-0000-0000-0000-0000000000b4', '2026-12-19 09:00+05:30'));
+select test.check('0028 after the shift is outside (Sat 19:00 IST)', not public.in_work_window('00000000-0000-0000-0000-0000000000b4', '2026-12-19 19:00+05:30'));
+select test.check('0028 a day without a shift is outside (Mon 11:00 IST)', not public.in_work_window('00000000-0000-0000-0000-0000000000b4', '2026-12-21 11:00+05:30'));
+reset role;
+insert into public.schedule_overrides(employee_id, override_date, is_off) values ('00000000-0000-0000-0000-0000000000b4', '2026-12-19', true);
+set local role service_role;
+select test.check('0028 a day off is outside even on a scheduled weekday', not public.in_work_window('00000000-0000-0000-0000-0000000000b4', '2026-12-19 11:00+05:30'));
+reset role;
+select test.login('00000000-0000-0000-0000-0000000000b4');
+select test.fails('0028 employees cannot call the work-window check', $$select public.in_work_window('00000000-0000-0000-0000-0000000000b4')$$, '42501');
+select test.logout();
+
 select test.anon();
 select test.fails('anon cannot register a push token', $$select public.register_push_token('ExponentPushToken[anonanonanon0001]', 'android')$$, '42501');
 select test.check('anon sees no notifications', (select count(*) from public.notifications) = 0);
@@ -981,6 +1000,54 @@ select test.logout();
 select test.anon();
 select test.fails('anon cannot ask for leave', $$select public.request_leave(current_date + 10, current_date + 11, 'x')$$, '42501');
 select test.logout();
+
+-- ---------- 0027 password reset requests (Admin only) ----------
+set local role service_role;
+select test.check('a request is created for a known active phone',
+  public.create_password_reset_request('+919000000021'));
+select test.check('an unknown phone is quietly ignored (same answer path, nothing stored)',
+  not public.create_password_reset_request('+919000009999'));
+select test.check('asking again while one is open is fine and stores nothing new',
+  public.create_password_reset_request('+919000000021')
+  and (select count(*) from public.password_reset_requests where employee_id = '00000000-0000-0000-0000-0000000000bb') = 1);
+reset role;
+select test.check('only the Admin got the notification (not a Super User, not the employee)',
+  (select count(*) from public.notifications where kind = 'password_reset_request' and recipient_id = '00000000-0000-0000-0000-0000000000b1') = 1
+  and (select count(*) from public.notifications where kind = 'password_reset_request'
+        and recipient_id in ('00000000-0000-0000-0000-0000000000b2', '00000000-0000-0000-0000-0000000000bb')) = 0);
+select test.login('00000000-0000-0000-0000-0000000000a2', 'aal2');
+select test.check('a Super User cannot see reset requests', (select count(*) from public.password_reset_requests) = 0);
+select test.fails('a Super User cannot dismiss a request',
+  $$select public.dismiss_password_reset((select id from public.password_reset_requests limit 1))$$, '42501');
+select test.logout();
+select test.login('00000000-0000-0000-0000-0000000000ab');
+select test.check('the employee cannot see requests', (select count(*) from public.password_reset_requests) = 0);
+select test.fails('clients cannot call the creator', $$select public.create_password_reset_request('+919000000021')$$, '42501');
+select test.logout();
+select test.login('00000000-0000-0000-0000-0000000000a1', 'aal2');
+select test.check('the Admin sees the request', (select count(*) from public.password_reset_requests where status = 'pending') = 1);
+select test.check('the Admin dismisses it', (select status = 'dismissed' from public.dismiss_password_reset((select id from public.password_reset_requests limit 1))));
+select test.fails('it cannot be dismissed twice', $$select public.dismiss_password_reset((select id from public.password_reset_requests limit 1))$$, 'P0002');
+select test.logout();
+set local role service_role;
+select public.create_password_reset_request('+919000000021');
+reset role;
+update public.password_reset_requests set status = 'done' where status = 'pending';
+set local role service_role;
+select public.create_password_reset_request('+919000000021');
+reset role;
+update public.password_reset_requests set status = 'done' where status = 'pending';
+set local role service_role;
+select public.create_password_reset_request('+919000000021');
+reset role;
+update public.password_reset_requests set status = 'done' where status = 'pending';
+set local role service_role;
+select public.create_password_reset_request('+919000000021');
+reset role;
+update public.password_reset_requests set status = 'done' where status = 'pending';
+set local role service_role;
+select test.check('...the 6th request in the month is refused', not public.create_password_reset_request('+919000000021'));
+reset role;
 
 do $$ begin raise notice 'ALL RLS TESTS PASSED'; end $$;
 rollback;
