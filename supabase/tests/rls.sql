@@ -1060,6 +1060,19 @@ set local role service_role;
 select test.check('...the 6th request in the month is refused', not public.create_password_reset_request('+919000000021'));
 reset role;
 
+-- A Super User can ask for a reset too; only the Admin sees and approves it
+update public.password_reset_requests set status = 'done' where status = 'pending';
+set local role service_role;
+select test.check('a Super User request is created too', public.create_password_reset_request('+919000000098'));
+reset role;
+select test.login('00000000-0000-0000-0000-0000000000a2', 'aal2');
+select test.check('another Super User cannot see a Super User request', (select count(*) from public.password_reset_requests) = 0);
+select test.fails('a Super User cannot dismiss it', $$select public.dismiss_password_reset((select id from public.password_reset_requests limit 1))$$, '42501');
+select test.logout();
+select test.login('00000000-0000-0000-0000-0000000000a1', 'aal2');
+select test.check('the Admin sees the Super User request', (select count(*) from public.password_reset_requests where status = 'pending' and employee_id = (select id from public.profiles where phone_e164 = '+919000000098')) = 1);
+select test.logout();
+
 -- ---------- 0030 chat on one-time tasks ----------
 select test.login('00000000-0000-0000-0000-0000000000a2', 'aal2');
 create temp table chat_item as select id from public.create_assigned_items('task', 'Chat about the stock count', null, array['00000000-0000-0000-0000-0000000000bb']::uuid[], null, false);

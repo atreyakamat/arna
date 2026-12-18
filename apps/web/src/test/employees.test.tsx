@@ -46,7 +46,7 @@ describe('Employees page', () => {
     await user.type(screen.getByLabelText('Phone number'), '99224 53198')
     await user.type(screen.getByLabelText('Job title'), 'Supervisor')
     await user.selectOptions(screen.getByLabelText('Department'), '+ New department…')
-    await user.type(screen.getByLabelText('New department name'), 'Housekeeping')
+    await user.type(screen.getByLabelText('Type the new department name, then press Add'), 'Housekeeping')
     await user.click(screen.getByRole('button', { name: 'Add' }))
     await waitFor(() => expect((screen.getByLabelText('Department') as HTMLSelectElement).value).toBe('Housekeeping'))
     await user.click(screen.getByRole('button', { name: 'Create account' }))
