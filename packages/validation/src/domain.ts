@@ -591,3 +591,107 @@ export interface LeaveRequest {
   decisionNote: string | null;
   createdAt: string;
 }
+
+// ---------- work reports (0033): Admin and Super User only ----------
+export const WORK_DAY_STATUSES = ['complete', 'partial', 'not_done', 'absent', 'no_duties', 'off', 'leave', 'holiday'] as const;
+export type WorkDayStatus = (typeof WORK_DAY_STATUSES)[number];
+export const WORK_DAY_STATUS_LABEL: Record<WorkDayStatus, string> = {
+  complete: 'All done', partial: 'Some done', not_done: 'Nothing done', absent: 'Absent',
+  no_duties: 'No duties', off: 'Day off', leave: 'On leave', holiday: 'Holiday',
+};
+
+/** One person, one day: did they come, and did they finish their list and the tasks due that day. */
+export interface DailyReportRow {
+  employeeId: string;
+  fullName: string;
+  employeeCode: string | null;
+  department: string | null;
+  shiftName: string | null;
+  shiftStart: string | null;
+  shiftEnd: string | null;
+  dayKind: 'working' | 'leave' | 'holiday' | 'off';
+  firstIn: string | null;
+  lastOut: string | null;
+  isLate: boolean;
+  checkoutNote: string | null;
+  checklistDue: number;
+  /** Ticked on the day. */
+  checklistDone: number;
+  /** Ticked on a later day ("not done yesterday", ticked late). */
+  checklistDoneLate: number;
+  /** Ticked on the day and by its target time (if it has one). */
+  checklistOnTime: number;
+  tasksDue: number;
+  tasksDone: number;
+  /** Duties and tasks not finished that day. */
+  missed: string[];
+  status: WorkDayStatus;
+}
+
+export interface MonthlyReportRow {
+  employeeId: string;
+  fullName: string;
+  employeeCode: string | null;
+  department: string | null;
+  workingDays: number;
+  presentDays: number;
+  lateDays: number;
+  absentDays: number;
+  completeDays: number;
+  partialDays: number;
+  notDoneDays: number;
+  checklistDue: number;
+  checklistDone: number;
+  checklistDoneLate: number;
+  checklistOnTime: number;
+  checklistMissed: number;
+  tasksGiven: number;
+  followUpsGiven: number;
+  infoGiven: number;
+  doneOnTime: number;
+  doneLate: number;
+  stillOpen: number;
+  awaitingApproval: number;
+  closedByManagement: number;
+}
+
+/** One person and one recurring duty over a month: how it repeats and how often it was missed. */
+export interface ChecklistBreakdownRow {
+  employeeId: string;
+  fullName: string;
+  itemId: string;
+  title: string;
+  recurrence: ChecklistRecurrence | null;
+  isRequired: boolean;
+  due: number;
+  done: number;
+  doneLate: number;
+  missed: number;
+}
+
+/** A one-time task or follow-up given in the month. onTime is null until it is done. */
+export interface MonthlyTaskRow {
+  id: string;
+  employeeId: string;
+  fullName: string;
+  kind: 'task' | 'follow_up';
+  title: string;
+  dueDate: string | null;
+  status: AssignedItemStatus;
+  requiresApproval: boolean;
+  completedAt: string | null;
+  onTime: boolean | null;
+}
+
+/** First day of the month for a YYYY-MM-DD or YYYY-MM value. */
+export const monthStart = (m: string): string => `${m.slice(0, 7)}-01`;
+
+/** How a duty repeats, in plain words. */
+export function describeRecurrence(r: ChecklistRecurrence | null): string {
+  if (!r) return 'Daily';
+  if (r.kind === 'daily') return 'Daily';
+  const names = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+  if (r.kind === 'weekdays') return r.days.length === 7 ? 'Daily' : [...r.days].sort().map((d) => names[d]).join(', ');
+  if (r.kind === 'weekly') return `Weekly, ${names[r.day]}`;
+  return `Monthly, day ${r.day}`;
+}

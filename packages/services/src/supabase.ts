@@ -47,6 +47,11 @@ import {
   type CheckoutException,
   type AppNotification,
   type BlockedItem,
+  type DailyReportRow,
+  type MonthlyReportRow,
+  type ChecklistBreakdownRow,
+  type MonthlyTaskRow,
+  monthStart,
 } from '@arna/validation';
 import { canManageAccount, isManagement, type AppRole } from '@arna/shared';
 import { istDate, resolveDay } from '@arna/business-logic';
@@ -82,6 +87,26 @@ const constraintOf = (message?: string) => message?.match(/constraint "([^"]+)"/
 const isRawPostgres = (message?: string) => !message || /violates .*constraint|duplicate key|invalid input syntax|null value in column/i.test(message);
 
 /** Maps a Postgres/PostgREST/Auth error to a ServiceError without leaking internals. */
+// ---------- work reports (0033) ----------
+type DailyRow = {
+  employee_id: string; full_name: string; employee_code: string | null; department: string | null;
+  shift_name: string | null; shift_start: string | null; shift_end: string | null; day_kind: DailyReportRow['dayKind'];
+  first_in: string | null; last_out: string | null; is_late: boolean; checkout_note: string | null;
+  checklist_due: number; checklist_done: number; checklist_done_late: number; checklist_on_time: number;
+  tasks_due: number; tasks_done: number; missed: string[] | null; status: DailyReportRow['status'];
+};
+export const toDailyRow = (r: DailyRow): DailyReportRow => ({
+  employeeId: r.employee_id, fullName: r.full_name, employeeCode: r.employee_code, department: r.department,
+  shiftName: r.shift_name, shiftStart: hhmm(r.shift_start), shiftEnd: hhmm(r.shift_end), dayKind: r.day_kind,
+  firstIn: r.first_in, lastOut: r.last_out, isLate: r.is_late, checkoutNote: r.checkout_note,
+  checklistDue: r.checklist_due, checklistDone: r.checklist_done, checklistDoneLate: r.checklist_done_late, checklistOnTime: r.checklist_on_time,
+  tasksDue: r.tasks_due, tasksDone: r.tasks_done, missed: r.missed ?? [], status: r.status,
+});
+const snakeToCamel = (k: string) => k.replace(/_([a-z])/g, (_m, c: string) => c.toUpperCase());
+/** Report rows are flat numbers and names: the column names map one to one. */
+export const camelRow = <T>(r: Record<string, unknown>): T =>
+  Object.fromEntries(Object.entries(r).map(([k, v]) => [snakeToCamel(k), v])) as T;
+
 export function mapDbError(error: NonNullable<DbError>): ServiceError {
   const known = CONSTRAINT_TEXT[constraintOf(error.message) ?? ''];
   switch (error.code) {
@@ -778,6 +803,18 @@ export function createSupabaseServices(client: SupabaseClient, opts: SupabaseSer
         if (res.error) throw mapAttendanceError(res.error);
         return toOccurrence(res.data as OccurrenceRow);
       },
+      async myMissed() {
+        requireReady();
+        const res = await client.rpc('my_missed_checklist');
+        if (res.error) throw mapAttendanceError(res.error);
+        return (res.data as OccurrenceRow[]).map(toOccurrence);
+      },
+      async completeMissed(occurrenceId) {
+        requireReady();
+        const res = await client.rpc('complete_missed_checklist_item', { p_occurrence: occurrenceId });
+        if (res.error) throw mapAttendanceError(res.error);
+        return toOccurrence(res.data as OccurrenceRow);
+      },
       async listExceptions() {
         requireManagement();
         return check<ExceptionRow[]>(
@@ -973,6 +1010,32 @@ export function createSupabaseServices(client: SupabaseClient, opts: SupabaseSer
       },
     },
 
+    reports: {
+      async daily(date) {
+        requireReady();
+        const res = await client.rpc('daily_work_report', { p_date: date });
+        if (res.error) throw mapDbError(res.error);
+        return (res.data as DailyRow[]).map(toDailyRow);
+      },
+      async monthly(month) {
+        requireReady();
+        const res = await client.rpc('monthly_work_report', { p_month: monthStart(month) });
+        if (res.error) throw mapDbError(res.error);
+        return (res.data as Record<string, unknown>[]).map((r) => camelRow<MonthlyReportRow>(r));
+      },
+      async checklistBreakdown(month) {
+        requireReady();
+        const res = await client.rpc('monthly_checklist_breakdown', { p_month: monthStart(month) });
+        if (res.error) throw mapDbError(res.error);
+        return (res.data as Record<string, unknown>[]).map((r) => camelRow<ChecklistBreakdownRow>(r));
+      },
+      async tasks(month) {
+        requireReady();
+        const res = await client.rpc('monthly_task_list', { p_month: monthStart(month) });
+        if (res.error) throw mapDbError(res.error);
+        return (res.data as Record<string, unknown>[]).map((r) => camelRow<MonthlyTaskRow>(r));
+      },
+    },
     passwordResets: {
       async list() {
         requireAdmin();

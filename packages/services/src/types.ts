@@ -35,6 +35,10 @@ import type {
   CheckoutException,
   BlockedItem,
   AppNotification,
+  DailyReportRow,
+  MonthlyReportRow,
+  ChecklistBreakdownRow,
+  MonthlyTaskRow,
 } from '@arna/validation';
 import type { AppRole } from '@arna/shared';
 import type { ResolvedDay } from '@arna/business-logic';
@@ -253,6 +257,10 @@ export interface ChecklistService {
   myChecklist(): Promise<ChecklistOccurrence[]>;
   /** Employee only, today only. done=false undoes; undo is refused once the latest record today is a check-out. */
   complete(occurrenceId: string, done: boolean): Promise<ChecklistOccurrence>;
+  /** Employee only. Duties from the last 7 days that were never ticked ("not done yesterday"), newest first. */
+  myMissed(): Promise<ChecklistOccurrence[]>;
+  /** Employee only. Ticks a missed duty from the last 7 days now; it counts as done late. */
+  completeMissed(occurrenceId: string): Promise<ChecklistOccurrence>;
   /** Management only. Check-outs made with required items still pending, newest first. */
   listExceptions(): Promise<CheckoutException[]>;
   /** Admin or Super User. Accept or reject an early check-out; rejecting needs a note. Same rules as corrections. */
@@ -320,6 +328,18 @@ export interface NotificationService {
   dispatchPush(): Promise<void>;
 }
 
+/** Work reports (0033). Admin and Super User only. Dates are IST YYYY-MM-DD; a month is any day in it. */
+export interface ReportService {
+  /** One row per active employee for that day (today shows the day so far). Up to a year back. */
+  daily(date: string): Promise<DailyReportRow[]>;
+  /** One row per employee for the month (up to today). */
+  monthly(month: string): Promise<MonthlyReportRow[]>;
+  /** Per person and recurring duty: how it repeats, how often due, done, done late and missed. */
+  checklistBreakdown(month: string): Promise<ChecklistBreakdownRow[]>;
+  /** One-time tasks and follow-ups given in the month. */
+  tasks(month: string): Promise<MonthlyTaskRow[]>;
+}
+
 export interface Services {
   auth: AuthService;
   employees: EmployeeService;
@@ -334,4 +354,5 @@ export interface Services {
   audit: AuditService;
   notifications: NotificationService;
   passwordResets: PasswordResetService;
+  reports: ReportService;
 }

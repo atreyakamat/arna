@@ -51,6 +51,11 @@ import {
   departmentNameSchema,
   EMPTY_EMPLOYEE_DETAILS,
   type EmployeeDetails,
+  type DailyReportRow,
+  type MonthlyReportRow,
+  type ChecklistBreakdownRow,
+  type MonthlyTaskRow,
+  monthStart,
 } from '@arna/validation';
 import { canManageAccount, isManagement, type AppRole } from '@arna/shared';
 import {
@@ -294,6 +299,81 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
   const addNotice = (recipientId: string, kind: string, entityId: string, title: string, body: string) => {
     notifications.push({ id: newId(), recipientId, kind, entityId, flagged: false, readAt: null, createdAt: new Date(now()).toISOString(), title, body });
   };
+
+
+  // ---------- work reports (mirror 0033) ----------
+  const istDay = (iso: string | null) => (iso ? istDate(new Date(iso)) : null);
+  const istHhmm = (iso: string) => { const d = new Date(Date.parse(iso) + 330 * 60_000); return d.toISOString().slice(11, 16); };
+  const monthEnd = (m0: string) => { const d = new Date(`${m0}T00:00:00Z`); d.setUTCMonth(d.getUTCMonth() + 1); d.setUTCDate(0); return d.toISOString().slice(0, 10); };
+  const checkReportMonth = (month: string) => {
+    if (typeof month !== 'string' || !/^\d{4}-\d{2}/.test(month)) throw new ServiceError('VALIDATION', 'Choose a month in the last year');
+    const today = istDate(new Date(now()));
+    const m0 = monthStart(month);
+    const earliest = new Date(Date.UTC(Number(today.slice(0, 4)), Number(today.slice(5, 7)) - 13, 1)).toISOString().slice(0, 10);
+    if (Number.isNaN(Date.parse(m0)) || m0 > today || m0 < earliest) throw new ServiceError('VALIDATION', 'Choose a month in the last year');
+    return { m0, m1: monthEnd(m0), today };
+  };
+  /** Mirrors fill_checklist_days(): make lists for past working days nobody opened (last 62 days). */
+  const fillChecklistDays = (from: string, to: string) => {
+    const today = istDate(new Date(now()));
+    const start = from > addDays(today, -62) ? from : addDays(today, -62);
+    const end = to < today ? to : today;
+    for (let d = start; d <= end; d = addDays(d, 1)) {
+      for (const p of profiles.values()) if (p.role === 'employee' && p.isActive) generateChecklist(p.id, d);
+    }
+  };
+  const leaveOverrideKeys = () => new Set([...leaveDays.values()].flat());
+  /** Mirrors work_day_rows(). */
+  type WorkDayRow = Omit<DailyReportRow, 'fullName' | 'employeeCode' | 'department'> & { reportDate: string };
+  const workDayRows = (from: string, to: string): WorkDayRow[] => {
+    const onLeave = leaveOverrideKeys();
+    const rows: WorkDayRow[] = [];
+    for (let d = from; d <= to; d = addDays(d, 1)) {
+      for (const p of profiles.values()) {
+        if (p.role !== 'employee' || !p.isActive) continue;
+        const day = resolveDay(d, { employeeId: p.id, weekly, holidays: [...holidays.values()], overrides });
+        const shift = day.kind === 'working' ? shifts.get(day.shiftId) ?? null : null;
+        const dayKind: DailyReportRow['dayKind'] = shift ? 'working'
+          : onLeave.has(`${p.id}|${d}`) ? 'leave'
+          : [...holidays.values()].some((h) => h.date === d) ? 'holiday' : 'off';
+        const ev = attendance.filter((e) => e.employeeId === p.id && e.istDate === d);
+        const ins = ev.filter((e) => e.eventType === 'check_in');
+        const outs = ev.filter((e) => e.eventType === 'check_out');
+        const firstIn = ins.map((e) => e.occurredAt).sort()[0] ?? null;
+        const lastOut = outs.map((e) => e.occurredAt).sort().at(-1) ?? null;
+        const isLateDay = ins.some((e) => e.isLate);
+        const checkoutNote = [...outs].reverse().find((e) => e.note)?.note ?? null;
+        const occ = occurrences.filter((o) => o.employeeId === p.id && o.date === d && o.status !== 'waived');
+        const doneOnDay = (o: ChecklistOccurrence) => o.status === 'completed' && (istDay(o.completedAt) ?? '') <= d;
+        const doneLater = (o: ChecklistOccurrence) => o.status === 'completed' && (istDay(o.completedAt) ?? '') > d;
+        const cDone = occ.filter(doneOnDay).length;
+        const cLate = occ.filter(doneLater).length;
+        const cOnTime = occ.filter((o) => doneOnDay(o) && (o.targetTime === null || istHhmm(o.completedAt!) <= o.targetTime)).length;
+        const tasks = assignedItems.filter((i) => i.assigneeId === p.id && i.kind !== 'info' && i.status !== 'cancelled' && i.dueDate === d);
+        const taskDone = (i: AssignedItem) => (i.status === 'done' && (istDay(i.completedAt) ?? '') <= d) || (i.status === 'submitted' && (istDay(i.submittedAt) ?? '') <= d);
+        const tDone = tasks.filter(taskDone).length;
+        const missed = [
+          ...occ.filter((o) => o.status === 'pending' || doneLater(o)).map((o) => o.title).sort(),
+          ...tasks.filter((i) => !taskDone(i)).map((i) => i.title).sort(),
+        ];
+        const due = occ.length + tasks.length;
+        const done = cDone + tDone;
+        const status: DailyReportRow['status'] = !firstIn && dayKind !== 'working' ? dayKind
+          : !firstIn ? 'absent' : due === 0 ? 'no_duties' : done === due ? 'complete' : done === 0 ? 'not_done' : 'partial';
+        rows.push({
+          employeeId: p.id, reportDate: d, shiftName: shift?.name ?? null, shiftStart: shift?.startTime ?? null, shiftEnd: shift?.endTime ?? null,
+          dayKind, firstIn, lastOut, isLate: isLateDay, checkoutNote, checklistDue: occ.length, checklistDone: cDone, checklistDoneLate: cLate,
+          checklistOnTime: cOnTime, tasksDue: tasks.length, tasksDone: tDone, missed, status,
+        });
+      }
+    }
+    return rows;
+  };
+  const who = (id: string) => {
+    const det = details.get(id);
+    return { fullName: profiles.get(id)?.fullName ?? '', employeeCode: det?.employeeCode ?? null, department: det?.department ?? null };
+  };
+  const STATUS_ORDER = ['absent', 'not_done', 'partial', 'complete', 'no_duties'];
 
   // ---- guards ----
   const requireSession = (): Session => {
@@ -943,6 +1023,27 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
         }
         return clone(o);
       },
+      async myMissed() {
+        const s = requireSession();
+        if (s.role !== 'employee') throw new ServiceError('FORBIDDEN', 'Only employees have a checklist');
+        const today = istDate(new Date(now()));
+        for (let d = addDays(today, -7); d < today; d = addDays(d, 1)) generateChecklist(s.profileId, d);
+        return clone(occurrences
+          .filter((o) => o.employeeId === s.profileId && o.status === 'pending' && o.date < today && o.date >= addDays(today, -7))
+          .sort((a, b) => b.date.localeCompare(a.date) || a.title.localeCompare(b.title)));
+      },
+      async completeMissed(occurrenceId) {
+        const s = requireSession();
+        if (s.role !== 'employee') throw new ServiceError('FORBIDDEN', 'Only employees complete checklist items');
+        const o = occurrences.find((x) => x.id === occurrenceId && x.employeeId === s.profileId);
+        if (!o) throw new ServiceError('NOT_FOUND', 'Item not found');
+        const today = istDate(new Date(now()));
+        if (o.date >= today) throw new ServiceError('CONFLICT', "Use today's list for today's items");
+        if (o.date < addDays(today, -7)) throw new ServiceError('CONFLICT', 'Only the last 7 days can be ticked late');
+        if (o.status === 'waived') throw new ServiceError('CONFLICT', 'This item was waived by management');
+        if (o.status !== 'completed') { o.status = 'completed'; o.completedAt = new Date(now()).toISOString(); }
+        return clone(o);
+      },
       async listExceptions() {
         requireManagement();
         return clone([...exceptions].reverse());
@@ -1263,6 +1364,95 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
       },
     },
 
+    reports: {
+      async daily(date) {
+        requireManagement();
+        const today = istDate(new Date(now()));
+        if (typeof date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(date) || date > today || date < addDays(today, -366)) {
+          throw new ServiceError('VALIDATION', 'Choose a day in the last year, up to today');
+        }
+        fillChecklistDays(date, date);
+        const rank = (st: string) => { const i = STATUS_ORDER.indexOf(st); return i < 0 ? 5 : i; };
+        return clone(workDayRows(date, date)
+          .map(({ reportDate: _d, ...r }) => ({ ...r, ...who(r.employeeId) }) as DailyReportRow)
+          .sort((a, b) => rank(a.status) - rank(b.status) || a.fullName.localeCompare(b.fullName)));
+      },
+      async monthly(month) {
+        requireManagement();
+        const { m0, m1, today } = checkReportMonth(month);
+        const to = m1 < today ? m1 : today;
+        fillChecklistDays(m0, to);
+        const rows = workDayRows(m0, to);
+        const items = assignedItems.filter((i) => { const c = istDay(i.createdAt)!; return c >= m0 && c <= m1; });
+        const people = [...profiles.values()].filter((p) => p.role === 'employee' && (p.isActive || items.some((i) => i.assigneeId === p.id)));
+        return clone(people.map((p): MonthlyReportRow => {
+          const w = rows.filter((r) => r.employeeId === p.id);
+          const it = items.filter((i) => i.assigneeId === p.id);
+          const sum = (k: 'checklistDue' | 'checklistDone' | 'checklistDoneLate' | 'checklistOnTime') => w.reduce((n, r) => n + r[k], 0);
+          const real = it.filter((i) => i.kind !== 'info');
+          return {
+            employeeId: p.id, ...who(p.id),
+            workingDays: w.filter((r) => r.dayKind === 'working').length,
+            presentDays: w.filter((r) => r.firstIn !== null).length,
+            lateDays: w.filter((r) => r.isLate).length,
+            absentDays: w.filter((r) => r.status === 'absent').length,
+            completeDays: w.filter((r) => r.status === 'complete').length,
+            partialDays: w.filter((r) => r.status === 'partial').length,
+            notDoneDays: w.filter((r) => r.status === 'not_done').length,
+            checklistDue: sum('checklistDue'), checklistDone: sum('checklistDone'), checklistDoneLate: sum('checklistDoneLate'),
+            checklistOnTime: sum('checklistOnTime'),
+            checklistMissed: sum('checklistDue') - sum('checklistDone') - sum('checklistDoneLate'),
+            tasksGiven: it.filter((i) => i.kind === 'task').length,
+            followUpsGiven: it.filter((i) => i.kind === 'follow_up').length,
+            infoGiven: it.filter((i) => i.kind === 'info').length,
+            doneOnTime: real.filter((i) => i.status === 'done' && (i.dueDate === null || (istDay(i.completedAt) ?? '') <= i.dueDate)).length,
+            doneLate: real.filter((i) => i.status === 'done' && i.dueDate !== null && (istDay(i.completedAt) ?? '') > i.dueDate).length,
+            stillOpen: real.filter((i) => isItemActive(i.status)).length,
+            awaitingApproval: it.filter((i) => i.status === 'submitted').length,
+            closedByManagement: it.filter((i) => i.status === 'cancelled').length,
+          };
+        }).sort((a, b) => a.fullName.localeCompare(b.fullName)));
+      },
+      async checklistBreakdown(month) {
+        requireManagement();
+        const { m0, m1, today } = checkReportMonth(month);
+        const to = m1 < today ? m1 : today;
+        fillChecklistDays(m0, to);
+        const groups = new Map<string, ChecklistOccurrence[]>();
+        for (const o of occurrences) {
+          if (o.date < m0 || o.date > to || o.status === 'waived') continue;
+          const k = `${o.employeeId}|${o.itemId}`;
+          groups.set(k, [...(groups.get(k) ?? []), o]);
+        }
+        const out: ChecklistBreakdownRow[] = [...groups.values()].map((os) => {
+          const o0 = os[0]!;
+          const a = checklistAssignments.filter((x) => x.itemId === o0.itemId && x.employeeId === o0.employeeId)
+            .sort((x, y) => Number(y.active) - Number(x.active) || y.startsOn.localeCompare(x.startsOn))[0];
+          return {
+            employeeId: o0.employeeId, fullName: profiles.get(o0.employeeId)?.fullName ?? '', itemId: o0.itemId,
+            title: os.map((o) => o.title).sort().at(-1)!,
+            recurrence: a ? a.recurrence ?? checklistItems.get(o0.itemId)?.recurrence ?? null : null,
+            isRequired: os.some((o) => o.isRequired), due: os.length,
+            done: os.filter((o) => o.status === 'completed' && (istDay(o.completedAt) ?? '') <= o.date).length,
+            doneLate: os.filter((o) => o.status === 'completed' && (istDay(o.completedAt) ?? '') > o.date).length,
+            missed: os.filter((o) => o.status === 'pending').length,
+          };
+        });
+        return clone(out.sort((a, b) => a.fullName.localeCompare(b.fullName) || b.missed - a.missed || a.title.localeCompare(b.title)));
+      },
+      async tasks(month) {
+        requireManagement();
+        const { m0, m1 } = checkReportMonth(month);
+        return clone(assignedItems
+          .filter((i) => i.kind !== 'info' && istDay(i.createdAt)! >= m0 && istDay(i.createdAt)! <= m1)
+          .sort((a, b) => (profiles.get(a.assigneeId)?.fullName ?? '').localeCompare(profiles.get(b.assigneeId)?.fullName ?? '') || a.createdAt.localeCompare(b.createdAt))
+          .map((i): MonthlyTaskRow => ({
+            id: i.id, employeeId: i.assigneeId, fullName: profiles.get(i.assigneeId)?.fullName ?? '', kind: i.kind as MonthlyTaskRow['kind'],
+            title: i.title, dueDate: i.dueDate, status: i.status, requiresApproval: i.requiresApproval, completedAt: i.completedAt,
+            onTime: i.status !== 'done' ? null : i.dueDate === null || (istDay(i.completedAt) ?? '') <= i.dueDate,
+          })));
+      },
+    },
     passwordResets: {
       async list() {
         requireAdmin();
