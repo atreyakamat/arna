@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Text, View } from 'react-native';
 import { istDate } from '@arna/business-logic';
 import { ASSIGNED_ITEM_KIND_LABEL, type AssignedItem } from '@arna/validation';
+import { TaskChat } from './TaskChat';
 import { Badge, Button, Card, ErrorBanner, Field, colors } from './ui';
 import { errorMessage } from '../errors';
 import { useServices } from '../services';
@@ -14,6 +15,7 @@ export function AssignedList({ version = 0, onChanged }: { version?: number; onC
   const { assigned } = useServices();
   const { data, error, reload } = useAsync(() => assigned.listMine(), [version]);
   const [openId, setOpenId] = useState<string | null>(null);
+  const [chatId, setChatId] = useState<string | null>(null);
   const [note, setNote] = useState('');
   const [busyId, setBusyId] = useState<string | null>(null);
   const [fail, setFail] = useState<string | null>(null);
@@ -75,6 +77,8 @@ export function AssignedList({ version = 0, onChanged }: { version?: number; onC
               </View>
             ) : (
               <View style={{ marginTop: 8 }}>
+                <Button title={chatId === x.id ? 'Hide chat' : 'Chat'} icon="chatbubble-outline" variant="ghost" onPress={() => setChatId(chatId === x.id ? null : x.id)} />
+                {chatId === x.id ? <TaskChat itemId={x.id} open /> : null}
                 {x.kind === 'info'
                   ? <Button title="Got it" icon="checkmark" busy={busyId === x.id} onPress={() => void finish(x, null)} />
                   : <Button title="Done…" icon="checkmark" variant="secondary" disabled={busyId !== null} onPress={() => { setOpenId(x.id); setNote(''); }} />}

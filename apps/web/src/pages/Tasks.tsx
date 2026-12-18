@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { istDate } from '@arna/business-logic'
 import { ASSIGNED_ITEM_KIND_LABEL, type AssignedItem, type AssignedItemKind } from '@arna/validation'
 import { Avatar } from '../components/Avatar'
+import { TaskChat } from '../components/TaskChat'
 import { Badge, Button, Card, Empty, ErrorBanner, Field, Loading, PageHeader } from '../components/ui'
 import { errorMessage } from '../lib/errors'
 import { useServices } from '../lib/services'
@@ -125,6 +126,7 @@ function Track() {
   const qc = useQueryClient()
   const [filter, setFilter] = useState<'open' | 'done' | 'cancelled' | 'all'>('open')
   const [confirming, setConfirming] = useState<string | null>(null)
+  const [chatId, setChatId] = useState<string | null>(null)
   const today = istDate()
   const list = useQuery({ queryKey: ['assigned-items'], queryFn: () => assigned.list() })
   const cancel = useMutation({
@@ -171,6 +173,7 @@ function Track() {
                     </p>
                   )}
                 </div>
+                <Button variant="secondary" aria-expanded={chatId === x.id} onClick={() => setChatId(chatId === x.id ? null : x.id)}>Chat</Button>
                 {x.status === 'open' && (
                   confirming === x.id ? (
                     <span className="flex items-center gap-2 text-sm">Take it back?
@@ -180,6 +183,7 @@ function Track() {
                   ) : <Button variant="secondary" onClick={() => setConfirming(x.id)}>Cancel</Button>
                 )}
               </div>
+              {chatId === x.id && <TaskChat itemId={x.id} open={x.status === 'open'} />}
             </Card>
           )
         })}

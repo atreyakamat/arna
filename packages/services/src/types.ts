@@ -1,4 +1,6 @@
 import type {
+  ItemMessage,
+  PostItemMessageInput,
   EmployeeScheduleRow,
   Holiday,
   Profile,
@@ -266,6 +268,10 @@ export interface AssignedItemService {
   complete(input: { id: string; note?: string | null }): Promise<AssignedItem>;
   /** Management only. Takes back an open item. */
   cancel(id: string): Promise<AssignedItem>;
+  /** The giver or any manager, and the assignee. Oldest first. Stays readable after the item is finished. */
+  messages(itemId: string): Promise<ItemMessage[]>;
+  /** The giver or any manager, and the assignee, while the item is open (max 200 messages). The other side is notified. */
+  postMessage(input: PostItemMessageInput): Promise<ItemMessage>;
 }
 
 /** Leave: employees ask at least 3 days ahead; any Admin or Super User decides. Approved leave becomes a day off. */

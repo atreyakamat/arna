@@ -21,6 +21,8 @@ import {
   assignmentOptionsSchema,
   completeAssignedItemSchema,
   type AssignedItem,
+  type ItemMessage,
+  postItemMessageSchema,
   type LeaveRequest,
   leaveRequestSchema,
   LEAVE_NOTICE_DAYS,
@@ -137,6 +139,7 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
     recurrence: ChecklistItem['recurrence'] | null; targetTime: string | null; isRequired: boolean | null;
   };
   const assignedItems: AssignedItem[] = [];
+  const itemMessages: ItemMessage[] = [];
   const leaves: LeaveRequest[] = [];
   const leaveDays = new Map<string, string[]>(); // leave id -> the day-off overrides it created (`${employeeId}|${date}`)
   const remindersSent = new Set<string>(); // `${check-in id}:${2-hour slot}`
@@ -1001,6 +1004,28 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
           }
         }
         return clone(x);
+      },
+      async messages(itemId) {
+        const s = requireSession();
+        const x = assignedItems.find((i) => i.id === itemId);
+        if (!x) throw new ServiceError('NOT_FOUND', 'Task not found');
+        if (s.role === 'employee' && x.assigneeId !== s.profileId) throw new ServiceError('FORBIDDEN', 'Not your task');
+        return clone(itemMessages.filter((m) => m.itemId === itemId));
+      },
+      async postMessage(input) {
+        const s = requireSession();
+        const x = assignedItems.find((i) => i.id === input.itemId);
+        if (!x) throw new ServiceError('NOT_FOUND', 'Task not found');
+        if (s.role === 'employee' && x.assigneeId !== s.profileId) throw new ServiceError('FORBIDDEN', 'Not your task');
+        const v = parse(() => postItemMessageSchema.parse(input));
+        if (x.status !== 'open') throw new ServiceError('CONFLICT', 'This task is closed');
+        if (itemMessages.filter((m) => m.itemId === x.id).length >= 200) throw new ServiceError('CONFLICT', 'This conversation is full');
+        const me = profiles.get(s.profileId);
+        const msg: ItemMessage = { id: newId(), itemId: x.id, authorId: s.profileId, authorName: me?.fullName ?? null, body: v.body, createdAt: new Date(now()).toISOString() };
+        itemMessages.push(msg);
+        const other = s.profileId === x.assigneeId ? x.assignedById : x.assigneeId;
+        if (other !== s.profileId) addNotice(other, 'item_message', x.id, `${me?.fullName ?? 'Someone'} on: ${x.title}`, v.body.slice(0, 200));
+        return clone(msg);
       },
       async cancel(id) {
         const s = requireManagement();

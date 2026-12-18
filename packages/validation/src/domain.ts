@@ -457,6 +457,21 @@ export interface AssignedItem {
   createdAt: string;
 }
 
+export interface ItemMessage {
+  id: string;
+  itemId: string;
+  authorId: string;
+  authorName: string | null;
+  body: string;
+  createdAt: string;
+}
+
+export const postItemMessageSchema = z.object({
+  itemId: z.string().min(1),
+  body: z.string().trim().min(1, 'Write a message').max(1000, 'Keep the message under 1000 characters'),
+});
+export type PostItemMessageInput = z.input<typeof postItemMessageSchema>;
+
 export const completeAssignedItemSchema = z.object({
   id: z.string().min(1),
   note: z.string().trim().max(500, 'Keep the note under 500 characters').nullable().default(null),

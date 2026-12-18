@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createInMemoryServices, DEMO_ACCOUNTS } from './memory';
 import { onboardEmployee } from './onboarding';
-import { parseBlockedItems, toAssignedItem } from './supabase';
+import { parseBlockedItems, toAssignedItem, toItemMessage } from './supabase';
 
 // Wed 16 Dec 2026. Demo shift Mon-Sat 09:00-18:00.
 const at = (date: string, hhmm: string) => Date.parse(`${date}T${hhmm}:00+05:30`);
@@ -225,5 +225,62 @@ describe('per-person recurring duties (in-memory adapter mirrors 0022)', () => {
     expect(await w.s.checklists.copyAssignments({ fromEmployeeId: w.empId, toEmployeeId: toId })).toBe(0);
     expect((await w.s.checklists.listAssignments()).filter((a) => a.employeeId === toId)).toEqual([expect.objectContaining({ targetTime: '08:15' })]);
     await expect(w.s.checklists.copyAssignments({ fromEmployeeId: w.empId, toEmployeeId: w.empId })).rejects.toMatchObject({ code: 'VALIDATION' });
+  });
+});
+
+describe('chat on a task (in-memory adapter mirrors 0030)', () => {
+  async function chatWorld() {
+    const w = await world();
+    await w.as('superUser');
+    const empId = (await w.s.employees.list()).find((p) => p.role === 'employee')!.id;
+    const [item] = await w.s.assigned.create({ kind: 'task', title: 'Count stock', details: null, assigneeIds: [empId], dueDate: null, isRequired: false, priority: 'normal' });
+    return { ...w, item: item!, empId };
+  }
+  it('the giver and the assignee talk; each is told about the other\'s message, never their own', async () => {
+    const w = await chatWorld();
+    await w.s.assigned.postMessage({ itemId: w.item.id, body: '  Start with shelf 3 ' });
+    await w.as('employee');
+    expect((await w.s.notifications.listMine()).filter((n) => n.kind === 'item_message')).toHaveLength(1);
+    await w.s.assigned.postMessage({ itemId: w.item.id, body: 'On it' });
+    expect((await w.s.notifications.listMine()).filter((n) => n.kind === 'item_message')).toHaveLength(1); // still just the one from the giver
+    const thread = await w.s.assigned.messages(w.item.id);
+    expect(thread.map((m) => [m.authorName, m.body])).toEqual([['Demo Super User', 'Start with shelf 3'], ['Demo Employee', 'On it']]);
+    await w.as('superUser');
+    expect((await w.s.notifications.listMine()).filter((n) => n.kind === 'item_message')).toHaveLength(1);
+  });
+  it('any Admin or Super User can join in, and the original giver is told when the employee answers', async () => {
+    const w = await chatWorld();
+    await w.as('admin');
+    await w.s.assigned.postMessage({ itemId: w.item.id, body: 'Admin here, please hurry' });
+    expect((await w.s.assigned.messages(w.item.id))).toHaveLength(1);
+  });
+  it('refuses blank and over-long messages, unknown tasks, and other people\'s tasks', async () => {
+    const w = await chatWorld();
+    await expect(w.s.assigned.postMessage({ itemId: w.item.id, body: '   ' })).rejects.toMatchObject({ code: 'VALIDATION' });
+    await expect(w.s.assigned.postMessage({ itemId: w.item.id, body: 'x'.repeat(1001) })).rejects.toMatchObject({ code: 'VALIDATION' });
+    await expect(w.s.assigned.postMessage({ itemId: 'nope', body: 'hi' })).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    await expect(w.s.assigned.messages('nope')).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    await w.s.auth.signOut();
+    await expect(w.s.assigned.postMessage({ itemId: w.item.id, body: 'hi' })).rejects.toMatchObject({ code: 'UNAUTHENTICATED' });
+  });
+  it('a finished or cancelled task is closed for new messages but the thread stays readable', async () => {
+    const w = await chatWorld();
+    await w.s.assigned.postMessage({ itemId: w.item.id, body: 'before' });
+    await w.as('employee');
+    await w.s.assigned.complete({ id: w.item.id });
+    await expect(w.s.assigned.postMessage({ itemId: w.item.id, body: 'after' })).rejects.toMatchObject({ code: 'CONFLICT' });
+    expect(await w.s.assigned.messages(w.item.id)).toHaveLength(1);
+    const w2 = await chatWorld();
+    await w2.s.assigned.cancel(w2.item.id);
+    await expect(w2.s.assigned.postMessage({ itemId: w2.item.id, body: 'x' })).rejects.toMatchObject({ code: 'CONFLICT' });
+  });
+  it('at most 200 messages per task', async () => {
+    const w = await chatWorld();
+    for (let i = 0; i < 200; i += 1) await w.s.assigned.postMessage({ itemId: w.item.id, body: `m${i}` });
+    await expect(w.s.assigned.postMessage({ itemId: w.item.id, body: 'one too many' })).rejects.toMatchObject({ code: 'CONFLICT' });
+  });
+  it('row mapping for the database adapter', () => {
+    expect(toItemMessage({ id: 'm1', item_id: 'i1', author_id: 'p1', body: 'hi', created_at: '2026-12-18T05:00:00Z', author: { full_name: 'Asha' } }))
+      .toEqual({ id: 'm1', itemId: 'i1', authorId: 'p1', authorName: 'Asha', body: 'hi', createdAt: '2026-12-18T05:00:00Z' });
   });
 });

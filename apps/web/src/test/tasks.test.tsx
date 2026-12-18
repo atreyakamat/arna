@@ -133,4 +133,24 @@ describe('Leave page', () => {
     await user.click(say)
     await waitFor(async () => expect((await services.leave.list())[0]).toMatchObject({ status: 'rejected', decisionNote: 'Busy week' }))
   })
+
+  it('chat on a task: management writes, the box clears and the thread shows', async () => {
+    const { services } = renderApp({ requireMfa: false, now: () => NOW })
+    const user = userEvent.setup()
+    await signInManager(user)
+    await user.click(await screen.findByRole('link', { name: 'Tasks' }))
+    await user.type(await screen.findByLabelText('Title'), 'Count the cash box')
+    await user.click(await screen.findByLabelText(/Demo Employee/))
+    await user.click(screen.getByRole('button', { name: 'Send' }))
+    await screen.findByText('Count the cash box')
+    await user.click(screen.getByRole('button', { name: 'Chat' }))
+    const box = await screen.findByLabelText('Message')
+    expect((screen.getByRole('button', { name: 'Send message' }) as HTMLButtonElement).disabled).toBe(true) // nothing typed
+    await user.type(box, 'Please start with the till')
+    await user.click(screen.getByRole('button', { name: 'Send message' }))
+    expect(await screen.findByText('Please start with the till')).toBeTruthy()
+    expect((box as HTMLTextAreaElement).value).toBe('') // cleared after sending
+    const [item] = await services.assigned.list()
+    expect(await services.assigned.messages(item!.id)).toHaveLength(1)
+  })
 })

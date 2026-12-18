@@ -30,6 +30,8 @@ import {
   assignmentOptionsSchema,
   completeAssignedItemSchema,
   type AssignedItem,
+  type ItemMessage,
+  postItemMessageSchema,
   type LeaveRequest,
   leaveRequestSchema,
   type ChecklistItem,
@@ -166,6 +168,11 @@ export const toAssignedItem = (r: AssignedRow): AssignedItem => ({
   status: r.status, completedAt: r.completed_at, completedNote: r.completed_note, createdAt: r.created_at,
 });
 
+type ItemMessageRow = { id: string; item_id: string; author_id: string; body: string; created_at: string; author?: { full_name: string } | null };
+export const toItemMessage = (r: ItemMessageRow): ItemMessage => ({
+  id: r.id, itemId: r.item_id, authorId: r.author_id, authorName: r.author?.full_name ?? null, body: r.body, createdAt: r.created_at,
+});
+
 type LeaveRow = {
   id: string; employee_id: string; start_date: string; end_date: string; reason: string; status: LeaveRequest['status'];
   decided_at: string | null; decision_note: string | null; created_at: string;
@@ -267,7 +274,7 @@ const SHIFT_COLS = 'id, name, start_time, end_time, grace_minutes';
 
 /** Tables whose changes should refresh screens. Must match the 0018 publication. */
 export const LIVE_TABLES = [
-  'attendance_events', 'attendance_corrections', 'password_reset_requests', 'checkout_exceptions', 'notifications', 'checklist_occurrences', 'assigned_items', 'leave_requests',
+  'attendance_events', 'attendance_corrections', 'password_reset_requests', 'assigned_item_messages', 'checkout_exceptions', 'notifications', 'checklist_occurrences', 'assigned_items', 'leave_requests',
   'profiles', 'employee_details', 'departments', 'workplaces', 'employee_workplaces', 'employee_schedules', 'schedule_overrides',
 ] as const;
 
@@ -810,6 +817,23 @@ export function createSupabaseServices(client: SupabaseClient, opts: SupabaseSer
         const res = await client.rpc('cancel_assigned_item', { p_id: id });
         if (res.error) throw mapAttendanceError(res.error);
         return toAssignedItem(res.data as AssignedRow);
+      },
+      async messages(itemId) {
+        requireReady();
+        const { data: item } = await client.from('assigned_items').select('id').eq('id', itemId).maybeSingle();
+        if (!item) throw new ServiceError('NOT_FOUND', 'Task not found');
+        const rows = check<ItemMessageRow[]>(
+          (await client.from('assigned_item_messages').select('id, item_id, author_id, body, created_at, author:profiles!assigned_item_messages_author_id_fkey(full_name)')
+            .eq('item_id', itemId).order('created_at', { ascending: true }).order('id', { ascending: true }).limit(200)) as never,
+        );
+        return rows.map(toItemMessage);
+      },
+      async postMessage(input) {
+        requireReady();
+        const v = parse(() => postItemMessageSchema.parse(input));
+        const res = await client.rpc('post_item_message', { p_item_id: v.itemId, p_body: v.body });
+        if (res.error) throw mapAttendanceError(res.error);
+        return toItemMessage(res.data as ItemMessageRow);
       },
     },
 

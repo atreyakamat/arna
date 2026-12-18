@@ -1049,6 +1049,45 @@ set local role service_role;
 select test.check('...the 6th request in the month is refused', not public.create_password_reset_request('+919000000021'));
 reset role;
 
+-- ---------- 0030 chat on one-time tasks ----------
+select test.login('00000000-0000-0000-0000-0000000000a2', 'aal2');
+create temp table chat_item as select id from public.create_assigned_items('task', 'Chat about the stock count', null, array['00000000-0000-0000-0000-0000000000bb']::uuid[], null, false);
+grant select on chat_item to authenticated;
+select test.check('0030 management writes first; the message is stored with its author',
+  (select (public.post_item_message((select id from chat_item), '  Please start with shelf 3  ')).body = 'Please start with shelf 3'));
+select test.logout();
+select test.login('00000000-0000-0000-0000-0000000000ab');
+select test.check('0030 the assignee is told about the message', (select count(*) = 1 from public.notifications
+  where recipient_id = '00000000-0000-0000-0000-0000000000bb' and kind = 'item_message' and entity_id = (select id from chat_item)));
+select test.check('0030 the assignee can read the thread', (select count(*) = 1 from public.assigned_item_messages where item_id = (select id from chat_item)));
+select test.check('0030 the assignee can answer', (select (public.post_item_message((select id from chat_item), 'Done shelf 3, shelf 4 next')).body like 'Done shelf 3%'));
+select test.fails('0030 an empty message is refused', $$select public.post_item_message((select id from chat_item), '   ')$$, '22023');
+select test.fails('0030 a message over 1000 characters is refused', $$select public.post_item_message((select id from chat_item), repeat('x', 1001))$$, '22023');
+select test.fails('0030 an unknown task is refused', $$select public.post_item_message('00000000-0000-0000-0000-00000000dead', 'hi')$$, 'P0002');
+select test.fails('0030 nobody can insert a message directly', $$insert into public.assigned_item_messages(item_id, author_id, body) values ((select id from chat_item), '00000000-0000-0000-0000-0000000000bb', 'sneaky')$$, '42501');
+select test.logout();
+select test.login('00000000-0000-0000-0000-0000000000a2', 'aal2');
+select test.check('0030 management is told about the answer, not about their own message',
+  (select count(*) = 1 from public.notifications where recipient_id = '00000000-0000-0000-0000-0000000000b2' and kind = 'item_message' and entity_id = (select id from chat_item))
+  and (select count(*) = 0 from public.notifications where recipient_id = '00000000-0000-0000-0000-0000000000b2' and kind = 'item_message' and body like 'Please start%'));
+select test.check('0030 management sees the whole thread, oldest first',
+  (select string_agg(left(body, 6), ',' order by created_at, id) = 'Please,Done s' from public.assigned_item_messages where item_id = (select id from chat_item)));
+select test.logout();
+-- another employee: no access at all
+select test.login('00000000-0000-0000-0000-0000000000a3');
+select test.check('0030 another employee sees no messages', (select count(*) = 0 from public.assigned_item_messages));
+select test.fails('0030 another employee cannot post on someone else''s task', $$select public.post_item_message((select id from chat_item), 'let me in')$$, '42501');
+select test.logout();
+select test.anon();
+select test.fails('0030 signed-out users cannot post', $$select public.post_item_message('00000000-0000-0000-0000-00000000dead', 'hi')$$, '42501');
+select test.logout();
+-- a finished or cancelled task is closed for chat
+select test.login('00000000-0000-0000-0000-0000000000ab');
+select public.complete_assigned_item((select id from chat_item), null);
+select test.fails('0030 no new messages once the task is done', $$select public.post_item_message((select id from chat_item), 'one more thing')$$, '55000');
+select test.check('0030 the thread stays readable after it is done', (select count(*) = 2 from public.assigned_item_messages where item_id = (select id from chat_item)));
+select test.logout();
+
 -- ---------- 0029 no-check-in alert to management ----------
 insert into auth.users(id, email, raw_app_meta_data) values
   ('00000000-0000-0000-0000-0000000000d2', 'n1@t', '{"arna_provisioned":true}'), ('00000000-0000-0000-0000-0000000000d3', 'n2@t', '{"arna_provisioned":true}'),

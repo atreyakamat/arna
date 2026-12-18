@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Switch, Text, View } from 'react-native';
 import { istDate } from '@arna/business-logic';
+import { TaskChat } from '../../components/TaskChat';
 import { ASSIGNED_ITEM_KIND_LABEL, type AssignedItem, type AssignedItemKind } from '@arna/validation';
 import { Avatar, Badge, Button, Card, Chip, ChipRow, Empty, ErrorBanner, Field, Loading, Page, Segmented, Title, colors } from '../../components/ui';
 import { DateField } from '../../components/DateField';
@@ -41,6 +42,7 @@ export default function Tasks() {
   const [fail, setFail] = useState<string | null>(null);
   const [sent, setSent] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<string | null>(null);
+  const [chatId, setChatId] = useState<string | null>(null);
 
   const toggle = (id: string) => setChosen((c) => (c.includes(id) ? c.filter((x) => x !== id) : [...c, id]));
   async function send() {
@@ -127,6 +129,10 @@ export default function Tasks() {
             <Text style={{ color: colors.muted }}>For {x.assigneeName ?? 'employee'}{x.dueDate ? ` · due ${x.dueDate}` : ''}</Text>
             {x.details ? <Text style={{ color: colors.muted, fontSize: 12 }}>{x.details}</Text> : null}
             {x.status === 'done' && x.completedNote ? <Text style={{ color: colors.ink, marginTop: 4 }}>“{x.completedNote}”</Text> : null}
+            <View style={{ marginTop: 8 }}>
+              <Button title={chatId === x.id ? 'Hide chat' : 'Chat'} icon="chatbubble-outline" variant="ghost" onPress={() => setChatId(chatId === x.id ? null : x.id)} />
+            </View>
+            {chatId === x.id ? <TaskChat itemId={x.id} open={x.status === 'open'} /> : null}
             {x.status === 'open' ? (
               confirm === x.id ? (
                 <View style={{ marginTop: 8 }}>
