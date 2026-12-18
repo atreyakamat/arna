@@ -9,6 +9,8 @@ export default function MoreLayout() {
       <Stack.Screen name="person" options={{ title: '', headerBackTitle: 'Team', headerShadowVisible: false }} />
       <Stack.Screen name="add-person" options={{ title: '', headerBackTitle: 'Team', headerShadowVisible: false }} />
       <Stack.Screen name="checklists" options={{ title: '', headerBackTitle: 'More', headerShadowVisible: false }} />
+      <Stack.Screen name="leave" options={{ title: '', headerBackTitle: 'More', headerShadowVisible: false }} />
+      <Stack.Screen name="tasks" options={{ title: '', headerBackTitle: 'More', headerShadowVisible: false }} />
       <Stack.Screen name="workplaces" options={{ title: '', headerBackTitle: 'More', headerShadowVisible: false }} />
       <Stack.Screen name="shifts" options={{ title: '', headerBackTitle: 'More', headerShadowVisible: false }} />
       <Stack.Screen name="holidays" options={{ title: '', headerBackTitle: 'More', headerShadowVisible: false }} />

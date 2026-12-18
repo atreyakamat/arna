@@ -1,0 +1,91 @@
+import { useState } from 'react';
+import { Text, View } from 'react-native';
+import { istDate } from '@arna/business-logic';
+import { ASSIGNED_ITEM_KIND_LABEL, type AssignedItem } from '@arna/validation';
+import { Badge, Button, Card, ErrorBanner, Field, colors } from './ui';
+import { errorMessage } from '../errors';
+import { useServices } from '../services';
+import { useAsync } from '../useAsync';
+
+const TONE = { task: 'info', follow_up: 'warn', info: 'neutral' } as const;
+
+/** Tasks, follow-ups and information that a manager gave this person. Finish a task with an optional note; read information with "Got it". */
+export function AssignedList({ version = 0, onChanged }: { version?: number; onChanged?: () => void }) {
+  const { assigned } = useServices();
+  const { data, error, reload } = useAsync(() => assigned.listMine(), [version]);
+  const [openId, setOpenId] = useState<string | null>(null);
+  const [note, setNote] = useState('');
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [fail, setFail] = useState<string | null>(null);
+  const today = istDate();
+
+  async function finish(x: AssignedItem, withNote: string | null) {
+    setBusyId(x.id);
+    setFail(null);
+    try {
+      await assigned.complete({ id: x.id, note: withNote });
+      setOpenId(null);
+      setNote('');
+      await reload({ silent: true });
+      onChanged?.();
+    } catch (e) {
+      setFail(errorMessage(e));
+      await reload({ silent: true }).catch(() => undefined);
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  if (!data && !error) return null;
+  const open = data?.filter((x) => x.status === 'open') ?? [];
+  const done = data?.filter((x) => x.status === 'done') ?? [];
+  if (data && data.length === 0) return null; // nothing was ever given: stay out of the way
+  const mustDo = open.filter((x) => x.isRequired && (x.dueDate === null || x.dueDate <= today)).length;
+
+  return (
+    <Card>
+      <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+        <Text style={{ fontWeight: '700', color: colors.ink, fontSize: 16 }}>For you from your manager</Text>
+        <Text style={{ color: colors.primary, fontWeight: '700' }}>{open.length} open</Text>
+      </View>
+      <Text style={{ color: mustDo > 0 ? colors.warn : colors.ok, marginTop: 2, marginBottom: 6 }}>
+        {open.length === 0 ? 'All done. Nice.' : mustDo > 0 ? `${mustDo} to deal with before check-out` : 'Nothing blocks your check-out'}
+      </Text>
+      <ErrorBanner message={fail ?? (error ? errorMessage(error) : null)} />
+      {open.map((x, i) => {
+        const overdue = x.dueDate !== null && x.dueDate < today;
+        const expanded = openId === x.id;
+        return (
+          <View key={x.id} style={{ paddingVertical: 12, borderTopWidth: i === 0 ? 0 : 1, borderTopColor: colors.line }}>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginBottom: 4 }}>
+              <Badge text={ASSIGNED_ITEM_KIND_LABEL[x.kind]} tone={TONE[x.kind]} icon={null} />
+              {x.isRequired ? <Badge text="Required" tone="bad" icon={null} /> : null}
+              {x.dueDate ? <Badge text={overdue ? `Overdue · ${x.dueDate}` : x.dueDate === today ? 'Due today' : `Due ${x.dueDate}`} tone={overdue ? 'bad' : 'warn'} icon={null} /> : null}
+            </View>
+            <Text style={{ color: colors.ink, fontWeight: '600', fontSize: 16 }}>{x.title}</Text>
+            {x.details ? <Text style={{ color: colors.muted, marginTop: 2 }}>{x.details}</Text> : null}
+            {x.assignedByName ? <Text style={{ color: colors.muted, fontSize: 12, marginTop: 2 }}>From {x.assignedByName}</Text> : null}
+            {expanded ? (
+              <View style={{ marginTop: 8 }}>
+                <Field label="Note (optional)" hint="For example: what you found, or who you spoke to." value={note} onChangeText={setNote} maxLength={500} multiline />
+                <Button title="Mark as done" busy={busyId === x.id} onPress={() => void finish(x, note.trim() || null)} />
+                <Button title="Not yet" variant="ghost" disabled={busyId === x.id} onPress={() => { setOpenId(null); setNote(''); }} />
+              </View>
+            ) : (
+              <View style={{ marginTop: 8 }}>
+                {x.kind === 'info'
+                  ? <Button title="Got it" icon="checkmark" busy={busyId === x.id} onPress={() => void finish(x, null)} />
+                  : <Button title="Done…" icon="checkmark" variant="secondary" disabled={busyId !== null} onPress={() => { setOpenId(x.id); setNote(''); }} />}
+              </View>
+            )}
+          </View>
+        );
+      })}
+      {done.length > 0 ? (
+        <Text style={{ color: colors.muted, fontSize: 12, marginTop: 8 }}>
+          Finished lately: {done.slice(0, 3).map((x) => x.title).join(', ')}{done.length > 3 ? ` and ${done.length - 3} more` : ''}
+        </Text>
+      ) : null}
+    </Card>
+  );
+}

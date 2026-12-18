@@ -785,5 +785,193 @@ select test.anon();
 select test.fails('anon cannot call set_my_contact_email', $$select public.set_my_contact_email('a@b.co')$$, '42501');
 select test.logout();
 
+-- ---------- 0022: per-person duties, one-time tasks / follow-ups / information, check-out gate, reminders ----------
+insert into auth.users(id, email, raw_app_meta_data) values
+  ('00000000-0000-0000-0000-0000000000ab', 'p1@t', '{"arna_provisioned":true}'), ('00000000-0000-0000-0000-0000000000ac', 'p2@t', '{"arna_provisioned":true}');
+insert into public.profiles(id, auth_user_id, phone_e164, full_name, role, must_change_password, is_active) values
+  ('00000000-0000-0000-0000-0000000000bb', '00000000-0000-0000-0000-0000000000ab', '+919000000021', 'Task Person', 'employee', false, true),
+  ('00000000-0000-0000-0000-0000000000bc', '00000000-0000-0000-0000-0000000000ac', '+919000000022', 'Reminder Person', 'employee', false, true);
+insert into public.employee_workplaces(employee_id, workplace_id) values
+  ('00000000-0000-0000-0000-0000000000bb', '00000000-0000-0000-0000-0000000000c1'),
+  ('00000000-0000-0000-0000-0000000000bc', '00000000-0000-0000-0000-0000000000c1');
+insert into public.employee_schedules(employee_id, weekday, shift_id, valid_from)
+  select e, d, '00000000-0000-0000-0000-0000000000d1', '2026-01-01'
+    from unnest(array['00000000-0000-0000-0000-0000000000bb', '00000000-0000-0000-0000-0000000000bc']::uuid[]) e, generate_series(0, 6) d;
+
+select test.login('00000000-0000-0000-0000-0000000000a2', 'aal2');
+select test.check('management gives a required task to two people (one row each)',
+  (select count(*) = 2 and bool_and(is_required) and bool_and(status = 'open')
+     from public.create_assigned_items('task', '  Count the cash box ', 'Evening count', array['00000000-0000-0000-0000-0000000000bb','00000000-0000-0000-0000-0000000000b3']::uuid[], null, true)));
+select test.check('information is never required, whatever was asked',
+  (select count(*) = 1 and not bool_or(is_required) from public.create_assigned_items('info', 'New opening time from Monday', null, array['00000000-0000-0000-0000-0000000000bb']::uuid[], null, true)));
+select test.check('a follow-up with a due date',
+  (select count(*) = 1 from public.create_assigned_items('follow_up', 'Call the supplier back', null, array['00000000-0000-0000-0000-0000000000bb']::uuid[], (now() at time zone 'Asia/Kolkata')::date, true)));
+select test.fails('past due date is refused', $$select public.create_assigned_items('task', 'Old', null, array['00000000-0000-0000-0000-0000000000bb']::uuid[], date '2020-01-01', true)$$, '22023');
+select test.fails('blank title is refused', $$select public.create_assigned_items('task', '   ', null, array['00000000-0000-0000-0000-0000000000bb']::uuid[], null, true)$$, '22023');
+select test.fails('unknown kind is refused', $$select public.create_assigned_items('chore', 'x', null, array['00000000-0000-0000-0000-0000000000bb']::uuid[], null, true)$$, '22023');
+select test.fails('nobody chosen is refused', $$select public.create_assigned_items('task', 'x', null, array[]::uuid[], null, true)$$, '22023');
+select test.fails('an inactive person cannot be assigned', $$select public.create_assigned_items('task', 'x', null, array['00000000-0000-0000-0000-0000000000b5']::uuid[], null, true)$$, 'P0002');
+select test.fails('a manager cannot be assigned an item', $$select public.create_assigned_items('task', 'x', null, array['00000000-0000-0000-0000-0000000000b1']::uuid[], null, true)$$, 'P0002');
+select test.check('the title is trimmed', exists (select 1 from public.assigned_items where title = 'Count the cash box'));
+select test.check('management sees everything', (select count(*) from public.assigned_items) = 4);
+select test.logout();
+select test.check('the assignee was notified (one per item)',
+  (select count(*) from public.notifications where kind = 'assigned_item' and recipient_id = '00000000-0000-0000-0000-0000000000bb') = 3);
+select test.login('00000000-0000-0000-0000-0000000000a2', 'aal2');
+select test.fails('management cannot insert directly', $$insert into public.assigned_items(kind, title, assignee_id, assigned_by) values ('task', 'x', '00000000-0000-0000-0000-0000000000bb', '00000000-0000-0000-0000-0000000000b2')$$, '42501');
+select test.logout();
+
+select test.login('00000000-0000-0000-0000-0000000000ab');
+select test.check('the person sees only their own items', (select count(*) from public.assigned_items) = 3);
+select test.fails('an employee cannot hand out items', $$select public.create_assigned_items('task', 'x', null, array['00000000-0000-0000-0000-0000000000bb']::uuid[], null, true)$$, '42501');
+select test.fails('an employee cannot cancel items', $$select public.cancel_assigned_item((select id from public.assigned_items limit 1))$$, '42501');
+select test.check('an employee cannot edit items directly (0 rows)', test.affected($$update public.assigned_items set status = 'done'$$) = 0);
+select test.check('checks in', (select event_type = 'check_in' from public.record_attendance('00000000-0000-0000-0000-0000000000c1', 'check_in', 'ok', 15.5, 73.8, 5, null, 'key-bb-0001')));
+select test.fails('a normal check-out is blocked by the open required task and follow-up',
+  $$select public.record_attendance('00000000-0000-0000-0000-0000000000c1', 'check_out', 'ok', 15.5, 73.8, 5, null, 'key-bb-0002')$$, '55006');
+select test.check('finish the task (with a note)',
+  (select status = 'done' and completed_note = 'Counted: 4200' from public.complete_assigned_item((select id from public.assigned_items where title = 'Count the cash box'), 'Counted: 4200')));
+select test.check('finishing again changes nothing',
+  (select status = 'done' and completed_note = 'Counted: 4200' from public.complete_assigned_item((select id from public.assigned_items where title = 'Count the cash box'), 'other')));
+select test.check('read the information (acknowledged)',
+  (select status = 'done' from public.complete_assigned_item((select id from public.assigned_items where kind = 'info'), null)));
+select test.fails('still blocked by the follow-up due today',
+  $$select public.record_attendance('00000000-0000-0000-0000-0000000000c1', 'check_out', 'ok', 15.5, 73.8, 5, null, 'key-bb-0003')$$, '55006');
+select test.check('an exception check-out with a reason works and names what was open',
+  (select event_type = 'check_out' from public.record_attendance('00000000-0000-0000-0000-0000000000c1', 'check_out', 'ok', 15.5, 73.8, 5, null, 'key-bb-0004', 'Supplier did not pick up, will try tomorrow')));
+select test.logout();
+select test.login('00000000-0000-0000-0000-0000000000a2', 'aal2');
+select test.check('the early-leave record lists the follow-up as a task',
+  (select blocked_items -> 0 ->> 'type' = 'task' and blocked_items -> 0 ->> 'title' = 'Call the supplier back' and jsonb_array_length(blocked_items) = 1
+     from public.checkout_exceptions where employee_id = '00000000-0000-0000-0000-0000000000bb'));
+select test.check('management was told the person left early',
+  exists (select 1 from public.notifications where kind = 'attendance_early' and body like '%Call the supplier back%'));
+select test.check('the giver is told when an item is done',
+  (select count(*) from public.notifications where kind = 'assigned_item_done' and recipient_id = '00000000-0000-0000-0000-0000000000b2') = 2);
+select test.check('management cancels an open item',
+  (select status = 'cancelled' from public.cancel_assigned_item((select id from public.assigned_items where title = 'Call the supplier back'))));
+select test.logout();
+select test.login('00000000-0000-0000-0000-0000000000ab');
+select test.fails('a cancelled item cannot be finished', $$select public.complete_assigned_item((select id from public.assigned_items where title = 'Call the supplier back'), null)$$, '55000');
+select test.logout();
+select test.login('00000000-0000-0000-0000-0000000000a4');
+select test.fails('someone else''s item cannot be finished', $$select public.complete_assigned_item((select id from public.assigned_items where title = 'Count the cash box' limit 1), null)$$, 'P0002');
+select test.check('...and is not visible', (select count(*) from public.assigned_items) = 0);
+select test.logout();
+select test.anon();
+select test.fails('anon cannot create items', $$select public.create_assigned_items('task', 'x', null, array['00000000-0000-0000-0000-0000000000bb']::uuid[], null, true)$$, '42501');
+select test.logout();
+
+-- reminders: only a person still checked in for 2 hours or more, with things left to do, once per 2-hour mark
+select test.login('00000000-0000-0000-0000-0000000000a2', 'aal2');
+select public.create_assigned_items('task', 'Water the plants', null, array['00000000-0000-0000-0000-0000000000bc']::uuid[], null, true);
+select test.logout();
+insert into public.attendance_events(employee_id, workplace_id, event_type, occurred_at, verification, idempotency_key)
+  values ('00000000-0000-0000-0000-0000000000bc', '00000000-0000-0000-0000-0000000000c1', 'check_in', now() - interval '3 hours', 'verified', 'key-bc-0001');
+select test.check('a reminder is made for the person checked in 3 hours ago', public.create_due_reminders() >= 1);
+select test.check('...it lists what is left',
+  (select body like '%Water the plants%' and kind = 'reminder' and title = '1 thing still to do' from public.notifications
+    where recipient_id = '00000000-0000-0000-0000-0000000000bc' and kind = 'reminder'));
+select test.check('running again in the same 2-hour mark makes nothing new', public.create_due_reminders() = 0);
+select test.check('nobody else got a reminder (checked out / not checked in / under 2 hours)',
+  (select count(*) from public.notifications where kind = 'reminder') = 1);
+select test.check('push dispatch claims the unsent notifications and does not fail without pg_net', public.dispatch_pending_push() >= 1);
+select test.check('...and claimed rows are not claimed twice', public.dispatch_pending_push() = 0);
+
+-- per-person options
+select test.login('00000000-0000-0000-0000-0000000000a2', 'aal2');
+select test.check('management creates an item for the per-person test',
+  (select version = 1 from public.save_checklist_item(null, 'Sweep the yard', null, '{"kind":"daily"}', '10:00', true, 'active')));
+select test.fails('an invalid rule is refused',
+  $$select public.set_checklist_assignment_options((select id from public.checklist_items where title = 'Sweep the yard'), '00000000-0000-0000-0000-0000000000bb', '{"kind":"weekdays","days":[]}', null, null)$$, '22023');
+select public.set_checklist_assignment_options((select id from public.checklist_items where title = 'Sweep the yard'), '00000000-0000-0000-0000-0000000000bb',
+  jsonb_build_object('kind', 'weekly', 'day', extract(dow from (now() at time zone 'Asia/Kolkata')::date + 8)::int), '07:30', false);
+select test.check('the person''s own rule, time and required flag are stored (assignment created from tomorrow)',
+  (select target_time_override = '07:30' and required_override = false and starts_on = (now() at time zone 'Asia/Kolkata')::date + 1
+     from public.checklist_assignments where employee_id = '00000000-0000-0000-0000-0000000000bb'
+      and item_id = (select id from public.checklist_items where title = 'Sweep the yard') and is_active));
+select test.logout();
+select test.check('generation follows the person''s own rule: not due 7 days ahead',
+  public.generate_checklist_occurrences('00000000-0000-0000-0000-0000000000bb', (now() at time zone 'Asia/Kolkata')::date + 7) = 0);
+select test.check('...due 8 days ahead (one made)',
+  public.generate_checklist_occurrences('00000000-0000-0000-0000-0000000000bb', (now() at time zone 'Asia/Kolkata')::date + 8) = 1);
+select test.check('...with the person''s own time and required flag',
+  (select not required_snapshot and target_time_snapshot = '07:30' from public.checklist_occurrences
+        where employee_id = '00000000-0000-0000-0000-0000000000bb' and title_snapshot = 'Sweep the yard'));
+select test.login('00000000-0000-0000-0000-0000000000a2', 'aal2');
+select test.check('copying duties gives another person the duties', public.copy_checklist_assignments('00000000-0000-0000-0000-0000000000bb', '00000000-0000-0000-0000-0000000000bc') = 1);
+select test.check('...with the same settings',
+  (select target_time_override = '07:30' from public.checklist_assignments
+        where employee_id = '00000000-0000-0000-0000-0000000000bc' and is_active));
+select test.check('copying twice adds nothing', public.copy_checklist_assignments('00000000-0000-0000-0000-0000000000bb', '00000000-0000-0000-0000-0000000000bc') = 0);
+select test.fails('copying to the same person is refused', $$select public.copy_checklist_assignments('00000000-0000-0000-0000-0000000000bb', '00000000-0000-0000-0000-0000000000bb')$$, '22023');
+select test.logout();
+select test.login('00000000-0000-0000-0000-0000000000ab');
+select test.fails('an employee cannot set per-person options', $$select public.set_checklist_assignment_options(gen_random_uuid(), '00000000-0000-0000-0000-0000000000bb', null, null, null)$$, '42501');
+select test.fails('an employee cannot copy duties', $$select public.copy_checklist_assignments('00000000-0000-0000-0000-0000000000bb', '00000000-0000-0000-0000-0000000000bc')$$, '42501');
+select test.logout();
+select test.fails('the reminder generator is not callable by API roles',
+  $$set local role authenticated; select public.create_due_reminders()$$, '42501');
+reset role;
+
+-- ---------- 0023: leave ----------
+select test.login('00000000-0000-0000-0000-0000000000ab');
+select test.fails('leave needs 3 days notice (2 days ahead is refused)',
+  $$select public.request_leave((now() at time zone 'Asia/Kolkata')::date + 2, (now() at time zone 'Asia/Kolkata')::date + 2, 'Wedding')$$, '22023');
+select test.fails('last day before first day is refused',
+  $$select public.request_leave((now() at time zone 'Asia/Kolkata')::date + 10, (now() at time zone 'Asia/Kolkata')::date + 9, 'Wedding')$$, '22023');
+select test.fails('more than 31 days is refused',
+  $$select public.request_leave((now() at time zone 'Asia/Kolkata')::date + 10, (now() at time zone 'Asia/Kolkata')::date + 50, 'Long trip')$$, '22023');
+select test.fails('a reason is needed',
+  $$select public.request_leave((now() at time zone 'Asia/Kolkata')::date + 10, (now() at time zone 'Asia/Kolkata')::date + 11, '  ')$$, '22023');
+select test.check('3 days ahead is allowed',
+  (select status = 'pending' from public.request_leave((now() at time zone 'Asia/Kolkata')::date + 3, (now() at time zone 'Asia/Kolkata')::date + 5, ' Sister''s wedding ')));
+select test.fails('an overlapping request is refused',
+  $$select public.request_leave((now() at time zone 'Asia/Kolkata')::date + 5, (now() at time zone 'Asia/Kolkata')::date + 7, 'More')$$, '23505');
+select test.check('the employee sees their own request only', (select count(*) from public.leave_requests) = 1);
+select test.fails('an employee cannot decide leave',
+  $$select public.decide_leave((select id from public.leave_requests limit 1), true, null)$$, '42501');
+select test.logout();
+select test.login('00000000-0000-0000-0000-0000000000a4');
+select test.check('another employee sees nothing', (select count(*) from public.leave_requests) = 0);
+select test.fails('another employee cannot withdraw it', $$select public.cancel_leave((select id from public.leave_requests limit 1))$$, 'P0002');
+select test.logout();
+select test.check('management was told (the Admin and every Super User)',
+  (select count(*) from public.notifications where kind = 'leave_request' and recipient_id in
+     ('00000000-0000-0000-0000-0000000000b1', '00000000-0000-0000-0000-0000000000b2')) = 2
+  and not exists (select 1 from public.notifications where kind = 'leave_request' and recipient_id = '00000000-0000-0000-0000-0000000000bb'));
+select test.login('00000000-0000-0000-0000-0000000000a2', 'aal2');
+select test.check('management sees the request', (select count(*) from public.leave_requests where status = 'pending') = 1);
+select test.fails('rejecting needs a note', $$select public.decide_leave((select id from public.leave_requests limit 1), false, null)$$, '22023');
+select test.check('approving works', (select status = 'approved' from public.decide_leave((select id from public.leave_requests limit 1), true, null)));
+select test.fails('deciding twice is refused', $$select public.decide_leave((select id from public.leave_requests limit 1), true, null)$$, '55000');
+select test.check('the approved days became day-off overrides (3 days, every weekday works for this person)',
+  (select count(*) from public.schedule_overrides where leave_request_id = (select id from public.leave_requests limit 1) and is_off) = 3);
+select test.logout();
+select test.check('the day is off for the person',
+  public.shift_for('00000000-0000-0000-0000-0000000000bb', (now() at time zone 'Asia/Kolkata')::date + 4) is null
+  and public.shift_for('00000000-0000-0000-0000-0000000000bb', (now() at time zone 'Asia/Kolkata')::date + 6) is not null);
+select test.check('the employee heard the decision',
+  (select title = 'Your leave was approved' from public.notifications where kind = 'leave_decision' and recipient_id = '00000000-0000-0000-0000-0000000000bb'));
+select test.login('00000000-0000-0000-0000-0000000000ab');
+select test.check('the employee withdraws approved leave that has not started',
+  (select status = 'cancelled' from public.cancel_leave((select id from public.leave_requests limit 1))));
+select test.fails('a closed request cannot be withdrawn again', $$select public.cancel_leave((select id from public.leave_requests limit 1))$$, '55000');
+select test.logout();
+select test.check('...and the day-off overrides are gone',
+  (select count(*) from public.schedule_overrides where leave_request_id is not null) = 0
+  and public.shift_for('00000000-0000-0000-0000-0000000000bb', (now() at time zone 'Asia/Kolkata')::date + 4) is not null);
+select test.login('00000000-0000-0000-0000-0000000000ab');
+select test.check('a new request, then a rejection with a note',
+  (select status = 'pending' from public.request_leave((now() at time zone 'Asia/Kolkata')::date + 20, (now() at time zone 'Asia/Kolkata')::date + 21, 'Family function')));
+select test.logout();
+select test.login('00000000-0000-0000-0000-0000000000a1', 'aal2');
+select test.check('the Admin can reject too', (select status = 'rejected' and decision_note = 'Busy week' from public.decide_leave((select id from public.leave_requests where status = 'pending'), false, 'Busy week')));
+select test.check('management cannot write leave directly (0 rows)', test.affected($$update public.leave_requests set status = 'approved'$$) = 0);
+select test.logout();
+select test.anon();
+select test.fails('anon cannot ask for leave', $$select public.request_leave(current_date + 10, current_date + 11, 'x')$$, '42501');
+select test.logout();
+
 do $$ begin raise notice 'ALL RLS TESTS PASSED'; end $$;
 rollback;

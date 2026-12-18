@@ -56,10 +56,10 @@ describe('web auth flows', () => {
     await waitFor(() => expect(screen.getByRole('navigation', { name: 'Main' })).toBeTruthy())
   })
 
-  it('management sees all eight areas in the nav', async () => {
+  it('management sees all ten areas in the nav', async () => {
     renderApp({ requireMfa: false })
     await signIn(DEMO_ACCOUNTS.admin.phone, DEMO_ACCOUNTS.admin.password)
     const nav = await screen.findByRole('navigation', { name: 'Main' })
-    expect(nav.querySelectorAll('a')).toHaveLength(8)
+    expect(nav.querySelectorAll('a')).toHaveLength(10)
   })
 })

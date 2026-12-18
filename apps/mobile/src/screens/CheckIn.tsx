@@ -186,15 +186,15 @@ export function CheckIn({ workplaces, plan, onChanged, refreshKey = 0 }: { workp
       <ErrorBanner message={error} />
       {pending?.blocked ? (
         <View>
-          <Text style={{ color: colors.danger, fontWeight: '700', marginBottom: 4 }}>Finish your checklist before checking out</Text>
+          <Text style={{ color: colors.danger, fontWeight: '700', marginBottom: 4 }}>Finish what is left before checking out</Text>
           {pending.blocked.map((b) => (
-            <Text key={b.id} style={{ color: colors.ink, marginBottom: 2 }}>• {b.title}</Text>
+            <Text key={b.id} style={{ color: colors.ink, marginBottom: 2 }}>• {b.title}{b.type === 'task' ? ' (task from your manager)' : ''}</Text>
           ))}
-          <Text style={{ color: colors.muted, marginVertical: 8 }}>Can't finish them today? Check out early and say why. It still counts; your manager is told.</Text>
+          <Text style={{ color: colors.muted, marginVertical: 8 }}>Can't finish them today? Check out and say why. It still counts; your manager is told.</Text>
           <Field label="Why are you leaving early?" value={reason} onChangeText={setReason} maxLength={500} multiline />
-          <Button title="Check out early" variant="danger" busy={busy} disabled={reason.trim().length < 3}
+          <Button title="Check out and give a reason" variant="danger" busy={busy} disabled={reason.trim().length < 3}
             onPress={() => void submit(pending.fix, null, pending.workplaceId, pending.eventType, pending.key, reason.trim())} />
-          <Button title="Back to my checklist" variant="ghost" disabled={busy} onPress={() => { setPending(null); attemptKey.current = null; }} />
+          <Button title="Back to my list" variant="ghost" disabled={busy} onPress={() => { setPending(null); attemptKey.current = null; }} />
         </View>
       ) : pending ? (
         <View>

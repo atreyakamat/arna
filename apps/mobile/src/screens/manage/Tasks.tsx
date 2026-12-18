@@ -1,0 +1,126 @@
+import { useState } from 'react';
+import { Switch, Text, View } from 'react-native';
+import { istDate } from '@arna/business-logic';
+import { ASSIGNED_ITEM_KIND_LABEL, type AssignedItem, type AssignedItemKind } from '@arna/validation';
+import { DateField } from '../../components/DateField';
+import { Badge, Button, Card, Chip, ChipRow, Empty, ErrorBanner, Field, Loading, Page, Segmented, Title, colors } from '../../components/ui';
+import { errorMessage } from '../../errors';
+import { useServices } from '../../services';
+import { useAsync, useReloadOnFocus } from '../../useAsync';
+
+const HELP: Record<AssignedItemKind, string> = {
+  task: 'A one-time job. Must be finished, or a reason given, before check-out.',
+  follow_up: 'Something to chase and report back on. Same rule as a task.',
+  info: 'Something to read. The person taps "Got it". Never blocks check-out.',
+};
+const STATUS_TONE = { open: 'warn', done: 'ok', cancelled: 'neutral' } as const;
+
+/** Management on the phone: give a task, follow-up or information to people, and see who has what. */
+export default function Tasks() {
+  const { assigned, employees } = useServices();
+  const [tab, setTab] = useState<'give' | 'open' | 'done'>('give');
+  const { data, error, loading, reload } = useAsync(async () => {
+    const [items, people] = await Promise.all([assigned.list(), employees.list()]);
+    return { items, staff: people.filter((p) => p.role === 'employee' && p.isActive) };
+  });
+  useReloadOnFocus(reload);
+
+  const [kind, setKind] = useState<AssignedItemKind>('task');
+  const [title, setTitle] = useState('');
+  const [details, setDetails] = useState('');
+  const [due, setDue] = useState('');
+  const [required, setRequired] = useState(true);
+  const [chosen, setChosen] = useState<string[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [fail, setFail] = useState<string | null>(null);
+  const [sent, setSent] = useState<string | null>(null);
+  const [confirm, setConfirm] = useState<string | null>(null);
+
+  const toggle = (id: string) => setChosen((c) => (c.includes(id) ? c.filter((x) => x !== id) : [...c, id]));
+  async function send() {
+    setBusy(true); setFail(null); setSent(null);
+    try {
+      const made = await assigned.create({ kind, title, details: details.trim() || null, assigneeIds: chosen, dueDate: due || null, isRequired: kind === 'info' ? false : required });
+      setSent(`${ASSIGNED_ITEM_KIND_LABEL[kind]} sent to ${made.length} ${made.length === 1 ? 'person' : 'people'}. They have been notified.`);
+      setTitle(''); setDetails(''); setDue(''); setChosen([]);
+      await reload({ silent: true });
+    } catch (e) { setFail(errorMessage(e)); } finally { setBusy(false); }
+  }
+  async function cancel(x: AssignedItem) {
+    setBusy(true); setFail(null);
+    try { await assigned.cancel(x.id); setConfirm(null); await reload({ silent: true }); } catch (e) { setFail(errorMessage(e)); } finally { setBusy(false); }
+  }
+
+  const today = istDate();
+  const open = data?.items.filter((x) => x.status === 'open') ?? [];
+  const done = data?.items.filter((x) => x.status === 'done') ?? [];
+  const list = tab === 'open' ? open : done;
+
+  return (
+    <Page>
+      <Title overline="One-time things for people">Tasks</Title>
+      <Segmented value={tab} onChange={setTab} options={[{ value: 'give', label: 'Give' }, { value: 'open', label: `Open (${open.length})` }, { value: 'done', label: `Done (${done.length})` }]} />
+      <ErrorBanner message={fail ?? (error ? errorMessage(error) : null)} />
+      {loading && !data ? <Loading /> : null}
+
+      {tab === 'give' && data ? (
+        <Card>
+          <Segmented value={kind} onChange={(k) => { setKind(k); setSent(null); }} options={[{ value: 'task', label: 'Task' }, { value: 'follow_up', label: 'Follow-up' }, { value: 'info', label: 'Information' }]} />
+          <Text style={{ color: colors.muted, marginBottom: 10 }}>{HELP[kind]}</Text>
+          <Field label="Title" value={title} onChangeText={(t) => { setTitle(t); setSent(null); }} maxLength={120} />
+          <Field label="Details (optional)" value={details} onChangeText={setDetails} maxLength={1000} multiline />
+          <DateField label="Due date (optional)" value={due} onChange={setDue} min={today} optional hint="Open items due today or earlier (or with no date) must be dealt with before check-out." />
+          {kind !== 'info' ? (
+            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
+              <Text style={{ color: colors.ink }}>Must be done before check-out</Text>
+              <Switch value={required} onValueChange={setRequired} accessibilityLabel="Required before check-out" />
+            </View>
+          ) : null}
+          <Text style={{ fontWeight: '700', color: colors.ink, marginBottom: 6 }}>Who? ({chosen.length} chosen)</Text>
+          <ChipRow>
+            <Chip label="Everyone" selected={chosen.length === data.staff.length && data.staff.length > 0} onPress={() => setChosen(data.staff.map((p) => p.id))} />
+            <Chip label="Nobody" selected={chosen.length === 0} onPress={() => setChosen([])} />
+          </ChipRow>
+          {data.staff.length === 0 ? <Text style={{ color: colors.muted }}>No active employees yet.</Text> : null}
+          {data.staff.map((p) => (
+            <View key={p.id} style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', minHeight: 44 }}>
+              <Text style={{ color: colors.ink }}>{p.fullName}</Text>
+              <Switch value={chosen.includes(p.id)} onValueChange={() => toggle(p.id)} accessibilityLabel={`Give to ${p.fullName}`} />
+            </View>
+          ))}
+          {sent ? <Text accessibilityLiveRegion="polite" style={{ color: colors.onOkBg, backgroundColor: colors.okBg, padding: 10, borderRadius: 10, marginTop: 8 }}>{sent}</Text> : null}
+          <View style={{ height: 8 }} />
+          <Button title={chosen.length > 1 ? `Send to ${chosen.length} people` : 'Send'} busy={busy} disabled={title.trim().length === 0 || chosen.length === 0} onPress={() => void send()} />
+        </Card>
+      ) : null}
+
+      {tab !== 'give' && data && list.length === 0 ? <Empty title={tab === 'open' ? 'Nothing open' : 'Nothing finished yet'} hint={tab === 'open' ? 'Everything given out has been dealt with.' : undefined} /> : null}
+      {tab !== 'give' ? list.map((x) => {
+        const overdue = x.status === 'open' && x.dueDate !== null && x.dueDate < today;
+        return (
+          <Card key={x.id}>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginBottom: 4 }}>
+              <Badge text={ASSIGNED_ITEM_KIND_LABEL[x.kind]} tone="neutral" icon={null} />
+              <Badge text={x.status === 'done' && x.kind === 'info' ? 'read' : x.status} tone={STATUS_TONE[x.status]} icon={null} />
+              {x.isRequired && x.status === 'open' ? <Badge text="Required" tone="bad" icon={null} /> : null}
+              {overdue ? <Badge text="Overdue" tone="bad" icon={null} /> : null}
+            </View>
+            <Text style={{ color: colors.ink, fontWeight: '700', fontSize: 16 }}>{x.title}</Text>
+            <Text style={{ color: colors.muted }}>For {x.assigneeName ?? 'employee'}{x.dueDate ? ` · due ${x.dueDate}` : ''}</Text>
+            {x.details ? <Text style={{ color: colors.muted, fontSize: 12 }}>{x.details}</Text> : null}
+            {x.status === 'done' && x.completedNote ? <Text style={{ color: colors.ink, marginTop: 4 }}>“{x.completedNote}”</Text> : null}
+            {x.status === 'open' ? (
+              confirm === x.id ? (
+                <View style={{ marginTop: 8 }}>
+                  <Text style={{ color: colors.ink, marginBottom: 6 }}>Take this back from {x.assigneeName ?? 'them'}?</Text>
+                  <Button title="Yes, cancel it" variant="danger" busy={busy} onPress={() => void cancel(x)} />
+                  <Button title="No" variant="ghost" onPress={() => setConfirm(null)} />
+                </View>
+              ) : <View style={{ marginTop: 8 }}><Button title="Cancel this" variant="secondary" onPress={() => setConfirm(x.id)} /></View>
+            ) : null}
+          </Card>
+        );
+      }) : null}
+    </Page>
+  );
+}

@@ -17,6 +17,14 @@ import {
   requestCorrectionSchema,
   decideCorrectionSchema,
   checklistItemInputSchema,
+  assignedItemInputSchema,
+  assignmentOptionsSchema,
+  completeAssignedItemSchema,
+  type AssignedItem,
+  type LeaveRequest,
+  leaveRequestSchema,
+  LEAVE_NOTICE_DAYS,
+  LEAVE_MAX_DAYS,
   type ChecklistItem,
   type ChecklistOccurrence,
   type CheckoutException,
@@ -123,7 +131,15 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
   const seasoned = new Set<string>();
   const corrections: AttendanceCorrection[] = [];
   const checklistItems = new Map<string, ChecklistItem>();
-  type StoredAssignment = { id: string; itemId: string; employeeId: string; startsOn: string; endsOn: string | null; active: boolean };
+  type StoredAssignment = {
+    id: string; itemId: string; employeeId: string; startsOn: string; endsOn: string | null; active: boolean;
+    /** This person's own settings; null = the item's (0022). */
+    recurrence: ChecklistItem['recurrence'] | null; targetTime: string | null; isRequired: boolean | null;
+  };
+  const assignedItems: AssignedItem[] = [];
+  const leaves: LeaveRequest[] = [];
+  const leaveDays = new Map<string, string[]>(); // leave id -> the day-off overrides it created (`${employeeId}|${date}`)
+  const remindersSent = new Set<string>(); // `${check-in id}:${2-hour slot}`
   const checklistAssignments: StoredAssignment[] = [];
   const occurrences: ChecklistOccurrence[] = [];
   const occurrenceAssignment = new Map<string, string>(); // occurrence id -> assignment id
@@ -181,17 +197,56 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
       if (a.employeeId !== employeeId || a.startsOn > date || (a.endsOn !== null && a.endsOn < date)) continue;
       if (!a.active && a.endsOn === null) continue;
       const item = checklistItems.get(a.itemId);
-      if (!item || item.status !== 'active' || !isChecklistDue(item.recurrence, date)) continue;
+      if (!item || item.status !== 'active' || !isChecklistDue(a.recurrence ?? item.recurrence, date)) continue;
       if (occurrences.some((o) => occurrenceAssignment.get(o.id) === a.id && o.date === date)) continue;
       const o: ChecklistOccurrence = {
         id: newId(), itemId: item.id, employeeId, employeeName: profiles.get(employeeId)?.fullName ?? null, date,
-        title: item.title, isRequired: item.isRequired, targetTime: item.targetTime, status: 'pending', completedAt: null,
+        title: item.title, isRequired: a.isRequired ?? item.isRequired, targetTime: a.targetTime ?? item.targetTime, status: 'pending', completedAt: null,
       };
       occurrences.push(o);
       occurrenceAssignment.set(o.id, a.id);
       made++;
     }
     return made;
+  };
+
+
+  /** What a person still has to do today: pending checklist items, open tasks/follow-ups due today or earlier, unread information. */
+  const pendingThings = (employeeId: string, today: string): string[] => [
+    ...occurrences.filter((o) => o.employeeId === employeeId && o.date === today && o.status === 'pending').map((o) => o.title).sort(),
+    ...assignedItems
+      .filter((x) => x.assigneeId === employeeId && x.status === 'open' && (x.dueDate === null || x.dueDate <= today))
+      .sort((a, b) => Number(a.kind === 'info') - Number(b.kind === 'info') || a.title.localeCompare(b.title))
+      .map((x) => x.title),
+  ];
+  /** Mirrors create_due_reminders() (pg_cron every 5 minutes): one reminder per person per 2 hours after check-in. */
+  const createDueReminders = () => {
+    const nowMs = now();
+    const today = istDate(new Date(nowMs));
+    for (const p of profiles.values()) {
+      if (p.role !== 'employee' || !p.isActive) continue;
+      const todays = attendance.filter((e) => e.employeeId === p.id && e.istDate === today);
+      const last = todays.at(-1);
+      if (!last || last.eventType !== 'check_in') continue;
+      const elapsed = nowMs - Date.parse(last.occurredAt);
+      if (elapsed < 2 * 3_600_000) continue;
+      const slot = Math.floor(elapsed / (2 * 3_600_000));
+      const key = `${last.id}:${slot}`;
+      if (remindersSent.has(key)) continue;
+      generateChecklist(p.id, today);
+      const things = pendingThings(p.id, today);
+      if (things.length === 0) continue;
+      remindersSent.add(key);
+      notifications.push({
+        id: newId(), recipientId: p.id, kind: 'reminder', entityId: last.id, flagged: false, readAt: null,
+        createdAt: new Date(nowMs).toISOString(),
+        title: things.length === 1 ? '1 thing still to do' : `${things.length} things still to do`,
+        body: things.slice(0, 5).join(', ') + (things.length > 5 ? ` and ${things.length - 5} more` : ''),
+      });
+    }
+  };
+  const addNotice = (recipientId: string, kind: string, entityId: string, title: string, body: string) => {
+    notifications.push({ id: newId(), recipientId, kind, entityId, flagged: false, readAt: null, createdAt: new Date(now()).toISOString(), title, body });
   };
 
   // ---- guards ----
@@ -541,8 +596,14 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
             .filter((o) => o.employeeId === s.profileId && o.date === today && o.isRequired && o.status === 'pending')
             .map((o) => ({ type: 'checklist' as const, id: o.id, title: o.title }))
             .sort((a, b) => a.title.localeCompare(b.title) || a.id.localeCompare(b.id));
+          blocked = blocked.concat(
+            assignedItems
+              .filter((x) => x.assigneeId === s.profileId && x.status === 'open' && x.isRequired && (x.dueDate === null || x.dueDate <= today))
+              .map((x) => ({ type: 'task' as const, id: x.id, title: x.title }))
+              .sort((a, b) => a.title.localeCompare(b.title) || a.id.localeCompare(b.id)),
+          );
           if (blocked.length > 0 && exc.length < 3) {
-            throw new ServiceError('CONFLICT', 'Complete your required checklist items first, or check out as an exception with a reason', blocked);
+            throw new ServiceError('CONFLICT', 'Complete your required items first, or check out as an exception with a reason', blocked);
           }
         }
         const d = decideGps({ gpsState: v.gpsState, latitude: v.latitude, longitude: v.longitude, workplace: w });
@@ -709,7 +770,7 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
         const today = istDate(new Date(now()));
         if (assigned) {
           if (!checklistAssignments.some((a) => a.itemId === itemId && a.employeeId === employeeId && a.active)) {
-            checklistAssignments.push({ id: newId(), itemId, employeeId, startsOn: addDays(today, 1), endsOn: null, active: true }); // effective tomorrow
+            checklistAssignments.push({ id: newId(), itemId, employeeId, startsOn: addDays(today, 1), endsOn: null, active: true, recurrence: null, targetTime: null, isRequired: null }); // effective tomorrow
           }
           audit(s.profileId, 'checklist.assign', 'checklist_item', itemId, `Assigned "${item.title}" to ${emp.fullName} (from tomorrow)`);
         } else {
@@ -724,7 +785,43 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
       },
       async listAssignments() {
         requireManagement();
-        return checklistAssignments.filter((a) => a.active).map((a) => ({ itemId: a.itemId, employeeId: a.employeeId }));
+        return checklistAssignments.filter((a) => a.active).map((a) => ({
+          itemId: a.itemId, employeeId: a.employeeId, recurrence: a.recurrence, targetTime: a.targetTime, isRequired: a.isRequired,
+        }));
+      },
+      async setAssignmentOptions(input) {
+        const s = requireManagement();
+        const v = parse(() => assignmentOptionsSchema.parse(input));
+        const item = mustFind(checklistItems.get(v.itemId), 'Item');
+        const emp = profiles.get(v.employeeId);
+        if (!emp || emp.role !== 'employee' || !emp.isActive) throw new ServiceError('NOT_FOUND', 'Employee not found or inactive');
+        const today = istDate(new Date(now()));
+        generateChecklist(v.employeeId, today); // freeze today's list with the old settings
+        let a = checklistAssignments.find((x) => x.itemId === v.itemId && x.employeeId === v.employeeId && x.active);
+        if (!a) {
+          a = { id: newId(), itemId: v.itemId, employeeId: v.employeeId, startsOn: addDays(today, 1), endsOn: null, active: true, recurrence: null, targetTime: null, isRequired: null };
+          checklistAssignments.push(a);
+        }
+        a.recurrence = v.recurrence; a.targetTime = v.targetTime; a.isRequired = v.isRequired;
+        audit(s.profileId, 'checklist.assign_options', 'checklist_item', v.itemId,
+          `Set own repeat/time/required for "${item.title}" on ${emp.fullName} (from tomorrow)`);
+      },
+      async copyAssignments({ fromEmployeeId, toEmployeeId }) {
+        const s = requireManagement();
+        if (fromEmployeeId === toEmployeeId) throw new ServiceError('VALIDATION', 'Choose two different people');
+        const from = profiles.get(fromEmployeeId);
+        const to = profiles.get(toEmployeeId);
+        if (!from || from.role !== 'employee' || !to || to.role !== 'employee' || !to.isActive) throw new ServiceError('NOT_FOUND', 'Employee not found or inactive');
+        const today = istDate(new Date(now()));
+        let n = 0;
+        for (const a of checklistAssignments.filter((x) => x.employeeId === fromEmployeeId && x.active)) {
+          if (checklistItems.get(a.itemId)?.status !== 'active') continue;
+          if (checklistAssignments.some((x) => x.itemId === a.itemId && x.employeeId === toEmployeeId && x.active)) continue;
+          checklistAssignments.push({ ...a, id: newId(), employeeId: toEmployeeId, startsOn: addDays(today, 1), endsOn: null, active: true });
+          n++;
+        }
+        audit(s.profileId, 'checklist.copy', 'profile', toEmployeeId, `Copied ${n} duties from another person (from tomorrow)`);
+        return n;
       },
       async ensureDay(date) {
         requireManagement();
@@ -805,6 +902,168 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
       },
     },
 
+    assigned: {
+      async create(input) {
+        const s = requireManagement();
+        const v = parse(() => assignedItemInputSchema.parse(input));
+        const today = istDate(new Date(now()));
+        if (v.dueDate !== null && v.dueDate < today) throw new ServiceError('VALIDATION', 'The due date cannot be in the past');
+        const ids = [...new Set(v.assigneeIds)];
+        for (const id of ids) {
+          const p = profiles.get(id);
+          if (!p || p.role !== 'employee' || !p.isActive) throw new ServiceError('NOT_FOUND', 'Every person must be an active employee');
+        }
+        const label = v.kind === 'task' ? 'New task' : v.kind === 'follow_up' ? 'Follow-up' : 'For your information';
+        const made: AssignedItem[] = [];
+        for (const id of ids) {
+          const item: AssignedItem = {
+            id: newId(), kind: v.kind, title: v.title, details: v.details && v.details.length > 0 ? v.details : null,
+            assigneeId: id, assigneeName: profiles.get(id)?.fullName ?? null, assignedById: s.profileId,
+            assignedByName: profiles.get(s.profileId)?.fullName ?? null, dueDate: v.dueDate,
+            isRequired: v.kind === 'info' ? false : v.isRequired, status: 'open', completedAt: null, completedNote: null,
+            createdAt: new Date(now()).toISOString(),
+          };
+          assignedItems.push(item);
+          made.push(item);
+          addNotice(id, 'assigned_item', item.id, `${label}: ${item.title}`,
+            [item.dueDate ? `Due ${item.dueDate}` : null, item.details ? item.details.slice(0, 200) : null].filter(Boolean).join(' · '));
+        }
+        audit(s.profileId, 'assigned_item.create', 'assigned_item', null, `Gave ${v.kind} "${v.title}" to ${ids.length} people`);
+        return clone(made);
+      },
+      async list(filter = {}) {
+        requireManagement();
+        return clone(
+          assignedItems
+            .filter((x) => (!filter.employeeId || x.assigneeId === filter.employeeId) && (!filter.status || x.status === filter.status))
+            .reverse(),
+        );
+      },
+      async listMine() {
+        const s = requireSession();
+        if (s.role !== 'employee') throw new ServiceError('FORBIDDEN', 'Only employees have tasks');
+        createDueReminders();
+        const mine = assignedItems.filter((x) => x.assigneeId === s.profileId && x.status !== 'cancelled');
+        const open = mine.filter((x) => x.status === 'open')
+          .sort((a, b) => (a.dueDate ?? '9999').localeCompare(b.dueDate ?? '9999') || a.createdAt.localeCompare(b.createdAt));
+        const done = mine.filter((x) => x.status === 'done').sort((a, b) => (b.completedAt ?? '').localeCompare(a.completedAt ?? '')).slice(0, 20);
+        return clone([...open, ...done]);
+      },
+      async complete(input) {
+        const s = requireSession();
+        if (s.role !== 'employee') throw new ServiceError('FORBIDDEN', 'Only employees finish tasks');
+        const v = parse(() => completeAssignedItemSchema.parse(input));
+        const x = assignedItems.find((i) => i.id === v.id && i.assigneeId === s.profileId);
+        if (!x) throw new ServiceError('NOT_FOUND', 'Item not found');
+        if (x.status === 'cancelled') throw new ServiceError('CONFLICT', 'This was cancelled by management');
+        if (x.status === 'open') {
+          x.status = 'done'; x.completedAt = new Date(now()).toISOString(); x.completedNote = v.note && v.note.length > 0 ? v.note : null;
+          if (x.assignedById !== s.profileId) {
+            addNotice(x.assignedById, 'assigned_item_done', x.id,
+              `${profiles.get(s.profileId)?.fullName ?? 'Employee'} ${x.kind === 'info' ? 'read' : 'finished'}: ${x.title}`,
+              x.completedNote ? `“${x.completedNote.slice(0, 200)}”` : 'Done');
+          }
+        }
+        return clone(x);
+      },
+      async cancel(id) {
+        const s = requireManagement();
+        const x = mustFind(assignedItems.find((i) => i.id === id), 'Item');
+        if (x.status === 'open') {
+          x.status = 'cancelled';
+          audit(s.profileId, 'assigned_item.cancel', 'assigned_item', x.id, `Cancelled "${x.title}" for ${x.assigneeName ?? 'employee'}`);
+        }
+        return clone(x);
+      },
+    },
+
+    leave: {
+      async request(input) {
+        const s = requireSession();
+        if (s.role !== 'employee') throw new ServiceError('FORBIDDEN', 'Only employees ask for leave');
+        const v = parse(() => leaveRequestSchema.parse(input));
+        const today = istDate(new Date(now()));
+        if (v.endDate < v.startDate) throw new ServiceError('VALIDATION', 'The last day cannot be before the first day');
+        if (v.startDate < addDays(today, LEAVE_NOTICE_DAYS)) {
+          throw new ServiceError('VALIDATION', `Leave needs at least ${LEAVE_NOTICE_DAYS} days notice: the first day can be ${addDays(today, LEAVE_NOTICE_DAYS)} or later`);
+        }
+        const span = (Date.parse(`${v.endDate}T00:00:00Z`) - Date.parse(`${v.startDate}T00:00:00Z`)) / 86_400_000;
+        if (span > LEAVE_MAX_DAYS - 1) throw new ServiceError('VALIDATION', `Leave can be at most ${LEAVE_MAX_DAYS} days at a time`);
+        if (leaves.some((l) => l.employeeId === s.profileId && (l.status === 'pending' || l.status === 'approved') && l.startDate <= v.endDate && l.endDate >= v.startDate)) {
+          throw new ServiceError('CONFLICT', 'You already have leave requested for some of these days');
+        }
+        const l: LeaveRequest = {
+          id: newId(), employeeId: s.profileId, employeeName: profiles.get(s.profileId)?.fullName ?? null, startDate: v.startDate, endDate: v.endDate,
+          reason: v.reason, status: 'pending', decidedByName: null, decidedAt: null, decisionNote: null, createdAt: new Date(now()).toISOString(),
+        };
+        leaves.push(l);
+        const when = l.startDate === l.endDate ? l.startDate : `${l.startDate} to ${l.endDate}`;
+        for (const p of profiles.values()) {
+          if (p.role !== 'employee' && p.isActive) addNotice(p.id, 'leave_request', l.id, `${l.employeeName ?? 'Employee'} asked for leave`, `${when} · “${l.reason.slice(0, 200)}”`);
+        }
+        return clone(l);
+      },
+      async listMine() {
+        const s = requireSession();
+        if (s.role !== 'employee') throw new ServiceError('FORBIDDEN', 'Only employees have leave requests');
+        return clone(leaves.filter((l) => l.employeeId === s.profileId).reverse());
+      },
+      async list(filter = {}) {
+        requireManagement();
+        return clone(leaves.filter((l) => !filter.status || l.status === filter.status).reverse());
+      },
+      async decide(input) {
+        const s = requireManagement();
+        const v = parse(() => decideCorrectionSchema.parse(input));
+        const note = v.note && v.note.length > 0 ? v.note : null;
+        const l = mustFind(leaves.find((x) => x.id === v.id), 'Request');
+        if (l.status !== 'pending') throw new ServiceError('CONFLICT', 'Already decided');
+        if (!v.approve && !note) throw new ServiceError('VALIDATION', 'Say why it was rejected');
+        const today = istDate(new Date(now()));
+        if (v.approve && l.endDate <= today) throw new ServiceError('CONFLICT', 'These days have already passed');
+        l.status = v.approve ? 'approved' : 'rejected';
+        l.decidedByName = profiles.get(s.profileId)?.fullName ?? null;
+        l.decidedAt = new Date(now()).toISOString();
+        l.decisionNote = note;
+        if (v.approve) {
+          const made: string[] = [];
+          for (let d = l.startDate > addDays(today, 1) ? l.startDate : addDays(today, 1); d <= l.endDate; d = addDays(d, 1)) {
+            const day = resolveDay(d, { employeeId: l.employeeId, weekly, holidays: [...holidays.values()], overrides });
+            if (day.kind !== 'working') continue;
+            const i = overrides.findIndex((x) => x.employeeId === l.employeeId && x.date === d);
+            const row = { employeeId: l.employeeId, date: d, isOff: true, shiftId: null } as ScheduleOverride;
+            if (i >= 0) overrides[i] = row; else overrides.push(row);
+            made.push(`${l.employeeId}|${d}`);
+          }
+          leaveDays.set(l.id, made);
+        }
+        const when = l.startDate === l.endDate ? l.startDate : `${l.startDate} to ${l.endDate}`;
+        addNotice(l.employeeId, 'leave_decision', l.id, v.approve ? 'Your leave was approved' : 'Your leave was not approved', `${when}${note ? ` · “${note.slice(0, 200)}”` : ''}`);
+        audit(s.profileId, v.approve ? 'leave.approve' : 'leave.reject', 'leave_request', l.id, `${v.approve ? 'Approved' : 'Rejected'} leave of ${l.employeeName ?? 'employee'} (${when})`);
+        return clone(l);
+      },
+      async cancel(id) {
+        const s = requireSession();
+        const mgmt = isManagement(s.role);
+        const l = leaves.find((x) => x.id === id && (mgmt || x.employeeId === s.profileId));
+        if (!l) throw new ServiceError('NOT_FOUND', 'Request not found');
+        if (l.status !== 'pending' && l.status !== 'approved') throw new ServiceError('CONFLICT', 'This request is already closed');
+        const today = istDate(new Date(now()));
+        if (!mgmt && l.status === 'approved' && l.startDate <= today) throw new ServiceError('CONFLICT', 'This leave has already started: ask your manager');
+        l.status = 'cancelled';
+        if (mgmt) { l.decidedByName = profiles.get(s.profileId)?.fullName ?? null; l.decidedAt = new Date(now()).toISOString(); }
+        for (const key of leaveDays.get(l.id) ?? []) {
+          const [emp, date] = key.split('|');
+          if (date! > today) {
+            const i = overrides.findIndex((x) => x.employeeId === emp && x.date === date);
+            if (i >= 0) overrides.splice(i, 1);
+          }
+        }
+        leaveDays.delete(l.id);
+        return clone(l);
+      },
+    },
+
     audit: {
       async list() {
         requireManagement();
@@ -815,6 +1074,7 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
     notifications: {
       async listMine(filter = {}) {
         const s = requireSession();
+        createDueReminders(); // the database does this on a 5-minute schedule
         const limit = Math.min(Math.max(filter.limit ?? 100, 1), 500);
         return clone(
           notifications

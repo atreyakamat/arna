@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { istDate } from '@arna/business-logic'
-import { type ChecklistItem, type ChecklistItemInput, type ChecklistRecurrence } from '@arna/validation'
+import { type ChecklistAssignment, type ChecklistItem, type ChecklistItemInput, type ChecklistRecurrence } from '@arna/validation'
 import { Badge, Button, Card, Empty, ErrorBanner, Field, Loading, PageHeader } from '../components/ui'
 import { errorMessage } from '../lib/errors'
 import { useServices } from '../lib/services'
@@ -79,10 +79,121 @@ function ItemForm({ initial, onDone }: { initial: ChecklistItemInput; onDone: ()
   )
 }
 
+
+/** One person's own repeat rule, time and "required" for an item. Empty = the item's own setting. Applies from tomorrow. */
+function PersonSettings({ item, employeeId, name, current, onDone }: { item: ChecklistItem; employeeId: string; name: string; current: ChecklistAssignment | undefined; onDone: () => void }) {
+  const { checklists } = useServices()
+  const qc = useQueryClient()
+  const [own, setOwn] = useState<ChecklistRecurrence | null>(current?.recurrence ?? null)
+  const [time, setTime] = useState(current?.targetTime ?? '')
+  const [req, setReq] = useState<'item' | 'required' | 'optional'>(current?.isRequired == null ? 'item' : current.isRequired ? 'required' : 'optional')
+  const save = useMutation({
+    mutationFn: () => checklists.setAssignmentOptions({ itemId: item.id, employeeId, recurrence: own, targetTime: time || null, isRequired: req === 'item' ? null : req === 'required' }),
+    onSuccess: () => { void qc.invalidateQueries({ queryKey: ['checklist-assignments'] }); onDone() },
+  })
+  const r = own ?? item.recurrence
+  const setKind = (k: string) => {
+    if (k === 'item') return setOwn(null)
+    setOwn(k === 'daily' ? { kind: 'daily' } : k === 'weekdays' ? { kind: 'weekdays', days: [1, 2, 3, 4, 5] } : k === 'weekly' ? { kind: 'weekly', day: 1 } : { kind: 'monthly', day: 1 })
+  }
+  const toggleDay = (d: number) => {
+    if (own?.kind !== 'weekdays') return
+    const days = own.days.includes(d) ? own.days.filter((x) => x !== d) : [...own.days, d]
+    setOwn({ kind: 'weekdays', days })
+  }
+  return (
+    <div className="mt-2 w-full space-y-3 rounded-lg border border-slate-200 bg-slate-50 p-3" role="group" aria-label={`Settings for ${name}`}>
+      <p className="text-sm font-medium">{name}: own settings for “{item.title}”</p>
+      <ErrorBanner message={save.isError ? errorMessage(save.error) : null} />
+      <div className="grid gap-3 sm:grid-cols-3">
+        <label className="text-sm font-medium text-slate-700">Repeats
+          <select className={selectClass} value={own?.kind ?? 'item'} onChange={(e) => setKind(e.target.value)}>
+            <option value="item">As the item: {describeRecurrence(item.recurrence)}</option>
+            <option value="daily">Every working day</option>
+            <option value="weekdays">Chosen weekdays</option>
+            <option value="weekly">Once a week</option>
+            <option value="monthly">Once a month</option>
+          </select>
+        </label>
+        {own?.kind === 'weekly' && (
+          <label className="text-sm font-medium text-slate-700">Day
+            <select className={selectClass} value={own.day} onChange={(e) => setOwn({ kind: 'weekly', day: Number(e.target.value) })}>
+              {DAY_NAMES.map((n, i) => <option key={n} value={i}>{n}</option>)}
+            </select>
+          </label>
+        )}
+        {own?.kind === 'monthly' && (
+          <Field label="Day of month" type="number" min={1} max={31} value={own.day} onChange={(e) => setOwn({ kind: 'monthly', day: Number(e.target.value) })} />
+        )}
+        <Field label="Target time" type="time" value={time} hint={item.targetTime ? `Empty = ${item.targetTime}` : 'Empty = none'} onChange={(e) => setTime(e.target.value)} />
+        <label className="text-sm font-medium text-slate-700">Required?
+          <select className={selectClass} value={req} onChange={(e) => setReq(e.target.value as typeof req)}>
+            <option value="item">As the item: {item.isRequired ? 'required' : 'optional'}</option>
+            <option value="required">Required for {name}</option>
+            <option value="optional">Optional for {name}</option>
+          </select>
+        </label>
+      </div>
+      {own?.kind === 'weekdays' && (
+        <fieldset className="flex flex-wrap gap-3 text-sm"><legend className="font-medium text-slate-700">Days</legend>
+          {DAY_NAMES.map((n, i) => (
+            <label key={n} className="flex items-center gap-1"><input type="checkbox" checked={own.days.includes(i)} onChange={() => toggleDay(i)} /> {n}</label>
+          ))}
+        </fieldset>
+      )}
+      <p className="text-xs text-slate-500">Applies from tomorrow. Today&apos;s list stays as it is. Now: {describeRecurrence(r)}.</p>
+      <div className="flex gap-2">
+        <Button disabled={save.isPending || (own?.kind === 'weekdays' && own.days.length === 0)} onClick={() => save.mutate()}>Save for {name}</Button>
+        <Button variant="secondary" onClick={onDone}>Close</Button>
+      </div>
+    </div>
+  )
+}
+
+/** A short "own settings" note beside a person's name. */
+function ownNote(a: ChecklistAssignment | undefined): string | null {
+  if (!a) return null
+  const bits = [a.recurrence ? describeRecurrence(a.recurrence) : null, a.targetTime ? `by ${a.targetTime}` : null, a.isRequired == null ? null : a.isRequired ? 'required' : 'optional'].filter(Boolean)
+  return bits.length ? bits.join(' · ') : null
+}
+
+function CopyDuties() {
+  const { checklists, employees } = useServices()
+  const qc = useQueryClient()
+  const [from, setFrom] = useState('')
+  const [to, setTo] = useState('')
+  const people = useQuery({ queryKey: ['employees'], queryFn: () => employees.list() })
+  const staff = people.data?.filter((p) => p.role === 'employee' && p.isActive) ?? []
+  const copy = useMutation({
+    mutationFn: () => checklists.copyAssignments({ fromEmployeeId: from, toEmployeeId: to }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['checklist-assignments'] }),
+  })
+  return (
+    <Card className="mb-4 flex flex-wrap items-end gap-3 p-4">
+      <label className="text-sm font-medium text-slate-700">Give the duties of
+        <select className={selectClass} value={from} onChange={(e) => { setFrom(e.target.value); copy.reset() }}>
+          <option value="">Choose a person</option>
+          {staff.map((p) => <option key={p.id} value={p.id}>{p.fullName}</option>)}
+        </select>
+      </label>
+      <label className="text-sm font-medium text-slate-700">to
+        <select className={selectClass} value={to} onChange={(e) => { setTo(e.target.value); copy.reset() }}>
+          <option value="">Choose a person</option>
+          {staff.filter((p) => p.id !== from).map((p) => <option key={p.id} value={p.id}>{p.fullName}</option>)}
+        </select>
+      </label>
+      <Button variant="secondary" disabled={!from || !to || from === to || copy.isPending} onClick={() => copy.mutate()}>Copy duties</Button>
+      {copy.isSuccess && <span role="status" className="text-sm text-slate-600">{copy.data === 0 ? 'Nothing to add: they already have these duties.' : `${copy.data} duties added, from tomorrow.`}</span>}
+      {copy.isError && <span role="alert" className="text-sm text-red-600">{errorMessage(copy.error)}</span>}
+    </Card>
+  )
+}
+
 function Items() {
   const { checklists, employees } = useServices()
   const qc = useQueryClient()
   const [editing, setEditing] = useState<ChecklistItemInput | null>(null)
+  const [tuning, setTuning] = useState<string | null>(null) // `${itemId}|${employeeId}`
   const items = useQuery({ queryKey: ['checklist-items'], queryFn: () => checklists.listItems() })
   const assigns = useQuery({ queryKey: ['checklist-assignments'], queryFn: () => checklists.listAssignments() })
   const people = useQuery({ queryKey: ['employees'], queryFn: () => employees.list() })
@@ -91,10 +202,11 @@ function Items() {
     mutationFn: (v: { itemId: string; employeeId: string; assigned: boolean }) => checklists.setAssignment(v),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['checklist-assignments'] }),
   })
-  const has = (itemId: string, employeeId: string) => assigns.data?.some((a) => a.itemId === itemId && a.employeeId === employeeId) ?? false
+  const find = (itemId: string, employeeId: string) => assigns.data?.find((a) => a.itemId === itemId && a.employeeId === employeeId)
   return (
     <>
       <div className="mb-4"><Button onClick={() => setEditing(BLANK)}>New checklist item</Button></div>
+      <CopyDuties />
       {editing && <ItemForm key={editing.id ?? 'new'} initial={editing} onDone={() => setEditing(null)} />}
       <ErrorBanner message={items.isError ? errorMessage(items.error) : assign.isError ? errorMessage(assign.error) : null} />
       {items.isPending && <Loading />}
@@ -112,16 +224,27 @@ function Items() {
               </div>
               <Button variant="secondary" onClick={() => setEditing({ ...i })}>Edit</Button>
             </div>
-            <fieldset className="mt-3 flex flex-wrap gap-4 text-sm">
+            <fieldset className="mt-3 flex flex-wrap gap-x-4 gap-y-2 text-sm">
               <legend className="mb-1 text-xs font-medium uppercase text-slate-500">Assigned to</legend>
               {staff.length === 0 && <span className="text-slate-500">No active employees</span>}
-              {staff.map((p) => (
-                <label key={p.id} className="flex items-center gap-2">
-                  <input type="checkbox" checked={has(i.id, p.id)} disabled={assign.isPending}
-                    onChange={(e) => assign.mutate({ itemId: i.id, employeeId: p.id, assigned: e.target.checked })} />
-                  {p.fullName}
-                </label>
-              ))}
+              {staff.map((p) => {
+                const a = find(i.id, p.id)
+                const note = ownNote(a)
+                const key = `${i.id}|${p.id}`
+                return (
+                  <div key={p.id} className="flex flex-wrap items-center gap-2">
+                    <label className="flex items-center gap-2">
+                      <input type="checkbox" checked={a !== undefined} disabled={assign.isPending}
+                        onChange={(e) => assign.mutate({ itemId: i.id, employeeId: p.id, assigned: e.target.checked })} />
+                      {p.fullName}
+                    </label>
+                    {note && <span className="rounded bg-brand-soft px-1.5 py-0.5 text-xs text-brand-ink" title="This person's own settings">{note}</span>}
+                    <button type="button" className="text-xs text-brand underline" aria-label={`Own settings for ${p.fullName}`}
+                      onClick={() => setTuning(tuning === key ? null : key)}>{a ? 'Own settings' : 'Assign with own settings'}</button>
+                    {tuning === key && <PersonSettings item={i} employeeId={p.id} name={p.fullName} current={a} onDone={() => setTuning(null)} />}
+                  </div>
+                )
+              })}
             </fieldset>
           </Card>
         ))}

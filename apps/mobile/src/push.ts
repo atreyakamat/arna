@@ -1,5 +1,5 @@
-// Phone push for management: register this phone's Expo push token, show pushes while the app is open,
-// and open the Activity tab when one is tapped. Employees never register (they are not notified).
+// Phone push: register this phone's Expo push token, show pushes while the app is open, and open the right tab when
+// one is tapped. Management gets check-in/out alerts; employees get new tasks and the 2-hour "still to do" reminder.
 import { Platform } from 'react-native';
 import Constants from 'expo-constants';
 import * as Device from 'expo-device';
@@ -18,7 +18,7 @@ const projectId = (): string | undefined =>
 
 export type PushSetup = 'on' | 'denied' | 'unsupported' | 'not_configured' | 'failed';
 
-/** Asks for permission once and saves the token for the signed-in manager. Safe to call on every app start. */
+/** Asks for permission once and saves the token for the signed-in person. Safe to call on every app start. */
 export async function registerForPush(services: Services): Promise<PushSetup> {
   if (Platform.OS !== 'android' && Platform.OS !== 'ios') return 'unsupported';
   if (!Device.isDevice) return 'unsupported';
@@ -26,6 +26,10 @@ export async function registerForPush(services: Services): Promise<PushSetup> {
     if (Platform.OS === 'android') {
       await Notifications.setNotificationChannelAsync('attendance', {
         name: 'Check-ins and check-outs',
+        importance: Notifications.AndroidImportance.HIGH,
+      });
+      await Notifications.setNotificationChannelAsync('reminders', {
+        name: 'Reminders and tasks',
         importance: Notifications.AndroidImportance.HIGH,
       });
     }

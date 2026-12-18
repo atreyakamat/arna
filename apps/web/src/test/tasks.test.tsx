@@ -1,0 +1,121 @@
+import { fireEvent, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { describe, expect, it } from 'vitest'
+import { istDate } from '@arna/business-logic'
+import { DEMO_ACCOUNTS } from '@arna/services'
+import { renderApp } from './render'
+
+const NOW = Date.parse('2026-12-16T09:05:00+05:30')
+const DAY = 86_400_000
+
+async function signInManager(user: ReturnType<typeof userEvent.setup>, who: 'superUser' | 'admin' = 'superUser') {
+  await user.type(screen.getByLabelText('Phone number'), DEMO_ACCOUNTS[who].phone)
+  await user.type(screen.getByLabelText('Password'), DEMO_ACCOUNTS[who].password)
+  await user.click(screen.getByRole('button', { name: 'Sign in' }))
+}
+
+describe('Tasks page', () => {
+  it('gives a task to people, shows it under Open, and lets management take it back', async () => {
+    const { services } = renderApp({ requireMfa: false, now: () => NOW })
+    const user = userEvent.setup()
+    await signInManager(user)
+    await user.click(await screen.findByRole('link', { name: 'Tasks' }))
+    const send = await screen.findByRole('button', { name: 'Send' })
+    expect((send as HTMLButtonElement).disabled).toBe(true) // nothing typed, nobody chosen
+    await user.type(screen.getByLabelText('Title'), 'Count the cash box')
+    await user.type(screen.getByLabelText('Details (optional)'), 'Before closing')
+    await user.click(await screen.findByLabelText('Demo Employee'))
+    await user.click(screen.getByRole('button', { name: 'Send' }))
+    expect(await screen.findByRole('status')).toHaveProperty('textContent', 'Task sent to 1 person. They have been notified.')
+    expect(await screen.findByText('Count the cash box')).toBeTruthy()
+    expect(screen.getByText(/For Demo Employee/)).toBeTruthy()
+    expect(screen.getByText('Required')).toBeTruthy()
+    await user.click(screen.getByRole('button', { name: 'Cancel' }))
+    await user.click(screen.getByRole('button', { name: 'Yes, cancel it' }))
+    await waitFor(async () => expect((await services.assigned.list())[0]!.status).toBe('cancelled'))
+    expect(await screen.findByText('Nothing here')).toBeTruthy()
+  })
+
+  it('information is never required; "Everyone" chooses all active employees; past dates cannot be picked', async () => {
+    renderApp({ requireMfa: false, now: () => NOW })
+    const user = userEvent.setup()
+    await signInManager(user, 'admin')
+    await user.click(await screen.findByRole('link', { name: 'Tasks' }))
+    await user.click(await screen.findByLabelText(/^Information/))
+    expect(screen.queryByLabelText(/Required \(blocks check-out\)/)).toBeNull()
+    await user.click(screen.getByRole('button', { name: 'Everyone' }))
+    expect(screen.getByText('1 chosen')).toBeTruthy()
+    expect((screen.getByLabelText(/Due date/) as HTMLInputElement).min).toBe(istDate())
+    await user.type(screen.getByLabelText('Title'), 'New opening time')
+    await user.click(screen.getByRole('button', { name: 'Send' }))
+    expect((await screen.findByRole('status')).textContent).toContain('Information sent to 1 person')
+  })
+
+  it('shows what the service refuses, in plain words', async () => {
+    renderApp({ requireMfa: false, now: () => NOW })
+    const user = userEvent.setup()
+    await signInManager(user)
+    await user.click(await screen.findByRole('link', { name: 'Tasks' }))
+    await user.type(await screen.findByLabelText('Title'), 'Late job')
+    await user.click(await screen.findByLabelText('Demo Employee'))
+    fireEvent.change(screen.getByLabelText(/Due date/), { target: { value: '2026-12-10' } })
+    await user.click(screen.getByRole('button', { name: 'Send' }))
+    expect(await screen.findByRole('alert')).toBeTruthy()
+    expect(screen.getByRole('alert').textContent).toContain('past')
+  })
+})
+
+describe('Checklists: per-person settings and copying duties', () => {
+  it('saves one person\'s own time and required flag, and copies duties to another person', async () => {
+    let clock = NOW - DAY
+    const { services } = renderApp({ requireMfa: false, now: () => clock })
+    const user = userEvent.setup()
+    await signInManager(user)
+    const item = await services.checklists.saveItem({ title: 'Sweep the yard', recurrence: { kind: 'daily' }, targetTime: '10:00' })
+    const empId = (await services.employees.list()).find((p) => p.role === 'employee')!.id
+    await user.click(await screen.findByRole('link', { name: 'Checklists' }))
+    await user.click(await screen.findByRole('button', { name: 'Own settings for Demo Employee' }))
+    fireEvent.change(await screen.findByLabelText('Target time'), { target: { value: '07:30' } })
+    await user.selectOptions(screen.getByLabelText('Required?'), 'optional')
+    await user.click(screen.getByRole('button', { name: /^Save for Demo Employee/ }))
+    await waitFor(async () =>
+      expect(await services.checklists.listAssignments()).toEqual([
+        { itemId: item.id, employeeId: empId, recurrence: null, targetTime: '07:30', isRequired: false },
+      ]))
+    expect(await screen.findByText('by 07:30 · optional')).toBeTruthy()
+  })
+})
+
+describe('Leave page', () => {
+  it('shows a waiting request, approves it, and lets management take it back', async () => {
+    const { services } = renderApp({ requireMfa: false, now: () => NOW })
+    await services.auth.signIn(DEMO_ACCOUNTS.employee.phone, DEMO_ACCOUNTS.employee.password)
+    await services.leave.request({ startDate: '2026-12-22', endDate: '2026-12-23', reason: 'Family trip' })
+    await services.auth.signOut()
+    const user = userEvent.setup()
+    await signInManager(user)
+    await user.click(await screen.findByRole('link', { name: 'Leave' }))
+    expect(await screen.findByText(/Family trip/)).toBeTruthy()
+    await user.click(screen.getByRole('button', { name: 'Approve' }))
+    await waitFor(async () => expect((await services.leave.list())[0]!.status).toBe('approved'))
+    await user.click(await screen.findByRole('tab', { name: 'Approved' }))
+    await user.click(await screen.findByRole('button', { name: 'Take back' }))
+    await waitFor(async () => expect((await services.leave.list())[0]!.status).toBe('cancelled'))
+  })
+
+  it('saying no needs a reason', async () => {
+    const { services } = renderApp({ requireMfa: false, now: () => NOW })
+    await services.auth.signIn(DEMO_ACCOUNTS.employee.phone, DEMO_ACCOUNTS.employee.password)
+    await services.leave.request({ startDate: '2026-12-22', endDate: '2026-12-22', reason: 'Dentist' })
+    await services.auth.signOut()
+    const user = userEvent.setup()
+    await signInManager(user, 'admin')
+    await user.click(await screen.findByRole('link', { name: 'Leave' }))
+    await user.click(await screen.findByRole('button', { name: 'Say no…' }))
+    const say = screen.getByRole('button', { name: 'Say no' }) as HTMLButtonElement
+    expect(say.disabled).toBe(true)
+    await user.type(screen.getByLabelText(/Why not/), 'Busy week')
+    await user.click(say)
+    await waitFor(async () => expect((await services.leave.list())[0]).toMatchObject({ status: 'rejected', decisionNote: 'Busy week' }))
+  })
+})
