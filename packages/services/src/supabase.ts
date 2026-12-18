@@ -27,6 +27,8 @@ import {
   type EmployeeDetails,
   checklistItemInputSchema,
   assignedItemInputSchema,
+  setFollowUpSchema,
+  followUpTaskSchema,
   assignmentOptionsSchema,
   completeAssignedItemSchema,
   decideItemSchema,
@@ -191,14 +193,16 @@ type AssignedRow = {
   due_date: string | null; is_required: boolean; priority?: 'normal' | 'high'; status: AssignedItem['status']; completed_at: string | null;
   completed_note: string | null; created_at: string;
   requires_approval?: boolean; submitted_at?: string | null; decided_at?: string | null; decision_note?: string | null;
+  parent_item_id?: string | null; follow_up_enabled?: boolean; max_overdue_reminders?: number;
   assignee?: { full_name: string } | null; giver?: { full_name: string } | null;
 };
-const ASSIGNED_COLS = 'id, kind, title, details, assignee_id, assigned_by, due_date, is_required, priority, status, completed_at, completed_note, created_at, requires_approval, submitted_at, decided_at, decision_note';
+const ASSIGNED_COLS = 'id, kind, title, details, assignee_id, assigned_by, due_date, is_required, priority, status, completed_at, completed_note, created_at, requires_approval, submitted_at, decided_at, decision_note, parent_item_id, follow_up_enabled, max_overdue_reminders';
 export const toAssignedItem = (r: AssignedRow): AssignedItem => ({
   id: r.id, kind: r.kind, title: r.title, details: r.details, assigneeId: r.assignee_id, assigneeName: r.assignee?.full_name ?? null,
   assignedById: r.assigned_by, assignedByName: r.giver?.full_name ?? null, dueDate: r.due_date, isRequired: r.is_required, priority: r.priority ?? 'normal',
   status: r.status, completedAt: r.completed_at, completedNote: r.completed_note, createdAt: r.created_at,
   requiresApproval: r.requires_approval ?? false, submittedAt: r.submitted_at ?? null, decidedAt: r.decided_at ?? null, decisionNote: r.decision_note ?? null,
+  parentItemId: r.parent_item_id ?? null, followUpEnabled: r.follow_up_enabled ?? true, maxOverdueReminders: r.max_overdue_reminders ?? 3,
 });
 
 type ItemEventRow = { id: number; item_id: string; actor_id: string | null; from_status: AssignedItem['status'] | null; to_status: AssignedItem['status']; note: string | null; at: string; actor?: { full_name: string } | null };
@@ -931,6 +935,35 @@ export function createSupabaseServices(client: SupabaseClient, opts: SupabaseSer
         if (res.error) throw mapAttendanceError(res.error);
         const r = (Array.isArray(res.data) ? res.data[0] : res.data) as { used_bytes: number; limit_bytes: number; photos: number };
         return { usedBytes: Number(r.used_bytes), limitBytes: Number(r.limit_bytes), photos: Number(r.photos) };
+      },
+      async setFollowUp(input) {
+        requireManagement();
+        const v = parse(() => setFollowUpSchema.parse(input));
+        const res = await client.rpc('set_item_followup', { p_id: v.id, p_enabled: v.enabled, p_max_overdue: v.maxOverdueReminders });
+        if (res.error) throw mapAttendanceError(res.error);
+        return toAssignedItem(res.data as AssignedRow);
+      },
+      async createFollowUp(input) {
+        requireManagement();
+        const v = parse(() => followUpTaskSchema.parse(input));
+        const res = await client.rpc('create_follow_up_item', {
+          p_parent: v.parentId, p_title: v.title, p_details: v.details, p_due: v.dueDate, p_required: v.isRequired,
+        });
+        if (res.error) throw mapAttendanceError(res.error);
+        return toAssignedItem(res.data as AssignedRow);
+      },
+      async links(itemId) {
+        requireReady();
+        const sel = `${ASSIGNED_COLS}, assignee:profiles!assigned_items_assignee_id_fkey(full_name), giver:profiles!assigned_items_assigned_by_fkey(full_name)`;
+        const { data: item, error } = await client.from('assigned_items').select(ASSIGNED_COLS).eq('id', itemId).maybeSingle();
+        if (error) throw mapAttendanceError(error);
+        if (!item) throw new ServiceError('NOT_FOUND', 'Task not found');
+        const x = item as unknown as AssignedRow;
+        const parent = x.parent_item_id
+          ? check<AssignedRow | null>((await client.from('assigned_items').select(sel).eq('id', x.parent_item_id).maybeSingle()) as never)
+          : null;
+        const kids = check<AssignedRow[]>((await client.from('assigned_items').select(sel).eq('parent_item_id', itemId).order('created_at', { ascending: true })) as never);
+        return { parent: parent ? toAssignedItem(parent) : null, followUps: kids.map(toAssignedItem) };
       },
       async cancel(id) {
         requireManagement();
