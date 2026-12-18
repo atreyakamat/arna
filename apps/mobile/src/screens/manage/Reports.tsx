@@ -3,16 +3,30 @@ import { RefreshControl, Text, View } from 'react-native';
 import { formatDateShort, formatDuration, formatPercent, insightPresets, istDate, needsAttention, type EmployeeStats } from '@arna/business-logic';
 import { loadInsights } from '@arna/services';
 import { Header } from '../../components/Header';
-import { Card, Chip, ChipRow, Empty, ErrorBanner, Grid, Loading, Page, ProgressBar, SectionTitle, StatCard, Title, colors, mono } from '../../components/ui';
+import { Card, Chip, ChipRow, Empty, ErrorBanner, Grid, Loading, Page, ProgressBar, SectionTitle, Segmented, StatCard, Title, colors, mono } from '../../components/ui';
 import { errorMessage } from '../../errors';
 import { useServices } from '../../services';
 import { useAsync } from '../../useAsync';
+import { WorkReport } from './WorkReport';
 
 type Sort = 'attendance' | 'late' | 'name';
 const hours = (min: number) => formatDuration(min).replace(' min', 'm').replace(' h', 'h');
 
-/** Attendance analytics on the phone: the same numbers and filters as the web Dashboard [SOW 3.5, 6]. */
+/** Reports tab: the daily/monthly work report (default) and attendance analytics. */
 export default function Reports() {
+  const [kind, setKind] = useState<'work' | 'attendance'>('work');
+  if (kind === 'attendance') return <AttendanceReports onSwitch={() => setKind('work')} />;
+  return (
+    <Page header={<Header />}>
+      <Title overline="Admin and Super User only">Reports</Title>
+      <Segmented value={kind} onChange={setKind} options={[{ value: 'work', label: 'Work done' }, { value: 'attendance', label: 'Attendance' }]} />
+      <WorkReport />
+    </Page>
+  );
+}
+
+/** Attendance analytics on the phone: the same numbers and filters as the web Dashboard [SOW 3.5, 6]. */
+function AttendanceReports({ onSwitch }: { onSwitch: () => void }) {
   const services = useServices();
   const today = istDate();
   const presets = insightPresets(today);
@@ -37,6 +51,7 @@ export default function Reports() {
   return (
     <Page header={<Header />} refreshControl={<RefreshControl refreshing={q.loading && !!q.data} onRefresh={() => void q.reload()} />}>
       <Title overline={`${formatDateShort(range.from)} – ${formatDateShort(range.to)}`}>Reports</Title>
+      <Segmented value="attendance" onChange={(v) => { if (v === 'work') onSwitch(); }} options={[{ value: 'work', label: 'Work done' }, { value: 'attendance', label: 'Attendance' }]} />
       <ChipRow>
         {presets.map((p) => <Chip key={p.id} label={p.label} selected={range.id === p.id} onPress={() => setRange(p)} />)}
       </ChipRow>
