@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { NavLink, Outlet } from 'react-router'
+import { NavLink, Outlet, useLocation } from 'react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { loadReviewQueue } from '@arna/services'
 import { useServices } from '../lib/services'
@@ -50,6 +50,7 @@ function useLive() {
 }
 
 export default function Shell() {
+  const location = useLocation()
   const { lastAt, online } = useLive()
   const { session, signOut } = useSession()
   const role = session!.role
@@ -92,7 +93,7 @@ export default function Shell() {
           </div>
         </div>
       </header>
-      <main className="mx-auto max-w-6xl px-4 py-6"><Outlet /></main>
+      <main className="mx-auto max-w-6xl px-4 py-6"><div key={location.pathname} className="arna-page"><Outlet /></div></main>
     </div>
   )
 }

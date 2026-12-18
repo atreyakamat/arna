@@ -1,16 +1,16 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useSyncExternalStore } from 'react';
 import { AccessibilityInfo, Animated, Easing } from 'react-native';
+import { createSharedFlag } from '@arna/shared';
 
-/** True when the device asks for less motion. Everything animated here switches off with it. */
+/** The OS "reduce motion" switch, asked once for the whole app and shared by every button, row and screen. */
+const reduceMotion = createSharedFlag({
+  read: () => AccessibilityInfo.isReduceMotionEnabled(),
+  listen: (onChange) => AccessibilityInfo.addEventListener('reduceMotionChanged', onChange),
+});
+
+/** True when the device asks for less motion, and also until the device has answered (so nothing moves by mistake). */
 export function useReduceMotion(): boolean {
-  const [reduce, setReduce] = useState(false);
-  useEffect(() => {
-    let live = true;
-    AccessibilityInfo.isReduceMotionEnabled().then((v) => { if (live) setReduce(v); }).catch(() => undefined);
-    const sub = AccessibilityInfo.addEventListener('reduceMotionChanged', setReduce);
-    return () => { live = false; sub.remove(); };
-  }, []);
-  return reduce;
+  return useSyncExternalStore(reduceMotion.subscribe, reduceMotion.get);
 }
 
 /** Soft press: a tiny scale-down and spring back. Transform only, on the native thread. */

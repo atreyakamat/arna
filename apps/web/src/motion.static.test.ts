@@ -46,10 +46,17 @@ describe('soft motion (web)', () => {
     const frames = (css.match(/@keyframes[^{]+\{(?:[^{}]|\{[^{}]*\})*\}/g) ?? []).join('\n')
     expect(frames).not.toMatch(/\b(width|height|top|left|margin|padding)\s*:/)
   })
-  it('the soft background drifts slowly (20 s or more) so it never distracts', () => {
-    const m = css.match(/arna-drift\s+(\d+)s/)
-    expect(m).not.toBeNull()
-    expect(Number(m![1])).toBeGreaterThanOrEqual(20)
+  it('the soft background never moves (a moving layer under the blurred header redraws every frame on cheap phones)', () => {
+    expect(css).not.toMatch(/arna-drift/)
+    expect(css).not.toMatch(/body::before\s*\{[^}]*(animation|will-change)/)
+  })
+  it('the page rise plays on the page wrapper only, not on every element that remounts inside main', () => {
+    const b = blocks('@media (prefers-reduced-motion: no-preference)').join('\n')
+    expect(b).toMatch(/\.arna-page\s*\{[^}]*animation:\s*arna-rise/)
+    expect(b).not.toMatch(/main\s*>\s*\*/)
+  })
+  it('printing hides the coloured background, so the PDF report stays plain', () => {
+    expect(blocks('@media print').join('\n')).toMatch(/body::before\s*\{[^}]*display:\s*none/)
   })
   it('keeps content readable above the background layer (pointer events off, behind content)', () => {
     expect(css).toMatch(/body::before[^}]*pointer-events:\s*none/)
