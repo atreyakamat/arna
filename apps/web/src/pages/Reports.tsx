@@ -90,7 +90,7 @@ function Daily() {
   )
 }
 
-function DailyRow({ r }: { r: DailyReportRow }) {
+function DailyRow({ r }: Readonly<{ r: DailyReportRow }>) {
   return (
     <tr className="break-inside-avoid border-b border-slate-100 align-top last:border-0">
       <td className="px-3 py-2">
@@ -145,7 +145,7 @@ function Monthly() {
   )
 }
 
-function Totals({ rows, tasks }: { rows: MonthlyReportRow[]; tasks: MonthlyTaskRow[] }) {
+function Totals({ rows, tasks }: Readonly<{ rows: MonthlyReportRow[]; tasks: MonthlyTaskRow[] }>) {
   const sum = (k: keyof MonthlyReportRow) => rows.reduce((n, r) => n + (r[k] as number), 0)
   const due = sum('checklistDue')
   const tiles = [
@@ -167,7 +167,7 @@ function Totals({ rows, tasks }: { rows: MonthlyReportRow[]; tasks: MonthlyTaskR
   )
 }
 
-function PeopleTable({ rows }: { rows: MonthlyReportRow[] }) {
+function PeopleTable({ rows }: Readonly<{ rows: MonthlyReportRow[] }>) {
   if (rows.length === 0) return <Empty title="No employees in this month" />
   return (
     <Card className="mb-6 overflow-x-auto p-0 print:border-0 print:shadow-none">
@@ -201,10 +201,10 @@ function PeopleTable({ rows }: { rows: MonthlyReportRow[] }) {
 }
 
 /** Who fell short on which duty and which task. */
-function ShortFall({ duties, tasks }: { duties: ChecklistBreakdownRow[]; tasks: MonthlyTaskRow[] }) {
+function ShortFall({ duties, tasks }: Readonly<{ duties: ChecklistBreakdownRow[]; tasks: MonthlyTaskRow[] }>) {
   const shortDuties = duties.filter((d) => d.missed > 0 || d.doneLate > 0)
   const shortTasks = tasks.filter((t) => t.onTime === false || (t.status !== 'done' && t.status !== 'cancelled' && t.dueDate !== null && t.dueDate < istDate()))
-  const people = [...new Set([...shortDuties.map((d) => d.fullName), ...shortTasks.map((t) => t.fullName)])].sort()
+  const people = [...new Set([...shortDuties.map((d) => d.fullName), ...shortTasks.map((t) => t.fullName)])].sort((a, b) => a.localeCompare(b))
   return (
     <section aria-label="Who fell short" className="break-before-page">
       <h3 className="mb-2 text-base font-semibold text-slate-900">Who fell short</h3>

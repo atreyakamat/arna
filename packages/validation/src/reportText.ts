@@ -25,8 +25,10 @@ export function dailyReportText(date: string, rows: DailyReportRow[]): string {
 export function monthlyReportText(month: string, rows: MonthlyReportRow[], duties: ChecklistBreakdownRow[], tasks: MonthlyTaskRow[]): string {
   const lines = [`Arna monthly work report, ${monthFmt.format(new Date(`${month.slice(0, 7)}-01T00:00:00Z`))}`, ''];
   for (const r of rows) {
-    lines.push(`${r.fullName}: present ${r.presentDays}/${r.workingDays} days, late ${r.lateDays}, all done ${r.completeDays} days`);
-    lines.push(`  Duties done ${r.checklistDone}/${r.checklistDue}, missed ${r.checklistMissed}; one-time tasks ${r.tasksGiven}, follow-ups ${r.followUpsGiven}, done on time ${r.doneOnTime}, late ${r.doneLate}, open ${r.stillOpen}`);
+    lines.push(
+      `${r.fullName}: present ${r.presentDays}/${r.workingDays} days, late ${r.lateDays}, all done ${r.completeDays} days`,
+      `  Duties done ${r.checklistDone}/${r.checklistDue}, missed ${r.checklistMissed}; one-time tasks ${r.tasksGiven}, follow-ups ${r.followUpsGiven}, done on time ${r.doneOnTime}, late ${r.doneLate}, open ${r.stillOpen}`,
+    );
   }
   const short = duties.filter((d) => d.missed > 0);
   const lateTasks = tasks.filter((x) => x.onTime === false);

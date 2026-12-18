@@ -46,7 +46,7 @@ function Daily() {
       {date === today ? <Text style={{ color: colors.muted, marginBottom: 8 }}>Today so far.</Text> : null}
       <ErrorBanner message={q.error ? errorMessage(q.error) : null} />
       {q.loading && !q.data ? <Loading /> : null}
-      {q.data && q.data.length === 0 ? <Empty title="No employees yet" /> : null}
+      {q.data?.length === 0 ? <Empty title="No employees yet" /> : null}
       {q.data && q.data.length > 0 ? (
         <>
           <Button title="Share report" variant="secondary" icon="share-outline" onPress={() => void Share.share({ message: dailyReportText(date, q.data!) })} />

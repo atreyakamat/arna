@@ -339,8 +339,9 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
         const ev = attendance.filter((e) => e.employeeId === p.id && e.istDate === d);
         const ins = ev.filter((e) => e.eventType === 'check_in');
         const outs = ev.filter((e) => e.eventType === 'check_out');
-        const firstIn = ins.map((e) => e.occurredAt).sort()[0] ?? null;
-        const lastOut = outs.map((e) => e.occurredAt).sort().at(-1) ?? null;
+        const byTime = (a: string, b: string) => Date.parse(a) - Date.parse(b);
+        const firstIn = ins.map((e) => e.occurredAt).sort(byTime)[0] ?? null;
+        const lastOut = outs.map((e) => e.occurredAt).sort(byTime).at(-1) ?? null;
         const isLateDay = ins.some((e) => e.isLate);
         const checkoutNote = [...outs].reverse().find((e) => e.note)?.note ?? null;
         const occ = occurrences.filter((o) => o.employeeId === p.id && o.date === d && o.status !== 'waived');
@@ -353,8 +354,8 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
         const taskDone = (i: AssignedItem) => (i.status === 'done' && (istDay(i.completedAt) ?? '') <= d) || (i.status === 'submitted' && (istDay(i.submittedAt) ?? '') <= d);
         const tDone = tasks.filter(taskDone).length;
         const missed = [
-          ...occ.filter((o) => o.status === 'pending' || doneLater(o)).map((o) => o.title).sort(),
-          ...tasks.filter((i) => !taskDone(i)).map((i) => i.title).sort(),
+          ...occ.filter((o) => o.status === 'pending' || doneLater(o)).map((o) => o.title).sort((a, b) => a.localeCompare(b)),
+          ...tasks.filter((i) => !taskDone(i)).map((i) => i.title).sort((a, b) => a.localeCompare(b)),
         ];
         const due = occ.length + tasks.length;
         const done = cDone + tDone;
@@ -1430,7 +1431,7 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
             .sort((x, y) => Number(y.active) - Number(x.active) || y.startsOn.localeCompare(x.startsOn))[0];
           return {
             employeeId: o0.employeeId, fullName: profiles.get(o0.employeeId)?.fullName ?? '', itemId: o0.itemId,
-            title: os.map((o) => o.title).sort().at(-1)!,
+            title: os.map((o) => o.title).sort((a, b) => a.localeCompare(b)).at(-1)!,
             recurrence: a ? a.recurrence ?? checklistItems.get(o0.itemId)?.recurrence ?? null : null,
             isRequired: os.some((o) => o.isRequired), due: os.length,
             done: os.filter((o) => o.status === 'completed' && (istDay(o.completedAt) ?? '') <= o.date).length,

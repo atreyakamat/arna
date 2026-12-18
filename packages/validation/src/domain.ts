@@ -691,7 +691,7 @@ export function describeRecurrence(r: ChecklistRecurrence | null): string {
   if (!r) return 'Daily';
   if (r.kind === 'daily') return 'Daily';
   const names = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-  if (r.kind === 'weekdays') return r.days.length === 7 ? 'Daily' : [...r.days].sort().map((d) => names[d]).join(', ');
+  if (r.kind === 'weekdays') return r.days.length === 7 ? 'Daily' : [...r.days].sort((a, b) => a - b).map((d) => names[d]).join(', ');
   if (r.kind === 'weekly') return `Weekly, ${names[r.day]}`;
   return `Monthly, day ${r.day}`;
 }
