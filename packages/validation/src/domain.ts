@@ -220,6 +220,8 @@ export const recordAttendanceSchema = z
     reason: z.string().trim().max(500).nullable().default(null),
     /** Needed only to check out while required checklist items are pending (an exception checkout). */
     exceptionReason: z.string().trim().max(500).nullable().default(null),
+    /** Optional free note at check-out: anything management should know (what is left, an update, a problem). */
+    note: z.string().trim().max(1000).nullable().default(null),
     /** Generated once per tap and re-sent on retries, so a retry can never create a second record. */
     idempotencyKey: z.string().min(8).max(100),
   })
@@ -254,6 +256,8 @@ export interface AttendanceEvent {
   /** Set when management has reviewed an exception. */
   reviewedAt: string | null;
   reviewNote: string | null;
+  /** What the employee typed at check-out (check-outs only). */
+  note: string | null;
 }
 
 export interface AttendanceFilter {
@@ -430,6 +434,8 @@ export const assignedItemInputSchema = z.object({
   dueDate: isoDateSchema.nullable().default(null),
   /** Must be finished (or a reason given) before check-out. Information is never required. */
   isRequired: z.boolean().default(true),
+  /** Urgent items are shown first and labelled in the notification. */
+  priority: z.enum(['normal', 'high']).default('normal'),
 });
 export type AssignedItemInput = z.input<typeof assignedItemInputSchema>;
 
@@ -444,10 +450,55 @@ export interface AssignedItem {
   assignedByName: string | null;
   dueDate: string | null;
   isRequired: boolean;
+  priority: 'normal' | 'high';
   status: AssignedItemStatus;
   completedAt: string | null;
   completedNote: string | null;
   createdAt: string;
+}
+
+export interface ItemMessage {
+  id: string;
+  itemId: string;
+  authorId: string;
+  authorName: string | null;
+  body: string;
+  createdAt: string;
+}
+
+export const postItemMessageSchema = z.object({
+  itemId: z.string().min(1),
+  body: z.string().trim().min(1, 'Write a message').max(1000, 'Keep the message under 1000 characters'),
+});
+export type PostItemMessageInput = z.input<typeof postItemMessageSchema>;
+
+// ---------- photos on tasks (0031) ----------
+export const PHOTO_MAX_BYTES = 6 * 1024 * 1024;
+export const PHOTO_MAX_PER_TASK = 5;
+export const PHOTO_KEEP_DAYS = 30;
+const PHOTO_TYPES = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' } as const;
+
+/** File extension for an allowed photo type, or null. */
+export const photoExtension = (contentType: string): 'jpg' | 'png' | 'webp' | null =>
+  PHOTO_TYPES[contentType.toLowerCase() as keyof typeof PHOTO_TYPES] ?? null;
+
+/** Plain-language reason a photo cannot be used, or null when it is fine. */
+export function checkPhoto(p: { size: number; contentType: string }): string | null {
+  if (!Number.isInteger(p.size) || p.size < 1) return 'This photo is empty';
+  if (p.size > PHOTO_MAX_BYTES) return 'Photos can be at most 6 MB';
+  if (!photoExtension(p.contentType)) return 'Only JPEG, PNG or WebP photos';
+  return null;
+}
+
+export interface TaskPhoto {
+  id: string;
+  itemId: string;
+  uploaderId: string;
+  path: string;
+  sizeBytes: number;
+  contentType: string;
+  createdAt: string;
+  expiresAt: string;
 }
 
 export const completeAssignedItemSchema = z.object({

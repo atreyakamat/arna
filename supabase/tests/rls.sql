@@ -313,6 +313,8 @@ select test.login('00000000-0000-0000-0000-0000000000a7');
 select test.check('on time within the grace window; shift snapshot kept',
   (select not is_late and shift_grace_minutes = 60 and shift_start = '23:00'
      from public.record_attendance('00000000-0000-0000-0000-0000000000c1', 'check_in', 'ok', 15.5, 73.8, 5, null, 'key-b7-0001')));
+select test.fails('0024: a note over 1000 characters is refused',
+  $$select public.record_attendance('00000000-0000-0000-0000-0000000000c1', 'check_out', 'ok', 15.5, 73.8, 5, null, 'key-b7-0003', null, repeat('x', 1001))$$, '22023');
 select test.logout();
 
 select test.login('00000000-0000-0000-0000-0000000000a8');
@@ -336,6 +338,10 @@ select test.login('00000000-0000-0000-0000-0000000000e9');
 select test.check('not new any more: late by the normal rule, no "New to the job" note, not flagged for review',
   (select is_late and not review_required and exception_reason is null
      from public.record_attendance('00000000-0000-0000-0000-0000000000c1', 'check_in', 'ok', 15.5, 73.8, 5, null, 'key-b9-0001')));
+select test.check('0024: a check-out note is kept (trimmed) on the check-out only',
+  (select checkout_note = 'Two boxes left' and event_type = 'check_out'
+     from public.record_attendance('00000000-0000-0000-0000-0000000000c1', 'check_out', 'ok', 15.5, 73.8, 5, null, 'key-b9-0002', null, '  Two boxes left  '))
+  and (select checkout_note is null from public.attendance_events where idempotency_key = 'key-b9-0001'));
 select test.logout();
 
 update public.profiles set must_change_password = true where id = '00000000-0000-0000-0000-0000000000b6';
@@ -724,6 +730,25 @@ select test.check('service role claims unsent rows with the recipient''s tokens'
 select test.check('a second claim gets nothing new (no double send)', (select count(*) from public.claim_push_batch()) = 0);
 reset role;
 
+-- 0028: employees are pushed only during their work hours
+insert into public.shifts(id, name, start_time, end_time) values ('00000000-0000-0000-0000-0000000000f8', 'Push hours', '10:00', '18:00');
+insert into public.employee_schedules(employee_id, weekday, shift_id, valid_from)
+  values ('00000000-0000-0000-0000-0000000000b4', 6, '00000000-0000-0000-0000-0000000000f8', '2020-01-01'); -- Saturdays
+set local role service_role;
+select test.check('0028 inside the shift is a work window (Sat 11:00 IST)', public.in_work_window('00000000-0000-0000-0000-0000000000b4', '2026-12-19 11:00+05:30'));
+select test.check('0028 15 minutes before the start counts (Sat 09:45 IST)', public.in_work_window('00000000-0000-0000-0000-0000000000b4', '2026-12-19 09:45+05:30'));
+select test.check('0028 too early is outside (Sat 09:00 IST)', not public.in_work_window('00000000-0000-0000-0000-0000000000b4', '2026-12-19 09:00+05:30'));
+select test.check('0028 after the shift is outside (Sat 19:00 IST)', not public.in_work_window('00000000-0000-0000-0000-0000000000b4', '2026-12-19 19:00+05:30'));
+select test.check('0028 a day without a shift is outside (Mon 11:00 IST)', not public.in_work_window('00000000-0000-0000-0000-0000000000b4', '2026-12-21 11:00+05:30'));
+reset role;
+insert into public.schedule_overrides(employee_id, override_date, is_off) values ('00000000-0000-0000-0000-0000000000b4', '2026-12-19', true);
+set local role service_role;
+select test.check('0028 a day off is outside even on a scheduled weekday', not public.in_work_window('00000000-0000-0000-0000-0000000000b4', '2026-12-19 11:00+05:30'));
+reset role;
+select test.login('00000000-0000-0000-0000-0000000000b4');
+select test.fails('0028 employees cannot call the work-window check', $$select public.in_work_window('00000000-0000-0000-0000-0000000000b4')$$, '42501');
+select test.logout();
+
 select test.anon();
 select test.fails('anon cannot register a push token', $$select public.register_push_token('ExponentPushToken[anonanonanon0001]', 'android')$$, '42501');
 select test.check('anon sees no notifications', (select count(*) from public.notifications) = 0);
@@ -806,6 +831,9 @@ select test.check('information is never required, whatever was asked',
   (select count(*) = 1 and not bool_or(is_required) from public.create_assigned_items('info', 'New opening time from Monday', null, array['00000000-0000-0000-0000-0000000000bb']::uuid[], null, true)));
 select test.check('a follow-up with a due date',
   (select count(*) = 1 from public.create_assigned_items('follow_up', 'Call the supplier back', null, array['00000000-0000-0000-0000-0000000000bb']::uuid[], (now() at time zone 'Asia/Kolkata')::date, true)));
+select test.check('0025: an urgent item is stored as high and labelled in the notification',
+  (select count(*) = 1 and bool_and(priority = 'high') from public.create_assigned_items('task', 'Fix the sign', null, array['00000000-0000-0000-0000-0000000000bb']::uuid[], null, false, 'high')));
+select test.fails('0025: unknown priority is refused', $$select public.create_assigned_items('task', 'x', null, array['00000000-0000-0000-0000-0000000000bb']::uuid[], null, true, 'urgent!!')$$, '22023');
 select test.fails('past due date is refused', $$select public.create_assigned_items('task', 'Old', null, array['00000000-0000-0000-0000-0000000000bb']::uuid[], date '2020-01-01', true)$$, '22023');
 select test.fails('blank title is refused', $$select public.create_assigned_items('task', '   ', null, array['00000000-0000-0000-0000-0000000000bb']::uuid[], null, true)$$, '22023');
 select test.fails('unknown kind is refused', $$select public.create_assigned_items('chore', 'x', null, array['00000000-0000-0000-0000-0000000000bb']::uuid[], null, true)$$, '22023');
@@ -813,16 +841,16 @@ select test.fails('nobody chosen is refused', $$select public.create_assigned_it
 select test.fails('an inactive person cannot be assigned', $$select public.create_assigned_items('task', 'x', null, array['00000000-0000-0000-0000-0000000000b5']::uuid[], null, true)$$, 'P0002');
 select test.fails('a manager cannot be assigned an item', $$select public.create_assigned_items('task', 'x', null, array['00000000-0000-0000-0000-0000000000b1']::uuid[], null, true)$$, 'P0002');
 select test.check('the title is trimmed', exists (select 1 from public.assigned_items where title = 'Count the cash box'));
-select test.check('management sees everything', (select count(*) from public.assigned_items) = 4);
+select test.check('management sees everything', (select count(*) from public.assigned_items) = 5);
 select test.logout();
 select test.check('the assignee was notified (one per item)',
-  (select count(*) from public.notifications where kind = 'assigned_item' and recipient_id = '00000000-0000-0000-0000-0000000000bb') = 3);
+  (select count(*) from public.notifications where kind = 'assigned_item' and recipient_id = '00000000-0000-0000-0000-0000000000bb') = 4);
 select test.login('00000000-0000-0000-0000-0000000000a2', 'aal2');
 select test.fails('management cannot insert directly', $$insert into public.assigned_items(kind, title, assignee_id, assigned_by) values ('task', 'x', '00000000-0000-0000-0000-0000000000bb', '00000000-0000-0000-0000-0000000000b2')$$, '42501');
 select test.logout();
 
 select test.login('00000000-0000-0000-0000-0000000000ab');
-select test.check('the person sees only their own items', (select count(*) from public.assigned_items) = 3);
+select test.check('the person sees only their own items', (select count(*) from public.assigned_items) = 4);
 select test.fails('an employee cannot hand out items', $$select public.create_assigned_items('task', 'x', null, array['00000000-0000-0000-0000-0000000000bb']::uuid[], null, true)$$, '42501');
 select test.fails('an employee cannot cancel items', $$select public.cancel_assigned_item((select id from public.assigned_items limit 1))$$, '42501');
 select test.check('an employee cannot edit items directly (0 rows)', test.affected($$update public.assigned_items set status = 'done'$$) = 0);
@@ -972,6 +1000,253 @@ select test.logout();
 select test.anon();
 select test.fails('anon cannot ask for leave', $$select public.request_leave(current_date + 10, current_date + 11, 'x')$$, '42501');
 select test.logout();
+
+-- ---------- 0027 password reset requests (Admin only) ----------
+set local role service_role;
+select test.check('a request is created for a known active phone',
+  public.create_password_reset_request('+919000000021'));
+select test.check('an unknown phone is quietly ignored (same answer path, nothing stored)',
+  not public.create_password_reset_request('+919000009999'));
+select test.check('asking again while one is open is fine and stores nothing new',
+  public.create_password_reset_request('+919000000021')
+  and (select count(*) from public.password_reset_requests where employee_id = '00000000-0000-0000-0000-0000000000bb') = 1);
+reset role;
+select test.check('only the Admin got the notification (not a Super User, not the employee)',
+  (select count(*) from public.notifications where kind = 'password_reset_request' and recipient_id = '00000000-0000-0000-0000-0000000000b1') = 1
+  and (select count(*) from public.notifications where kind = 'password_reset_request'
+        and recipient_id in ('00000000-0000-0000-0000-0000000000b2', '00000000-0000-0000-0000-0000000000bb')) = 0);
+select test.login('00000000-0000-0000-0000-0000000000a2', 'aal2');
+select test.check('a Super User cannot see reset requests', (select count(*) from public.password_reset_requests) = 0);
+select test.fails('a Super User cannot dismiss a request',
+  $$select public.dismiss_password_reset((select id from public.password_reset_requests limit 1))$$, '42501');
+select test.logout();
+select test.login('00000000-0000-0000-0000-0000000000ab');
+select test.check('the employee cannot see requests', (select count(*) from public.password_reset_requests) = 0);
+select test.fails('clients cannot call the creator', $$select public.create_password_reset_request('+919000000021')$$, '42501');
+select test.logout();
+select test.login('00000000-0000-0000-0000-0000000000a1', 'aal2');
+select test.check('the Admin sees the request', (select count(*) from public.password_reset_requests where status = 'pending') = 1);
+select test.check('the Admin dismisses it', (select status = 'dismissed' from public.dismiss_password_reset((select id from public.password_reset_requests limit 1))));
+select test.fails('it cannot be dismissed twice', $$select public.dismiss_password_reset((select id from public.password_reset_requests limit 1))$$, 'P0002');
+select test.logout();
+set local role service_role;
+select public.create_password_reset_request('+919000000021');
+reset role;
+update public.password_reset_requests set status = 'done' where status = 'pending';
+set local role service_role;
+select public.create_password_reset_request('+919000000021');
+reset role;
+update public.password_reset_requests set status = 'done' where status = 'pending';
+set local role service_role;
+select public.create_password_reset_request('+919000000021');
+reset role;
+update public.password_reset_requests set status = 'done' where status = 'pending';
+set local role service_role;
+select public.create_password_reset_request('+919000000021');
+reset role;
+update public.password_reset_requests set status = 'done' where status = 'pending';
+set local role service_role;
+select test.check('...the 6th request in the month is refused', not public.create_password_reset_request('+919000000021'));
+reset role;
+
+-- ---------- 0030 chat on one-time tasks ----------
+select test.login('00000000-0000-0000-0000-0000000000a2', 'aal2');
+create temp table chat_item as select id from public.create_assigned_items('task', 'Chat about the stock count', null, array['00000000-0000-0000-0000-0000000000bb']::uuid[], null, false);
+grant select on chat_item to authenticated;
+select test.check('0030 management writes first; the message is stored with its author',
+  (select (public.post_item_message((select id from chat_item), '  Please start with shelf 3  ')).body = 'Please start with shelf 3'));
+select test.logout();
+select test.login('00000000-0000-0000-0000-0000000000ab');
+select test.check('0030 the assignee is told about the message', (select count(*) = 1 from public.notifications
+  where recipient_id = '00000000-0000-0000-0000-0000000000bb' and kind = 'item_message' and entity_id = (select id from chat_item)));
+select test.check('0030 the assignee can read the thread', (select count(*) = 1 from public.assigned_item_messages where item_id = (select id from chat_item)));
+select test.check('0030 the assignee can answer', (select (public.post_item_message((select id from chat_item), 'Done shelf 3, shelf 4 next')).body like 'Done shelf 3%'));
+select test.fails('0030 an empty message is refused', $$select public.post_item_message((select id from chat_item), '   ')$$, '22023');
+select test.fails('0030 a message over 1000 characters is refused', $$select public.post_item_message((select id from chat_item), repeat('x', 1001))$$, '22023');
+select test.fails('0030 an unknown task is refused', $$select public.post_item_message('00000000-0000-0000-0000-00000000dead', 'hi')$$, 'P0002');
+select test.fails('0030 nobody can insert a message directly', $$insert into public.assigned_item_messages(item_id, author_id, body) values ((select id from chat_item), '00000000-0000-0000-0000-0000000000bb', 'sneaky')$$, '42501');
+select test.logout();
+select test.login('00000000-0000-0000-0000-0000000000a2', 'aal2');
+select test.check('0030 management is told about the answer, not about their own message',
+  (select count(*) = 1 from public.notifications where recipient_id = '00000000-0000-0000-0000-0000000000b2' and kind = 'item_message' and entity_id = (select id from chat_item))
+  and (select count(*) = 0 from public.notifications where recipient_id = '00000000-0000-0000-0000-0000000000b2' and kind = 'item_message' and body like 'Please start%'));
+select test.check('0030 management sees the whole thread',
+  (select array_agg(left(body, 6) order by left(body, 6)) = array['Done s','Please'] from public.assigned_item_messages where item_id = (select id from chat_item)));  -- (same-transaction rows share created_at, so compare as a set)
+select test.logout();
+-- another employee: no access at all
+select test.login('00000000-0000-0000-0000-0000000000a3');
+select test.check('0030 another employee sees no messages', (select count(*) = 0 from public.assigned_item_messages));
+select test.fails('0030 another employee cannot post on someone else''s task', $$select public.post_item_message((select id from chat_item), 'let me in')$$, '42501');
+select test.logout();
+select test.anon();
+select test.fails('0030 signed-out users cannot post', $$select public.post_item_message('00000000-0000-0000-0000-00000000dead', 'hi')$$, '42501');
+select test.logout();
+-- a finished or cancelled task is closed for chat
+select test.login('00000000-0000-0000-0000-0000000000ab');
+select public.complete_assigned_item((select id from chat_item), null);
+select test.fails('0030 no new messages once the task is done', $$select public.post_item_message((select id from chat_item), 'one more thing')$$, '55000');
+select test.check('0030 the thread stays readable after it is done', (select count(*) = 2 from public.assigned_item_messages where item_id = (select id from chat_item)));
+select test.logout();
+
+-- ---------- 0029 no-check-in alert to management ----------
+insert into auth.users(id, email, raw_app_meta_data) values
+  ('00000000-0000-0000-0000-0000000000d2', 'n1@t', '{"arna_provisioned":true}'), ('00000000-0000-0000-0000-0000000000d3', 'n2@t', '{"arna_provisioned":true}'),
+  ('00000000-0000-0000-0000-0000000000d4', 'n3@t', '{"arna_provisioned":true}'), ('00000000-0000-0000-0000-0000000000d5', 'n4@t', '{"arna_provisioned":true}'),
+  ('00000000-0000-0000-0000-0000000000d6', 'n5@t', '{"arna_provisioned":true}');
+insert into public.profiles(id, auth_user_id, phone_e164, full_name, role, must_change_password, is_active) values
+  ('00000000-0000-0000-0000-0000000000e2', '00000000-0000-0000-0000-0000000000d2', '+919000000031', 'Missing One', 'employee', false, true),
+  ('00000000-0000-0000-0000-0000000000e3', '00000000-0000-0000-0000-0000000000d3', '+919000000032', 'Present Two', 'employee', false, true),
+  ('00000000-0000-0000-0000-0000000000e4', '00000000-0000-0000-0000-0000000000d4', '+919000000033', 'DayOff Three', 'employee', false, true),
+  ('00000000-0000-0000-0000-0000000000e5', '00000000-0000-0000-0000-0000000000d5', '+919000000034', 'NoShift Four', 'employee', false, true),
+  ('00000000-0000-0000-0000-0000000000e6', '00000000-0000-0000-0000-0000000000d6', '+919000000035', 'Inactive Five', 'employee', false, false);
+insert into public.employee_schedules(employee_id, weekday, shift_id, valid_from) values  -- Saturdays 10:00-18:00, grace 10 minutes
+  ('00000000-0000-0000-0000-0000000000e2', 6, '00000000-0000-0000-0000-0000000000f8', '2020-01-01'),
+  ('00000000-0000-0000-0000-0000000000e3', 6, '00000000-0000-0000-0000-0000000000f8', '2020-01-01'),
+  ('00000000-0000-0000-0000-0000000000e4', 6, '00000000-0000-0000-0000-0000000000f8', '2020-01-01'),
+  ('00000000-0000-0000-0000-0000000000e6', 6, '00000000-0000-0000-0000-0000000000f8', '2020-01-01');
+insert into public.schedule_overrides(employee_id, override_date, is_off) values ('00000000-0000-0000-0000-0000000000e4', '2026-12-26', true);
+insert into public.attendance_events(employee_id, event_type, occurred_at, ist_date, verification, idempotency_key)
+  values ('00000000-0000-0000-0000-0000000000e3', 'check_in', '2026-12-26 10:02+05:30', '2026-12-26', 'verified', 'key-0029-present');
+-- (other fixtures also have Saturday shifts, so the checks look only at this block's five people)
+create temp table cohort(id uuid);
+insert into cohort values ('00000000-0000-0000-0000-0000000000e2'), ('00000000-0000-0000-0000-0000000000e3'), ('00000000-0000-0000-0000-0000000000e4'),
+  ('00000000-0000-0000-0000-0000000000e5'), ('00000000-0000-0000-0000-0000000000e6');
+grant select on cohort to service_role, authenticated;
+create function pg_temp.cohort_alerts() returns bigint language sql as $f$ select count(*) from public.notifications where kind = 'no_checkin' and entity_id in (select id from cohort) $f$;
+set local role service_role;
+select public.notify_missing_checkins('2026-12-26 10:05+05:30');
+select test.check('0029 nothing before the grace period ends (Sat 10:05 IST, grace 10)', pg_temp.cohort_alerts() = 0);
+select public.notify_missing_checkins('2026-12-26 18:30+05:30');
+select test.check('0029 nothing after the shift ended (Sat 18:30 IST)', pg_temp.cohort_alerts() = 0);
+select public.notify_missing_checkins('2026-12-25 10:30+05:30');
+select test.check('0029 nothing on a day with no shift (Fri 10:30 IST)', pg_temp.cohort_alerts() = 0);
+select public.notify_missing_checkins('2026-12-26 10:30+05:30');
+select test.check('0029 late with no check-in: one alert per active manager, only for the person who is missing',
+  pg_temp.cohort_alerts() = (select count(*) from public.profiles where role in ('admin','super_user') and is_active));
+select public.notify_missing_checkins('2026-12-26 11:00+05:30');
+select test.check('0029 running it again creates nothing more (once per person per day)',
+  pg_temp.cohort_alerts() = (select count(*) from public.profiles where role in ('admin','super_user') and is_active));
+reset role;
+select test.check('0029 only Missing One is named', (select count(distinct body) from public.notifications where kind = 'no_checkin' and entity_id in (select id from cohort)) = 1
+  and (select bool_and(body like '%Missing One%') from public.notifications where kind = 'no_checkin' and entity_id in (select id from cohort)));
+select test.check('0029 alerts are flagged and go to management only',
+  (select bool_and(flagged) from public.notifications where kind = 'no_checkin')
+  and not exists (select 1 from public.notifications n join public.profiles p on p.id = n.recipient_id where n.kind = 'no_checkin' and p.role = 'employee'));
+select test.check('0029 the person who checked in, the day off, the person without a shift and the inactive person are not alerted',
+  not exists (select 1 from public.notifications where kind = 'no_checkin' and (body like '%Present Two%' or body like '%DayOff Three%' or body like '%NoShift Four%' or body like '%Inactive Five%')));
+select test.login('00000000-0000-0000-0000-0000000000e2');
+select test.fails('0029 employees cannot run the alert job', $$select public.notify_missing_checkins()$$, '42501');
+select test.logout();
+-- a holiday silences the alert for everyone
+insert into public.holidays(holiday_date, name) values ('2027-01-02', 'Test holiday');
+set local role service_role;
+select test.check('0029 a holiday sends nothing (Sat 2 Jan 2027 10:30 IST)', public.notify_missing_checkins('2027-01-02 10:30+05:30') = 0);
+reset role;
+
+
+-- ---------- 0031 photos on one-time tasks ----------
+select test.login('00000000-0000-0000-0000-0000000000a2', 'aal2');
+create temp table photo_item as select id from public.create_assigned_items('task', 'Photograph the shelf', null, array['00000000-0000-0000-0000-0000000000bb']::uuid[], null, false);
+grant select on photo_item to authenticated, anon, service_role;
+select test.logout();
+select test.login('00000000-0000-0000-0000-0000000000ab');
+create function pg_temp.p(n text) returns text language sql as $f$ select (select id from photo_item)::text || '/' || n $f$;
+select test.check('0031 the assignee may use the task''s folder', public.can_use_item_folder(pg_temp.p('11111111-1111-1111-1111-111111111111.jpg')));
+select test.check('0031 a folder that is not a task id is refused', not public.can_use_item_folder('../etc/passwd') and not public.can_use_item_folder('not-a-uuid/x.jpg') and not public.can_use_item_folder(''));
+select test.check('0031 a folder of an unknown task is refused', not public.can_use_item_folder('00000000-0000-0000-0000-00000000dead/x.jpg'));
+select test.check('0031 registering a photo stores it for 30 days',
+  (select (r).expires_at between now() + interval '29 days 23 hours' and now() + interval '30 days 1 hour' and (r).size_bytes = 250000
+     from (select public.register_task_photo((select id from photo_item), pg_temp.p('11111111-1111-1111-1111-111111111111.jpg'), 250000, 'image/jpeg') as r) x));
+select test.check('0031 exactly 6 MB is allowed', (select (public.register_task_photo((select id from photo_item), pg_temp.p('22222222-2222-2222-2222-222222222222.png'), 6291456, 'image/png')).size_bytes = 6291456));
+select test.fails('0031 over 6 MB is refused', $$select public.register_task_photo((select id from photo_item), pg_temp.p('33333333-3333-3333-3333-333333333333.jpg'), 6291457, 'image/jpeg')$$, '22023');
+select test.fails('0031 an empty file is refused', $$select public.register_task_photo((select id from photo_item), pg_temp.p('33333333-3333-3333-3333-333333333333.jpg'), 0, 'image/jpeg')$$, '22023');
+select test.fails('0031 only jpeg, png and webp', $$select public.register_task_photo((select id from photo_item), pg_temp.p('33333333-3333-3333-3333-333333333333.jpg'), 1000, 'application/pdf')$$, '22023');
+select test.fails('0031 the path must be inside this task''s folder', $$select public.register_task_photo((select id from photo_item), '00000000-0000-0000-0000-00000000dead/33333333-3333-3333-3333-333333333333.jpg', 1000, 'image/jpeg')$$, '22023');
+select test.fails('0031 a path with .. is refused', $$select public.register_task_photo((select id from photo_item), (select id from photo_item)::text || '/../x.jpg', 1000, 'image/jpeg')$$, '22023');
+select test.fails('0031 the same file cannot be registered twice', $$select public.register_task_photo((select id from photo_item), pg_temp.p('11111111-1111-1111-1111-111111111111.jpg'), 1000, 'image/jpeg')$$, '23505');
+select test.fails('0031 an unknown task is refused', $$select public.register_task_photo('00000000-0000-0000-0000-00000000dead', '00000000-0000-0000-0000-00000000dead/33333333-3333-3333-3333-333333333333.jpg', 1000, 'image/jpeg')$$, 'P0002');
+select test.fails('0031 nobody can insert a photo row directly', $$insert into public.task_photos(item_id, uploader_id, path, size_bytes, content_type) values ((select id from photo_item), '00000000-0000-0000-0000-0000000000bb', 'x', 1, 'image/jpeg')$$, '42501');
+select public.register_task_photo((select id from photo_item), pg_temp.p('44444444-4444-4444-4444-444444444444.webp'), 1000, 'image/webp');
+select public.register_task_photo((select id from photo_item), pg_temp.p('55555555-5555-5555-5555-555555555555.jpg'), 1000, 'image/jpeg');
+select public.register_task_photo((select id from photo_item), pg_temp.p('66666666-6666-6666-6666-666666666666.jpg'), 1000, 'image/jpeg');
+select test.fails('0031 at most 5 photos per task', $$select public.register_task_photo((select id from photo_item), pg_temp.p('77777777-7777-7777-7777-777777777777.jpg'), 1000, 'image/jpeg')$$, '55000');
+select test.check('0031 the assignee sees the 5 photos', (select count(*) = 5 from public.task_photos where item_id = (select id from photo_item)));
+select test.logout();
+select test.login('00000000-0000-0000-0000-0000000000a2', 'aal2');
+select test.check('0031 management sees them too and may use the folder', (select count(*) = 5 from public.task_photos where item_id = (select id from photo_item)) and public.can_use_item_folder(pg_temp.p('88888888-8888-8888-8888-888888888888.jpg')));
+select test.logout();
+select test.login('00000000-0000-0000-0000-0000000000a3');
+select test.check('0031 another employee sees no photos', (select count(*) = 0 from public.task_photos));
+select test.check('0031 another employee cannot use the folder', not public.can_use_item_folder(pg_temp.p('99999999-9999-9999-9999-999999999999.jpg')));
+select test.fails('0031 another employee cannot register a photo', $$select public.register_task_photo((select id from photo_item), pg_temp.p('99999999-9999-9999-9999-999999999999.jpg'), 1000, 'image/jpeg')$$, '42501');
+select test.fails('0031 an employee cannot read the storage figures', $$select * from public.photo_storage_usage()$$, '42501');
+select test.logout();
+select test.anon();
+select test.fails('0031 signed-out users cannot use any folder', $$select public.can_use_item_folder(pg_temp.p('99999999-9999-9999-9999-999999999999.jpg'))$$, '42501');
+select test.fails('0031 signed-out users cannot register', $$select public.register_task_photo('00000000-0000-0000-0000-00000000dead', 'x/y.jpg', 1, 'image/jpeg')$$, '42501');
+select test.logout();
+-- a finished task takes no more photos but its photos stay for the 30 days
+select test.login('00000000-0000-0000-0000-0000000000ab');
+select public.complete_assigned_item((select id from photo_item), 'done');
+select test.fails('0031 no new photos once the task is done', $$select public.register_task_photo((select id from photo_item), pg_temp.p('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa.jpg'), 1000, 'image/jpeg')$$, '55000');
+select test.check('0031 no new folder use once the task is done', not public.can_use_item_folder(pg_temp.p('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa.jpg')));
+select test.check('0031 the photos are still visible after completion', (select count(*) = 5 from public.task_photos where item_id = (select id from photo_item)));
+select test.logout();
+-- expiry: after 30 days nobody sees the photo or can open its file
+reset role;
+update public.task_photos set expires_at = now() - interval '1 minute' where path like '%/11111111-1111-1111-1111-111111111111.jpg';
+select test.login('00000000-0000-0000-0000-0000000000a2', 'aal2');
+select test.check('0031 an expired photo disappears from management', (select count(*) = 4 from public.task_photos where item_id = (select id from photo_item)));
+select test.check('0031 an expired photo''s file can no longer be opened', not public.can_open_photo(pg_temp.p('11111111-1111-1111-1111-111111111111.jpg')) and public.can_open_photo(pg_temp.p('22222222-2222-2222-2222-222222222222.png')));
+select test.logout();
+select test.login('00000000-0000-0000-0000-0000000000a3');
+select test.check('0031 another employee cannot open a live photo either', not public.can_open_photo(pg_temp.p('22222222-2222-2222-2222-222222222222.png')));
+select test.logout();
+-- purge helpers (service role only)
+set local role service_role;
+select test.check('0031 the purge lists exactly the expired photo', (select array_agg(path) = array[(select id from photo_item)::text || '/11111111-1111-1111-1111-111111111111.jpg'] from public.expired_task_photos()));
+select public.forget_task_photos(array[(select id from photo_item)::text || '/11111111-1111-1111-1111-111111111111.jpg']);
+select test.check('0031 after the purge nothing is left to purge', (select count(*) = 0 from public.expired_task_photos()));
+reset role;
+select test.check('0031 the live photos were not touched', (select count(*) = 4 from public.task_photos where item_id = (select id from photo_item)));
+select test.login('00000000-0000-0000-0000-0000000000ab');
+select test.fails('0031 employees cannot run the purge', $$select * from public.expired_task_photos()$$, '42501');
+select test.fails('0031 employees cannot forget photos', $$select public.forget_task_photos(array['x'])$$, '42501');
+select test.fails('0031 employees cannot run the storage check', $$select public.check_photo_storage()$$, '42501');
+select test.logout();
+-- storage figures and the Admin warning
+select test.login('00000000-0000-0000-0000-0000000000a2', 'aal2');
+select test.check('0031 managers see how much space photos use', (select used_bytes = 6291456 + 3000 and photos = 4 and limit_bytes > 0 from public.photo_storage_usage()));
+select test.logout();
+set local role service_role;
+select test.check('0031 no warning while space is plentiful', public.check_photo_storage() = 0);
+reset role;
+update public.app_config set value = '7000000' where key = 'photo_storage_limit_bytes';
+set local role service_role;
+select test.check('0031 at 89% every active Admin (not Super Users) is warned once', public.check_photo_storage() = (select count(*) from public.profiles where role = 'admin' and is_active));
+select test.check('0031 asking again the same day warns nobody again', public.check_photo_storage() = 0);
+reset role;
+select test.check('0031 the warning is flagged and names the percentage', (select bool_and(flagged and kind = 'storage_warning' and title = 'Photo storage is 89% full') from public.notifications where kind = 'storage_warning')
+  and not exists (select 1 from public.notifications n join public.profiles p on p.id = n.recipient_id where n.kind = 'storage_warning' and p.role <> 'admin'));
+
+-- backup reminder 5 days before photos are deleted
+reset role;
+delete from public.notifications where kind = 'photo_backup';
+update public.task_photos set expires_at = now() + interval '4 days' where path like '%/22222222-2222-2222-2222-222222222222.png';
+update public.task_photos set expires_at = now() + interval '4 days 1 hour' where path like '%/44444444-4444-4444-4444-444444444444.webp';
+update public.task_photos set expires_at = now() + interval '10 days' where path like '%/55555555-5555-5555-5555-555555555555.jpg';
+select test.login('00000000-0000-0000-0000-0000000000ab');
+select test.fails('0031 employees cannot run the backup reminder', $$select public.notify_photo_backup()$$, '42501');
+select test.logout();
+set local role service_role;
+select test.check('0031 photos due within 5 days warn every active Admin and Super User, one message per deletion day',
+  public.notify_photo_backup() >= (select count(*) from public.profiles where role in ('admin', 'super_user') and is_active));
+select test.check('0031 asking again sends nothing more', public.notify_photo_backup() = 0);
+reset role;
+select test.check('0031 the reminder is flagged, names the count and goes to managers only',
+  (select bool_and(flagged and title like 'Back up photos before %') from public.notifications where kind = 'photo_backup')
+  and not exists (select 1 from public.notifications n join public.profiles p on p.id = n.recipient_id where n.kind = 'photo_backup' and p.role not in ('admin', 'super_user')));
+select test.check('0031 a photo 10 days away is not mentioned yet', not exists (select 1 from public.notifications where kind = 'photo_backup' and body like '3 photos%'));
 
 do $$ begin raise notice 'ALL RLS TESTS PASSED'; end $$;
 rollback;

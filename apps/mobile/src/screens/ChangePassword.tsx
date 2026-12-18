@@ -39,13 +39,13 @@ export default function ChangePassword() {
         <ErrorBanner message={error} />
         <PasswordField label="New password" value={next} onChangeText={setNext} />
         {checks.map((c) => (
-          <Text key={c.label} style={{ color: c.ok ? '#15803d' : colors.muted, marginBottom: 2, fontSize: 13 }}>
+          <Text key={c.label} style={{ color: c.ok ? colors.good : colors.muted, marginBottom: 2, fontSize: 13 }}>
             {c.ok ? '✓' : '○'} {c.label}
           </Text>
         ))}
         <Text style={{ height: 12 }} />
         <PasswordField label="Confirm new password" value={confirm} onChangeText={setConfirm} error={mismatch ? 'Passwords do not match yet.' : undefined} />
-        {matches ? <Text style={{ color: '#15803d', marginBottom: 8, fontSize: 13 }}>✓ Passwords match</Text> : null}
+        {matches ? <Text style={{ color: colors.good, marginBottom: 8, fontSize: 13 }}>✓ Passwords match</Text> : null}
         <Button title={busy ? 'Saving…' : 'Save password'} onPress={() => void submit()} disabled={busy || !strong || !matches} />
         <Button title="Sign out" variant="secondary" onPress={() => void signOut()} />
       </ScrollView>

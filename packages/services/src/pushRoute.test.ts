@@ -1,0 +1,28 @@
+import { describe, expect, it } from 'vitest';
+import { routeForNotification } from './pushRoute';
+
+describe('where a tapped notification opens', () => {
+  it('employees: a new task or a chat message opens Home with that task\'s chat open', () => {
+    expect(routeForNotification('employee', 'assigned_item', 'it-1')).toEqual({ path: '/today', params: { item: 'it-1' } });
+    expect(routeForNotification('employee', 'item_message', 'it-1')).toEqual({ path: '/today', params: { item: 'it-1' } });
+  });
+  it('management: a chat message or a finished task opens Tasks with that task\'s chat open', () => {
+    expect(routeForNotification('admin', 'item_message', 'it-2')).toEqual({ path: '/more/tasks', params: { item: 'it-2' } });
+    expect(routeForNotification('super_user', 'assigned_item_done', 'it-2')).toEqual({ path: '/more/tasks', params: { item: 'it-2' } });
+  });
+  it('management: password requests go to the Admin\'s requests screen; others go to Activity', () => {
+    expect(routeForNotification('admin', 'password_reset_request', 'r-1')).toEqual({ path: '/more/password-requests' });
+    expect(routeForNotification('super_user', 'no_checkin', 'e-1')).toEqual({ path: '/activity' });
+    expect(routeForNotification('admin', 'attendance', 'x')).toEqual({ path: '/activity' });
+  });
+  it('anything unknown, missing or malformed falls back to the role\'s home screen, never throws', () => {
+    expect(routeForNotification('employee', 'reminder', 'x')).toEqual({ path: '/today' });
+    expect(routeForNotification('employee', undefined, undefined)).toEqual({ path: '/today' });
+    expect(routeForNotification('admin', undefined, undefined)).toEqual({ path: '/activity' });
+    expect(routeForNotification('admin', 'item_message', undefined)).toEqual({ path: '/more/tasks' });
+    expect(routeForNotification('employee', 42 as never, {} as never)).toEqual({ path: '/today' });
+  });
+  it('a super user never gets sent to the Admin-only screen', () => {
+    expect(routeForNotification('super_user', 'password_reset_request', 'r-1')).toEqual({ path: '/activity' });
+  });
+});

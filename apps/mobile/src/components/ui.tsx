@@ -4,18 +4,12 @@ import { useState, type ComponentProps, type ReactNode } from 'react';
 import { ActivityIndicator, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type TextInputProps } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
-import { initials } from '@arna/business-logic';
+import { avatarFor, LIGHT_PALETTE, type Palette } from '@arna/shared';
 import { tidyLocalPhone } from '@arna/validation';
 
-export const colors = {
-  primary: '#3949AB', onPrimary: '#FFFFFF', primarySoft: '#DEE0FF', onPrimarySoft: '#0E2288',
-  teal: '#00695C', tealSoft: '#D7F5EF',
-  ink: '#1B1B21', muted: '#5F6170', line: '#E3E4EC', outline: '#C6C8D4', bg: '#F5F6FA', card: '#FFFFFF', subtle: '#F1F2F7',
-  ok: '#2E7D32', okBg: '#E8F5E9', onOkBg: '#1B5E20',
-  warn: '#B26A00', warnBg: '#FFF4E5', onWarnBg: '#663C00',
-  danger: '#D32F2F', dangerBg: '#FFE4E1', onDangerBg: '#8C1D18',
-  info: '#3949AB', infoBg: '#E8EAF6',
-};
+/** Live colours. `applyPalette` swaps them for light or dark mode; the theme provider then remounts the screens so every component reads the new values. */
+export const colors: Palette = { ...LIGHT_PALETTE };
+
 
 /** Times, distances and coordinates read better in a fixed-width face (09:04, 48 m). */
 export const mono = Platform.select({ ios: 'Menlo', android: 'monospace', default: 'monospace' });
@@ -36,7 +30,7 @@ export const tabIcon = (name: IconName) => ({ color, focused }: { color: unknown
  */
 export function useTabBarStyle() {
   const { bottom } = useSafeAreaInsets();
-  return { height: 58 + bottom, paddingTop: 6, paddingBottom: Math.max(bottom, 6) };
+  return { height: 58 + bottom, paddingTop: 6, paddingBottom: Math.max(bottom, 6), backgroundColor: colors.card, borderTopColor: colors.line };
 }
 
 export const Screen = ({ children }: { children: ReactNode }) => (
@@ -55,12 +49,15 @@ export function Page({ children, header, refreshControl }: { children: ReactNode
   );
 }
 
-export function Avatar({ name, tone = 'primary', size = 40 }: { name: string; tone?: 'primary' | 'teal'; size?: number }) {
-  const bg = tone === 'teal' ? colors.teal : colors.primarySoft;
-  const fg = tone === 'teal' ? '#fff' : colors.onPrimarySoft;
+export function Avatar({ name, tone = 'primary', size = 40, seed }: { name: string; tone?: 'primary' | 'teal'; size?: number; seed?: string }) {
+  // Generated, never a stored photo: a stable colour per person plus initials. Management gets a teal ring.
+  const look = avatarFor(name, seed);
   return (
-    <View style={{ width: size, height: size, borderRadius: size / 2, backgroundColor: bg, alignItems: 'center', justifyContent: 'center' }}>
-      <Text style={{ color: fg, fontWeight: '700', fontSize: size * 0.36 }}>{initials(name)}</Text>
+    <View
+      accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
+      style={{ width: size, height: size, borderRadius: size / 2, backgroundColor: look.background, alignItems: 'center', justifyContent: 'center',
+        borderWidth: tone === 'teal' ? 2 : 0, borderColor: colors.teal }}>
+      <Text style={{ color: look.foreground, fontWeight: '700', fontSize: size * 0.36 }}>{look.initials}</Text>
     </View>
   );
 }
@@ -79,19 +76,19 @@ export function AppHeader({ name, subtitle, management }: { name: string; subtit
 }
 
 type ButtonVariant = 'primary' | 'secondary' | 'success' | 'danger' | 'dangerOutline' | 'ghost';
-const BUTTON: Record<ButtonVariant, { bg: string; fg: string; border?: string }> = {
+const buttonColors = (): Record<ButtonVariant, { bg: string; fg: string; border?: string }> => ({
   primary: { bg: colors.primary, fg: colors.onPrimary },
   secondary: { bg: colors.card, fg: colors.ink, border: colors.outline },
-  success: { bg: colors.ok, fg: '#fff' },
-  danger: { bg: colors.danger, fg: '#fff' },
+  success: { bg: colors.ok, fg: colors.onSolid },
+  danger: { bg: colors.danger, fg: colors.onSolid },
   dangerOutline: { bg: colors.card, fg: colors.danger, border: colors.danger },
   ghost: { bg: 'transparent', fg: colors.primary },
-};
+});
 
 export function Button({
   title, onPress, variant = 'primary', disabled, large, icon, busy,
 }: { title: string; onPress: () => void; variant?: ButtonVariant; disabled?: boolean; large?: boolean; icon?: IconName; busy?: boolean }) {
-  const v = BUTTON[variant];
+  const v = buttonColors()[variant];
   return (
     <Pressable
       accessibilityRole="button"
@@ -178,18 +175,18 @@ export const Card = ({ children, tone }: { children: ReactNode; tone?: 'danger' 
 );
 
 export type Tone = 'ok' | 'bad' | 'warn' | 'info' | 'neutral';
-export const TONES: Record<Tone, { bg: string; fg: string; strong: string }> = {
+export const tones = (): Record<Tone, { bg: string; fg: string; strong: string }> => ({
   ok: { bg: colors.okBg, fg: colors.onOkBg, strong: colors.ok },
   bad: { bg: colors.dangerBg, fg: colors.onDangerBg, strong: colors.danger },
   warn: { bg: colors.warnBg, fg: colors.onWarnBg, strong: colors.warn },
   info: { bg: colors.infoBg, fg: colors.onPrimarySoft, strong: colors.primary },
   neutral: { bg: colors.subtle, fg: colors.muted, strong: colors.ink },
-};
+});
 const TONE_ICON: Partial<Record<Tone, IconName>> = { ok: 'checkmark-circle', bad: 'alert-circle', warn: 'time' };
 
 /** Small coloured label with words (and an icon for status tones). */
 export function Badge({ text, tone = 'neutral', icon }: { text: string; tone?: Tone; icon?: IconName | null }) {
-  const t = TONES[tone];
+  const t = tones()[tone];
   const name = icon === null ? undefined : (icon ?? TONE_ICON[tone]);
   return (
     <View style={{ backgroundColor: t.bg, borderRadius: 999, paddingHorizontal: 10, paddingVertical: 4, alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 4 }}>
@@ -216,7 +213,7 @@ export function StatCard({ label, value, caption, tone = 'neutral', onPress }: {
   const body = (
     <>
       <Text style={{ fontSize: 13, fontWeight: '600', color: colors.muted }}>{label}</Text>
-      <Text style={{ fontSize: 30, fontWeight: '800', color: TONES[tone].strong, marginTop: 6 }}>{value}</Text>
+      <Text style={{ fontSize: 30, fontWeight: '800', color: tones()[tone].strong, marginTop: 6 }}>{value}</Text>
       {caption ? <Text style={{ fontSize: 12, color: tone === 'bad' ? colors.danger : colors.muted, marginTop: 2 }}>{caption}</Text> : null}
     </>
   );
@@ -232,7 +229,7 @@ export function StatCard({ label, value, caption, tone = 'neutral', onPress }: {
 export function StatTile({ value, label, tone = 'neutral' }: { value: number | string; label: string; tone?: Tone }) {
   return (
     <View accessible accessibilityLabel={`${label}: ${value}`} style={{ flex: 1, minWidth: 90, backgroundColor: colors.subtle, borderRadius: 14, padding: 12 }}>
-      <Text style={{ fontSize: 22, fontWeight: '800', color: TONES[tone].strong }}>{value}</Text>
+      <Text style={{ fontSize: 22, fontWeight: '800', color: tones()[tone].strong }}>{value}</Text>
       <Text style={{ fontSize: 12, color: colors.muted }}>{label}</Text>
     </View>
   );
@@ -244,7 +241,7 @@ export const Grid = ({ children }: { children: ReactNode }) => (
 
 /** Tappable alert strip, e.g. "3 waiting for your decision". */
 export function Banner({ title, detail, tone, icon, onPress }: { title: string; detail?: string; tone: Tone; icon: IconName; onPress?: () => void }) {
-  const t = TONES[tone];
+  const t = tones()[tone];
   return (
     <Pressable accessibilityRole={onPress ? 'button' : 'summary'} onPress={onPress} disabled={!onPress}
       style={{ backgroundColor: t.bg, borderRadius: 20, padding: 16, flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 16 }}>
@@ -280,7 +277,7 @@ export function Chip({ label, selected, onPress }: { label: string; selected: bo
   return (
     <Pressable accessibilityRole="button" accessibilityState={{ selected }} onPress={onPress}
       style={{ paddingHorizontal: 14, paddingVertical: 8, borderRadius: 999, borderWidth: 1, borderColor: selected ? colors.primary : colors.outline, backgroundColor: selected ? colors.primary : colors.card }}>
-      <Text style={{ color: selected ? '#fff' : colors.ink, fontWeight: '600', fontSize: 13 }}>{label}</Text>
+      <Text style={{ color: selected ? colors.onPrimary : colors.ink, fontWeight: '600', fontSize: 13 }}>{label}</Text>
     </Pressable>
   );
 }
@@ -333,23 +330,30 @@ export const Quote = ({ children }: { children: ReactNode }) => (
   </View>
 );
 
-export const styles = StyleSheet.create({
+const makeStyles = () => StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.bg },
   header: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 20, paddingVertical: 12, backgroundColor: colors.card, borderBottomWidth: 1, borderBottomColor: colors.line },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 },
   title: { fontSize: 28, fontWeight: '800', color: colors.ink },
   label: { fontSize: 13, fontWeight: '600', color: colors.ink, marginBottom: 6 },
-  input: { borderWidth: 1, borderColor: colors.outline, borderRadius: 12, paddingHorizontal: 14, paddingVertical: 12, fontSize: 16, color: colors.ink, backgroundColor: '#fff' },
+  input: { borderWidth: 1, borderColor: colors.outline, borderRadius: 12, paddingHorizontal: 14, paddingVertical: 12, fontSize: 16, color: colors.ink, backgroundColor: colors.card },
   hint: { fontSize: 12, color: colors.muted, marginTop: 4 },
   error: { fontSize: 12, color: colors.danger, marginTop: 4 },
   button: { minHeight: 48, borderRadius: 24, paddingHorizontal: 18, alignItems: 'center', justifyContent: 'center', flexDirection: 'row', gap: 8, marginTop: 4 },
   buttonPrimary: { backgroundColor: colors.primary },
-  buttonSecondary: { backgroundColor: '#fff', borderWidth: 1, borderColor: colors.outline },
-  buttonText: { color: '#fff', fontWeight: '700', fontSize: 16 },
+  buttonSecondary: { backgroundColor: colors.card, borderWidth: 1, borderColor: colors.outline },
+  buttonText: { color: colors.onPrimary, fontWeight: '700', fontSize: 16 },
   banner: { backgroundColor: colors.dangerBg, padding: 12, borderRadius: 12, marginBottom: 12, flexDirection: 'row', gap: 8, alignItems: 'center' },
   empty: { alignItems: 'center', justifyContent: 'center', paddingVertical: 28, paddingHorizontal: 16, borderWidth: 1, borderStyle: 'dashed', borderColor: colors.outline, borderRadius: 20, marginBottom: 12 },
   card: { backgroundColor: colors.card, borderRadius: 20, borderWidth: 1, borderColor: colors.line, padding: 18, marginBottom: 12 },
 });
+export const styles = makeStyles();
+
+/** Switch every colour at once (light or dark). Components read `colors` and `styles` while rendering, so remount after calling this. */
+export function applyPalette(p: Palette): void {
+  Object.assign(colors, p);
+  Object.assign(styles, makeStyles());
+}
 
 /** Password input with a show/hide toggle. */
 export function PasswordField({ label, error, hint, ...p }: TextInputProps & { label: string; error?: string; hint?: string }) {

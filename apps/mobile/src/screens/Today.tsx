@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useLocalSearchParams } from 'expo-router';
 import { RefreshControl, Text, View } from 'react-native';
 import { addDays, formatDateLong, formatDateShort, greeting, istDate, type ResolvedDay } from '@arna/business-logic';
 import { type Shift } from '@arna/validation';
@@ -35,6 +36,7 @@ export default function Today() {
   });
   useReloadOnFocus(reload);
   const [version, setVersion] = useState(0); // bumps the checklist after a punch
+  const { item: focusItem } = useLocalSearchParams<{ item?: string }>();
   const [refreshKey, setRefreshKey] = useState(0); // pull-to-refresh reloads the check-in card too
   const first = me.name.split(' ')[0];
 
@@ -47,7 +49,7 @@ export default function Today() {
         <>
           <CheckIn refreshKey={refreshKey} workplaces={data.workplaces} plan={planFor(data.rows[0]!.day, data.shifts)} onChanged={() => setVersion((v) => v + 1)} />
           <Checklist version={version} />
-          <AssignedList version={version} onChanged={() => setVersion((v) => v + 1)} />
+          <AssignedList focusId={focusItem} version={version} onChanged={() => setVersion((v) => v + 1)} />
           <SectionTitle>Coming up</SectionTitle>
           <Card>
             {data.rows.slice(1).map((r, i) => {

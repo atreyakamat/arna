@@ -56,8 +56,9 @@ export async function unregisterPush(services: Services): Promise<void> {
 }
 
 /** Runs `open` when a push is tapped (also for the push that launched the app). Returns a cleanup. */
-export function onPushTapped(open: () => void): () => void {
-  void Notifications.getLastNotificationResponseAsync().then((r) => { if (r) open(); }).catch(() => undefined);
-  const sub = Notifications.addNotificationResponseReceivedListener(() => open());
+export function onPushTapped(open: (data: { kind?: unknown; entityId?: unknown }) => void): () => void {
+  const dataOf = (r: Notifications.NotificationResponse) => (r.notification.request.content.data ?? {}) as { kind?: unknown; entityId?: unknown };
+  void Notifications.getLastNotificationResponseAsync().then((r) => { if (r) open(dataOf(r)); }).catch(() => undefined);
+  const sub = Notifications.addNotificationResponseReceivedListener((r) => open(dataOf(r)));
   return () => sub.remove();
 }

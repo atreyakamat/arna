@@ -37,7 +37,7 @@ export function DepartmentPicker({ value, onChange, disabled }: { value: string;
       <label htmlFor="dept" className="font-medium text-slate-700">Department</label>
       <select id="dept" value={creating ? NEW : value} disabled={disabled}
         onChange={(e) => { if (e.target.value === NEW) setCreating(true); else { setCreating(false); onChange(e.target.value) } }}
-        className="mt-1 block w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-slate-900 focus:border-brand focus:outline-none disabled:bg-slate-50">
+        className="mt-1 block w-full rounded-md border border-slate-300 bg-surface px-3 py-2 text-slate-900 focus:border-brand focus:outline-none disabled:bg-slate-50">
         <option value="">No department</option>
         {(list.data ?? []).map((d) => <option key={d} value={d}>{d}</option>)}
         {!disabled && <option value={NEW}>+ New department…</option>}

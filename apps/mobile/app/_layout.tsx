@@ -5,6 +5,7 @@ import { appRouteFor } from '@arna/shared';
 import ErrorBoundary from '../src/components/ErrorBoundary';
 import { ServicesProvider } from '../src/services';
 import { SessionProvider, useSession } from '../src/session';
+import { ThemeProvider, useTheme } from '../src/theme';
 
 /**
  * Role-gated route groups. A group is only reachable when its guard is true, so deep links and push
@@ -41,15 +42,22 @@ function RootNavigator() {
   );
 }
 
+function ThemedStatusBar() {
+  const { mode } = useTheme();
+  return <StatusBar style={mode === 'dark' ? 'light' : 'dark'} />;
+}
+
 export default function RootLayout() {
   return (
     <SafeAreaProvider>
       <ServicesProvider>
         <SessionProvider>
-          <ErrorBoundary>
-            <RootNavigator />
-          </ErrorBoundary>
-          <StatusBar style="auto" />
+          <ThemeProvider>
+            <ErrorBoundary>
+              <RootNavigator />
+            </ErrorBoundary>
+            <ThemedStatusBar />
+          </ThemeProvider>
         </SessionProvider>
       </ServicesProvider>
     </SafeAreaProvider>

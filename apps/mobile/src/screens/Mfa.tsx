@@ -52,7 +52,7 @@ export default function Mfa() {
             <Text selectable style={{ fontFamily: 'monospace', fontSize: 16, color: colors.ink }}>{secret}</Text>
             {/* TEST BUILD ONLY: the mock backend cannot be used with a real authenticator app. */}
             {!usingSupabase ? (
-              <Text style={{ marginTop: 8, color: '#92400e', fontSize: 12 }}>Test build: current code is {mockTotpCode(secret, Date.now())}</Text>
+              <Text style={{ marginTop: 8, color: colors.warn, fontSize: 12 }}>Test build: current code is {mockTotpCode(secret, Date.now())}</Text>
             ) : null}
           </View>
         ) : null}

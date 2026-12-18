@@ -208,3 +208,58 @@ M22. **Housekeeping on staging (needs Atreya's OK to delete):** test data left b
 
 Not verified: Realtime delivery on staging with a real signed-in session (needs a phone/browser session; the 30 s poll covers it
 if the live connection is down).
+
+# Status and follow-ups (18 Dec 2026)
+
+Tags: **[BUG]** something that is wrong, **[ISSUE]** an enhancement worth doing. Every item has a short status.
+
+## Manual-test findings M1 to M21: status
+All of M1 to M21 are fixed on PR #29 and checked by unit tests and database tests (not yet run on a device). M6 (voice) needs
+no build. M12, M17, M18 still need Atreya's screenshots or role details. Nothing is "ready" until it has run on the new APK.
+
+## From the 17 Dec 16:06 screenshots
+- [BUG] After "Account created" the phone showed "Work details not saved (Invalid string: must match pattern YYYY-MM-DD)".
+  Cause: a free-text joining date. Fixed in #29 by the calendar date picker (no future dates). Re-check on the new APK.
+- [BUG] Joining date accepted "2026/02/2026". Same fix.
+- [BUG] "Work days" list: the Sunday row sits under the bottom bar and the long shift label wraps badly. Re-check on the
+  new APK; a 7-row grid with day names on the left is the planned layout.
+- [ISSUE] One "Save" for the whole person page. Today there are "Save details" and "Save work days" (see M21).
+- [ISSUE] Test shift "Asdasdas" is still used by real testers' schedules. Rename it instead of deleting.
+
+## Done in the Sprint 2 follow-ups (branch feat/sprint-2-followups)
+- Optional note at check-out (migration 0024). Management sees it in Attendance.
+- Password reset limit: 5 per person per calendar month (edge function and in-memory adapter).
+
+## New ISSUE items (enhancements)
+- [ISSUE] Generated avatars from the person's name (no photos stored).
+- [ISSUE] Tasks: priority, deadline with overdue highlighting, notes, roomy layout.
+- [DONE] Password reset by Admin approval (replaces email reset): Forgot password on sign-in, request goes to the Admin only, Admin generates a new one-time code, data and history stay, max 5 per month. Super Users cannot reset passwords. (migration 0027, edge functions on staging)
+- [DONE] Phone push only during the person's work hours (migration 0028); management always pushed.
+- [DROPPED] Leaked-password (breached password) check: Supabase Pro feature, the app is to stay free.
+- [ISSUE] "Send test notification" button for management to prove push works on a phone.
+- [ISSUE] Mark an employee as test data and hide or archive them, instead of leaving them in lists (M22).
+- [ISSUE] Show remaining password resets for the month on the person page.
+- [ISSUE] Management dashboard card: overdue tasks and follow-ups.
+
+## New BUG items to check
+- [BUG] None open that is known and unfixed. Anything found on the new APK goes here with a screenshot.
+
+## Brand: "Arna One" identity (added 18 Dec 2026, from Atreya)
+Source pack kept in `docs/brand/` (logos, icons, favicons, backgrounds, `brand-tokens.css`, `brand-guidelines.txt`).
+- Palette: Ivory #F8F6F2, Arna Gold #D4AF7A, Charcoal #2B2B2B, Onyx #0B0B0B. Inter (headings SemiBold, body Regular, buttons Medium).
+- Themes: dark = Onyx surfaces, Ivory text, Gold accents. Light = Ivory surfaces, Onyx text, Gold accents. Gold only for actions and highlights.
+- [ISSUE] Apply the brand with the dark/light mode work (#42): theme tokens for web and phone, app icon, favicon, splash, sign-in logo.
+- [BUG] In the pack, `logos/light/arna-one-horizontal-light.png` draws the symbol's "A" and people in ivory on an ivory
+  background, so they almost vanish (only the gold swoosh and ticks show). The dark versions are fine. Needs a light-surface
+  version of the symbol (Onyx strokes).
+- [ISSUE] The logos are PNG exports. Recreate the symbol as a clean SVG before release (needed for crisp app icon, splash, favicon).
+- [ISSUE] Gold #D4AF7A on Ivory has low contrast for text (about 2:1). Use gold for fills and accents, and a darker gold
+  (for example #9A7440) or Onyx for gold-coloured text on light surfaces.
+- [ISSUE] Improve the symbol: it is detailed (A, ladder lines, clipboard, people, swoosh) and will not read at 16 to 32 px.
+  Design a simplified small-size mark for favicon and notification icon.
+
+
+## Photos on tasks (built 18 Dec, needs migration 0031 on staging + new APK)
+- DONE (tested locally): private bucket `task-photos`, 6 MB cap, max 5 photos per task, JPEG/PNG/WebP, auto-removed after 30 days (Admins and Super Users get a backup reminder 5 days before) (expired photos vanish at once; daily purge deletes files), Admin warning at 80% of storage, web upload (task chat panel), phone camera or gallery (expo-image-picker, quality lowered on the phone).
+- TO VERIFY ON STAGING: upload/open through real Storage policies, purge function, cron, Admin warning, camera on a real phone.
+- LATER: attach photos to a check-out note; web banner for storage usage.

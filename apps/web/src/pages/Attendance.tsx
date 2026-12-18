@@ -16,8 +16,8 @@ const TONE: Record<AttendanceVerification, 'green' | 'red' | 'amber' | 'slate'> 
 }
 const selectClass = 'mt-1 block w-full rounded-md border border-slate-300 px-3 py-2 text-sm'
 
-const STATUS_TEXT: Record<TeamStatus, string> = { working: 'At work', done: 'Left for the day', not_in: 'Not in yet', off: 'Day off' }
-const STATUS_TONE: Record<TeamStatus, 'green' | 'red' | 'amber' | 'slate'> = { working: 'green', done: 'slate', not_in: 'amber', off: 'slate' }
+const STATUS_TEXT: Record<TeamStatus, string> = { working: 'At work', done: 'Left for the day', not_in: 'Not in yet', off: 'Day off', on_leave: 'On leave' }
+const STATUS_TONE: Record<TeamStatus, 'green' | 'red' | 'amber' | 'slate'> = { working: 'green', done: 'slate', not_in: 'amber', off: 'slate', on_leave: 'slate' }
 
 function Tile({ value, label, tone }: { value: number; label: string; tone: 'green' | 'amber' | 'red' | 'blue' | 'slate' }) {
   const cls = { green: 'bg-green-50 text-green-800', amber: 'bg-amber-50 text-amber-800', red: 'bg-red-50 text-red-800', blue: 'bg-sky-50 text-sky-800', slate: 'bg-slate-100 text-slate-600' }[tone]
@@ -142,6 +142,7 @@ function Records() {
                   <td className="px-4 py-2"><Badge tone={TONE[e.verification]}>{LABEL[e.verification]}</Badge></td>
                   <td className="px-4 py-2">
                     {e.reason && <span className="block">{e.reason}</span>}
+                    {e.note && <span className="mt-1 block rounded-lg bg-slate-50 px-3 py-2 text-sm text-slate-700"><span className="font-medium">Check-out note: </span>{e.note}</span>}
                     {e.reviewedAt && <span className="block text-xs text-slate-500">Accepted {fmt.format(new Date(e.reviewedAt))}{e.reviewNote ? `: ${e.reviewNote}` : ''}</span>}
                   </td>
                 </tr>

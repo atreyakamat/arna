@@ -2,7 +2,7 @@ import { istDate, summarizeDay, type DaySummary } from '@arna/business-logic';
 import type { Profile } from '@arna/validation';
 import type { Services } from './types';
 
-export type TeamStatus = 'working' | 'done' | 'not_in' | 'off';
+export type TeamStatus = 'working' | 'done' | 'not_in' | 'off' | 'on_leave';
 
 export interface TeamTodayRow {
   employee: Profile;
@@ -13,7 +13,7 @@ export interface TeamTodayRow {
 export interface TeamToday {
   date: string;
   rows: TeamTodayRow[];
-  counts: { working: number; done: number; notIn: number; off: number; late: number; review: number };
+  counts: { working: number; done: number; notIn: number; off: number; onLeave: number; late: number; review: number };
 }
 
 /**
@@ -23,13 +23,16 @@ export interface TeamToday {
  */
 export async function loadTeamToday(services: Services, nowMs: number = Date.now()): Promise<TeamToday> {
   const date = istDate(new Date(nowMs));
-  const [people, events] = await Promise.all([services.employees.list(), services.attendance.list({ from: date, to: date })]);
+  const [people, events, approved] = await Promise.all([
+    services.employees.list(), services.attendance.list({ from: date, to: date }), services.leave.list({ status: 'approved' }),
+  ]);
+  const onLeave = new Set(approved.filter((l) => l.startDate <= date && date <= l.endDate).map((l) => l.employeeId));
   const staff = people.filter((p) => p.role === 'employee' && p.isActive);
   const days = await Promise.all(staff.map((p) => services.schedules.resolve(p.id, date)));
   const rows = staff
     .map<TeamTodayRow>((employee, i) => {
       const summary = summarizeDay(events.filter((e) => e.employeeId === employee.id), nowMs);
-      const status: TeamStatus = summary.status === 'not_in' ? (days[i]!.kind === 'working' ? 'not_in' : 'off') : summary.status;
+      const status: TeamStatus = summary.status === 'not_in' ? (days[i]!.kind === 'working' ? 'not_in' : isLeaveDay(days[i]!, onLeave.has(employee.id)) ? 'on_leave' : 'off') : summary.status;
       return { employee, status, summary };
     })
     .sort((a, b) => ORDER[a.status] - ORDER[b.status] || a.employee.fullName.localeCompare(b.employee.fullName));
@@ -38,10 +41,13 @@ export async function loadTeamToday(services: Services, nowMs: number = Date.now
     date,
     rows,
     counts: {
-      working: n('working'), done: n('done'), notIn: n('not_in'), off: n('off'),
+      working: n('working'), done: n('done'), notIn: n('not_in'), off: n('off'), onLeave: n('on_leave'),
       late: rows.filter((r) => r.summary.late).length, review: rows.filter((r) => r.summary.needsReview).length,
     },
   };
 }
+/** A day off that exists because of approved leave (leave turns working days into day-off changes); weekly offs and holidays stay "off". */
+const isLeaveDay = (day: { kind: string; reason?: string }, hasApprovedLeave: boolean) => hasApprovedLeave && day.kind === 'off' && day.reason === 'override';
+
 // People who need attention first: not yet in, then working, then finished, then off.
-const ORDER: Record<TeamStatus, number> = { not_in: 0, working: 1, done: 2, off: 3 };
+const ORDER: Record<TeamStatus, number> = { not_in: 0, working: 1, done: 2, on_leave: 3, off: 4 };

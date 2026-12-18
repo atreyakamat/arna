@@ -124,7 +124,7 @@ describe('employee details page', () => {
   it('opens from the list, saves work details, and shows a readable error for a bad code', async () => {
     renderApp(opts)
     const admin = await signIn(DEMO_ACCOUNTS.admin.phone, DEMO_ACCOUNTS.admin.password)
-    await admin.click(await screen.findByRole('link', { name: 'Demo Employee' }))
+    await admin.click((await screen.findAllByRole('link', { name: 'Demo Employee' }))[0]!)
     expect(await screen.findByRole('heading', { name: 'Work details' })).toBeTruthy()
 
     await admin.type(screen.getByLabelText('Employee code'), 'bad code!')

@@ -24,12 +24,12 @@ describe('Tasks page', () => {
     expect((send as HTMLButtonElement).disabled).toBe(true) // nothing typed, nobody chosen
     await user.type(screen.getByLabelText('Title'), 'Count the cash box')
     await user.type(screen.getByLabelText('Details (optional)'), 'Before closing')
-    await user.click(await screen.findByLabelText('Demo Employee'))
+    await user.click(await screen.findByLabelText(/Demo Employee/))
     await user.click(screen.getByRole('button', { name: 'Send' }))
     expect(await screen.findByRole('status')).toHaveProperty('textContent', 'Task sent to 1 person. They have been notified.')
     expect(await screen.findByText('Count the cash box')).toBeTruthy()
     expect(screen.getByText(/For Demo Employee/)).toBeTruthy()
-    expect(screen.getByText('Required')).toBeTruthy()
+    expect(screen.getAllByText('Required').length).toBeGreaterThan(0)
     await user.click(screen.getByRole('button', { name: 'Cancel' }))
     await user.click(screen.getByRole('button', { name: 'Yes, cancel it' }))
     await waitFor(async () => expect((await services.assigned.list())[0]!.status).toBe('cancelled'))
@@ -45,10 +45,25 @@ describe('Tasks page', () => {
     expect(screen.queryByLabelText(/Required \(blocks check-out\)/)).toBeNull()
     await user.click(screen.getByRole('button', { name: 'Everyone' }))
     expect(screen.getByText('1 chosen')).toBeTruthy()
-    expect((screen.getByLabelText(/Due date/) as HTMLInputElement).min).toBe(istDate())
+    expect((screen.getByLabelText(/pick a date/) as HTMLInputElement).min).toBe(istDate())
     await user.type(screen.getByLabelText('Title'), 'New opening time')
     await user.click(screen.getByRole('button', { name: 'Send' }))
     expect((await screen.findByRole('status')).textContent).toContain('Information sent to 1 person')
+  })
+
+  it('urgent items are labelled, and a quick deadline button sets the date', async () => {
+    renderApp({ requireMfa: false, now: () => NOW })
+    const user = userEvent.setup()
+    await signInManager(user)
+    await user.click(await screen.findByRole('link', { name: 'Tasks' }))
+    await user.type(await screen.findByLabelText('Title'), 'Fix the sign')
+    await user.click(await screen.findByLabelText(/Demo Employee/))
+    await user.click(screen.getByLabelText('Urgent'))
+    await user.click(screen.getByRole('button', { name: 'Tomorrow' }))
+    expect((screen.getByLabelText(/pick a date/) as HTMLInputElement).value).not.toBe('')
+    await user.click(screen.getByRole('button', { name: 'Send' }))
+    expect((await screen.findByRole('status')).textContent).toContain('Task sent to 1 person')
+    expect((await screen.findAllByText('Urgent')).length).toBeGreaterThan(1) // the choice and the badge
   })
 
   it('shows what the service refuses, in plain words', async () => {
@@ -57,8 +72,8 @@ describe('Tasks page', () => {
     await signInManager(user)
     await user.click(await screen.findByRole('link', { name: 'Tasks' }))
     await user.type(await screen.findByLabelText('Title'), 'Late job')
-    await user.click(await screen.findByLabelText('Demo Employee'))
-    fireEvent.change(screen.getByLabelText(/Due date/), { target: { value: '2026-12-10' } })
+    await user.click(await screen.findByLabelText(/Demo Employee/))
+    fireEvent.change(screen.getByLabelText(/pick a date/), { target: { value: '2026-12-10' } })
     await user.click(screen.getByRole('button', { name: 'Send' }))
     expect(await screen.findByRole('alert')).toBeTruthy()
     expect(screen.getByRole('alert').textContent).toContain('past')
@@ -117,5 +132,70 @@ describe('Leave page', () => {
     await user.type(screen.getByLabelText(/Why not/), 'Busy week')
     await user.click(say)
     await waitFor(async () => expect((await services.leave.list())[0]).toMatchObject({ status: 'rejected', decisionNote: 'Busy week' }))
+  })
+
+  it('chat on a task: management writes, the box clears and the thread shows', async () => {
+    const { services } = renderApp({ requireMfa: false, now: () => NOW })
+    const user = userEvent.setup()
+    await signInManager(user)
+    await user.click(await screen.findByRole('link', { name: 'Tasks' }))
+    await user.type(await screen.findByLabelText('Title'), 'Count the cash box')
+    await user.click(await screen.findByLabelText(/Demo Employee/))
+    await user.click(screen.getByRole('button', { name: 'Send' }))
+    await screen.findByText('Count the cash box')
+    await user.click(screen.getByRole('button', { name: 'Chat' }))
+    const box = await screen.findByLabelText('Message')
+    expect((screen.getByRole('button', { name: 'Send message' }) as HTMLButtonElement).disabled).toBe(true) // nothing typed
+    await user.type(box, 'Please start with the till')
+    await user.click(screen.getByRole('button', { name: 'Send message' }))
+    expect(await screen.findByText('Please start with the till')).toBeTruthy()
+    expect((box as HTMLTextAreaElement).value).toBe('') // cleared after sending
+    const [item] = await services.assigned.list()
+    expect(await services.assigned.messages(item!.id)).toHaveLength(1)
+  })
+
+  describe('photos on a task', () => {
+    async function openChat(user: ReturnType<typeof userEvent.setup>) {
+      const r = renderApp({ requireMfa: false, now: () => NOW })
+      await signInManager(user)
+      await user.click(await screen.findByRole('link', { name: 'Tasks' }))
+      await user.type(await screen.findByLabelText('Title'), 'Photograph the shelf')
+      await user.click(await screen.findByLabelText(/Demo Employee/))
+      await user.click(screen.getByRole('button', { name: 'Send' }))
+      await screen.findByText('Photograph the shelf')
+      await user.click(screen.getByRole('button', { name: 'Chat' }))
+      return r
+    }
+    const file = (name: string, type: string, size = 1000) => { const f = new File(['x'], name, { type }); Object.defineProperty(f, 'size', { value: size }); return f }
+
+    it('adds a photo, shows it with the count, and keeps the 7-day note', async () => {
+      const user = userEvent.setup()
+      const { services } = await openChat(user)
+      expect(await screen.findByText('No photos yet.')).toBeTruthy()
+      await user.upload(screen.getByLabelText('Add photo'), file('shelf.jpg', 'image/jpeg'))
+      expect(await screen.findByRole('img', { name: 'Task photo 1' })).toBeTruthy()
+      expect(screen.getByText(/1 of 5 photos/)).toBeTruthy()
+      expect(screen.getByText(/removed automatically after 30 days/i)).toBeTruthy()
+      const [item] = await services.assigned.list()
+      expect(await services.assigned.photos(item!.id)).toHaveLength(1)
+    })
+    it('refuses a file over 6 MB or the wrong type with a plain message, and stores nothing', async () => {
+      const user = userEvent.setup({ applyAccept: false })
+      const { services } = await openChat(user)
+      await user.upload(screen.getByLabelText('Add photo'), file('huge.jpg', 'image/jpeg', 6 * 1024 * 1024 + 1))
+      expect((await screen.findByRole('alert')).textContent).toMatch(/6 MB/)
+      await user.upload(screen.getByLabelText('Add photo'), file('doc.pdf', 'application/pdf'))
+      await waitFor(() => expect(screen.getByRole('alert').textContent).toMatch(/JPEG, PNG or WebP/))
+      const [item] = await services.assigned.list()
+      expect(await services.assigned.photos(item!.id)).toHaveLength(0)
+    })
+    it('hides the add button once the task is closed', async () => {
+      const user = userEvent.setup()
+      const { services } = await openChat(user)
+      const [item] = await services.assigned.list()
+      await services.assigned.cancel(item!.id)
+      await user.click(await screen.findByRole('tab', { name: 'All' }))
+      await waitFor(() => expect(screen.queryByLabelText('Add photo')).toBeNull())
+    })
   })
 })

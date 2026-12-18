@@ -1,15 +1,18 @@
 import { useRouter } from 'expo-router';
 import { Header } from '../../components/Header';
 import { ListRow, Page, Title } from '../../components/ui';
+import { useSession } from '../../session';
 
 export default function More() {
   const router = useRouter();
+  const { session } = useSession();
   return (
     <Page header={<Header />}>
       <Title>More</Title>
       <ListRow icon="people-outline" title="Team" detail="Add and edit people, today's status" onPress={() => router.push('/more/team')} />
       <ListRow icon="clipboard-outline" title="Tasks" detail="Give a one-time task, follow-up or information" onPress={() => router.push('/more/tasks')} />
       <ListRow icon="calendar-number-outline" title="Leave requests" detail="Approve or decline time off" onPress={() => router.push('/more/leave')} />
+      {session?.role === 'admin' ? <ListRow icon="key-outline" title="Password requests" detail="People who need a new sign-in code (Admin only)" onPress={() => router.push('/more/password-requests')} /> : null}
       <ListRow icon="checkbox-outline" title="Checklists" detail="Daily items employees tick off" onPress={() => router.push('/more/checklists')} />
       <ListRow icon="business-outline" title="Workplaces" detail="Locations and check-in areas" onPress={() => router.push('/more/workplaces')} />
       <ListRow icon="time-outline" title="Shifts" detail="Start and end times, late grace" onPress={() => router.push('/more/shifts')} />

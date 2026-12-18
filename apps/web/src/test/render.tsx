@@ -20,5 +20,5 @@ export function renderApp(opts: MemoryOptions = {}, route = '/') {
       </QueryClientProvider>
     </ServicesProvider>,
   )
-  return { services, ...utils }
+  return { services, client, ...utils }
 }

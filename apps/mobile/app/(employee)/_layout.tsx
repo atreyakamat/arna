@@ -1,9 +1,12 @@
 import { useEffect } from 'react';
 import { Tabs, useRouter } from 'expo-router';
 import { colors, tabIcon as icon, useTabBarStyle } from '../../src/components/ui';
+import { routeForNotification, type PushRoute } from '@arna/services';
 import { onPushTapped, registerForPush } from '../../src/push';
 import { useServices } from '../../src/services';
 
+
+const goTo = (router: ReturnType<typeof useRouter>, r: PushRoute) => router.navigate({ pathname: r.path, params: r.params });
 
 export default function Layout() {
   const tabBarStyle = useTabBarStyle();
@@ -11,7 +14,7 @@ export default function Layout() {
   const router = useRouter();
   useEffect(() => {
     void registerForPush(services);
-    return onPushTapped(() => router.navigate('/today'));
+    return onPushTapped((d) => goTo(router, routeForNotification('employee', d.kind, d.entityId)));
   }, [services, router]);
   return (
     <Tabs screenOptions={{

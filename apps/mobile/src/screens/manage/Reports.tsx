@@ -83,7 +83,7 @@ export default function Reports() {
                   return (
                     <View key={d.date} style={{ flex: 1, justifyContent: 'flex-end' }}>
                       <View style={{ height: h(d.absent), backgroundColor: colors.danger, borderTopLeftRadius: 2, borderTopRightRadius: 2 }} />
-                      <View style={{ height: h(d.late), backgroundColor: '#ED9B24' }} />
+                      <View style={{ height: h(d.late), backgroundColor: colors.late }} />
                       <View style={{ height: h(Math.max(0, d.present - d.late)), backgroundColor: colors.ok }} />
                       {d.scheduled === 0 ? <View style={{ height: 2, backgroundColor: colors.line }} /> : null}
                     </View>

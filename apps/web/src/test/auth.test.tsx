@@ -25,6 +25,15 @@ describe('web auth flows', () => {
     expect(await screen.findByText('Use the Arna mobile app')).toBeTruthy()
   })
 
+  it('forgot password: asks the Admin, says the same thing for any number', async () => {
+    renderApp()
+    const user = userEvent.setup()
+    await user.click(screen.getByRole('button', { name: 'Forgot your password?' }))
+    await user.type(screen.getByLabelText('Phone number'), '+910000000000')
+    await user.click(screen.getByRole('button', { name: 'Ask the Admin for a new code' }))
+    expect(await screen.findByText(/If that number has an Arna account/)).toBeTruthy()
+  })
+
   it('sends employees to the mobile-app page', async () => {
     renderApp()
     await signIn(DEMO_ACCOUNTS.employee.phone, DEMO_ACCOUNTS.employee.password)
