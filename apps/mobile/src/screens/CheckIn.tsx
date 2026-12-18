@@ -53,6 +53,8 @@ export function CheckIn({ workplaces, plan, onChanged, refreshKey = 0 }: { workp
   const [result, setResult] = useState<AttendanceEvent | null>(null);
   const [pending, setPending] = useState<Pending | null>(null);
   const [reason, setReason] = useState('');
+  const [note, setNote] = useState('');
+  const [closing, setClosing] = useState(false);
   const attemptKey = useRef<string | null>(null);
 
   const eventType = open ? 'check_out' : 'check_in';
@@ -68,10 +70,13 @@ export function CheckIn({ workplaces, plan, onChanged, refreshKey = 0 }: { workp
       const ev = await attendance.record({
         workplaceId: wpId, eventType: type, gpsState: fix.gpsState, latitude: fix.latitude, longitude: fix.longitude,
         accuracyM: fix.accuracyM, reason: why, exceptionReason, idempotencyKey: key,
+        note: type === 'check_out' && note.trim() ? note.trim() : null,
       });
       attemptKey.current = null;
       setPending(null);
       setReason('');
+      setNote('');
+      setClosing(false);
       setResult(ev);
       void services.notifications.dispatchPush(); // tell management now; best effort, never blocks the employee
       await reload();
@@ -204,9 +209,22 @@ export function CheckIn({ workplaces, plan, onChanged, refreshKey = 0 }: { workp
             onPress={() => void submit(pending.fix, reason.trim(), pending.workplaceId, pending.eventType, pending.key)} />
           <Button title="Cancel" variant="ghost" disabled={busy} onPress={() => { setPending(null); attemptKey.current = null; }} />
         </View>
+      ) : open && closing ? (
+        <View>
+          <Text style={{ color: colors.ink, fontWeight: '700', fontSize: 16, marginBottom: 4 }}>Before you check out</Text>
+          <Text style={{ color: colors.muted, marginBottom: 10 }}>
+            Anything your manager should know? What is left, something to update, a problem. You can leave this empty.
+          </Text>
+          <Field label="Note for your manager (optional)" value={note} onChangeText={setNote} maxLength={1000} multiline
+            hint={`${note.length}/1000`} />
+          <Button large icon="log-out-outline" variant="danger" title={busy ? 'Finding your location…' : 'Check out now'} busy={busy}
+            onPress={() => void tap()} />
+          <Button title="Not yet" variant="ghost" disabled={busy} onPress={() => setClosing(false)} />
+        </View>
       ) : (
         <Button large icon={open ? 'log-out-outline' : 'log-in-outline'} variant={open ? 'danger' : 'primary'}
-          title={busy ? 'Finding your location…' : open ? 'Check out' : 'Check in now'} busy={busy} onPress={() => void tap()} />
+          title={busy ? 'Finding your location…' : open ? 'Check out' : 'Check in now'} busy={busy}
+          onPress={() => (open ? setClosing(true) : void tap())} />
       )}
       {result ? (
         <View style={{ marginTop: 12, gap: 6 }} accessibilityLiveRegion="polite">

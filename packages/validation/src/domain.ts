@@ -220,6 +220,8 @@ export const recordAttendanceSchema = z
     reason: z.string().trim().max(500).nullable().default(null),
     /** Needed only to check out while required checklist items are pending (an exception checkout). */
     exceptionReason: z.string().trim().max(500).nullable().default(null),
+    /** Optional free note at check-out: anything management should know (what is left, an update, a problem). */
+    note: z.string().trim().max(1000).nullable().default(null),
     /** Generated once per tap and re-sent on retries, so a retry can never create a second record. */
     idempotencyKey: z.string().min(8).max(100),
   })
@@ -254,6 +256,8 @@ export interface AttendanceEvent {
   /** Set when management has reviewed an exception. */
   reviewedAt: string | null;
   reviewNote: string | null;
+  /** What the employee typed at check-out (check-outs only). */
+  note: string | null;
 }
 
 export interface AttendanceFilter {

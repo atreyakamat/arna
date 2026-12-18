@@ -313,6 +313,8 @@ select test.login('00000000-0000-0000-0000-0000000000a7');
 select test.check('on time within the grace window; shift snapshot kept',
   (select not is_late and shift_grace_minutes = 60 and shift_start = '23:00'
      from public.record_attendance('00000000-0000-0000-0000-0000000000c1', 'check_in', 'ok', 15.5, 73.8, 5, null, 'key-b7-0001')));
+select test.fails('0024: a note over 1000 characters is refused',
+  $$select public.record_attendance('00000000-0000-0000-0000-0000000000c1', 'check_out', 'ok', 15.5, 73.8, 5, null, 'key-b7-0003', null, repeat('x', 1001))$$, '22023');
 select test.logout();
 
 select test.login('00000000-0000-0000-0000-0000000000a8');
@@ -336,6 +338,10 @@ select test.login('00000000-0000-0000-0000-0000000000e9');
 select test.check('not new any more: late by the normal rule, no "New to the job" note, not flagged for review',
   (select is_late and not review_required and exception_reason is null
      from public.record_attendance('00000000-0000-0000-0000-0000000000c1', 'check_in', 'ok', 15.5, 73.8, 5, null, 'key-b9-0001')));
+select test.check('0024: a check-out note is kept (trimmed) on the check-out only',
+  (select checkout_note = 'Two boxes left' and event_type = 'check_out'
+     from public.record_attendance('00000000-0000-0000-0000-0000000000c1', 'check_out', 'ok', 15.5, 73.8, 5, null, 'key-b9-0002', null, '  Two boxes left  '))
+  and (select checkout_note is null from public.attendance_events where idempotency_key = 'key-b9-0001'));
 select test.logout();
 
 update public.profiles set must_change_password = true where id = '00000000-0000-0000-0000-0000000000b6';

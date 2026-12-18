@@ -2,6 +2,7 @@
 // Body: { action: 'set_active' | 'reset_password' | 'reset_mfa', id: <profile id>, active?: boolean }
 import { admin, audit, handle, HttpError, profileOut, temporaryPassword } from '../_shared/common.ts';
 
+const MAX_RESETS_PER_MONTH = 5;
 const COLS = 'id, auth_user_id, phone_e164, full_name, role, must_change_password, is_active';
 
 Deno.serve((req) =>
@@ -29,6 +30,14 @@ Deno.serve((req) =>
     }
 
     if (action === 'reset_password') {
+      // At most 5 resets per person per calendar month (IST): protects against abuse and a leaked screen. Counted from the audit log.
+      const ist = new Date(Date.now() + 5.5 * 3600_000);
+      const monthStart = new Date(Date.UTC(ist.getUTCFullYear(), ist.getUTCMonth(), 1) - 5.5 * 3600_000).toISOString();
+      const { count } = await admin.from('audit_logs').select('id', { count: 'exact', head: true })
+        .eq('action', 'employee.reset_password').eq('entity_id', id).gte('created_at', monthStart);
+      if ((count ?? 0) >= MAX_RESETS_PER_MONTH) {
+        throw new HttpError(409, 'CONFLICT', `${target.full_name} has already had ${MAX_RESETS_PER_MONTH} password resets this month. Try again next month.`);
+      }
       const password = temporaryPassword();
       const { error } = await admin.auth.admin.updateUserById(target.auth_user_id, { password });
       if (error) throw new HttpError(500, 'INTERNAL');

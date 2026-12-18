@@ -142,6 +142,7 @@ function Records() {
                   <td className="px-4 py-2"><Badge tone={TONE[e.verification]}>{LABEL[e.verification]}</Badge></td>
                   <td className="px-4 py-2">
                     {e.reason && <span className="block">{e.reason}</span>}
+                    {e.note && <span className="mt-1 block rounded-lg bg-slate-50 px-3 py-2 text-sm text-slate-700"><span className="font-medium">Check-out note: </span>{e.note}</span>}
                     {e.reviewedAt && <span className="block text-xs text-slate-500">Accepted {fmt.format(new Date(e.reviewedAt))}{e.reviewNote ? `: ${e.reviewNote}` : ''}</span>}
                   </td>
                 </tr>

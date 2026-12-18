@@ -40,6 +40,15 @@ describe('departments', () => {
   });
 });
 
+describe('password reset limit', () => {
+  it('a person can have at most 5 resets in a calendar month', async () => {
+    await s.auth.signIn(DEMO_ACCOUNTS.admin.phone, DEMO_ACCOUNTS.admin.password);
+    const { profile } = await s.employees.provision({ fullName: 'Reset Limit', phone: '+919876500009', role: 'employee' });
+    for (let i = 0; i < 5; i += 1) await s.employees.resetPassword(profile.id);
+    await expect(s.employees.resetPassword(profile.id)).rejects.toMatchObject({ code: 'CONFLICT' });
+  });
+});
+
 describe('one Admin, many Super Users', () => {
   it('the Admin can add Super Users but not a second Admin', async () => {
     await s.auth.signIn(DEMO_ACCOUNTS.admin.phone, DEMO_ACCOUNTS.admin.password);

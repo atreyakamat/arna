@@ -172,6 +172,7 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
   };
 
   let codeSeq = 0;
+  const MAX_PASSWORD_RESETS_PER_MONTH = 5;
   /** Same as the database: E-001, E-002 ... skipping codes already used. */
   const nextCode = (): string => {
     for (;;) {
@@ -451,6 +452,11 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
         if (!canManageAccount(s.role, p.role)) {
           throw new ServiceError('FORBIDDEN', 'Only the Admin can change the Admin account');
         }
+        const month = istDate(new Date(now())).slice(0, 7);
+        const used = auditLog.filter((a) => a.action === 'employee.reset_password' && a.entityId === id && istDate(new Date(a.at)).slice(0, 7) === month).length;
+        if (used >= MAX_PASSWORD_RESETS_PER_MONTH) {
+          throw new ServiceError('CONFLICT', `${p.fullName} has already had ${MAX_PASSWORD_RESETS_PER_MONTH} password resets this month. Try again next month.`);
+        }
         const temporaryPassword = newTemp();
         passwords.set(id, temporaryPassword);
         const next = { ...p, mustChangePassword: true };
@@ -633,7 +639,8 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
           reason: d.reviewRequired || newHire ? ([d.reviewRequired ? reason : null, newHire ? NEW_HIRE_NOTE : null].filter(Boolean).join('; ') || null) : null,
           reviewRequired: d.reviewRequired || newHire,
           isLate: late, shiftId: shift?.id ?? null, shiftStart: shift?.startTime ?? null, shiftEnd: shift?.endTime ?? null,
-          graceMinutes: shift?.graceMinutes ?? null, reviewedAt: null, reviewNote: null, idempotencyKey: v.idempotencyKey,
+          graceMinutes: shift?.graceMinutes ?? null, reviewedAt: null, reviewNote: null,
+          note: v.eventType === 'check_out' && v.note && v.note.trim() ? v.note.trim() : null, idempotencyKey: v.idempotencyKey,
         };
         attendance.push(ev);
         notifyAttendance(ev);
@@ -721,7 +728,7 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
             id: newId(), employeeId: c.employeeId, workplaceId: wp, eventType: c.requestedEventType, occurredAt: c.requestedTime,
             istDate: istDate(new Date(c.requestedTime)), latitude: null, longitude: null, accuracyM: null, distanceM: null,
             verification: 'manual_correction', reason: c.reason, reviewRequired: false, isLate: false, shiftId: null,
-            shiftStart: null, shiftEnd: null, graceMinutes: null, reviewedAt: new Date(now()).toISOString(), reviewNote: note,
+            shiftStart: null, shiftEnd: null, graceMinutes: null, reviewedAt: new Date(now()).toISOString(), reviewNote: note, note: null,
             idempotencyKey: `correction:${c.id}`,
           });
         }

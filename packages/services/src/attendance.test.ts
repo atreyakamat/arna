@@ -51,6 +51,19 @@ describe('attendance (in-memory adapter mirrors record_attendance)', () => {
     expect(e).toMatchObject({ isLate: false, shiftId: null });
     t += 1;
   });
+  it('a check-out note is kept on the check-out only, trimmed; an empty note is stored as nothing', async () => {
+    const { s, go, at: clock } = await setup('09:05');
+    const inEv = await go(s, { note: 'ignored on check-in' });
+    expect(inEv.note).toBeNull();
+    clock('17:00');
+    const out = await go(s, { eventType: 'check_out', note: '  Two boxes still to unpack  ' });
+    expect(out.note).toBe('Two boxes still to unpack');
+    clock('17:30');
+    await go(s, { eventType: 'check_in' });
+    clock('18:00');
+    expect((await go(s, { eventType: 'check_out', note: '   ' })).note).toBeNull();
+    await expect(go(s, { eventType: 'check_out', note: 'x'.repeat(1001) })).rejects.toMatchObject({ code: 'VALIDATION' });
+  });
   it('outside the fence needs a reason, then is recorded for review', async () => {
     const { s, go } = await setup();
     await expect(go(s, { ...FAR })).rejects.toMatchObject({ code: 'VALIDATION' });
