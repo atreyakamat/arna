@@ -57,6 +57,23 @@ export default function Overview() {
             <StatCard label="Day off" value={c.off} caption="Weekly off or holiday" />
           </Grid>
 
+          <SectionTitle>Last 7 days</SectionTitle>
+          <Grid>
+            <StatCard label="Average time worked" value={data.week.presentDays ? formatDuration(data.week.avgMinutesPerPresentDay) : '—'} caption="Per person, on days in" />
+            <StatCard label="On time" value={data.week.punctualityRate === null ? '—' : `${Math.round(data.week.punctualityRate * 100)}%`} caption={plural(data.week.lateDays, 'late day', 'late days')} tone={data.week.lateDays > 0 ? 'warn' : 'neutral'} />
+          </Grid>
+          <Grid>
+            <StatCard label="Attendance" value={data.week.attendanceRate === null ? '—' : `${Math.round(data.week.attendanceRate * 100)}%`} caption={plural(data.week.absentDays, 'missed day', 'missed days')} tone={data.week.absentDays > 0 ? 'bad' : 'neutral'} />
+          </Grid>
+          {data.week.people.map((p) => (
+            <Card key={p.employeeId}>
+              <Text style={{ color: colors.ink, fontWeight: '700' }}>{p.name}</Text>
+              <Text style={{ color: colors.muted }}>
+                {plural(p.presentDays, 'day in', 'days in')} · {p.lateDays} late · {p.absentDays} missed · {p.presentDays ? `${formatDuration(p.avgMinutesPerPresentDay)} a day` : 'no hours yet'}
+              </Text>
+            </Card>
+          ))}
+
           <SectionTitle>Who is in</SectionTitle>
           {data.groups.length > 1 ? (
             <ChipRow>

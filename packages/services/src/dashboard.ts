@@ -1,4 +1,6 @@
+import { addDays } from '@arna/business-logic';
 import type { AttendanceEvent } from '@arna/validation';
+import { loadInsights } from './insights';
 import { loadFlagged, type FlaggedItem } from './flagged';
 import { loadReviewQueue, type ReviewQueue } from './reviewQueue';
 import { loadTeamToday, type TeamToday, type TeamTodayRow } from './teamToday';
@@ -13,7 +15,24 @@ export interface DepartmentGroup {
 
 export interface FeedItem { event: AttendanceEvent; name: string; department: string }
 
+/** The last 7 days (including today), for the averages on the board. */
+export interface WeekSummary {
+  from: string;
+  to: string;
+  /** Average time worked on the days someone was present. 0 when nobody was. */
+  avgMinutesPerPresentDay: number;
+  presentDays: number;
+  lateDays: number;
+  absentDays: number;
+  /** present / scheduled, or null when nothing was scheduled. */
+  attendanceRate: number | null;
+  /** (present - late) / present, or null when nobody was present. */
+  punctualityRate: number | null;
+  people: { employeeId: string; name: string; presentDays: number; lateDays: number; absentDays: number; avgMinutesPerPresentDay: number }[];
+}
+
 export interface Dashboard {
+  week: WeekSummary;
   team: TeamToday;
   queue: ReviewQueue;
   flagged: FlaggedItem[];
@@ -25,7 +44,21 @@ export interface Dashboard {
 /** Everything the management "Today" board needs, in one call, identical on web and phone. */
 export async function loadDashboard(services: Services, nowMs: number = Date.now()): Promise<Dashboard> {
   const [team, queue, details] = await Promise.all([loadTeamToday(services, nowMs), loadReviewQueue(services), services.employees.listDetails()]);
-  const flagged = await loadFlagged(services, { from: team.date, to: team.date });
+  const [flagged, insights] = await Promise.all([
+    loadFlagged(services, { from: team.date, to: team.date }),
+    loadInsights(services, { from: addDays(team.date, -6), to: team.date, nowMs }),
+  ]);
+  const t = insights.totals;
+  const week: WeekSummary = {
+    from: insights.from, to: insights.to,
+    avgMinutesPerPresentDay: t.presentDays === 0 ? 0 : Math.round(t.workedMinutes / t.presentDays),
+    presentDays: t.presentDays, lateDays: t.lateDays, absentDays: t.absentDays,
+    attendanceRate: t.attendanceRate, punctualityRate: t.punctualityRate,
+    people: insights.perEmployee.map((e) => ({
+      employeeId: e.employeeId, name: e.name, presentDays: e.presentDays, lateDays: e.lateDays, absentDays: e.absentDays,
+      avgMinutesPerPresentDay: e.avgMinutesPerPresentDay,
+    })),
+  };
   const dept = (id: string) => details[id]?.department ?? '';
 
   const byDept = new Map<string, TeamTodayRow[]>();
@@ -50,5 +83,5 @@ export async function loadDashboard(services: Services, nowMs: number = Date.now
     .slice(0, 15)
     .map((event) => ({ event, name: names.get(event.employeeId) ?? 'Someone', department: dept(event.employeeId) }));
 
-  return { team, queue, flagged, groups, feed };
+  return { week, team, queue, flagged, groups, feed };
 }

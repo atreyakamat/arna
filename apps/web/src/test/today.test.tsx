@@ -32,8 +32,22 @@ describe('Today dashboard', () => {
     expect(screen.getByRole('group', { name: /^Checked in:/ })).toBeTruthy()
     expect(screen.getByRole('group', { name: /^To decide:/ })).toBeTruthy()
     expect(screen.getByRole('heading', { name: 'Live activity' })).toBeTruthy()
-    expect(await screen.findByText('Demo Employee')).toBeTruthy()
+    expect((await screen.findAllByText('Demo Employee')).length).toBeGreaterThan(0)
     expect(screen.getByRole('button', { name: 'All' }).getAttribute('aria-pressed')).toBe('true')
+  })
+
+  it('shows the 7-day averages and a per-person table', async () => {
+    renderApp({ requireMfa: false })
+    const user = userEvent.setup()
+    await user.type(screen.getByLabelText('Phone number'), DEMO_ACCOUNTS.superUser.phone)
+    await user.type(screen.getByLabelText('Password'), DEMO_ACCOUNTS.superUser.password)
+    await user.click(screen.getByRole('button', { name: 'Sign in' }))
+    expect(await screen.findByRole('group', { name: /^Average time worked, last 7 days:/ })).toBeTruthy()
+    expect(screen.getByRole('group', { name: /^On time, last 7 days:/ })).toBeTruthy()
+    expect(screen.getByRole('group', { name: /^Attendance, last 7 days:/ })).toBeTruthy()
+    const table = await screen.findByRole('table', { name: 'Last 7 days by person' })
+    expect(within(table).getByRole('columnheader', { name: 'Average per day' })).toBeTruthy()
+    expect(within(table).getByText('Demo Employee')).toBeTruthy()
   })
 
   it('shows a change made elsewhere without reloading', async () => {
@@ -42,7 +56,7 @@ describe('Today dashboard', () => {
     await user.type(screen.getByLabelText('Phone number'), DEMO_ACCOUNTS.superUser.phone)
     await user.type(screen.getByLabelText('Password'), DEMO_ACCOUNTS.superUser.password)
     await user.click(screen.getByRole('button', { name: 'Sign in' }))
-    await screen.findByText('Demo Employee')
+    await screen.findAllByText('Demo Employee')
     await services.departments.create('Kitchen')
     await services.employees.saveDetails((await services.employees.list()).find((p) => p.role === 'employee')!.id,
       { employeeCode: '', jobTitle: '', department: 'Kitchen', joinedOn: '', employmentStatus: 'working' })
