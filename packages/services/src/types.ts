@@ -1,5 +1,6 @@
 import type {
   ItemMessage,
+  TaskPhoto,
   PostItemMessageInput,
   EmployeeScheduleRow,
   Holiday,
@@ -272,6 +273,14 @@ export interface AssignedItemService {
   messages(itemId: string): Promise<ItemMessage[]>;
   /** The giver or any manager, and the assignee, while the item is open (max 200 messages). The other side is notified. */
   postMessage(input: PostItemMessageInput): Promise<ItemMessage>;
+  /** Live photos of a task (they disappear 7 days after upload). */
+  photos(itemId: string): Promise<TaskPhoto[]>;
+  /** Attach a photo (assignee or any manager, while the task is open): at most 6 MB, JPEG/PNG/WebP, 5 per task. */
+  addPhoto(input: { itemId: string; data: ArrayBuffer | Blob; contentType: string }): Promise<TaskPhoto>;
+  /** A temporary link to open a live photo (private storage). */
+  photoUrl(path: string): Promise<string>;
+  /** How full photo storage is (management only). */
+  photoStorage(): Promise<{ usedBytes: number; limitBytes: number; photos: number }>;
 }
 
 /** Leave: employees ask at least 3 days ahead; any Admin or Super User decides. Approved leave becomes a day off. */

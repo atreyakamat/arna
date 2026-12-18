@@ -22,6 +22,11 @@ import {
   completeAssignedItemSchema,
   type AssignedItem,
   type ItemMessage,
+  type TaskPhoto,
+  checkPhoto,
+  photoExtension,
+  PHOTO_KEEP_DAYS,
+  PHOTO_MAX_PER_TASK,
   postItemMessageSchema,
   type LeaveRequest,
   leaveRequestSchema,
@@ -140,6 +145,7 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
   };
   const assignedItems: AssignedItem[] = [];
   const itemMessages: ItemMessage[] = [];
+  const taskPhotos: TaskPhoto[] = [];
   const leaves: LeaveRequest[] = [];
   const leaveDays = new Map<string, string[]>(); // leave id -> the day-off overrides it created (`${employeeId}|${date}`)
   const remindersSent = new Set<string>(); // `${check-in id}:${2-hour slot}`
@@ -1026,6 +1032,46 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
         const other = s.profileId === x.assigneeId ? x.assignedById : x.assigneeId;
         if (other !== s.profileId) addNotice(other, 'item_message', x.id, `${me?.fullName ?? 'Someone'} on: ${x.title}`, v.body.slice(0, 200));
         return clone(msg);
+      },
+      async photos(itemId) {
+        const s = requireSession();
+        const x = assignedItems.find((i) => i.id === itemId);
+        if (!x) throw new ServiceError('NOT_FOUND', 'Task not found');
+        if (s.role === 'employee' && x.assigneeId !== s.profileId) throw new ServiceError('FORBIDDEN', 'Not your task');
+        return clone(taskPhotos.filter((p) => p.itemId === itemId && Date.parse(p.expiresAt) > now()));
+      },
+      async addPhoto(input) {
+        const s = requireSession();
+        const x = assignedItems.find((i) => i.id === input.itemId);
+        if (!x) throw new ServiceError('NOT_FOUND', 'Task not found');
+        if (s.role === 'employee' && x.assigneeId !== s.profileId) throw new ServiceError('FORBIDDEN', 'Not your task');
+        const size = input.data instanceof Blob ? input.data.size : input.data.byteLength;
+        const bad = checkPhoto({ size, contentType: input.contentType });
+        if (bad) throw new ServiceError('VALIDATION', bad);
+        if (x.status !== 'open') throw new ServiceError('CONFLICT', 'This task is closed');
+        if (taskPhotos.filter((p) => p.itemId === x.id && Date.parse(p.expiresAt) > now()).length >= PHOTO_MAX_PER_TASK) {
+          throw new ServiceError('CONFLICT', `At most ${PHOTO_MAX_PER_TASK} photos per task`);
+        }
+        const id = newId();
+        const created = now();
+        const photo: TaskPhoto = {
+          id, itemId: x.id, uploaderId: s.profileId, path: `${x.id}/${id}.${photoExtension(input.contentType)}`, sizeBytes: size,
+          contentType: input.contentType.toLowerCase(), createdAt: new Date(created).toISOString(), expiresAt: new Date(created + PHOTO_KEEP_DAYS * 86_400_000).toISOString(),
+        };
+        taskPhotos.push(photo);
+        return clone(photo);
+      },
+      async photoUrl(path) {
+        const s = requireSession();
+        const p = taskPhotos.find((x) => x.path === path && Date.parse(x.expiresAt) > now());
+        const item = p && assignedItems.find((i) => i.id === p.itemId);
+        if (!p || !item || (s.role === 'employee' && item.assigneeId !== s.profileId)) throw new ServiceError('NOT_FOUND', 'Photo not found');
+        return `memory://photos/${p.path}`;
+      },
+      async photoStorage() {
+        requireManagement();
+        const live = taskPhotos.filter((p) => Date.parse(p.expiresAt) > now());
+        return { usedBytes: live.reduce((a, p) => a + p.sizeBytes, 0), limitBytes: 1_073_741_824, photos: live.length };
       },
       async cancel(id) {
         const s = requireManagement();

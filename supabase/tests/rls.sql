@@ -1070,8 +1070,8 @@ select test.login('00000000-0000-0000-0000-0000000000a2', 'aal2');
 select test.check('0030 management is told about the answer, not about their own message',
   (select count(*) = 1 from public.notifications where recipient_id = '00000000-0000-0000-0000-0000000000b2' and kind = 'item_message' and entity_id = (select id from chat_item))
   and (select count(*) = 0 from public.notifications where recipient_id = '00000000-0000-0000-0000-0000000000b2' and kind = 'item_message' and body like 'Please start%'));
-select test.check('0030 management sees the whole thread, oldest first',
-  (select string_agg(left(body, 6), ',' order by created_at, id) = 'Please,Done s' from public.assigned_item_messages where item_id = (select id from chat_item)));
+select test.check('0030 management sees the whole thread',
+  (select array_agg(left(body, 6) order by left(body, 6)) = array['Done s','Please'] from public.assigned_item_messages where item_id = (select id from chat_item)));  -- (same-transaction rows share created_at, so compare as a set)
 select test.logout();
 -- another employee: no access at all
 select test.login('00000000-0000-0000-0000-0000000000a3');
@@ -1142,6 +1142,92 @@ insert into public.holidays(holiday_date, name) values ('2027-01-02', 'Test holi
 set local role service_role;
 select test.check('0029 a holiday sends nothing (Sat 2 Jan 2027 10:30 IST)', public.notify_missing_checkins('2027-01-02 10:30+05:30') = 0);
 reset role;
+
+
+-- ---------- 0031 photos on one-time tasks ----------
+select test.login('00000000-0000-0000-0000-0000000000a2', 'aal2');
+create temp table photo_item as select id from public.create_assigned_items('task', 'Photograph the shelf', null, array['00000000-0000-0000-0000-0000000000bb']::uuid[], null, false);
+grant select on photo_item to authenticated, anon, service_role;
+select test.logout();
+select test.login('00000000-0000-0000-0000-0000000000ab');
+create function pg_temp.p(n text) returns text language sql as $f$ select (select id from photo_item)::text || '/' || n $f$;
+select test.check('0031 the assignee may use the task''s folder', public.can_use_item_folder(pg_temp.p('11111111-1111-1111-1111-111111111111.jpg')));
+select test.check('0031 a folder that is not a task id is refused', not public.can_use_item_folder('../etc/passwd') and not public.can_use_item_folder('not-a-uuid/x.jpg') and not public.can_use_item_folder(''));
+select test.check('0031 a folder of an unknown task is refused', not public.can_use_item_folder('00000000-0000-0000-0000-00000000dead/x.jpg'));
+select test.check('0031 registering a photo stores it for 7 days',
+  (select (r).expires_at between now() + interval '6 days 23 hours' and now() + interval '7 days 1 hour' and (r).size_bytes = 250000
+     from (select public.register_task_photo((select id from photo_item), pg_temp.p('11111111-1111-1111-1111-111111111111.jpg'), 250000, 'image/jpeg') as r) x));
+select test.check('0031 exactly 6 MB is allowed', (select (public.register_task_photo((select id from photo_item), pg_temp.p('22222222-2222-2222-2222-222222222222.png'), 6291456, 'image/png')).size_bytes = 6291456));
+select test.fails('0031 over 6 MB is refused', $$select public.register_task_photo((select id from photo_item), pg_temp.p('33333333-3333-3333-3333-333333333333.jpg'), 6291457, 'image/jpeg')$$, '22023');
+select test.fails('0031 an empty file is refused', $$select public.register_task_photo((select id from photo_item), pg_temp.p('33333333-3333-3333-3333-333333333333.jpg'), 0, 'image/jpeg')$$, '22023');
+select test.fails('0031 only jpeg, png and webp', $$select public.register_task_photo((select id from photo_item), pg_temp.p('33333333-3333-3333-3333-333333333333.jpg'), 1000, 'application/pdf')$$, '22023');
+select test.fails('0031 the path must be inside this task''s folder', $$select public.register_task_photo((select id from photo_item), '00000000-0000-0000-0000-00000000dead/33333333-3333-3333-3333-333333333333.jpg', 1000, 'image/jpeg')$$, '22023');
+select test.fails('0031 a path with .. is refused', $$select public.register_task_photo((select id from photo_item), (select id from photo_item)::text || '/../x.jpg', 1000, 'image/jpeg')$$, '22023');
+select test.fails('0031 the same file cannot be registered twice', $$select public.register_task_photo((select id from photo_item), pg_temp.p('11111111-1111-1111-1111-111111111111.jpg'), 1000, 'image/jpeg')$$, '23505');
+select test.fails('0031 an unknown task is refused', $$select public.register_task_photo('00000000-0000-0000-0000-00000000dead', '00000000-0000-0000-0000-00000000dead/33333333-3333-3333-3333-333333333333.jpg', 1000, 'image/jpeg')$$, 'P0002');
+select test.fails('0031 nobody can insert a photo row directly', $$insert into public.task_photos(item_id, uploader_id, path, size_bytes, content_type) values ((select id from photo_item), '00000000-0000-0000-0000-0000000000bb', 'x', 1, 'image/jpeg')$$, '42501');
+select public.register_task_photo((select id from photo_item), pg_temp.p('44444444-4444-4444-4444-444444444444.webp'), 1000, 'image/webp');
+select public.register_task_photo((select id from photo_item), pg_temp.p('55555555-5555-5555-5555-555555555555.jpg'), 1000, 'image/jpeg');
+select public.register_task_photo((select id from photo_item), pg_temp.p('66666666-6666-6666-6666-666666666666.jpg'), 1000, 'image/jpeg');
+select test.fails('0031 at most 5 photos per task', $$select public.register_task_photo((select id from photo_item), pg_temp.p('77777777-7777-7777-7777-777777777777.jpg'), 1000, 'image/jpeg')$$, '55000');
+select test.check('0031 the assignee sees the 5 photos', (select count(*) = 5 from public.task_photos where item_id = (select id from photo_item)));
+select test.logout();
+select test.login('00000000-0000-0000-0000-0000000000a2', 'aal2');
+select test.check('0031 management sees them too and may use the folder', (select count(*) = 5 from public.task_photos where item_id = (select id from photo_item)) and public.can_use_item_folder(pg_temp.p('88888888-8888-8888-8888-888888888888.jpg')));
+select test.logout();
+select test.login('00000000-0000-0000-0000-0000000000a3');
+select test.check('0031 another employee sees no photos', (select count(*) = 0 from public.task_photos));
+select test.check('0031 another employee cannot use the folder', not public.can_use_item_folder(pg_temp.p('99999999-9999-9999-9999-999999999999.jpg')));
+select test.fails('0031 another employee cannot register a photo', $$select public.register_task_photo((select id from photo_item), pg_temp.p('99999999-9999-9999-9999-999999999999.jpg'), 1000, 'image/jpeg')$$, '42501');
+select test.fails('0031 an employee cannot read the storage figures', $$select * from public.photo_storage_usage()$$, '42501');
+select test.logout();
+select test.anon();
+select test.fails('0031 signed-out users cannot use any folder', $$select public.can_use_item_folder(pg_temp.p('99999999-9999-9999-9999-999999999999.jpg'))$$, '42501');
+select test.fails('0031 signed-out users cannot register', $$select public.register_task_photo('00000000-0000-0000-0000-00000000dead', 'x/y.jpg', 1, 'image/jpeg')$$, '42501');
+select test.logout();
+-- a finished task takes no more photos but its photos stay for the 7 days
+select test.login('00000000-0000-0000-0000-0000000000ab');
+select public.complete_assigned_item((select id from photo_item), 'done');
+select test.fails('0031 no new photos once the task is done', $$select public.register_task_photo((select id from photo_item), pg_temp.p('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa.jpg'), 1000, 'image/jpeg')$$, '55000');
+select test.check('0031 no new folder use once the task is done', not public.can_use_item_folder(pg_temp.p('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa.jpg')));
+select test.check('0031 the photos are still visible after completion', (select count(*) = 5 from public.task_photos where item_id = (select id from photo_item)));
+select test.logout();
+-- expiry: after 7 days nobody sees the photo or can open its file
+reset role;
+update public.task_photos set expires_at = now() - interval '1 minute' where path like '%/11111111-1111-1111-1111-111111111111.jpg';
+select test.login('00000000-0000-0000-0000-0000000000a2', 'aal2');
+select test.check('0031 an expired photo disappears from management', (select count(*) = 4 from public.task_photos where item_id = (select id from photo_item)));
+select test.check('0031 an expired photo''s file can no longer be opened', not public.can_open_photo(pg_temp.p('11111111-1111-1111-1111-111111111111.jpg')) and public.can_open_photo(pg_temp.p('22222222-2222-2222-2222-222222222222.png')));
+select test.logout();
+select test.login('00000000-0000-0000-0000-0000000000a3');
+select test.check('0031 another employee cannot open a live photo either', not public.can_open_photo(pg_temp.p('22222222-2222-2222-2222-222222222222.png')));
+select test.logout();
+-- purge helpers (service role only)
+set local role service_role;
+select test.check('0031 the purge lists exactly the expired photo', (select array_agg(path) = array[(select id from photo_item)::text || '/11111111-1111-1111-1111-111111111111.jpg'] from public.expired_task_photos()));
+select public.forget_task_photos(array[(select id from photo_item)::text || '/11111111-1111-1111-1111-111111111111.jpg']);
+select test.check('0031 after the purge nothing is left to purge', (select count(*) = 0 from public.expired_task_photos()));
+reset role;
+select test.check('0031 the live photos were not touched', (select count(*) = 4 from public.task_photos where item_id = (select id from photo_item)));
+select test.login('00000000-0000-0000-0000-0000000000ab');
+select test.fails('0031 employees cannot run the purge', $$select * from public.expired_task_photos()$$, '42501');
+select test.fails('0031 employees cannot forget photos', $$select public.forget_task_photos(array['x'])$$, '42501');
+select test.fails('0031 employees cannot run the storage check', $$select public.check_photo_storage()$$, '42501');
+select test.logout();
+-- storage figures and the Admin warning
+select test.login('00000000-0000-0000-0000-0000000000a2', 'aal2');
+select test.check('0031 managers see how much space photos use', (select used_bytes = 6291456 + 3000 and photos = 4 and limit_bytes > 0 from public.photo_storage_usage()));
+select test.logout();
+set local role service_role;
+select test.check('0031 no warning while space is plentiful', public.check_photo_storage() = 0);
+reset role;
+update public.app_config set value = '7000000' where key = 'photo_storage_limit_bytes';
+set local role service_role;
+select test.check('0031 at 89% every active Admin (not Super Users) is warned once', public.check_photo_storage() = (select count(*) from public.profiles where role = 'admin' and is_active));
+select test.check('0031 asking again the same day warns nobody again', public.check_photo_storage() = 0);
+reset role;
+select test.check('0031 the warning is flagged and names the percentage', (select bool_and(flagged and kind = 'storage_warning' and title = 'Photo storage is 89% full') from public.notifications where kind = 'storage_warning')
+  and not exists (select 1 from public.notifications n join public.profiles p on p.id = n.recipient_id where n.kind = 'storage_warning' and p.role <> 'admin'));
 
 do $$ begin raise notice 'ALL RLS TESTS PASSED'; end $$;
 rollback;

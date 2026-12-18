@@ -284,3 +284,71 @@ describe('chat on a task (in-memory adapter mirrors 0030)', () => {
       .toEqual({ id: 'm1', itemId: 'i1', authorId: 'p1', authorName: 'Asha', body: 'hi', createdAt: '2026-12-18T05:00:00Z' });
   });
 });
+
+describe('photos on a task (in-memory adapter mirrors 0031)', () => {
+  const DAY = 24 * 3600 * 1000;
+  const jpeg = (bytes = 200_000) => ({ data: new ArrayBuffer(bytes), contentType: 'image/jpeg' });
+  async function photoWorld() {
+    const w = await world();
+    await w.as('superUser');
+    const [item] = await w.s.assigned.create({ kind: 'task', title: 'Photograph the shelf', details: null, assigneeIds: [w.empId], dueDate: null, isRequired: false, priority: 'normal' });
+    await w.as('employee');
+    return { ...w, item: item! };
+  }
+  it('the assignee adds a photo; management sees it; it is kept for 7 days', async () => {
+    const w = await photoWorld();
+    const p = await w.s.assigned.addPhoto({ itemId: w.item.id, ...jpeg() });
+    expect(p.sizeBytes).toBe(200_000);
+    expect(p.path).toMatch(new RegExp(`^${w.item.id}/[^/]+\\.jpg$`));
+    expect(Date.parse(p.expiresAt) - Date.parse(p.createdAt)).toBe(7 * DAY);
+    await w.as('superUser');
+    expect(await w.s.assigned.photos(w.item.id)).toHaveLength(1);
+    expect(await w.s.assigned.photoUrl(p.path)).toMatch(/\S/);
+  });
+  it('after 7 days the photo is gone from the list and its link stops working', async () => {
+    const w = await photoWorld();
+    const p = await w.s.assigned.addPhoto({ itemId: w.item.id, ...jpeg() });
+    w.setTime(at('2026-12-16', '09:05') + 7 * DAY - 1000);
+    expect(await w.s.assigned.photos(w.item.id)).toHaveLength(1);
+    w.setTime(at('2026-12-16', '09:05') + 7 * DAY + 1000);
+    expect(await w.s.assigned.photos(w.item.id)).toHaveLength(0);
+    await expect(w.s.assigned.photoUrl(p.path)).rejects.toMatchObject({ code: 'NOT_FOUND' });
+  });
+  it('refuses empty, over 6 MB and wrong-type files; exactly 6 MB is fine', async () => {
+    const w = await photoWorld();
+    await expect(w.s.assigned.addPhoto({ itemId: w.item.id, ...jpeg(0) })).rejects.toMatchObject({ code: 'VALIDATION' });
+    await expect(w.s.assigned.addPhoto({ itemId: w.item.id, ...jpeg(6 * 1024 * 1024 + 1) })).rejects.toMatchObject({ code: 'VALIDATION' });
+    await expect(w.s.assigned.addPhoto({ itemId: w.item.id, data: new ArrayBuffer(10), contentType: 'application/pdf' })).rejects.toMatchObject({ code: 'VALIDATION' });
+    await expect(w.s.assigned.addPhoto({ itemId: w.item.id, ...jpeg(6 * 1024 * 1024) })).resolves.toBeTruthy();
+  });
+  it('at most 5 photos per task, and an expired one frees its place', async () => {
+    const w = await photoWorld();
+    for (let i = 0; i < 5; i++) await w.s.assigned.addPhoto({ itemId: w.item.id, ...jpeg(1000) });
+    await expect(w.s.assigned.addPhoto({ itemId: w.item.id, ...jpeg(1000) })).rejects.toMatchObject({ code: 'CONFLICT' });
+    w.setTime(at('2026-12-16', '09:05') + 8 * DAY);
+    await expect(w.s.assigned.addPhoto({ itemId: w.item.id, ...jpeg(1000) })).resolves.toBeTruthy();
+  });
+  it('no photos on an unknown, finished or cancelled task; nothing when signed out', async () => {
+    const w = await photoWorld();
+    await expect(w.s.assigned.addPhoto({ itemId: 'nope', ...jpeg() })).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    await w.s.assigned.complete({ id: w.item.id, note: null });
+    await expect(w.s.assigned.addPhoto({ itemId: w.item.id, ...jpeg() })).rejects.toMatchObject({ code: 'CONFLICT' });
+    await w.s.auth.signOut();
+    await expect(w.s.assigned.addPhoto({ itemId: w.item.id, ...jpeg() })).rejects.toMatchObject({ code: 'UNAUTHENTICATED' });
+    await expect(w.s.assigned.photos(w.item.id)).rejects.toMatchObject({ code: 'UNAUTHENTICATED' });
+  });
+  it('photos stay readable after the task is finished (until they expire)', async () => {
+    const w = await photoWorld();
+    await w.s.assigned.addPhoto({ itemId: w.item.id, ...jpeg() });
+    await w.s.assigned.complete({ id: w.item.id, note: 'done' });
+    expect(await w.s.assigned.photos(w.item.id)).toHaveLength(1);
+  });
+  it('storage figures are for management only and add up the live photos', async () => {
+    const w = await photoWorld();
+    await w.s.assigned.addPhoto({ itemId: w.item.id, ...jpeg(1000) });
+    await w.s.assigned.addPhoto({ itemId: w.item.id, ...jpeg(2000) });
+    await expect(w.s.assigned.photoStorage()).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    await w.as('admin');
+    expect(await w.s.assigned.photoStorage()).toEqual({ usedBytes: 3000, limitBytes: 1073741824, photos: 2 });
+  });
+});

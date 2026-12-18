@@ -472,6 +472,35 @@ export const postItemMessageSchema = z.object({
 });
 export type PostItemMessageInput = z.input<typeof postItemMessageSchema>;
 
+// ---------- photos on tasks (0031) ----------
+export const PHOTO_MAX_BYTES = 6 * 1024 * 1024;
+export const PHOTO_MAX_PER_TASK = 5;
+export const PHOTO_KEEP_DAYS = 7;
+const PHOTO_TYPES = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' } as const;
+
+/** File extension for an allowed photo type, or null. */
+export const photoExtension = (contentType: string): 'jpg' | 'png' | 'webp' | null =>
+  PHOTO_TYPES[contentType.toLowerCase() as keyof typeof PHOTO_TYPES] ?? null;
+
+/** Plain-language reason a photo cannot be used, or null when it is fine. */
+export function checkPhoto(p: { size: number; contentType: string }): string | null {
+  if (!Number.isInteger(p.size) || p.size < 1) return 'This photo is empty';
+  if (p.size > PHOTO_MAX_BYTES) return 'Photos can be at most 6 MB';
+  if (!photoExtension(p.contentType)) return 'Only JPEG, PNG or WebP photos';
+  return null;
+}
+
+export interface TaskPhoto {
+  id: string;
+  itemId: string;
+  uploaderId: string;
+  path: string;
+  sizeBytes: number;
+  contentType: string;
+  createdAt: string;
+  expiresAt: string;
+}
+
 export const completeAssignedItemSchema = z.object({
   id: z.string().min(1),
   note: z.string().trim().max(500, 'Keep the note under 500 characters').nullable().default(null),

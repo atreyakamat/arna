@@ -31,6 +31,9 @@ import {
   completeAssignedItemSchema,
   type AssignedItem,
   type ItemMessage,
+  type TaskPhoto,
+  checkPhoto,
+  photoExtension,
   postItemMessageSchema,
   type LeaveRequest,
   leaveRequestSchema,
@@ -167,6 +170,15 @@ export const toAssignedItem = (r: AssignedRow): AssignedItem => ({
   assignedById: r.assigned_by, assignedByName: r.giver?.full_name ?? null, dueDate: r.due_date, isRequired: r.is_required, priority: r.priority ?? 'normal',
   status: r.status, completedAt: r.completed_at, completedNote: r.completed_note, createdAt: r.created_at,
 });
+
+type PhotoRow = { id: string; item_id: string; uploader_id: string; path: string; size_bytes: number; content_type: string; created_at: string; expires_at: string };
+export const toTaskPhoto = (r: PhotoRow): TaskPhoto => ({
+  id: r.id, itemId: r.item_id, uploaderId: r.uploader_id, path: r.path, sizeBytes: r.size_bytes, contentType: r.content_type, createdAt: r.created_at, expiresAt: r.expires_at,
+});
+const PHOTO_COLS = 'id, item_id, uploader_id, path, size_bytes, content_type, created_at, expires_at';
+const hex = (n: number) => Array.from({ length: n }, () => Math.floor(Math.random() * 16).toString(16)).join('');
+/** Random lowercase UUID v4 (works where crypto.randomUUID does not exist, e.g. older phones). */
+const photoId = () => (globalThis.crypto?.randomUUID?.() ?? `${hex(8)}-${hex(4)}-4${hex(3)}-${'89ab'[Math.floor(Math.random() * 4)]}${hex(3)}-${hex(12)}`).toLowerCase();
 
 type ItemMessageRow = { id: string; item_id: string; author_id: string; body: string; created_at: string; author?: { full_name: string } | null };
 export const toItemMessage = (r: ItemMessageRow): ItemMessage => ({
@@ -811,6 +823,41 @@ export function createSupabaseServices(client: SupabaseClient, opts: SupabaseSer
         const res = await client.rpc('complete_assigned_item', { p_id: v.id, p_note: v.note });
         if (res.error) throw mapAttendanceError(res.error);
         return toAssignedItem(res.data as AssignedRow);
+      },
+      async photos(itemId) {
+        requireReady();
+        return check<PhotoRow[]>(
+          (await client.from('task_photos').select(PHOTO_COLS).eq('item_id', itemId).order('created_at', { ascending: true }).limit(20)) as never,
+        ).map(toTaskPhoto);
+      },
+      async addPhoto(input) {
+        requireReady();
+        const size = input.data instanceof Blob ? input.data.size : input.data.byteLength;
+        const bad = checkPhoto({ size, contentType: input.contentType });
+        if (bad) throw new ServiceError('VALIDATION', bad);
+        const type = input.contentType.toLowerCase();
+        const path = `${input.itemId}/${photoId()}.${photoExtension(type)}`;
+        const up = await client.storage.from('task-photos').upload(path, input.data, { contentType: type, upsert: false });
+        if (up.error) throw new ServiceError('FORBIDDEN', 'The photo could not be uploaded. Check the connection and that the task is still open.');
+        const res = await client.rpc('register_task_photo', { p_item_id: input.itemId, p_path: path, p_size: size, p_type: type });
+        if (res.error) {
+          await client.storage.from('task-photos').remove([path]); // do not leave an unregistered file behind
+          throw mapAttendanceError(res.error);
+        }
+        return toTaskPhoto(res.data as PhotoRow);
+      },
+      async photoUrl(path) {
+        requireReady();
+        const res = await client.storage.from('task-photos').createSignedUrl(path, 3600);
+        if (res.error || !res.data?.signedUrl) throw new ServiceError('NOT_FOUND', 'Photo not found');
+        return res.data.signedUrl;
+      },
+      async photoStorage() {
+        requireManagement();
+        const res = await client.rpc('photo_storage_usage');
+        if (res.error) throw mapAttendanceError(res.error);
+        const r = (Array.isArray(res.data) ? res.data[0] : res.data) as { used_bytes: number; limit_bytes: number; photos: number };
+        return { usedBytes: Number(r.used_bytes), limitBytes: Number(r.limit_bytes), photos: Number(r.photos) };
       },
       async cancel(id) {
         requireManagement();
