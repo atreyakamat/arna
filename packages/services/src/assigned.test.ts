@@ -25,6 +25,15 @@ async function world(start = at('2026-12-16', '09:05')) {
 }
 
 describe('one-time tasks, follow-ups and information (in-memory adapter mirrors 0022)', () => {
+  it('urgent items are labelled in the notification and listed first for the employee', async () => {
+    const { s, empId, as } = await world();
+    await s.assigned.create({ kind: 'task', title: 'Sweep', assigneeIds: [empId] });
+    const [urgent] = await s.assigned.create({ kind: 'task', title: 'Fix the sign', assigneeIds: [empId], priority: 'high' });
+    expect(urgent!.priority).toBe('high');
+    await as('employee');
+    expect((await s.assigned.listMine())[0]!.title).toBe('Fix the sign');
+    expect((await s.notifications.listMine()).some((n) => n.title === 'Urgent: new task: Fix the sign')).toBe(true);
+  });
   it('Admin and Super User can both hand out items; one item per person; trimmed; information is never required', async () => {
     const w = await world();
     const [a] = await w.s.assigned.create({ kind: 'task', title: '  Count the cash box ', assigneeIds: [w.empId], details: 'Evening' });

@@ -37,7 +37,8 @@ export function AssignedList({ version = 0, onChanged }: { version?: number; onC
   }
 
   if (!data && !error) return null;
-  const open = data?.filter((x) => x.status === 'open') ?? [];
+  const open = (data?.filter((x) => x.status === 'open') ?? []).sort((a, b) =>
+    Number(b.priority === 'high') - Number(a.priority === 'high') || (a.dueDate ?? '9999').localeCompare(b.dueDate ?? '9999'));
   const done = data?.filter((x) => x.status === 'done') ?? [];
   if (data && data.length === 0) return null; // nothing was ever given: stay out of the way
   const mustDo = open.filter((x) => x.isRequired && (x.dueDate === null || x.dueDate <= today)).length;
@@ -58,6 +59,7 @@ export function AssignedList({ version = 0, onChanged }: { version?: number; onC
         return (
           <View key={x.id} style={{ paddingVertical: 12, borderTopWidth: i === 0 ? 0 : 1, borderTopColor: colors.line }}>
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginBottom: 4 }}>
+              {x.priority === 'high' ? <Badge text="Urgent" tone="bad" icon={null} /> : null}
               <Badge text={ASSIGNED_ITEM_KIND_LABEL[x.kind]} tone={TONE[x.kind]} icon={null} />
               {x.isRequired ? <Badge text="Required" tone="bad" icon={null} /> : null}
               {x.dueDate ? <Badge text={overdue ? `Overdue · ${x.dueDate}` : x.dueDate === today ? 'Due today' : `Due ${x.dueDate}`} tone={overdue ? 'bad' : 'warn'} icon={null} /> : null}

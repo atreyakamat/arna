@@ -812,6 +812,9 @@ select test.check('information is never required, whatever was asked',
   (select count(*) = 1 and not bool_or(is_required) from public.create_assigned_items('info', 'New opening time from Monday', null, array['00000000-0000-0000-0000-0000000000bb']::uuid[], null, true)));
 select test.check('a follow-up with a due date',
   (select count(*) = 1 from public.create_assigned_items('follow_up', 'Call the supplier back', null, array['00000000-0000-0000-0000-0000000000bb']::uuid[], (now() at time zone 'Asia/Kolkata')::date, true)));
+select test.check('0025: an urgent item is stored as high and labelled in the notification',
+  (select count(*) = 1 and bool_and(priority = 'high') from public.create_assigned_items('task', 'Fix the sign', null, array['00000000-0000-0000-0000-0000000000bb']::uuid[], null, false, 'high')));
+select test.fails('0025: unknown priority is refused', $$select public.create_assigned_items('task', 'x', null, array['00000000-0000-0000-0000-0000000000bb']::uuid[], null, true, 'urgent!!')$$, '22023');
 select test.fails('past due date is refused', $$select public.create_assigned_items('task', 'Old', null, array['00000000-0000-0000-0000-0000000000bb']::uuid[], date '2020-01-01', true)$$, '22023');
 select test.fails('blank title is refused', $$select public.create_assigned_items('task', '   ', null, array['00000000-0000-0000-0000-0000000000bb']::uuid[], null, true)$$, '22023');
 select test.fails('unknown kind is refused', $$select public.create_assigned_items('chore', 'x', null, array['00000000-0000-0000-0000-0000000000bb']::uuid[], null, true)$$, '22023');
@@ -819,16 +822,16 @@ select test.fails('nobody chosen is refused', $$select public.create_assigned_it
 select test.fails('an inactive person cannot be assigned', $$select public.create_assigned_items('task', 'x', null, array['00000000-0000-0000-0000-0000000000b5']::uuid[], null, true)$$, 'P0002');
 select test.fails('a manager cannot be assigned an item', $$select public.create_assigned_items('task', 'x', null, array['00000000-0000-0000-0000-0000000000b1']::uuid[], null, true)$$, 'P0002');
 select test.check('the title is trimmed', exists (select 1 from public.assigned_items where title = 'Count the cash box'));
-select test.check('management sees everything', (select count(*) from public.assigned_items) = 4);
+select test.check('management sees everything', (select count(*) from public.assigned_items) = 5);
 select test.logout();
 select test.check('the assignee was notified (one per item)',
-  (select count(*) from public.notifications where kind = 'assigned_item' and recipient_id = '00000000-0000-0000-0000-0000000000bb') = 3);
+  (select count(*) from public.notifications where kind = 'assigned_item' and recipient_id = '00000000-0000-0000-0000-0000000000bb') = 4);
 select test.login('00000000-0000-0000-0000-0000000000a2', 'aal2');
 select test.fails('management cannot insert directly', $$insert into public.assigned_items(kind, title, assignee_id, assigned_by) values ('task', 'x', '00000000-0000-0000-0000-0000000000bb', '00000000-0000-0000-0000-0000000000b2')$$, '42501');
 select test.logout();
 
 select test.login('00000000-0000-0000-0000-0000000000ab');
-select test.check('the person sees only their own items', (select count(*) from public.assigned_items) = 3);
+select test.check('the person sees only their own items', (select count(*) from public.assigned_items) = 4);
 select test.fails('an employee cannot hand out items', $$select public.create_assigned_items('task', 'x', null, array['00000000-0000-0000-0000-0000000000bb']::uuid[], null, true)$$, '42501');
 select test.fails('an employee cannot cancel items', $$select public.cancel_assigned_item((select id from public.assigned_items limit 1))$$, '42501');
 select test.check('an employee cannot edit items directly (0 rows)', test.affected($$update public.assigned_items set status = 'done'$$) = 0);

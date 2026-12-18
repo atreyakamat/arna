@@ -2,8 +2,8 @@ import { useState } from 'react';
 import { Switch, Text, View } from 'react-native';
 import { istDate } from '@arna/business-logic';
 import { ASSIGNED_ITEM_KIND_LABEL, type AssignedItem, type AssignedItemKind } from '@arna/validation';
+import { Avatar, Badge, Button, Card, Chip, ChipRow, Empty, ErrorBanner, Field, Loading, Page, Segmented, Title, colors } from '../../components/ui';
 import { DateField } from '../../components/DateField';
-import { Badge, Button, Card, Chip, ChipRow, Empty, ErrorBanner, Field, Loading, Page, Segmented, Title, colors } from '../../components/ui';
 import { errorMessage } from '../../errors';
 import { useServices } from '../../services';
 import { useAsync, useReloadOnFocus } from '../../useAsync';
@@ -13,6 +13,11 @@ const HELP: Record<AssignedItemKind, string> = {
   follow_up: 'Something to chase and report back on. Same rule as a task.',
   info: 'Something to read. The person taps "Got it". Never blocks check-out.',
 };
+function addDays(iso: string, n: number) {
+  const d = new Date(`${iso}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
+}
 const STATUS_TONE = { open: 'warn', done: 'ok', cancelled: 'neutral' } as const;
 
 /** Management on the phone: give a task, follow-up or information to people, and see who has what. */
@@ -30,6 +35,7 @@ export default function Tasks() {
   const [details, setDetails] = useState('');
   const [due, setDue] = useState('');
   const [required, setRequired] = useState(true);
+  const [priority, setPriority] = useState<'normal' | 'high'>('normal');
   const [chosen, setChosen] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [fail, setFail] = useState<string | null>(null);
@@ -40,9 +46,9 @@ export default function Tasks() {
   async function send() {
     setBusy(true); setFail(null); setSent(null);
     try {
-      const made = await assigned.create({ kind, title, details: details.trim() || null, assigneeIds: chosen, dueDate: due || null, isRequired: kind === 'info' ? false : required });
+      const made = await assigned.create({ kind, title, details: details.trim() || null, assigneeIds: chosen, dueDate: due || null, isRequired: kind === 'info' ? false : required, priority });
       setSent(`${ASSIGNED_ITEM_KIND_LABEL[kind]} sent to ${made.length} ${made.length === 1 ? 'person' : 'people'}. They have been notified.`);
-      setTitle(''); setDetails(''); setDue(''); setChosen([]);
+      setTitle(''); setDetails(''); setDue(''); setChosen([]); setPriority('normal');
       await reload({ silent: true });
     } catch (e) { setFail(errorMessage(e)); } finally { setBusy(false); }
   }
@@ -52,7 +58,8 @@ export default function Tasks() {
   }
 
   const today = istDate();
-  const open = data?.items.filter((x) => x.status === 'open') ?? [];
+  const open = (data?.items.filter((x) => x.status === 'open') ?? []).sort((a, b) =>
+    Number(b.dueDate !== null && b.dueDate < today) - Number(a.dueDate !== null && a.dueDate < today) || Number(b.priority === 'high') - Number(a.priority === 'high'));
   const done = data?.items.filter((x) => x.status === 'done') ?? [];
   const list = tab === 'open' ? open : done;
 
@@ -69,7 +76,16 @@ export default function Tasks() {
           <Text style={{ color: colors.muted, marginBottom: 10 }}>{HELP[kind]}</Text>
           <Field label="Title" value={title} onChangeText={(t) => { setTitle(t); setSent(null); }} maxLength={120} />
           <Field label="Details (optional)" value={details} onChangeText={setDetails} maxLength={1000} multiline />
-          <DateField label="Due date (optional)" value={due} onChange={setDue} min={today} optional hint="Open items due today or earlier (or with no date) must be dealt with before check-out." />
+          <Text style={{ fontWeight: '700', color: colors.ink, marginBottom: 6 }}>Deadline (optional)</Text>
+          <ChipRow>
+            {([['Today', 0], ['Tomorrow', 1], ['In 3 days', 3], ['In a week', 7]] as const).map(([label, n]) => {
+              const d = addDays(today, n);
+              return <Chip key={label} label={label} selected={due === d} onPress={() => setDue(due === d ? '' : d)} />;
+            })}
+          </ChipRow>
+          <DateField label="Or pick a date" value={due} onChange={setDue} min={today} optional hint="Open items due today or earlier (or with no date) must be dealt with before check-out." />
+          <Text style={{ fontWeight: '700', color: colors.ink, marginBottom: 6 }}>How important?</Text>
+          <Segmented value={priority} onChange={setPriority} options={[{ value: 'normal', label: 'Normal' }, { value: 'high', label: 'Urgent' }]} />
           {kind !== 'info' ? (
             <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
               <Text style={{ color: colors.ink }}>Must be done before check-out</Text>
@@ -83,8 +99,9 @@ export default function Tasks() {
           </ChipRow>
           {data.staff.length === 0 ? <Text style={{ color: colors.muted }}>No active employees yet.</Text> : null}
           {data.staff.map((p) => (
-            <View key={p.id} style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', minHeight: 44 }}>
-              <Text style={{ color: colors.ink }}>{p.fullName}</Text>
+            <View key={p.id} style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', minHeight: 56, gap: 12 }}>
+              <Avatar name={p.fullName} seed={p.id} size={36} />
+              <Text style={{ color: colors.ink, flex: 1, fontSize: 16 }}>{p.fullName}</Text>
               <Switch value={chosen.includes(p.id)} onValueChange={() => toggle(p.id)} accessibilityLabel={`Give to ${p.fullName}`} />
             </View>
           ))}
@@ -103,6 +120,7 @@ export default function Tasks() {
               <Badge text={ASSIGNED_ITEM_KIND_LABEL[x.kind]} tone="neutral" icon={null} />
               <Badge text={x.status === 'done' && x.kind === 'info' ? 'read' : x.status} tone={STATUS_TONE[x.status]} icon={null} />
               {x.isRequired && x.status === 'open' ? <Badge text="Required" tone="bad" icon={null} /> : null}
+              {x.priority === 'high' && x.status === 'open' ? <Badge text="Urgent" tone="bad" icon={null} /> : null}
               {overdue ? <Badge text="Overdue" tone="bad" icon={null} /> : null}
             </View>
             <Text style={{ color: colors.ink, fontWeight: '700', fontSize: 16 }}>{x.title}</Text>
