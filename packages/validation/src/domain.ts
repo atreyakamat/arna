@@ -550,6 +550,63 @@ export function checkPhoto(p: { size: number; contentType: string }): string | n
   return null;
 }
 
+// ---------- SOW 6.1 employee daily work report ----------
+export const REPORT_MAX_FILES = 5;
+export const REPORT_MAX_BYTES = 10 * 1024 * 1024;
+const REPORT_TYPES = { 'image/jpeg': 'jpg', 'image/jpg': 'jpg', 'image/png': 'png', 'application/pdf': 'pdf' } as const;
+
+/** Storage extension for an allowed report file type, or null. */
+export const reportFileExtension = (contentType: string): 'jpg' | 'png' | 'pdf' | null =>
+  REPORT_TYPES[contentType.toLowerCase() as keyof typeof REPORT_TYPES] ?? null;
+
+/** Plain-language reason a report file cannot be used, or null when it is fine. */
+export function checkReportFile(p: { size: number; contentType: string }): string | null {
+  if (!Number.isInteger(p.size) || p.size < 1) return 'This file is empty';
+  if (p.size > REPORT_MAX_BYTES) return 'Files can be at most 10 MB';
+  if (!reportFileExtension(p.contentType)) return 'Only JPG, PNG or PDF files';
+  return null;
+}
+
+/** A file name that is safe to store and show: no folders, no control characters, at most 100 characters. */
+export function cleanReportFileName(name: string, contentType: string): string {
+  const base = name.replace(/[\u0000-\u001f\u007f]/g, '').split(/[\\/]/).pop()!.replace(/^\.+/, '').trim();
+  const ext = reportFileExtension(contentType) ?? 'pdf';
+  if (!base) return `attachment.${ext}`;
+  if (base.length <= 100) return base;
+  const dot = base.lastIndexOf('.');
+  const tail = dot > 0 && base.length - dot <= 8 ? base.slice(dot) : '';
+  return base.slice(0, 100 - tail.length) + tail;
+}
+
+export const dailyReportInputSchema = z.object({
+  workDone: z.string().trim().min(1, 'Say what you got done today').max(2000, 'Keep it under 2000 characters'),
+  issues: z.string().trim().max(1000, 'Keep it under 1000 characters').nullish().transform((v) => (v ? v : null)),
+  remarks: z.string().trim().max(1000, 'Keep it under 1000 characters').nullish().transform((v) => (v ? v : null)),
+});
+export type DailyReportInput = z.input<typeof dailyReportInputSchema>;
+
+export interface ReportFile {
+  id: string;
+  reportId: string;
+  path: string;
+  name: string;
+  sizeBytes: number;
+  contentType: string;
+  createdAt: string;
+}
+export interface EmployeeReport {
+  id: string;
+  employeeId: string;
+  employeeName: string | null;
+  reportDate: string;
+  workDone: string;
+  issues: string | null;
+  remarks: string | null;
+  submittedAt: string;
+  updatedAt: string;
+  attachments: ReportFile[];
+}
+
 export interface TaskPhoto {
   id: string;
   itemId: string;

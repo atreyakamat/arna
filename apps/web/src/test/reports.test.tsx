@@ -83,3 +83,30 @@ describe('Work reports page', () => {
     expect((screen.getByLabelText('Month') as HTMLInputElement).max).toBe('2026-12')
   })
 })
+
+describe('Reports page: written reports (SOW 6.1)', () => {
+  it('shows what an employee wrote today, with the file name, to a Super User', async () => {
+    const r = renderApp({ requireMfa: false, now: () => NOW })
+    const s = r.services
+    await s.auth.signIn(DEMO_ACCOUNTS.employee.phone, DEMO_ACCOUNTS.employee.password)
+    const rep = await s.employeeReports.submit({ workDone: 'Painted the back wall', issues: 'Ran out of tape', remarks: null })
+    await s.employeeReports.addFile({ reportId: rep.id, name: 'wall.png', data: new Uint8Array([1, 2, 3]).buffer, contentType: 'image/png' })
+    await s.auth.signOut()
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+    await signInManager(user)
+    await user.click(await screen.findByRole('link', { name: 'Reports' }))
+    await user.click(await screen.findByRole('tab', { name: 'Written reports' }))
+    expect(await screen.findByText('Painted the back wall')).toBeTruthy()
+    expect(screen.getByText('Ran out of tape')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'wall.png' })).toBeTruthy()
+  })
+
+  it('says so when nobody wrote a report that day', async () => {
+    renderApp({ requireMfa: false, now: () => NOW })
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+    await signInManager(user, 'admin')
+    await user.click(await screen.findByRole('link', { name: 'Reports' }))
+    await user.click(await screen.findByRole('tab', { name: 'Written reports' }))
+    expect(await screen.findByText('No written reports for this day')).toBeTruthy()
+  })
+})

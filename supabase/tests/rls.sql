@@ -1548,5 +1548,82 @@ reset role;
 select test.check('0035 one photo is singular and gives the day',
   (select bool_and(body like '1 photo will be deleted on %') from public.notifications where kind = 'photo_backup'));
 
+-- ---------- 0037 employee daily work report (SOW 6.1) ----------
+-- Employee "Task Person" (profile bb, auth ab); a second employee (Missing One, profile e2, auth d2); Super User a2; Admin a1.
+select test.login('00000000-0000-0000-0000-0000000000ab');
+create temp table dr1 as select * from public.submit_daily_report('  Opened the shop  ', 'Fan broken', null);
+grant select on dr1 to authenticated;
+select test.check('0037 an employee writes today''s report, trimmed, in IST',
+  (select work_summary = 'Opened the shop' and issues_blockers = 'Fan broken' and remarks is null and report_date = (now() at time zone 'Asia/Kolkata')::date and employee_id = '00000000-0000-0000-0000-0000000000bb' from dr1));
+select test.check('0037 writing again the same day edits the same report',
+  (select id = (select id from dr1) and work_summary = 'Opened and counted' from public.submit_daily_report('Opened and counted', null, 'Need paint')));
+select test.check('0037 still only one report that day', (select count(*) from public.daily_reports where employee_id = '00000000-0000-0000-0000-0000000000bb' and report_date = (now() at time zone 'Asia/Kolkata')::date) = 1);
+select test.fails('0037 an empty report is refused', $$select public.submit_daily_report('   ', null, null)$$, '22023');
+select test.fails('0037 a null report is refused', $$select public.submit_daily_report(null, null, null)$$, '22023');
+select test.fails('0037 2001 characters are refused', $$select public.submit_daily_report(repeat('a', 2001), null, null)$$, '22023');
+select test.fails('0037 long issues are refused', $$select public.submit_daily_report('ok', repeat('a', 1001), null)$$, '22023');
+select test.check('0037 exactly 2000 characters is fine', (select length(work_summary) = 2000 from public.submit_daily_report(repeat('a', 2000), null, null)));
+select public.submit_daily_report('Opened and counted', null, 'Need paint');
+select test.fails('0037 a client cannot write the table directly', $$insert into public.daily_reports(employee_id, report_date, work_summary) values ('00000000-0000-0000-0000-0000000000bb', current_date + 1, 'x')$$, '42501');
+select test.fails('0037 a client cannot edit reports', $$update public.daily_reports set work_summary = 'hacked'$$, '42501');
+select test.fails('0037 a client cannot delete reports', $$delete from public.daily_reports$$, '42501');
+select test.fails('0037 a client cannot write files directly', $$delete from public.report_attachments$$, '42501');
+-- files
+create function pg_temp.rp(ext text, n text default '11111111-aaaa-bbbb-cccc-000000000001') returns text language sql as $f$ select (select id from dr1)::text || '/' || n || '.' || ext $f$;
+select test.check('0037 the owner may use the report folder for today', public.can_use_report_folder(pg_temp.rp('pdf')) and public.can_use_report_folder(pg_temp.rp('jpg')) and public.can_use_report_folder(pg_temp.rp('png')));
+select test.check('0037 odd folders and extensions are refused', not public.can_use_report_folder('../etc/passwd') and not public.can_use_report_folder('x/y.pdf') and not public.can_use_report_folder(pg_temp.rp('gif')) and not public.can_use_report_folder(pg_temp.rp('exe')) and not public.can_use_report_folder(''));
+select test.check('0037 an unknown report folder is refused', not public.can_use_report_folder('00000000-0000-0000-0000-00000000dead/11111111-aaaa-bbbb-cccc-000000000001.pdf'));
+select test.check('0037 a PDF is registered', (select original_filename = 'bill.pdf' and mime_type = 'application/pdf' and size_bytes = 5000 from public.register_report_file((select id from dr1), pg_temp.rp('pdf', '11111111-aaaa-bbbb-cccc-000000000001'), 'bill.pdf', 5000, 'application/pdf')));
+select test.check('0037 exactly 10 MB is fine; the name is cleaned',
+  (select original_filename = 'passwd.png' from public.register_report_file((select id from dr1), pg_temp.rp('png', '11111111-aaaa-bbbb-cccc-000000000002'), '../etc/passwd.png', 10485760, 'image/png')));
+select test.fails('0037 10 MB and one byte is refused', $$select public.register_report_file((select id from dr1), (select id from dr1)::text || '/11111111-aaaa-bbbb-cccc-000000000003.pdf', 'big.pdf', 10485761, 'application/pdf')$$, '22023');
+select test.fails('0037 an empty file is refused', $$select public.register_report_file((select id from dr1), (select id from dr1)::text || '/11111111-aaaa-bbbb-cccc-000000000003.pdf', 'e.pdf', 0, 'application/pdf')$$, '22023');
+select test.fails('0037 a GIF is refused', $$select public.register_report_file((select id from dr1), (select id from dr1)::text || '/11111111-aaaa-bbbb-cccc-000000000003.gif', 'a.gif', 100, 'image/gif')$$, '22023');
+select test.fails('0037 a type that does not match the extension is refused', $$select public.register_report_file((select id from dr1), (select id from dr1)::text || '/11111111-aaaa-bbbb-cccc-000000000003.pdf', 'a.pdf', 100, 'image/png')$$, '22023');
+select test.fails('0037 a path outside the report folder is refused', $$select public.register_report_file((select id from dr1), '00000000-0000-0000-0000-00000000dead/11111111-aaaa-bbbb-cccc-000000000003.pdf', 'a.pdf', 100, 'application/pdf')$$, '22023');
+select test.fails('0037 an unknown report is refused', $$select public.register_report_file('00000000-0000-0000-0000-00000000dead', 'x', 'a.pdf', 100, 'application/pdf')$$, 'P0002');
+select public.register_report_file((select id from dr1), pg_temp.rp('jpg', '11111111-aaaa-bbbb-cccc-000000000003'), 'a.jpg', 100, 'image/jpeg');
+select public.register_report_file((select id from dr1), pg_temp.rp('jpg', '11111111-aaaa-bbbb-cccc-000000000004'), 'b.jpg', 100, 'image/jpeg');
+select public.register_report_file((select id from dr1), pg_temp.rp('pdf', '11111111-aaaa-bbbb-cccc-000000000005'), 'c.pdf', 100, 'application/pdf');
+select test.fails('0037 the 6th file is refused', $$select public.register_report_file((select id from dr1), (select id from dr1)::text || '/11111111-aaaa-bbbb-cccc-000000000006.pdf', 'd.pdf', 100, 'application/pdf')$$, '55000');
+select test.check('0037 the owner sees all five files', (select count(*) = 5 from public.report_attachments where report_id = (select id from dr1)));
+select test.check('0037 the owner may open their file', public.can_open_report_file(pg_temp.rp('pdf', '11111111-aaaa-bbbb-cccc-000000000001')));
+select test.check('0037 an unregistered path cannot be opened', not public.can_open_report_file(pg_temp.rp('pdf', '11111111-aaaa-bbbb-cccc-0000000000ff')));
+select test.check('0037 removing a file frees a place and returns its path',
+  (select public.remove_report_file((select id from public.report_attachments where original_filename = 'c.pdf')) like '%000000000005.pdf'));
+select public.register_report_file((select id from dr1), pg_temp.rp('pdf', '11111111-aaaa-bbbb-cccc-000000000007'), 'e.pdf', 100, 'application/pdf');
+select test.fails('0037 a file that is not there cannot be removed', $$select public.remove_report_file('00000000-0000-0000-0000-00000000dead')$$, 'P0002');
+select test.logout();
+-- another employee
+select test.login('00000000-0000-0000-0000-0000000000d2');
+select test.check('0037 another employee sees no one else''s report or file', (select count(*) from public.daily_reports) = 0 and (select count(*) from public.report_attachments) = 0);
+select test.check('0037 another employee cannot use or open the folder', not public.can_use_report_folder(pg_temp.rp('pdf', '11111111-aaaa-bbbb-cccc-000000000099')) and not public.can_open_report_file(pg_temp.rp('pdf', '11111111-aaaa-bbbb-cccc-000000000001')));
+select test.fails('0037 another employee cannot add a file to it', $$select public.register_report_file((select id from dr1), (select id from dr1)::text || '/11111111-aaaa-bbbb-cccc-000000000008.pdf', 'x.pdf', 100, 'application/pdf')$$, '42501');
+select test.check('0037 the second employee writes their own report', (select id <> (select id from dr1) from public.submit_daily_report('Second person did stuff', null, null)));
+select test.logout();
+-- management
+select test.login('00000000-0000-0000-0000-0000000000a2', 'aal2');
+select test.check('0037 a Super User sees every report and every file', (select count(*) >= 2 from public.daily_reports where report_date = (now() at time zone 'Asia/Kolkata')::date) and (select count(*) = 5 from public.report_attachments where report_id = (select id from dr1)));
+select test.check('0037 management may open the file', public.can_open_report_file(pg_temp.rp('pdf', '11111111-aaaa-bbbb-cccc-000000000001')));
+select test.check('0037 management cannot put files in a report folder', not public.can_use_report_folder(pg_temp.rp('pdf', '11111111-aaaa-bbbb-cccc-000000000099')));
+select test.fails('0037 management does not write employee reports', $$select public.submit_daily_report('x', null, null)$$, '42501');
+select test.fails('0037 management cannot register files', $$select public.register_report_file((select id from dr1), (select id from dr1)::text || '/11111111-aaaa-bbbb-cccc-000000000009.pdf', 'x.pdf', 100, 'application/pdf')$$, '42501');
+select test.logout();
+select test.login('00000000-0000-0000-0000-0000000000a1', 'aal2');
+select test.check('0037 the Admin sees reports too', (select count(*) >= 2 from public.daily_reports));
+select test.logout();
+select test.anon();
+select test.fails('0037 signed-out people cannot write a report', $$select public.submit_daily_report('x', null, null)$$, '42501');
+select test.logout();
+-- yesterday's report is closed
+reset role;
+update public.daily_reports set report_date = report_date - 1 where id = (select id from dr1);
+select test.login('00000000-0000-0000-0000-0000000000ab');
+select test.check('0037 an older report can no longer take files', not public.can_use_report_folder(pg_temp.rp('pdf', '11111111-aaaa-bbbb-cccc-000000000099')));
+select test.fails('0037 an older report cannot be given another file', $$select public.register_report_file((select id from dr1), (select id from dr1)::text || '/11111111-aaaa-bbbb-cccc-00000000000a.pdf', 'x.pdf', 100, 'application/pdf')$$, '55000');
+select test.fails('0037 an older report cannot lose a file', $$select public.remove_report_file((select id from public.report_attachments limit 1))$$, '55000');
+select test.check('0037 today starts a fresh report', (select id <> (select id from dr1) from public.submit_daily_report('Next day', null, null)));
+select test.logout();
+
 do $$ begin raise notice 'ALL RLS TESTS PASSED'; end $$;
 rollback;
