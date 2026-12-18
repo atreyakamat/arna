@@ -133,7 +133,7 @@ export default function Tasks() {
             {x.details ? <Text style={{ color: colors.muted, fontSize: 12 }}>{x.details}</Text> : null}
             {x.status === 'done' && x.completedNote ? <Text style={{ color: colors.ink, marginTop: 4 }}>“{x.completedNote}”</Text> : null}
             <View style={{ marginTop: 8 }}>
-              <Button title={chatId === x.id ? 'Hide chat' : 'Chat'} icon="chatbubble-outline" variant="ghost" onPress={() => setChatId(chatId === x.id ? null : x.id)} />
+              <Button title={chatId === x.id ? 'Hide chat and photos' : 'Chat and photos'} icon="chatbubble-outline" variant="ghost" onPress={() => setChatId(chatId === x.id ? null : x.id)} />
             </View>
             {chatId === x.id ? <TaskChat itemId={x.id} open={x.status === 'open'} /> : null}
             {x.status === 'open' ? (

@@ -257,3 +257,9 @@ Source pack kept in `docs/brand/` (logos, icons, favicons, backgrounds, `brand-t
   (for example #9A7440) or Onyx for gold-coloured text on light surfaces.
 - [ISSUE] Improve the symbol: it is detailed (A, ladder lines, clipboard, people, swoosh) and will not read at 16 to 32 px.
   Design a simplified small-size mark for favicon and notification icon.
+
+
+## Photos on tasks (built 18 Dec, needs migration 0031 on staging + new APK)
+- DONE (tested locally): private bucket `task-photos`, 6 MB cap, max 5 photos per task, JPEG/PNG/WebP, auto-removed after 7 days (expired photos vanish at once; daily purge deletes files), Admin warning at 80% of storage, web upload (task chat panel), phone camera or gallery (expo-image-picker, quality lowered on the phone).
+- TO VERIFY ON STAGING: upload/open through real Storage policies, purge function, cron, Admin warning, camera on a real phone.
+- LATER: attach photos to a check-out note; web banner for storage usage.

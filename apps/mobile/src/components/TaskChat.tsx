@@ -1,5 +1,6 @@
 import { useCallback, useState } from 'react';
 import { Text, View } from 'react-native';
+import { TaskPhotos } from './TaskPhotos';
 import { Button, ErrorBanner, Field, colors } from './ui';
 import { errorMessage } from '../errors';
 import { useServices } from '../services';
@@ -27,6 +28,7 @@ export function TaskChat({ itemId, open }: { itemId: string; open: boolean }) {
 
   return (
     <View style={{ marginTop: 8, padding: 10, borderRadius: 10, backgroundColor: colors.bg }}>
+      <TaskPhotos itemId={itemId} open={open} />
       <ErrorBanner message={fail ?? (error ? errorMessage(error) : null)} />
       {data && data.length === 0 ? <Text style={{ color: colors.muted }}>No messages yet.{open ? ' Write the first one below.' : ''}</Text> : null}
       {(data ?? []).map((m) => (

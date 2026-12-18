@@ -78,7 +78,7 @@ export function AssignedList({ version = 0, onChanged, focusId }: { version?: nu
               </View>
             ) : (
               <View style={{ marginTop: 8 }}>
-                <Button title={chatId === x.id ? 'Hide chat' : 'Chat'} icon="chatbubble-outline" variant="ghost" onPress={() => setChatId(chatId === x.id ? null : x.id)} />
+                <Button title={chatId === x.id ? 'Hide chat and photos' : 'Chat and photos'} icon="chatbubble-outline" variant="ghost" onPress={() => setChatId(chatId === x.id ? null : x.id)} />
                 {chatId === x.id ? <TaskChat itemId={x.id} open /> : null}
                 {x.kind === 'info'
                   ? <Button title="Got it" icon="checkmark" busy={busyId === x.id} onPress={() => void finish(x, null)} />
