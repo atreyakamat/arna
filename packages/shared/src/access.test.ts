@@ -9,6 +9,9 @@ describe('access', () => {
     expect(canUseWeb('employee')).toBe(false);
     expect(canAccessWebArea('employee', 'employees')).toBe(false);
     expect(canAccessWebArea('super_user', 'schedules')).toBe(true);
+    expect(canAccessWebArea('admin', 'reports')).toBe(true);
+    expect(canAccessWebArea('super_user', 'reports')).toBe(true);
+    expect(canAccessWebArea('employee', 'reports')).toBe(false);
   });
   it('mobile tabs differ by role', () => {
     expect(mobileTabsFor('employee')).toEqual(['today', 'history', 'workplaces', 'profile']);

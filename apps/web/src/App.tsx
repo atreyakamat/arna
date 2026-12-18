@@ -11,6 +11,7 @@ import Leave from './pages/Leave'
 import Tasks from './pages/Tasks'
 import Today from './pages/Today'
 import Insights from './pages/Insights'
+import Reports from './pages/Reports'
 import Audit from './pages/Audit'
 import Account from './pages/Account'
 import Employees from './pages/Employees'
@@ -33,6 +34,7 @@ export default function App() {
         <Route index element={<Navigate to="/today" replace />} />
         <Route path="today" element={<Today />} />
         <Route path="insights" element={<Insights />} />
+        <Route path="reports" element={<Reports />} />
         <Route path="employees" element={<Employees />} />
         <Route path="employees/:id" element={<EmployeeDetails />} />
         <Route path="attendance" element={<Attendance />} />
