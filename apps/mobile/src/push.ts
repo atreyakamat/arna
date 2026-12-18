@@ -1,5 +1,5 @@
 // Phone push: register this phone's Expo push token, show pushes while the app is open, and open the right tab when
-// one is tapped. Management gets check-in/out alerts; employees get new tasks and the 2-hour "still to do" reminder.
+// one is tapped. Management gets check-in/out alerts; employees get new tasks and the 2-hour check-in prompt.
 import { Platform } from 'react-native';
 import Constants from 'expo-constants';
 import * as Device from 'expo-device';

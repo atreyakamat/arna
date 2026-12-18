@@ -3,7 +3,7 @@ import { useLocalSearchParams } from 'expo-router';
 import { Switch, Text, View } from 'react-native';
 import { istDate } from '@arna/business-logic';
 import { TaskChat } from '../../components/TaskChat';
-import { ASSIGNED_ITEM_KIND_LABEL, type AssignedItem, type AssignedItemKind } from '@arna/validation';
+import { ASSIGNED_ITEM_KIND_LABEL, ASSIGNED_ITEM_STATUS_LABEL, isItemActive, isItemUnfinished, type AssignedItem, type AssignedItemKind } from '@arna/validation';
 import { Avatar, Badge, Button, Card, Chip, ChipRow, Empty, ErrorBanner, Field, Loading, Page, Segmented, Title, colors } from '../../components/ui';
 import { DateField } from '../../components/DateField';
 import { errorMessage } from '../../errors';
@@ -11,7 +11,7 @@ import { useServices } from '../../services';
 import { useAsync, useReloadOnFocus } from '../../useAsync';
 
 const HELP: Record<AssignedItemKind, string> = {
-  task: 'A one-time job. Must be finished, or a reason given, before check-out.',
+  task: 'A one-time job. If required, it must be finished (or a reason given) before check-out on the day it is due.',
   follow_up: 'Something to chase and report back on. Same rule as a task.',
   info: 'Something to read. The person taps "Got it". Never blocks check-out.',
 };
@@ -20,12 +20,12 @@ function addDays(iso: string, n: number) {
   d.setUTCDate(d.getUTCDate() + n);
   return d.toISOString().slice(0, 10);
 }
-const STATUS_TONE = { open: 'warn', done: 'ok', cancelled: 'neutral' } as const;
+const STATUS_TONE = { open: 'warn', accepted: 'info', in_progress: 'info', submitted: 'warn', changes_requested: 'bad', done: 'ok', cancelled: 'neutral' } as const;
 
 /** Management on the phone: give a task, follow-up or information to people, and see who has what. */
 export default function Tasks() {
   const { assigned, employees } = useServices();
-  const [tab, setTab] = useState<'give' | 'open' | 'done'>('give');
+  const [tab, setTab] = useState<'give' | 'approve' | 'open' | 'done'>('give');
   const { data, error, loading, reload } = useAsync(async () => {
     const [items, people] = await Promise.all([assigned.list(), employees.list()]);
     return { items, staff: people.filter((p) => p.role === 'employee' && p.isActive) };
@@ -38,6 +38,9 @@ export default function Tasks() {
   const [due, setDue] = useState('');
   const [required, setRequired] = useState(true);
   const [priority, setPriority] = useState<'normal' | 'high'>('normal');
+  const [approval, setApproval] = useState(false);
+  const [changesFor, setChangesFor] = useState<string | null>(null);
+  const [changesNote, setChangesNote] = useState('');
   const [chosen, setChosen] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [fail, setFail] = useState<string | null>(null);
@@ -51,9 +54,9 @@ export default function Tasks() {
   async function send() {
     setBusy(true); setFail(null); setSent(null);
     try {
-      const made = await assigned.create({ kind, title, details: details.trim() || null, assigneeIds: chosen, dueDate: due || null, isRequired: kind === 'info' ? false : required, priority });
+      const made = await assigned.create({ kind, title, details: details.trim() || null, assigneeIds: chosen, dueDate: due || null, isRequired: kind === 'info' ? false : required, priority, requiresApproval: kind !== 'info' && approval });
       setSent(`${ASSIGNED_ITEM_KIND_LABEL[kind]} sent to ${made.length} ${made.length === 1 ? 'person' : 'people'}. They have been notified.`);
-      setTitle(''); setDetails(''); setDue(''); setChosen([]); setPriority('normal');
+      setTitle(''); setDetails(''); setDue(''); setChosen([]); setPriority('normal'); setApproval(false);
       await reload({ silent: true });
     } catch (e) { setFail(errorMessage(e)); } finally { setBusy(false); }
   }
@@ -62,16 +65,23 @@ export default function Tasks() {
     try { await assigned.cancel(x.id); setConfirm(null); await reload({ silent: true }); } catch (e) { setFail(errorMessage(e)); } finally { setBusy(false); }
   }
 
+  async function decide(x: AssignedItem, approve: boolean, note: string | null) {
+    setBusy(true); setFail(null);
+    try { await assigned.decide({ id: x.id, approve, note }); setChangesFor(null); setChangesNote(''); await reload({ silent: true }); }
+    catch (e) { setFail(errorMessage(e)); } finally { setBusy(false); }
+  }
+
   const today = istDate();
-  const open = (data?.items.filter((x) => x.status === 'open') ?? []).sort((a, b) =>
+  const waiting = data?.items.filter((x) => x.status === 'submitted') ?? [];
+  const open = (data?.items.filter((x) => isItemActive(x.status)) ?? []).sort((a, b) =>
     Number(b.dueDate !== null && b.dueDate < today) - Number(a.dueDate !== null && a.dueDate < today) || Number(b.priority === 'high') - Number(a.priority === 'high'));
   const done = data?.items.filter((x) => x.status === 'done') ?? [];
-  const list = tab === 'open' ? open : done;
+  const list = tab === 'approve' ? waiting : tab === 'open' ? open : done;
 
   return (
     <Page>
       <Title overline="One-time things for people">Tasks</Title>
-      <Segmented value={tab} onChange={setTab} options={[{ value: 'give', label: 'Give' }, { value: 'open', label: `Open (${open.length})` }, { value: 'done', label: `Done (${done.length})` }]} />
+      <Segmented value={tab} onChange={setTab} options={[{ value: 'give', label: 'Give' }, { value: 'approve', label: `Approve (${waiting.length})` }, { value: 'open', label: `Open (${open.length})` }, { value: 'done', label: `Done (${done.length})` }]} />
       <ErrorBanner message={fail ?? (error ? errorMessage(error) : null)} />
       {loading && !data ? <Loading /> : null}
 
@@ -88,13 +98,19 @@ export default function Tasks() {
               return <Chip key={label} label={label} selected={due === d} onPress={() => setDue(due === d ? '' : d)} />;
             })}
           </ChipRow>
-          <DateField label="Or pick a date" value={due} onChange={setDue} min={today} optional hint="Open items due today or earlier (or with no date) must be dealt with before check-out." />
+          <DateField label="Or pick a date" value={due} onChange={setDue} min={today} optional hint="Stops check-out only on the day it is due. After that it carries forward as not done." />
           <Text style={{ fontWeight: '700', color: colors.ink, marginBottom: 6 }}>How important?</Text>
           <Segmented value={priority} onChange={setPriority} options={[{ value: 'normal', label: 'Normal' }, { value: 'high', label: 'Urgent' }]} />
           {kind !== 'info' ? (
             <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
               <Text style={{ color: colors.ink }}>Must be done before check-out</Text>
               <Switch value={required} onValueChange={setRequired} accessibilityLabel="Required before check-out" />
+            </View>
+          ) : null}
+          {kind !== 'info' ? (
+            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
+              <Text style={{ color: colors.ink, flex: 1 }}>Needs my approval when done</Text>
+              <Switch value={approval} onValueChange={setApproval} accessibilityLabel="Needs approval when done" />
             </View>
           ) : null}
           <Text style={{ fontWeight: '700', color: colors.ink, marginBottom: 6 }}>Who? ({chosen.length} chosen)</Text>
@@ -116,34 +132,53 @@ export default function Tasks() {
         </Card>
       ) : null}
 
-      {tab !== 'give' && data && list.length === 0 ? <Empty title={tab === 'open' ? 'Nothing open' : 'Nothing finished yet'} hint={tab === 'open' ? 'Everything given out has been dealt with.' : undefined} /> : null}
+      {tab !== 'give' && data && list.length === 0 ? <Empty title={tab === 'approve' ? 'Nothing to approve' : tab === 'open' ? 'Nothing open' : 'Nothing finished yet'} hint={tab === 'open' ? 'Everything given out has been dealt with.' : undefined} /> : null}
       {tab !== 'give' ? list.map((x) => {
-        const overdue = x.status === 'open' && x.dueDate !== null && x.dueDate < today;
+        const overdue = isItemActive(x.status) && x.dueDate !== null && x.dueDate < today;
+        const unfinished = isItemUnfinished(x.status);
         return (
           <Card key={x.id}>
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginBottom: 4 }}>
               <Badge text={ASSIGNED_ITEM_KIND_LABEL[x.kind]} tone="neutral" icon={null} />
-              <Badge text={x.status === 'done' && x.kind === 'info' ? 'read' : x.status} tone={STATUS_TONE[x.status]} icon={null} />
-              {x.isRequired && x.status === 'open' ? <Badge text="Required" tone="bad" icon={null} /> : null}
-              {x.priority === 'high' && x.status === 'open' ? <Badge text="Urgent" tone="bad" icon={null} /> : null}
+              <Badge text={x.status === 'done' && x.kind === 'info' ? 'Read' : ASSIGNED_ITEM_STATUS_LABEL[x.status]} tone={STATUS_TONE[x.status]} icon={null} />
+              {x.isRequired && unfinished ? <Badge text="Required" tone="bad" icon={null} /> : null}
+              {x.priority === 'high' && unfinished ? <Badge text="Urgent" tone="bad" icon={null} /> : null}
               {overdue ? <Badge text="Overdue" tone="bad" icon={null} /> : null}
             </View>
             <Text style={{ color: colors.ink, fontWeight: '700', fontSize: 16 }}>{x.title}</Text>
             <Text style={{ color: colors.muted }}>For {x.assigneeName ?? 'employee'}{x.dueDate ? ` · due ${x.dueDate}` : ''}</Text>
             {x.details ? <Text style={{ color: colors.muted, fontSize: 12 }}>{x.details}</Text> : null}
-            {x.status === 'done' && x.completedNote ? <Text style={{ color: colors.ink, marginTop: 4 }}>“{x.completedNote}”</Text> : null}
+            {(x.status === 'done' || x.status === 'submitted') && x.completedNote ? <Text style={{ color: colors.ink, marginTop: 4 }}>“{x.completedNote}”</Text> : null}
+            {x.status === 'changes_requested' && x.decisionNote ? <Text style={{ color: colors.danger, marginTop: 4 }}>Changes asked: “{x.decisionNote}”</Text> : null}
+            {x.status === 'submitted' ? (
+              changesFor === x.id ? (
+                <View style={{ marginTop: 8 }}>
+                  <Field label="What needs to change?" value={changesNote} onChangeText={setChangesNote} maxLength={500} multiline />
+                  <Button title="Send back" busy={busy} disabled={changesNote.trim().length === 0} onPress={() => void decide(x, false, changesNote)} />
+                  <Button title="Never mind" variant="ghost" onPress={() => setChangesFor(null)} />
+                </View>
+              ) : (
+                <View style={{ marginTop: 8 }}>
+                  <Button title="Approve" icon="checkmark-done" busy={busy} onPress={() => void decide(x, true, null)} />
+                  <Button title="Ask for changes" variant="secondary" onPress={() => { setChangesFor(x.id); setChangesNote(''); }} />
+                </View>
+              )
+            ) : null}
+            {x.kind !== 'info' && isItemActive(x.status) ? (
+              <View style={{ marginTop: 8 }}><Button title="Mark done myself" variant="secondary" busy={busy} onPress={() => void decide(x, true, 'Marked done by management')} /></View>
+            ) : null}
             <View style={{ marginTop: 8 }}>
               <Button title={chatId === x.id ? 'Hide chat and photos' : 'Chat and photos'} icon="chatbubble-outline" variant="ghost" onPress={() => setChatId(chatId === x.id ? null : x.id)} />
             </View>
-            {chatId === x.id ? <TaskChat itemId={x.id} open={x.status === 'open'} /> : null}
-            {x.status === 'open' ? (
+            {chatId === x.id ? <TaskChat itemId={x.id} open={unfinished} /> : null}
+            {unfinished ? (
               confirm === x.id ? (
                 <View style={{ marginTop: 8 }}>
                   <Text style={{ color: colors.ink, marginBottom: 6 }}>Take this back from {x.assigneeName ?? 'them'}?</Text>
-                  <Button title="Yes, cancel it" variant="danger" busy={busy} onPress={() => void cancel(x)} />
+                   <Button title="Yes, close it" variant="danger" busy={busy} onPress={() => void cancel(x)} />
                   <Button title="No" variant="ghost" onPress={() => setConfirm(null)} />
                 </View>
-              ) : <View style={{ marginTop: 8 }}><Button title="Cancel this" variant="secondary" onPress={() => setConfirm(x.id)} /></View>
+              ) : <View style={{ marginTop: 8 }}> <Button title="Close this task" variant="secondary" onPress={() => setConfirm(x.id)} /></View>
             ) : null}
           </Card>
         );

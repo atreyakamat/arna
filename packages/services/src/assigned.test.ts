@@ -123,6 +123,17 @@ describe('one-time tasks, follow-ups and information (in-memory adapter mirrors 
     expect(await w.s.checklists.listExceptions().catch((e) => e.code)).toBe('FORBIDDEN');
   });
 
+  it('check-in prompts stop at the end of the person\'s own shift, even if they stay checked in (0034)', async () => {
+    const w = await world();
+    await w.s.assigned.create({ kind: 'task', title: 'Water the plants', assigneeIds: [w.empId] });
+    await w.as('employee');
+    const prompts = async () => (await w.s.notifications.listMine()).filter((n) => n.kind === 'reminder');
+    await w.punch('check_in');
+    w.setTime(at('2026-12-16', '17:10'));
+    expect(await prompts()).toHaveLength(1); // 8 hours in, inside 09:00-18:00
+    w.setTime(at('2026-12-16', '19:10'));
+    expect(await prompts()).toHaveLength(1); // still checked in, but the shift ended at 18:00
+  });
   it('reminders: one every 2 hours after check-in, only while checked in and something is left, never twice for the same mark', async () => {
     const w = await world();
     await w.s.assigned.create({ kind: 'task', title: 'Water the plants', assigneeIds: [w.empId] });
@@ -135,8 +146,8 @@ describe('one-time tasks, follow-ups and information (in-memory adapter mirrors 
     w.setTime(at('2026-12-16', '11:10'));
     expect(await reminders()).toHaveLength(1);
     expect(await reminders()).toHaveLength(1); // same mark: nothing new
-    expect((await reminders())[0]).toMatchObject({ title: '1 thing still to do' });
-    expect((await reminders())[0]!.body).toContain('Water the plants');
+    expect((await reminders())[0]).toMatchObject({ title: 'Quick check-in: 1 thing left' });
+    expect((await reminders())[0]!.body).toMatch(/^Open your list and tick what you have done\. Left: .*Water the plants/);
     w.setTime(at('2026-12-16', '13:20'));
     expect(await reminders()).toHaveLength(2);
     // finishing everything stops the reminders
@@ -169,6 +180,77 @@ describe('one-time tasks, follow-ups and information (in-memory adapter mirrors 
     expect(parseBlockedItems('[{"type":"task","id":"1","title":"A"},{"type":"checklist","id":"2","title":"B"}]')).toEqual([
       { type: 'task', id: '1', title: 'A' }, { type: 'checklist', id: '2', title: 'B' },
     ]);
+  });
+});
+
+describe('task approvals and history (in-memory adapter mirrors 0032)', () => {
+  it('accept, start, hand in, changes asked, hand in again, approved: each step notifies the other side and is in the history', async () => {
+    const w = await world();
+    const [a] = await w.s.assigned.create({ kind: 'task', title: 'Paint the counter', assigneeIds: [w.empId], requiresApproval: true });
+    expect(a!.requiresApproval).toBe(true);
+    await w.as('employee');
+    expect((await w.s.notifications.listMine()).find((n) => n.title === 'New task: Paint the counter')!.body).toContain('Needs approval when done');
+    expect((await w.s.assigned.accept(a!.id)).status).toBe('accepted');
+    expect((await w.s.assigned.accept(a!.id)).status).toBe('accepted');
+    expect((await w.s.assigned.start(a!.id)).status).toBe('in_progress');
+    const sub = await w.s.assigned.complete({ id: a!.id, note: 'Two coats' });
+    expect(sub).toMatchObject({ status: 'submitted', completedAt: null, completedNote: 'Two coats' });
+    expect(sub.submittedAt).not.toBeNull();
+    expect((await w.s.assigned.complete({ id: a!.id, note: 'again' })).completedNote).toBe('Two coats');
+    await expect(w.s.assigned.start(a!.id)).rejects.toMatchObject({ code: 'CONFLICT' });
+    await expect(w.s.assigned.decide({ id: a!.id, approve: true })).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    expect((await w.s.assigned.listMine()).some((x) => x.id === a!.id && x.status === 'submitted')).toBe(true);
+    await w.as('superUser');
+    expect((await w.s.notifications.listMine()).some((n) => n.kind === 'assigned_item_submitted' && n.body.includes('Two coats'))).toBe(true);
+    await expect(w.s.assigned.decide({ id: a!.id, approve: false, note: '  ' })).rejects.toMatchObject({ code: 'VALIDATION' });
+    expect((await w.s.assigned.decide({ id: a!.id, approve: false, note: 'Missed the left side' })).status).toBe('changes_requested');
+    await w.as('employee');
+    expect((await w.s.notifications.listMine()).some((n) => n.title === 'Changes needed: Paint the counter' && n.body === 'Missed the left side')).toBe(true);
+    expect((await w.s.assigned.complete({ id: a!.id, note: 'Left side done' })).status).toBe('submitted');
+    await w.as('admin');
+    const done = await w.s.assigned.decide({ id: a!.id, approve: true });
+    expect(done.status).toBe('done');
+    expect(done.completedAt).toBe(done.submittedAt); // on time is judged by the hand-in
+    await expect(w.s.assigned.decide({ id: a!.id, approve: false, note: 'x' })).rejects.toMatchObject({ code: 'CONFLICT' });
+    expect((await w.s.assigned.history(a!.id)).map((e) => e.toStatus)).toEqual(['open', 'accepted', 'in_progress', 'submitted', 'changes_requested', 'submitted', 'done']);
+    await w.as('employee');
+    expect((await w.s.notifications.listMine()).some((n) => n.title === 'Approved: Paint the counter')).toBe(true);
+    expect((await w.s.assigned.history(a!.id)).length).toBe(7);
+  });
+
+  it('without approval, done is done; management can mark any unfinished task done or close it; information cannot be started or decided', async () => {
+    const w = await world();
+    const [a] = await w.s.assigned.create({ kind: 'task', title: 'Plain', assigneeIds: [w.empId] });
+    const [b] = await w.s.assigned.create({ kind: 'follow_up', title: 'Chase', assigneeIds: [w.empId], requiresApproval: true });
+    const [c] = await w.s.assigned.create({ kind: 'task', title: 'Close me', assigneeIds: [w.empId], requiresApproval: true });
+    const [i] = await w.s.assigned.create({ kind: 'info', title: 'Holiday', assigneeIds: [w.empId], requiresApproval: true });
+    expect(i!.requiresApproval).toBe(false);
+    await expect(w.s.assigned.decide({ id: b!.id, approve: false, note: 'redo' })).rejects.toMatchObject({ code: 'CONFLICT' });
+    expect((await w.s.assigned.decide({ id: b!.id, approve: true, note: 'Saw it' })).status).toBe('done');
+    await expect(w.s.assigned.decide({ id: i!.id, approve: true })).rejects.toMatchObject({ code: 'VALIDATION' });
+    await w.as('employee');
+    expect((await w.s.notifications.listMine()).some((n) => n.title === 'Marked done by management: Chase')).toBe(true);
+    await expect(w.s.assigned.start(i!.id)).rejects.toMatchObject({ code: 'VALIDATION' });
+    expect((await w.s.assigned.complete({ id: a!.id })).status).toBe('done');
+    await w.s.assigned.complete({ id: c!.id });
+    await w.as('superUser');
+    expect((await w.s.assigned.cancel(c!.id)).status).toBe('cancelled'); // even while waiting for approval
+    await expect(w.s.assigned.decide({ id: c!.id, approve: true })).rejects.toMatchObject({ code: 'CONFLICT' });
+  });
+
+  it('carry-forward: a required task from an earlier day stays on the list but no longer blocks check-out', async () => {
+    const w = await world(at('2026-12-15', '09:05'));
+    await w.s.assigned.create({ kind: 'task', title: 'Old undated', assigneeIds: [w.empId] });
+    await w.s.assigned.create({ kind: 'task', title: 'Due yesterday', assigneeIds: [w.empId], dueDate: '2026-12-15' });
+    w.setTime(at('2026-12-16', '09:05'));
+    await w.s.assigned.create({ kind: 'task', title: 'Due today', assigneeIds: [w.empId], dueDate: '2026-12-16' });
+    await w.as('employee');
+    await w.punch('check_in');
+    w.setTime(at('2026-12-16', '17:30'));
+    const err = await w.punch('check_out').catch((e) => e);
+    expect(err.blockedItems.map((x: { title: string }) => x.title)).toEqual(['Due today']);
+    const mine = (await w.s.assigned.listMine()).map((x) => x.title);
+    expect(mine).toEqual(expect.arrayContaining(['Old undated', 'Due yesterday', 'Due today']));
   });
 });
 

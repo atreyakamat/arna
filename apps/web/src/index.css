@@ -48,3 +48,11 @@ body { background: var(--color-slate-50); color: var(--color-slate-900); }
 }
 /* Links and text in the brand colour need a lighter shade on dark; buttons keep the solid brand fill. */
 .dark .text-brand { color: #aab4ff; }
+
+/* Save as PDF (the browser's print): only the report, on white, no app header. */
+@media print {
+  header, nav { display: none !important; }
+  html, body { background: #ffffff !important; color: #000000; }
+  main { max-width: none !important; padding: 0 !important; }
+  @page { margin: 12mm; }
+}

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Text, View } from 'react-native';
 import { istDate } from '@arna/business-logic';
-import { ASSIGNED_ITEM_KIND_LABEL, type AssignedItem } from '@arna/validation';
+import { ASSIGNED_ITEM_KIND_LABEL, ASSIGNED_ITEM_STATUS_LABEL, isItemActive, itemBlocksCheckout, type AssignedItem } from '@arna/validation';
 import { TaskChat } from './TaskChat';
 import { Badge, Button, Card, ErrorBanner, Field, colors } from './ui';
 import { errorMessage } from '../errors';
@@ -22,6 +22,20 @@ export function AssignedList({ version = 0, onChanged, focusId }: { version?: nu
   const [fail, setFail] = useState<string | null>(null);
   const today = istDate();
 
+  async function step(x: AssignedItem, action: 'accept' | 'start') {
+    setBusyId(x.id);
+    setFail(null);
+    try {
+      await (action === 'accept' ? assigned.accept(x.id) : assigned.start(x.id));
+      await reload({ silent: true });
+      onChanged?.();
+    } catch (e) {
+      setFail(errorMessage(e));
+    } finally {
+      setBusyId(null);
+    }
+  }
+
   async function finish(x: AssignedItem, withNote: string | null) {
     setBusyId(x.id);
     setFail(null);
@@ -40,11 +54,13 @@ export function AssignedList({ version = 0, onChanged, focusId }: { version?: nu
   }
 
   if (!data && !error) return null;
-  const open = (data?.filter((x) => x.status === 'open') ?? []).sort((a, b) =>
-    Number(b.priority === 'high') - Number(a.priority === 'high') || (a.dueDate ?? '9999').localeCompare(b.dueDate ?? '9999'));
+  const open = (data?.filter((x) => isItemActive(x.status)) ?? []).sort((a, b) =>
+    Number(b.status === 'changes_requested') - Number(a.status === 'changes_requested')
+    || Number(b.priority === 'high') - Number(a.priority === 'high') || (a.dueDate ?? '9999').localeCompare(b.dueDate ?? '9999'));
+  const waiting = data?.filter((x) => x.status === 'submitted') ?? [];
   const done = data?.filter((x) => x.status === 'done') ?? [];
   if (data && data.length === 0) return null; // nothing was ever given: stay out of the way
-  const mustDo = open.filter((x) => x.isRequired && (x.dueDate === null || x.dueDate <= today)).length;
+  const mustDo = open.filter((x) => itemBlocksCheckout(x, today)).length;
 
   return (
     <Card>
@@ -58,6 +74,7 @@ export function AssignedList({ version = 0, onChanged, focusId }: { version?: nu
       <ErrorBanner message={fail ?? (error ? errorMessage(error) : null)} />
       {open.map((x, i) => {
         const overdue = x.dueDate !== null && x.dueDate < today;
+        const carried = x.dueDate === null ? x.createdAt.slice(0, 10) < today && !itemBlocksCheckout(x, today) && x.isRequired : overdue;
         const expanded = openId === x.id;
         return (
           <View key={x.id} style={{ paddingVertical: 12, borderTopWidth: i === 0 ? 0 : 1, borderTopColor: colors.line }}>
@@ -65,29 +82,39 @@ export function AssignedList({ version = 0, onChanged, focusId }: { version?: nu
               {x.priority === 'high' ? <Badge text="Urgent" tone="bad" icon={null} /> : null}
               <Badge text={ASSIGNED_ITEM_KIND_LABEL[x.kind]} tone={TONE[x.kind]} icon={null} />
               {x.isRequired ? <Badge text="Required" tone="bad" icon={null} /> : null}
-              {x.dueDate ? <Badge text={overdue ? `Overdue · ${x.dueDate}` : x.dueDate === today ? 'Due today' : `Due ${x.dueDate}`} tone={overdue ? 'bad' : 'warn'} icon={null} /> : null}
+              {x.dueDate ? <Badge text={overdue ? `Not done · was due ${x.dueDate}` : x.dueDate === today ? 'Due today' : `Due ${x.dueDate}`} tone={overdue ? 'bad' : 'warn'} icon={null} /> : null}
+              {x.kind !== 'info' && x.status !== 'open' ? <Badge text={ASSIGNED_ITEM_STATUS_LABEL[x.status]} tone={x.status === 'changes_requested' ? 'bad' : 'info'} icon={null} /> : null}
+              {x.requiresApproval ? <Badge text="Needs approval" tone="neutral" icon={null} /> : null}
             </View>
             <Text style={{ color: colors.ink, fontWeight: '600', fontSize: 16 }}>{x.title}</Text>
             {x.details ? <Text style={{ color: colors.muted, marginTop: 2 }}>{x.details}</Text> : null}
             {x.assignedByName ? <Text style={{ color: colors.muted, fontSize: 12, marginTop: 2 }}>From {x.assignedByName}</Text> : null}
+            {carried && !overdue ? <Text style={{ color: colors.warn, fontSize: 12, marginTop: 2 }}>Carried over: not done yet. Tick it when it is done.</Text> : null}
+            {x.status === 'changes_requested' && x.decisionNote ? <Text style={{ color: colors.danger, marginTop: 4 }}>Changes asked: “{x.decisionNote}”</Text> : null}
             {expanded ? (
               <View style={{ marginTop: 8 }}>
                 <Field label="Note (optional)" hint="For example: what you found, or who you spoke to." value={note} onChangeText={setNote} maxLength={500} multiline />
-                <Button title="Mark as done" busy={busyId === x.id} onPress={() => void finish(x, note.trim() || null)} />
+                <Button title={x.requiresApproval ? 'Send for approval' : 'Mark as done'} busy={busyId === x.id} onPress={() => void finish(x, note.trim() || null)} />
                 <Button title="Not yet" variant="ghost" disabled={busyId === x.id} onPress={() => { setOpenId(null); setNote(''); }} />
               </View>
             ) : (
               <View style={{ marginTop: 8 }}>
                 <Button title={chatId === x.id ? 'Hide chat and photos' : 'Chat and photos'} icon="chatbubble-outline" variant="ghost" onPress={() => setChatId(chatId === x.id ? null : x.id)} />
                 {chatId === x.id ? <TaskChat itemId={x.id} open /> : null}
-                {x.kind === 'info'
-                  ? <Button title="Got it" icon="checkmark" busy={busyId === x.id} onPress={() => void finish(x, null)} />
-                  : <Button title="Done…" icon="checkmark" variant="secondary" disabled={busyId !== null} onPress={() => { setOpenId(x.id); setNote(''); }} />}
+                {x.kind === 'info' ? <Button title="Got it" icon="checkmark" busy={busyId === x.id} onPress={() => void finish(x, null)} /> : null}
+                {x.kind !== 'info' && x.status === 'open' ? <Button title="Accept" icon="hand-left-outline" busy={busyId === x.id} onPress={() => void step(x, 'accept')} /> : null}
+                {x.kind !== 'info' && (x.status === 'accepted' || x.status === 'changes_requested') ? <Button title="Start working" icon="play-outline" variant="secondary" busy={busyId === x.id} onPress={() => void step(x, 'start')} /> : null}
+                {x.kind !== 'info' ? <Button title={x.requiresApproval ? 'Done, send for approval…' : 'Done…'} icon="checkmark" variant="secondary" disabled={busyId !== null} onPress={() => { setOpenId(x.id); setNote(''); }} /> : null}
               </View>
             )}
           </View>
         );
       })}
+      {waiting.length > 0 ? (
+        <Text style={{ color: colors.muted, fontSize: 12, marginTop: 8 }}>
+          Waiting for approval: {waiting.map((x) => x.title).join(', ')}
+        </Text>
+      ) : null}
       {done.length > 0 ? (
         <Text style={{ color: colors.muted, fontSize: 12, marginTop: 8 }}>
           Finished lately: {done.slice(0, 3).map((x) => x.title).join(', ')}{done.length > 3 ? ` and ${done.length - 3} more` : ''}

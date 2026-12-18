@@ -11,6 +11,7 @@ import { useSession } from '../session';
 import { useAsync, useReloadOnFocus } from '../useAsync';
 import { CheckIn, type TodayPlan } from './CheckIn';
 import { Checklist } from './Checklist';
+import { MissedDuties } from './MissedDuties';
 import { AssignedList } from '../components/AssignedList';
 
 const DAYS = 7;
@@ -49,6 +50,7 @@ export default function Today() {
         <>
           <CheckIn refreshKey={refreshKey} workplaces={data.workplaces} plan={planFor(data.rows[0]!.day, data.shifts)} onChanged={() => setVersion((v) => v + 1)} />
           <Checklist version={version} />
+          <MissedDuties version={version} />
           <AssignedList focusId={focusItem} version={version} onChanged={() => setVersion((v) => v + 1)} />
           <SectionTitle>Coming up</SectionTitle>
           <Card>

@@ -11,6 +11,7 @@ import ThemeToggle from './ThemeToggle'
 const LABELS: Record<WebArea, string> = {
   today: 'Dashboard',
   insights: 'Insights',
+  reports: 'Reports',
   employees: 'Employees',
   workplaces: 'Workplaces',
   schedules: 'Schedules',

@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor } from '@testing-library/react'
+import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it } from 'vitest'
 import { istDate } from '@arna/business-logic'
@@ -30,10 +30,42 @@ describe('Tasks page', () => {
     expect(await screen.findByText('Count the cash box')).toBeTruthy()
     expect(screen.getByText(/For Demo Employee/)).toBeTruthy()
     expect(screen.getAllByText('Required').length).toBeGreaterThan(0)
-    await user.click(screen.getByRole('button', { name: 'Cancel' }))
-    await user.click(screen.getByRole('button', { name: 'Yes, cancel it' }))
+    await user.click(screen.getByRole('button', { name: 'Close' }))
+    await user.click(screen.getByRole('button', { name: 'Yes, close' }))
     await waitFor(async () => expect((await services.assigned.list())[0]!.status).toBe('cancelled'))
     expect(await screen.findByText('Nothing here')).toBeTruthy()
+  })
+
+  it('a task that needs approval: management asks for changes with a note, approves a hand-in, and can mark one done themselves', async () => {
+    const { services: s } = renderApp({ requireMfa: false, now: () => NOW })
+    // set up through the same services the phone uses, before the manager signs in on the web
+    await s.auth.signIn(DEMO_ACCOUNTS.superUser.phone, DEMO_ACCOUNTS.superUser.password)
+    const empId = (await s.employees.list()).find((p) => p.role === 'employee')!.id
+    const [a] = await s.assigned.create({ kind: 'task', title: 'Paint the counter', assigneeIds: [empId], requiresApproval: true })
+    const [b] = await s.assigned.create({ kind: 'task', title: 'Fix the fan', assigneeIds: [empId], requiresApproval: true })
+    await s.auth.signOut()
+    await s.auth.signIn(DEMO_ACCOUNTS.employee.phone, DEMO_ACCOUNTS.employee.password)
+    await s.assigned.accept(a!.id)
+    expect((await s.assigned.complete({ id: a!.id, note: 'Two coats' })).status).toBe('submitted')
+    await s.auth.signOut()
+
+    const user = userEvent.setup()
+    await signInManager(user)
+    await user.click(await screen.findByRole('link', { name: 'Tasks' }))
+    await user.click(await screen.findByRole('tab', { name: 'Waiting for approval (1)' }))
+    expect(await screen.findByText(/Two coats/)).toBeTruthy()
+    await user.click(screen.getByRole('button', { name: 'Ask for changes' }))
+    const back = screen.getByRole('button', { name: 'Send back' })
+    expect((back as HTMLButtonElement).disabled).toBe(true) // a note is needed
+    await user.type(screen.getByLabelText('What needs to change?'), 'Missed the left side')
+    await user.click(back)
+    await waitFor(async () => expect((await s.assigned.list()).find((x) => x.id === a!.id)!.status).toBe('changes_requested'))
+    expect(await screen.findByText('Nothing is waiting for your approval.')).toBeTruthy()
+    await user.click(screen.getByRole('tab', { name: /^Open/ }))
+    expect(await screen.findByText(/Changes asked: “Missed the left side”/)).toBeTruthy()
+    const fan = (await screen.findByText('Fix the fan')).closest('div.p-4') as HTMLElement
+    await user.click(within(fan).getByRole('button', { name: 'Mark done' }))
+    await waitFor(async () => expect((await s.assigned.list()).find((x) => x.id === b!.id)!.status).toBe('done'))
   })
 
   it('information is never required; "Everyone" chooses all active employees; past dates cannot be picked', async () => {

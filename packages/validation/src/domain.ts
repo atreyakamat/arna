@@ -422,8 +422,41 @@ export type AssignmentOptionsInput = z.input<typeof assignmentOptionsSchema>;
 export const ASSIGNED_ITEM_KINDS = ['task', 'follow_up', 'info'] as const;
 export type AssignedItemKind = (typeof ASSIGNED_ITEM_KINDS)[number];
 export const ASSIGNED_ITEM_KIND_LABEL: Record<AssignedItemKind, string> = { task: 'Task', follow_up: 'Follow-up', info: 'Information' };
-export const ASSIGNED_ITEM_STATUSES = ['open', 'done', 'cancelled'] as const;
+export const ASSIGNED_ITEM_STATUSES = ['open', 'accepted', 'in_progress', 'submitted', 'changes_requested', 'done', 'cancelled'] as const;
 export type AssignedItemStatus = (typeof ASSIGNED_ITEM_STATUSES)[number];
+/** Plain words for each state (SOW 5.3). "Cancelled" is shown as closed by management. */
+export const ASSIGNED_ITEM_STATUS_LABEL: Record<AssignedItemStatus, string> = {
+  open: 'Not started',
+  accepted: 'Accepted',
+  in_progress: 'In progress',
+  submitted: 'Waiting for approval',
+  changes_requested: 'Changes asked',
+  done: 'Done',
+  cancelled: 'Closed by management',
+};
+/** Still the employee's to work on (counts as something to do). */
+export function isItemActive(status: AssignedItemStatus): boolean {
+  return status === 'open' || status === 'accepted' || status === 'in_progress' || status === 'changes_requested';
+}
+/** Not finished and not closed: still shows in the "open" lists, including tasks waiting for approval. */
+export function isItemUnfinished(status: AssignedItemStatus): boolean {
+  return status !== 'done' && status !== 'cancelled';
+}
+/**
+ * Whether an unfinished required item stops today's normal check-out: only if it is due today, or was given today without a
+ * date. Older unfinished items are carried forward (shown as not done) but no longer block (SOW 5.4).
+ */
+export function itemBlocksCheckout(
+  x: { status: AssignedItemStatus; isRequired: boolean; dueDate: string | null; createdAt: string },
+  today: string,
+): boolean {
+  if (!x.isRequired || !isItemActive(x.status)) return false;
+  if (x.dueDate !== null) return x.dueDate === today;
+  return istDateOf(x.createdAt) === today;
+}
+function istDateOf(iso: string): string {
+  return new Date(new Date(iso).getTime() + 330 * 60_000).toISOString().slice(0, 10);
+}
 
 export const assignedItemInputSchema = z.object({
   kind: z.enum(ASSIGNED_ITEM_KINDS),
@@ -436,6 +469,8 @@ export const assignedItemInputSchema = z.object({
   isRequired: z.boolean().default(true),
   /** Urgent items are shown first and labelled in the notification. */
   priority: z.enum(['normal', 'high']).default('normal'),
+  /** One-time tasks and follow-ups only: when finished, management approves it or asks for changes. */
+  requiresApproval: z.boolean().default(false),
 });
 export type AssignedItemInput = z.input<typeof assignedItemInputSchema>;
 
@@ -455,7 +490,32 @@ export interface AssignedItem {
   completedAt: string | null;
   completedNote: string | null;
   createdAt: string;
+  requiresApproval: boolean;
+  submittedAt: string | null;
+  decidedAt: string | null;
+  decisionNote: string | null;
 }
+
+/** One change of state on a task (who, when, from, to, note). */
+export interface AssignedItemEvent {
+  id: number;
+  itemId: string;
+  actorId: string | null;
+  actorName: string | null;
+  fromStatus: AssignedItemStatus | null;
+  toStatus: AssignedItemStatus;
+  note: string | null;
+  at: string;
+}
+
+export const decideItemSchema = z
+  .object({
+    id: z.string().min(1),
+    approve: z.boolean(),
+    note: z.string().trim().max(500, 'Keep the note under 500 characters').nullable().default(null),
+  })
+  .refine((v) => v.approve || (v.note !== null && v.note.length > 0), { message: 'Say what needs to change', path: ['note'] });
+export type DecideItemInput = z.input<typeof decideItemSchema>;
 
 export interface ItemMessage {
   id: string;
@@ -530,4 +590,108 @@ export interface LeaveRequest {
   decidedAt: string | null;
   decisionNote: string | null;
   createdAt: string;
+}
+
+// ---------- work reports (0033): Admin and Super User only ----------
+export const WORK_DAY_STATUSES = ['complete', 'partial', 'not_done', 'absent', 'no_duties', 'off', 'leave', 'holiday'] as const;
+export type WorkDayStatus = (typeof WORK_DAY_STATUSES)[number];
+export const WORK_DAY_STATUS_LABEL: Record<WorkDayStatus, string> = {
+  complete: 'All done', partial: 'Some done', not_done: 'Nothing done', absent: 'Absent',
+  no_duties: 'No duties', off: 'Day off', leave: 'On leave', holiday: 'Holiday',
+};
+
+/** One person, one day: did they come, and did they finish their list and the tasks due that day. */
+export interface DailyReportRow {
+  employeeId: string;
+  fullName: string;
+  employeeCode: string | null;
+  department: string | null;
+  shiftName: string | null;
+  shiftStart: string | null;
+  shiftEnd: string | null;
+  dayKind: 'working' | 'leave' | 'holiday' | 'off';
+  firstIn: string | null;
+  lastOut: string | null;
+  isLate: boolean;
+  checkoutNote: string | null;
+  checklistDue: number;
+  /** Ticked on the day. */
+  checklistDone: number;
+  /** Ticked on a later day ("not done yesterday", ticked late). */
+  checklistDoneLate: number;
+  /** Ticked on the day and by its target time (if it has one). */
+  checklistOnTime: number;
+  tasksDue: number;
+  tasksDone: number;
+  /** Duties and tasks not finished that day. */
+  missed: string[];
+  status: WorkDayStatus;
+}
+
+export interface MonthlyReportRow {
+  employeeId: string;
+  fullName: string;
+  employeeCode: string | null;
+  department: string | null;
+  workingDays: number;
+  presentDays: number;
+  lateDays: number;
+  absentDays: number;
+  completeDays: number;
+  partialDays: number;
+  notDoneDays: number;
+  checklistDue: number;
+  checklistDone: number;
+  checklistDoneLate: number;
+  checklistOnTime: number;
+  checklistMissed: number;
+  tasksGiven: number;
+  followUpsGiven: number;
+  infoGiven: number;
+  doneOnTime: number;
+  doneLate: number;
+  stillOpen: number;
+  awaitingApproval: number;
+  closedByManagement: number;
+}
+
+/** One person and one recurring duty over a month: how it repeats and how often it was missed. */
+export interface ChecklistBreakdownRow {
+  employeeId: string;
+  fullName: string;
+  itemId: string;
+  title: string;
+  recurrence: ChecklistRecurrence | null;
+  isRequired: boolean;
+  due: number;
+  done: number;
+  doneLate: number;
+  missed: number;
+}
+
+/** A one-time task or follow-up given in the month. onTime is null until it is done. */
+export interface MonthlyTaskRow {
+  id: string;
+  employeeId: string;
+  fullName: string;
+  kind: 'task' | 'follow_up';
+  title: string;
+  dueDate: string | null;
+  status: AssignedItemStatus;
+  requiresApproval: boolean;
+  completedAt: string | null;
+  onTime: boolean | null;
+}
+
+/** First day of the month for a YYYY-MM-DD or YYYY-MM value. */
+export const monthStart = (m: string): string => `${m.slice(0, 7)}-01`;
+
+/** How a duty repeats, in plain words. */
+export function describeRecurrence(r: ChecklistRecurrence | null): string {
+  if (!r) return 'Daily';
+  if (r.kind === 'daily') return 'Daily';
+  const names = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+  if (r.kind === 'weekdays') return r.days.length === 7 ? 'Daily' : [...r.days].sort((a, b) => a - b).map((d) => names[d]).join(', ');
+  if (r.kind === 'weekly') return `Weekly, ${names[r.day]}`;
+  return `Monthly, day ${r.day}`;
 }
