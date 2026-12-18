@@ -1513,5 +1513,40 @@ select test.fails('0033 internal report helpers are not callable by API roles',
 reset role;
 select test.check('0033 the nightly job makes every active employee''s list for a day', public.generate_all_checklist_days((select today from rd) + 1) >= 2);
 
+-- ---------- 0035 photo backup reminder from day 24 of 30 ----------
+reset role;
+delete from public.notifications where kind = 'photo_backup';
+update public.task_photos set expires_at = now() + interval '20 days';
+update public.task_photos set expires_at = now() + interval '5 days 20 hours' where path like '%/22222222-2222-2222-2222-222222222222.png';  -- day 24
+update public.task_photos set expires_at = now() + interval '2 days' where path like '%/44444444-4444-4444-4444-444444444444.webp';         -- day 28
+update public.task_photos set expires_at = now() + interval '6 days 2 hours' where path like '%/55555555-5555-5555-5555-555555555555.jpg';  -- day 23
+select test.check('0035 the three test photos are there', (select count(*) from public.task_photos where path ~ '/(2{8}|4{8}|5{8})-') = 3);
+set local role service_role;
+select test.check('0035 from day 24 each active Admin and Super User gets one reminder a day, however many deletion days',
+  public.notify_photo_backup() = (select count(*) from public.profiles where role in ('admin', 'super_user') and is_active));
+select test.check('0035 asking again the same day sends nothing more', public.notify_photo_backup() = 0);
+reset role;
+select test.check('0035 the reminder counts only photos from day 24 on and names the first and last deletion day',
+  (select bool_and(body like '2 photos will be deleted between % and %' and title = 'Back up photos before ' || to_char((now() + interval '2 days') at time zone 'Asia/Kolkata', 'DD Mon'))
+     from public.notifications where kind = 'photo_backup'));
+select test.check('0035 employees get no backup reminder',
+  not exists (select 1 from public.notifications n join public.profiles p on p.id = n.recipient_id where n.kind = 'photo_backup' and p.role not in ('admin', 'super_user')));
+-- the next day (yesterday's reminder already sent) it reminds again, until the photos are gone
+update public.notifications set idempotency_key = replace(idempotency_key, to_char(now() at time zone 'Asia/Kolkata', 'YYYY-MM-DD'), to_char((now() - interval '1 day') at time zone 'Asia/Kolkata', 'YYYY-MM-DD')) where kind = 'photo_backup';
+set local role service_role;
+select test.check('0035 it reminds again the next day', public.notify_photo_backup() > 0);
+reset role;
+delete from public.notifications where kind = 'photo_backup';
+update public.task_photos set expires_at = now() + interval '6 days 2 hours' where path ~ '/(2{8}|4{8})-';
+set local role service_role;
+select test.check('0035 nothing before day 24', public.notify_photo_backup() = 0);
+reset role;
+update public.task_photos set expires_at = now() + interval '3 hours' where path like '%/22222222-2222-2222-2222-222222222222.png';
+set local role service_role;
+select test.check('0035 a single deletion day reads "on"', public.notify_photo_backup() > 0);
+reset role;
+select test.check('0035 one photo is singular and gives the day',
+  (select bool_and(body like '1 photo will be deleted on %') from public.notifications where kind = 'photo_backup'));
+
 do $$ begin raise notice 'ALL RLS TESTS PASSED'; end $$;
 rollback;
