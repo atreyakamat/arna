@@ -1248,5 +1248,136 @@ select test.check('0031 the reminder is flagged, names the count and goes to man
   and not exists (select 1 from public.notifications n join public.profiles p on p.id = n.recipient_id where n.kind = 'photo_backup' and p.role not in ('admin', 'super_user')));
 select test.check('0031 a photo 10 days away is not mentioned yet', not exists (select 1 from public.notifications where kind = 'photo_backup' and body like '3 photos%'));
 
+
+-- ---------- 0032 task approvals and history ----------
+select test.login('00000000-0000-0000-0000-0000000000a2', 'aal2');
+create temp table ap_item as select id from public.create_assigned_items('task', 'Paint the counter', null, array['00000000-0000-0000-0000-0000000000bb']::uuid[], null, true, 'normal', true);
+create temp table plain_item as select id from public.create_assigned_items('follow_up', 'Send the photos', null, array['00000000-0000-0000-0000-0000000000bb']::uuid[], null, false);
+select test.check('0032 a task can be marked as needing approval', (select requires_approval from public.assigned_items where id = (select id from ap_item)));
+select test.check('0032 approval is off unless asked for', (select not requires_approval from public.assigned_items where id = (select id from plain_item)));
+select test.check('0032 information never needs approval, whatever was asked',
+  (select bool_and(not requires_approval) from public.create_assigned_items('info', 'Holiday on Friday', null, array['00000000-0000-0000-0000-0000000000bb']::uuid[], null, false, 'normal', true)));
+select test.logout();
+select test.check('0032 the assignee is told the task needs approval',
+  exists (select 1 from public.notifications where entity_id = (select id from ap_item) and kind = 'assigned_item' and body like '%Needs approval%'));
+
+select test.login('00000000-0000-0000-0000-0000000000ab');
+select test.check('0032 the employee accepts the task', (select status = 'accepted' from public.accept_assigned_item((select id from ap_item))));
+select test.check('0032 accepting twice changes nothing', (select status = 'accepted' from public.accept_assigned_item((select id from ap_item))));
+select test.check('0032 the employee starts the task', (select status = 'in_progress' from public.start_assigned_item((select id from ap_item))));
+select test.check('0032 accepting a task already started changes nothing', (select status = 'in_progress' from public.accept_assigned_item((select id from ap_item))));
+select test.check('0032 starting twice changes nothing', (select status = 'in_progress' from public.start_assigned_item((select id from ap_item))));
+select test.fails('0032 an employee cannot approve', $$select public.decide_assigned_item((select id from ap_item), true, null)$$, '42501');
+select test.check('0032 finishing a task that needs approval sends it for approval, not done',
+  (select status = 'submitted' and submitted_at is not null and completed_at is null and completed_note = 'Two coats'
+     from public.complete_assigned_item((select id from ap_item), 'Two coats')));
+select test.check('0032 finishing again while waiting changes nothing',
+  (select status = 'submitted' and completed_note = 'Two coats' from public.complete_assigned_item((select id from ap_item), 'other')));
+select test.fails('0032 a task waiting for approval cannot be started again', $$select public.start_assigned_item((select id from ap_item))$$, '55000');
+select test.check('0032 a task without approval is done straight away',
+  (select status = 'done' and completed_at is not null from public.complete_assigned_item((select id from plain_item), null)));
+select test.fails('0032 information cannot be started', $$select public.start_assigned_item((select id from public.assigned_items where title = 'Holiday on Friday'))$$, '22023');
+select test.check('0032 the employee sees the history of their own task',
+  (select count(*) = 4 from public.assigned_item_events where item_id = (select id from ap_item)));
+select test.fails('0032 nobody can edit the history', $$update public.assigned_item_events set note = 'x'$$, '42501');
+select test.fails('0032 nobody can write history directly', $$insert into public.assigned_item_events(item_id, to_status) values ((select id from ap_item), 'done')$$, '42501');
+select test.logout();
+select test.check('0032 the giver is asked to approve',
+  exists (select 1 from public.notifications where entity_id = (select id from ap_item) and kind = 'assigned_item_submitted'
+           and recipient_id = '00000000-0000-0000-0000-0000000000b2' and body like '%Two coats%'));
+
+select test.login('00000000-0000-0000-0000-0000000000a2', 'aal2');
+select test.fails('0032 asking for changes needs a note', $$select public.decide_assigned_item((select id from ap_item), false, '  ')$$, '22023');
+select test.fails('0032 a decision must be yes or no', $$select public.decide_assigned_item((select id from ap_item), null, 'x')$$, '22023');
+select test.check('0032 management asks for changes',
+  (select status = 'changes_requested' and decision_note = 'Missed the left side' and decided_by = '00000000-0000-0000-0000-0000000000b2'
+     from public.decide_assigned_item((select id from ap_item), false, 'Missed the left side')));
+select test.logout();
+select test.check('0032 the employee is told what to change',
+  exists (select 1 from public.notifications where entity_id = (select id from ap_item) and kind = 'assigned_item_changes'
+           and recipient_id = '00000000-0000-0000-0000-0000000000bb' and body = 'Missed the left side'));
+select test.check('0032 a task sent back for changes is something still to do again',
+  'Paint the counter' = any(public.pending_things('00000000-0000-0000-0000-0000000000bb', (now() at time zone 'Asia/Kolkata')::date)));
+select test.login('00000000-0000-0000-0000-0000000000ab');
+select test.check('0032 the employee can chat on a task sent back', (select (public.post_item_message((select id from ap_item), 'Fixing it now')).body = 'Fixing it now'));
+select test.check('0032 the employee hands it in again',
+  (select status = 'submitted' from public.complete_assigned_item((select id from ap_item), 'Left side done')));
+select test.logout();
+select test.check('0032 waiting for approval is not something still to do',
+  not ('Paint the counter' = any(public.pending_things('00000000-0000-0000-0000-0000000000bb', (now() at time zone 'Asia/Kolkata')::date))));
+select test.check('0032 a second hand-in asks for approval again (two requests)',
+  (select count(*) = 2 from public.notifications where entity_id = (select id from ap_item) and kind = 'assigned_item_submitted'));
+select test.login('00000000-0000-0000-0000-0000000000a1', 'aal2');
+select test.check('0032 any manager can approve; done counts from when it was handed in',
+  (select status = 'done' and completed_at = submitted_at and decided_by = '00000000-0000-0000-0000-0000000000b1'
+     from public.decide_assigned_item((select id from ap_item), true, null)));
+select test.fails('0032 an approved task cannot be decided again', $$select public.decide_assigned_item((select id from ap_item), false, 'x')$$, '55000');
+select test.check('0032 management sees the full history in order',
+  (select array_agg(to_status order by id) = array['open','accepted','in_progress','submitted','changes_requested','submitted','done']
+     from public.assigned_item_events where item_id = (select id from ap_item)));
+select test.check('0032 the history names who asked for changes and why',
+  exists (select 1 from public.assigned_item_events where item_id = (select id from ap_item) and to_status = 'changes_requested'
+           and actor_id = '00000000-0000-0000-0000-0000000000b2' and note = 'Missed the left side'));
+select test.fails('0032 a finished task cannot take new messages', $$select public.post_item_message((select id from ap_item), 'hi')$$, '55000');
+select test.logout();
+select test.check('0032 the employee is told it was approved',
+  exists (select 1 from public.notifications where entity_id = (select id from ap_item) and kind = 'assigned_item_approved' and recipient_id = '00000000-0000-0000-0000-0000000000bb'));
+select test.check('0032 an approval does not also send a "finished" message to the giver',
+  not exists (select 1 from public.notifications where entity_id = (select id from ap_item) and kind = 'assigned_item_done'));
+
+-- closing by management from any unfinished state, and the check-out gate
+select test.login('00000000-0000-0000-0000-0000000000a2', 'aal2');
+create temp table gate_item as select id from public.create_assigned_items('task', 'Lock the store room', null, array['00000000-0000-0000-0000-0000000000bc']::uuid[], null, true, 'normal', true);
+select test.logout();
+select test.login('00000000-0000-0000-0000-0000000000ac');
+select public.start_assigned_item((select id from gate_item));
+select test.logout();
+select test.check('0032 a task in progress still counts as something to do',
+  'Lock the store room' = any(public.pending_things('00000000-0000-0000-0000-0000000000bc', (now() at time zone 'Asia/Kolkata')::date)));
+select test.login('00000000-0000-0000-0000-0000000000ac');
+select public.complete_assigned_item((select id from gate_item), null);
+select test.logout();
+select test.login('00000000-0000-0000-0000-0000000000a2', 'aal2');
+select test.check('0032 management can close a task that is waiting for approval',
+  (select status = 'cancelled' and decided_by = '00000000-0000-0000-0000-0000000000b2' from public.cancel_assigned_item((select id from gate_item))));
+select test.check('0032 closing again changes nothing', (select status = 'cancelled' from public.cancel_assigned_item((select id from gate_item))));
+select test.fails('0032 a closed task cannot be approved', $$select public.decide_assigned_item((select id from gate_item), true, null)$$, '55000');
+create temp table md_item as select id from public.create_assigned_items('task', 'Fix the fan', null, array['00000000-0000-0000-0000-0000000000bc']::uuid[], null, false, 'normal', true);
+select test.fails('0032 changes cannot be asked for on a task never handed in', $$select public.decide_assigned_item((select id from md_item), false, 'redo')$$, '55000');
+select test.check('0032 a Super User can mark an unfinished task done themselves',
+  (select status = 'done' and completed_at is not null and decided_by = '00000000-0000-0000-0000-0000000000b2' from public.decide_assigned_item((select id from md_item), true, 'Saw it working')));
+select test.fails('0032 information cannot be decided', $$select public.decide_assigned_item((select id from public.assigned_items where title = 'Holiday on Friday'), true, null)$$, '22023');
+select test.fails('0032 an unknown task cannot be approved', $$select public.decide_assigned_item(gen_random_uuid(), true, null)$$, 'P0002');
+select test.logout();
+select test.login('00000000-0000-0000-0000-0000000000a2');
+select test.fails('0032 management without MFA cannot decide', $$select public.decide_assigned_item((select id from plain_item), true, null)$$, '42501');
+select test.logout();
+select test.anon();
+select test.fails('0032 anon cannot start, decide or see history', $$select public.decide_assigned_item((select id from plain_item), true, null)$$, '42501');
+select test.fails('0032 anon cannot start a task', $$select public.start_assigned_item((select id from plain_item))$$, '42501');
+select test.logout();
+select test.check('0032 the employee is told management marked it done',
+  exists (select 1 from public.notifications where entity_id = (select id from md_item) and kind = 'assigned_item_approved' and title like 'Marked done by management:%'));
+
+-- carry-forward: a required task from an earlier day no longer stops a check-out (it stays on the list as not done)
+insert into auth.users(id, email, raw_app_meta_data) values ('00000000-0000-0000-0000-0000000000ad', 'p3@t', '{"arna_provisioned":true}');
+insert into public.profiles(id, auth_user_id, phone_e164, full_name, role, must_change_password, is_active) values
+  ('00000000-0000-0000-0000-0000000000bd', '00000000-0000-0000-0000-0000000000ad', '+919000000023', 'Carry Person', 'employee', false, true);
+insert into public.employee_workplaces(employee_id, workplace_id) values ('00000000-0000-0000-0000-0000000000bd', '00000000-0000-0000-0000-0000000000c1');
+insert into public.employee_schedules(employee_id, weekday, shift_id, valid_from)
+  select '00000000-0000-0000-0000-0000000000bd', d, '00000000-0000-0000-0000-0000000000d1', '2026-01-01' from generate_series(0, 6) d;
+insert into public.assigned_items(kind, title, assignee_id, assigned_by, due_date, is_required, created_at)
+  values ('task', 'Old count', '00000000-0000-0000-0000-0000000000bd', '00000000-0000-0000-0000-0000000000b2', (now() at time zone 'Asia/Kolkata')::date - 1, true, now() - interval '2 days'),
+         ('task', 'Old undated job', '00000000-0000-0000-0000-0000000000bd', '00000000-0000-0000-0000-0000000000b2', null, true, now() - interval '2 days');
+select test.login('00000000-0000-0000-0000-0000000000ad');
+select test.check('0032 carry: checks in', (select event_type = 'check_in' from public.record_attendance('00000000-0000-0000-0000-0000000000c1', 'check_in', 'ok', 15.5, 73.8, 5, null, 'key-bd-0001')));
+select test.check('0032 carry: yesterday''s required task and an old undated one do not block check-out',
+  (select event_type = 'check_out' from public.record_attendance('00000000-0000-0000-0000-0000000000c1', 'check_out', 'ok', 15.5, 73.8, 5, null, 'key-bd-0002')));
+select test.logout();
+select test.check('0032 carry: they are still on the list of things to do',
+  public.pending_things('00000000-0000-0000-0000-0000000000bd', (now() at time zone 'Asia/Kolkata')::date) @> array['Old count', 'Old undated job']);
+select test.fails('0032 a bad state is refused by the table itself', $$update public.assigned_items set status = 'waiting' where id = (select id from gate_item)$$, '23514');
+select test.fails('0032 waiting for approval without a time is refused', $$update public.assigned_items set status = 'submitted', submitted_at = null where id = (select id from plain_item)$$, '23514');
+
 do $$ begin raise notice 'ALL RLS TESTS PASSED'; end $$;
 rollback;

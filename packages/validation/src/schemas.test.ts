@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { attachmentSchema, createEmployeeSchema, normalisePhone, passwordChecks, passwordSchema, phoneE164Schema, validationMessage } from './index';
+import {
+  ASSIGNED_ITEM_STATUSES, ASSIGNED_ITEM_STATUS_LABEL, attachmentSchema, createEmployeeSchema, decideItemSchema, isItemActive, isItemUnfinished, itemBlocksCheckout,
+  normalisePhone, passwordChecks, passwordSchema, phoneE164Schema, validationMessage,
+} from './index';
 
 describe('phone numbers', () => {
   it.each([
@@ -110,5 +113,37 @@ describe('common-password floor (stand-in for leaked-password protection)', () =
       expect(isCommonPassword(p), p).toBe(false);
       expect(passwordSchema.safeParse(p).success, p).toBe(true);
     }
+  });
+});
+
+describe('task states and the check-out rule (0032)', () => {
+  const base = { status: 'open' as const, isRequired: true, dueDate: null as string | null, createdAt: '2026-12-16T04:00:00Z' };
+  it('active states are the ones still to work on; waiting for approval is unfinished but not active', () => {
+    expect(['open', 'accepted', 'in_progress', 'changes_requested'].every((x) => isItemActive(x as never))).toBe(true);
+    expect(isItemActive('submitted')).toBe(false);
+    expect(isItemUnfinished('submitted')).toBe(true);
+    expect(isItemUnfinished('done') || isItemUnfinished('cancelled')).toBe(false);
+  });
+  it('a required item blocks only on the day it is due, or the day it was given without a date (IST)', () => {
+    expect(itemBlocksCheckout({ ...base, dueDate: '2026-12-16' }, '2026-12-16')).toBe(true);
+    expect(itemBlocksCheckout({ ...base, dueDate: '2026-12-15' }, '2026-12-16')).toBe(false);
+    expect(itemBlocksCheckout({ ...base, dueDate: '2026-12-17' }, '2026-12-16')).toBe(false);
+    expect(itemBlocksCheckout(base, '2026-12-16')).toBe(true);
+    expect(itemBlocksCheckout(base, '2026-12-17')).toBe(false);
+    // 23:00 IST on the 15th is 17:30 UTC on the 15th; 00:30 IST on the 16th is 19:00 UTC on the 15th
+    expect(itemBlocksCheckout({ ...base, createdAt: '2026-12-15T19:00:00Z' }, '2026-12-16')).toBe(true);
+    expect(itemBlocksCheckout({ ...base, isRequired: false }, '2026-12-16')).toBe(false);
+    expect(itemBlocksCheckout({ ...base, status: 'submitted' }, '2026-12-16')).toBe(false);
+    expect(itemBlocksCheckout({ ...base, status: 'changes_requested' }, '2026-12-16')).toBe(true);
+  });
+  it('asking for changes needs a note; approving does not', () => {
+    expect(decideItemSchema.safeParse({ id: 'x', approve: true }).success).toBe(true);
+    expect(decideItemSchema.safeParse({ id: 'x', approve: false, note: '  ' }).success).toBe(false);
+    expect(decideItemSchema.safeParse({ id: 'x', approve: false, note: 'Redo it' }).success).toBe(true);
+    expect(decideItemSchema.safeParse({ id: 'x', approve: false, note: 'x'.repeat(501) }).success).toBe(false);
+  });
+  it('every state has plain words', () => {
+    expect(ASSIGNED_ITEM_STATUSES.every((x) => ASSIGNED_ITEM_STATUS_LABEL[x].length > 0)).toBe(true);
+    expect(ASSIGNED_ITEM_STATUS_LABEL.cancelled).toBe('Closed by management');
   });
 });

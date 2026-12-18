@@ -20,6 +20,11 @@ import {
   assignedItemInputSchema,
   assignmentOptionsSchema,
   completeAssignedItemSchema,
+  decideItemSchema,
+  isItemActive,
+  isItemUnfinished,
+  itemBlocksCheckout,
+  type AssignedItemEvent,
   type AssignedItem,
   type ItemMessage,
   type TaskPhoto,
@@ -145,6 +150,20 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
   };
   const assignedItems: AssignedItem[] = [];
   const itemMessages: ItemMessage[] = [];
+  const itemEvents: AssignedItemEvent[] = [];
+  const logItem = (x: AssignedItem, from: AssignedItem['status'] | null, actorId: string | null, note: string | null) => {
+    itemEvents.push({ id: itemEvents.length + 1, itemId: x.id, actorId, actorName: actorId ? profiles.get(actorId)?.fullName ?? null : null,
+      fromStatus: from, toStatus: x.status, note, at: new Date(now()).toISOString() });
+  };
+  /** The signed-in employee's own task (not information). */
+  const ownTask = (id: string): AssignedItem => {
+    const s = requireSession();
+    if (s.role !== 'employee') throw new ServiceError('FORBIDDEN', 'Only employees work on tasks');
+    const x = assignedItems.find((i) => i.id === id && i.assigneeId === s.profileId);
+    if (!x) throw new ServiceError('NOT_FOUND', 'Item not found');
+    if (x.kind === 'info') throw new ServiceError('VALIDATION', 'Information is only read');
+    return x;
+  };
   const taskPhotos: TaskPhoto[] = [];
   const leaves: LeaveRequest[] = [];
   const leaveDays = new Map<string, string[]>(); // leave id -> the day-off overrides it created (`${employeeId}|${date}`)
@@ -225,7 +244,7 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
   const pendingThings = (employeeId: string, today: string): string[] => [
     ...occurrences.filter((o) => o.employeeId === employeeId && o.date === today && o.status === 'pending').map((o) => o.title).sort(),
     ...assignedItems
-      .filter((x) => x.assigneeId === employeeId && x.status === 'open' && (x.dueDate === null || x.dueDate <= today))
+      .filter((x) => x.assigneeId === employeeId && isItemActive(x.status) && (x.dueDate === null || x.dueDate <= today))
       .sort((a, b) => Number(a.kind === 'info') - Number(b.kind === 'info') || a.title.localeCompare(b.title))
       .map((x) => x.title),
   ];
@@ -641,7 +660,7 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
             .sort((a, b) => a.title.localeCompare(b.title) || a.id.localeCompare(b.id));
           blocked = blocked.concat(
             assignedItems
-              .filter((x) => x.assigneeId === s.profileId && x.status === 'open' && x.isRequired && (x.dueDate === null || x.dueDate <= today))
+              .filter((x) => x.assigneeId === s.profileId && itemBlocksCheckout(x, today))
               .map((x) => ({ type: 'task' as const, id: x.id, title: x.title }))
               .sort((a, b) => a.title.localeCompare(b.title) || a.id.localeCompare(b.id)),
           );
@@ -967,11 +986,13 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
             assignedByName: profiles.get(s.profileId)?.fullName ?? null, dueDate: v.dueDate,
             isRequired: v.kind === 'info' ? false : v.isRequired, priority: v.priority, status: 'open', completedAt: null, completedNote: null,
             createdAt: new Date(now()).toISOString(),
+            requiresApproval: v.kind === 'info' ? false : v.requiresApproval, submittedAt: null, decidedAt: null, decisionNote: null,
           };
           assignedItems.push(item);
+          logItem(item, null, s.profileId, null);
           made.push(item);
           addNotice(id, 'assigned_item', item.id, `${label}: ${item.title}`,
-            [item.dueDate ? `Due ${item.dueDate}` : null, item.details ? item.details.slice(0, 200) : null].filter(Boolean).join(' · '));
+            [item.dueDate ? `Due ${item.dueDate}` : null, item.requiresApproval ? 'Needs approval when done' : null, item.details ? item.details.slice(0, 200) : null].filter(Boolean).join(' · '));
         }
         audit(s.profileId, 'assigned_item.create', 'assigned_item', null, `Gave ${v.kind} "${v.title}" to ${ids.length} people`);
         return clone(made);
@@ -989,7 +1010,7 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
         if (s.role !== 'employee') throw new ServiceError('FORBIDDEN', 'Only employees have tasks');
         createDueReminders();
         const mine = assignedItems.filter((x) => x.assigneeId === s.profileId && x.status !== 'cancelled');
-        const open = mine.filter((x) => x.status === 'open')
+        const open = mine.filter((x) => isItemUnfinished(x.status))
           .sort((a, b) => Number(b.priority === 'high') - Number(a.priority === 'high') || (a.dueDate ?? '9999').localeCompare(b.dueDate ?? '9999') || a.createdAt.localeCompare(b.createdAt));
         const done = mine.filter((x) => x.status === 'done').sort((a, b) => (b.completedAt ?? '').localeCompare(a.completedAt ?? '')).slice(0, 20);
         return clone([...open, ...done]);
@@ -1001,8 +1022,16 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
         const x = assignedItems.find((i) => i.id === v.id && i.assigneeId === s.profileId);
         if (!x) throw new ServiceError('NOT_FOUND', 'Item not found');
         if (x.status === 'cancelled') throw new ServiceError('CONFLICT', 'This was cancelled by management');
-        if (x.status === 'open') {
+        if (isItemActive(x.status) && x.requiresApproval) {
+          const from = x.status;
+          x.status = 'submitted'; x.submittedAt = new Date(now()).toISOString(); x.completedNote = v.note && v.note.length > 0 ? v.note : null;
+          logItem(x, from, s.profileId, x.completedNote);
+          addNotice(x.assignedById, 'assigned_item_submitted', x.id, `${profiles.get(s.profileId)?.fullName ?? 'Employee'} asks for approval: ${x.title}`,
+            x.completedNote ? `“${x.completedNote.slice(0, 200)}”` : 'Ready for your approval');
+        } else if (isItemActive(x.status)) {
+          const from = x.status;
           x.status = 'done'; x.completedAt = new Date(now()).toISOString(); x.completedNote = v.note && v.note.length > 0 ? v.note : null;
+          logItem(x, from, s.profileId, x.completedNote);
           if (x.assignedById !== s.profileId) {
             addNotice(x.assignedById, 'assigned_item_done', x.id,
               `${profiles.get(s.profileId)?.fullName ?? 'Employee'} ${x.kind === 'info' ? 'read' : 'finished'}: ${x.title}`,
@@ -1010,6 +1039,45 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
           }
         }
         return clone(x);
+      },
+      async accept(id) {
+        const x = ownTask(id);
+        if (x.status === 'cancelled') throw new ServiceError('CONFLICT', 'This was cancelled by management');
+        if (x.status === 'open') { x.status = 'accepted'; logItem(x, 'open', x.assigneeId, null); }
+        return clone(x);
+      },
+      async start(id) {
+        const x = ownTask(id);
+        if (x.status === 'open' || x.status === 'accepted' || x.status === 'changes_requested') {
+          const from = x.status; x.status = 'in_progress'; logItem(x, from, x.assigneeId, null);
+        } else if (x.status !== 'in_progress') throw new ServiceError('CONFLICT', 'This task is not open');
+        return clone(x);
+      },
+      async decide(input) {
+        const s = requireManagement();
+        const v = parse(() => decideItemSchema.parse(input));
+        const x = mustFind(assignedItems.find((i) => i.id === v.id), 'Item');
+        if (x.kind === 'info') throw new ServiceError('VALIDATION', 'Information is only read');
+        if (!(x.status === 'submitted' || (v.approve && isItemActive(x.status)))) throw new ServiceError('CONFLICT', 'This task is not waiting for approval');
+        const from = x.status;
+        const at = new Date(now()).toISOString();
+        x.decidedAt = at; x.decisionNote = v.note && v.note.length > 0 ? v.note : null;
+        if (v.approve) {
+          x.status = 'done'; x.completedAt = x.submittedAt ?? at;
+          addNotice(x.assigneeId, 'assigned_item_approved', x.id, `${from === 'submitted' ? 'Approved' : 'Marked done by management'}: ${x.title}`, x.decisionNote ? `“${x.decisionNote}”` : 'Well done');
+        } else {
+          x.status = 'changes_requested';
+          addNotice(x.assigneeId, 'assigned_item_changes', x.id, `Changes needed: ${x.title}`, x.decisionNote ?? '');
+        }
+        logItem(x, from, s.profileId, x.decisionNote);
+        audit(s.profileId, v.approve ? 'assigned_item.approve' : 'assigned_item.changes', 'assigned_item', x.id, `${v.approve ? 'Approved' : 'Asked for changes on'} "${x.title}"`);
+        return clone(x);
+      },
+      async history(itemId) {
+        const s = requireSession();
+        const x = assignedItems.find((i) => i.id === itemId);
+        if (!x || (s.role === 'employee' && x.assigneeId !== s.profileId)) throw new ServiceError('NOT_FOUND', 'Task not found');
+        return clone(itemEvents.filter((e) => e.itemId === itemId));
       },
       async messages(itemId) {
         const s = requireSession();
@@ -1024,7 +1092,7 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
         if (!x) throw new ServiceError('NOT_FOUND', 'Task not found');
         if (s.role === 'employee' && x.assigneeId !== s.profileId) throw new ServiceError('FORBIDDEN', 'Not your task');
         const v = parse(() => postItemMessageSchema.parse(input));
-        if (x.status !== 'open') throw new ServiceError('CONFLICT', 'This task is closed');
+        if (!isItemUnfinished(x.status)) throw new ServiceError('CONFLICT', 'This task is closed');
         if (itemMessages.filter((m) => m.itemId === x.id).length >= 200) throw new ServiceError('CONFLICT', 'This conversation is full');
         const me = profiles.get(s.profileId);
         const msg: ItemMessage = { id: newId(), itemId: x.id, authorId: s.profileId, authorName: me?.fullName ?? null, body: v.body, createdAt: new Date(now()).toISOString() };
@@ -1048,7 +1116,7 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
         const size = input.data instanceof Blob ? input.data.size : input.data.byteLength;
         const bad = checkPhoto({ size, contentType: input.contentType });
         if (bad) throw new ServiceError('VALIDATION', bad);
-        if (x.status !== 'open') throw new ServiceError('CONFLICT', 'This task is closed');
+        if (!isItemActive(x.status)) throw new ServiceError('CONFLICT', 'This task is closed');
         if (taskPhotos.filter((p) => p.itemId === x.id && Date.parse(p.expiresAt) > now()).length >= PHOTO_MAX_PER_TASK) {
           throw new ServiceError('CONFLICT', `At most ${PHOTO_MAX_PER_TASK} photos per task`);
         }
@@ -1076,8 +1144,10 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
       async cancel(id) {
         const s = requireManagement();
         const x = mustFind(assignedItems.find((i) => i.id === id), 'Item');
-        if (x.status === 'open') {
-          x.status = 'cancelled';
+        if (isItemUnfinished(x.status)) {
+          const from = x.status;
+          x.status = 'cancelled'; x.decidedAt = new Date(now()).toISOString();
+          logItem(x, from, s.profileId, null);
           audit(s.profileId, 'assigned_item.cancel', 'assigned_item', x.id, `Cancelled "${x.title}" for ${x.assigneeName ?? 'employee'}`);
         }
         return clone(x);

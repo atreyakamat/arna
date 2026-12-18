@@ -32,8 +32,8 @@ select test.check('A4 callable SECURITY DEFINER surface is exactly the reviewed 
   (select array_agg(p.proname::text order by p.proname) from pg_proc p join pg_namespace n on n.oid = p.pronamespace
     where n.nspname = 'public' and p.prosecdef and has_function_privilege('authenticated', p.oid, 'execute')
       and p.proname not in ('can_manage','can_manage_profile','current_app_role','current_profile_id','is_admin','is_management','is_ready','password_ok','shift_for'))
-  = array['can_open_photo','can_use_item_folder','cancel_assigned_item','cancel_leave','complete_assigned_item','complete_checklist_item','copy_checklist_assignments','create_assigned_items','decide_checkout_exception','decide_correction','decide_leave','dismiss_password_reset','ensure_checklist_day','mark_notifications_read','my_checklist','photo_storage_usage','post_item_message','record_attendance',
-          'register_push_token','register_task_photo','request_correction','request_leave','review_attendance','save_checklist_item','set_checklist_assignment','set_checklist_assignment_options','set_my_contact_email','unregister_push_token']);
+  = array['accept_assigned_item','can_open_photo','can_use_item_folder','cancel_assigned_item','cancel_leave','complete_assigned_item','complete_checklist_item','copy_checklist_assignments','create_assigned_items','decide_assigned_item','decide_checkout_exception','decide_correction','decide_leave','dismiss_password_reset','ensure_checklist_day','mark_notifications_read','my_checklist','photo_storage_usage','post_item_message','record_attendance',
+          'register_push_token','register_task_photo','request_correction','request_leave','review_attendance','save_checklist_item','set_checklist_assignment','set_checklist_assignment_options','set_my_contact_email','start_assigned_item','unregister_push_token']);
 
 select test.check('A5b push dispatch functions and notification triggers are not callable by API roles',
   not has_function_privilege('authenticated', 'public.claim_push_batch()', 'execute')

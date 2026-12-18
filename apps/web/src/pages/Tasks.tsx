@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { istDate } from '@arna/business-logic'
-import { ASSIGNED_ITEM_KIND_LABEL, type AssignedItem, type AssignedItemKind } from '@arna/validation'
+import { ASSIGNED_ITEM_KIND_LABEL, ASSIGNED_ITEM_STATUS_LABEL, isItemActive, isItemUnfinished, type AssignedItem, type AssignedItemKind } from '@arna/validation'
 import { Avatar } from '../components/Avatar'
 import { TaskChat } from '../components/TaskChat'
 import { Badge, Button, Card, Empty, ErrorBanner, Field, Loading, PageHeader } from '../components/ui'
@@ -10,8 +10,8 @@ import { useServices } from '../lib/services'
 
 const fmt = new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short' })
 const KIND_HELP: Record<AssignedItemKind, string> = {
-  task: 'A one-time job. Must be finished (or a reason given) before check-out.',
-  follow_up: 'Something to chase or report back on. Must be finished (or a reason given) before check-out.',
+  task: 'A one-time job. If required, it must be finished (or a reason given) before check-out on the day it is due.',
+  follow_up: 'Something to chase or report back on. Same rules as a task.',
   info: 'Something to read. The person taps "Got it"; it never blocks check-out.',
 }
 const KINDS: AssignedItemKind[] = ['task', 'follow_up', 'info']
@@ -30,15 +30,16 @@ function Give() {
   const [dueDate, setDueDate] = useState('')
   const [required, setRequired] = useState(true)
   const [priority, setPriority] = useState<'normal' | 'high'>('normal')
+  const [approval, setApproval] = useState(false)
   const [chosen, setChosen] = useState<string[]>([])
   const [sent, setSent] = useState<string | null>(null)
   const people = useQuery({ queryKey: ['employees'], queryFn: () => employees.list() })
   const staff = useMemo(() => people.data?.filter((p) => p.role === 'employee' && p.isActive) ?? [], [people.data])
   const send = useMutation({
-    mutationFn: () => assigned.create({ kind, title, details: details.trim() || null, assigneeIds: chosen, dueDate: dueDate || null, isRequired: kind === 'info' ? false : required, priority }),
+    mutationFn: () => assigned.create({ kind, title, details: details.trim() || null, assigneeIds: chosen, dueDate: dueDate || null, isRequired: kind === 'info' ? false : required, priority, requiresApproval: kind !== 'info' && approval }),
     onSuccess: (made) => {
       setSent(`${ASSIGNED_ITEM_KIND_LABEL[kind]} sent to ${made.length} ${made.length === 1 ? 'person' : 'people'}. They have been notified.`)
-      setTitle(''); setDetails(''); setDueDate(''); setChosen([]); setPriority('normal')
+      setTitle(''); setDetails(''); setDueDate(''); setChosen([]); setPriority('normal'); setApproval(false)
       void qc.invalidateQueries({ queryKey: ['assigned-items'] })
     },
   })
@@ -72,7 +73,7 @@ function Give() {
             })}
           </div>
           <Field label="Or pick a date" type="date" min={istDate()} value={dueDate} onChange={(e) => setDueDate(e.target.value)}
-            hint="Open items due today or earlier (or with no date) must be dealt with before check-out." />
+            hint="A required item stops check-out only on the day it is due (or the day it is given, with no date). After that it carries forward as not done." />
         </div>
         <div className="space-y-4">
           <div role="radiogroup" aria-label="How important?">
@@ -90,6 +91,12 @@ function Give() {
             <label className="flex items-center gap-3 rounded-xl border border-slate-200 px-4 py-3 text-sm">
               <input type="checkbox" className="h-4 w-4" checked={required} onChange={(e) => setRequired(e.target.checked)} />
               <span><span className="font-medium">Required</span><span className="block text-xs text-slate-500">Blocks check-out until done or a reason is given</span></span>
+            </label>
+          )}
+          {kind !== 'info' && (
+            <label className="flex items-center gap-3 rounded-xl border border-slate-200 px-4 py-3 text-sm">
+              <input type="checkbox" className="h-4 w-4" checked={approval} onChange={(e) => setApproval(e.target.checked)} />
+              <span><span className="font-medium">Needs my approval</span><span className="block text-xs text-slate-500">When they finish, you approve it or ask for changes</span></span>
             </label>
           )}
         </div>
@@ -119,25 +126,61 @@ function Give() {
   )
 }
 
-const statusTone = { open: 'amber', done: 'green', cancelled: 'slate' } as const
+const statusTone: Record<AssignedItem['status'], 'amber' | 'green' | 'slate' | 'blue' | 'red'> = {
+  open: 'amber', accepted: 'blue', in_progress: 'blue', submitted: 'amber', changes_requested: 'red', done: 'green', cancelled: 'slate',
+}
+type TrackFilter = 'approval' | 'open' | 'done' | 'cancelled' | 'all'
+const inFilter = (f: TrackFilter, x: AssignedItem) =>
+  f === 'all' || (f === 'approval' ? x.status === 'submitted' : f === 'open' ? isItemActive(x.status) : x.status === f)
+
+function History({ itemId }: { itemId: string }) {
+  const { assigned } = useServices()
+  const q = useQuery({ queryKey: ['assigned-history', itemId], queryFn: () => assigned.history(itemId) })
+  if (q.isPending) return <Loading />
+  if (q.isError) return <ErrorBanner message={errorMessage(q.error)} />
+  return (
+    <ol className="mt-3 space-y-1 border-l-2 border-slate-200 pl-3 text-xs text-slate-600">
+      {q.data.map((e) => (
+        <li key={e.id}>
+          <span className="font-medium text-slate-800">{ASSIGNED_ITEM_STATUS_LABEL[e.toStatus]}</span>
+          {' · '}{fmt.format(new Date(e.at))}{e.actorName ? ` · ${e.actorName}` : ''}{e.note ? ` · “${e.note}”` : ''}
+        </li>
+      ))}
+    </ol>
+  )
+}
 
 function Track() {
   const { assigned } = useServices()
   const qc = useQueryClient()
-  const [filter, setFilter] = useState<'open' | 'done' | 'cancelled' | 'all'>('open')
+  const [filter, setFilter] = useState<TrackFilter>('open')
   const [confirming, setConfirming] = useState<string | null>(null)
   const [chatId, setChatId] = useState<string | null>(null)
+  const [historyId, setHistoryId] = useState<string | null>(null)
+  const [changesFor, setChangesFor] = useState<string | null>(null)
+  const [changesNote, setChangesNote] = useState('')
   const today = istDate()
   const list = useQuery({ queryKey: ['assigned-items'], queryFn: () => assigned.list() })
+  const refresh = () => Promise.all([qc.invalidateQueries({ queryKey: ['assigned-items'] }), qc.invalidateQueries({ queryKey: ['assigned-history'] })])
   const cancel = useMutation({
     mutationFn: (id: string) => assigned.cancel(id),
-    onSuccess: () => { setConfirming(null); return qc.invalidateQueries({ queryKey: ['assigned-items'] }) },
+    onSuccess: () => { setConfirming(null); return refresh() },
   })
-  const rows = (list.data ?? []).filter((x) => filter === 'all' || x.status === filter).sort((a, b) =>
-    Number(b.status === 'open' && b.dueDate !== null && b.dueDate < today) - Number(a.status === 'open' && a.dueDate !== null && a.dueDate < today)
+  const decide = useMutation({
+    mutationFn: (v: { id: string; approve: boolean; note?: string | null }) => assigned.decide(v),
+    onSuccess: () => { setChangesFor(null); setChangesNote(''); return refresh() },
+  })
+  const all = list.data ?? []
+  const rows = all.filter((x) => inFilter(filter, x)).sort((a, b) =>
+    Number(b.status === 'submitted') - Number(a.status === 'submitted')
+    || Number(isItemActive(b.status) && b.dueDate !== null && b.dueDate < today) - Number(isItemActive(a.status) && a.dueDate !== null && a.dueDate < today)
     || Number(b.priority === 'high') - Number(a.priority === 'high'))
-  const counts = (s: AssignedItem['status']) => (list.data ?? []).filter((x) => x.status === s).length
-  const tabs = [['open', `Open (${counts('open')})`], ['done', `Done (${counts('done')})`], ['cancelled', 'Cancelled'], ['all', 'All']] as const
+  const count = (f: TrackFilter) => all.filter((x) => inFilter(f, x)).length
+  const tabs: [TrackFilter, string][] = [
+    ['approval', `Waiting for approval (${count('approval')})`], ['open', `Open (${count('open')})`], ['done', `Done (${count('done')})`],
+    ['cancelled', 'Closed'], ['all', 'All'],
+  ]
+  const err = list.isError ? list.error : cancel.isError ? cancel.error : decide.isError ? decide.error : null
   return (
     <section aria-label="Tracking">
       <h2 className="mb-2 text-base font-semibold">Who has what</h2>
@@ -146,44 +189,71 @@ function Track() {
           <Button key={k} role="tab" aria-selected={filter === k} variant={filter === k ? 'primary' : 'secondary'} onClick={() => setFilter(k)}>{label}</Button>
         ))}
       </div>
-      <ErrorBanner message={list.isError ? errorMessage(list.error) : cancel.isError ? errorMessage(cancel.error) : null} />
+      <ErrorBanner message={err ? errorMessage(err) : null} />
       {list.isPending && <Loading />}
-      {list.isSuccess && rows.length === 0 && <Empty title="Nothing here" hint={filter === 'open' ? 'Everything that was given out has been dealt with.' : undefined} />}
+      {list.isSuccess && rows.length === 0 && <Empty title="Nothing here" hint={filter === 'open' ? 'Everything that was given out has been dealt with.' : filter === 'approval' ? 'Nothing is waiting for your approval.' : undefined} />}
       <div className="space-y-3">
         {rows.map((x) => {
-          const overdue = x.status === 'open' && x.dueDate !== null && x.dueDate < today
+          const overdue = isItemActive(x.status) && x.dueDate !== null && x.dueDate < today
+          const unfinished = isItemUnfinished(x.status)
           return (
-            <Card key={x.id} className={`p-4 ${overdue ? 'border-red-300' : ''}`}>
+            <Card key={x.id} className={`p-4 ${x.status === 'submitted' ? 'border-amber-300' : overdue ? 'border-red-300' : ''}`}>
               <div className="flex flex-wrap items-start justify-between gap-2">
                 <div className="min-w-0">
                   <p className="font-medium">
                     {x.title} <Badge>{ASSIGNED_ITEM_KIND_LABEL[x.kind]}</Badge>{' '}
-                    <Badge tone={statusTone[x.status]}>{x.status}</Badge>{' '}
-                    {x.isRequired && x.status === 'open' && <Badge tone="red">Required</Badge>}{' '}
-                    {x.priority === 'high' && x.status === 'open' && <Badge tone="red">Urgent</Badge>}{' '}
+                    <Badge tone={statusTone[x.status]}>{ASSIGNED_ITEM_STATUS_LABEL[x.status]}</Badge>{' '}
+                    {x.isRequired && unfinished && <Badge tone="red">Required</Badge>}{' '}
+                    {x.priority === 'high' && unfinished && <Badge tone="red">Urgent</Badge>}{' '}
+                    {x.requiresApproval && <Badge tone="blue">Needs approval</Badge>}{' '}
                     {overdue && <Badge tone="red">Overdue</Badge>}
                   </p>
                   <p className="text-sm text-slate-600">
                     For {x.assigneeName ?? 'employee'}{x.dueDate ? ` · due ${x.dueDate}` : ''} · given by {x.assignedByName ?? 'management'}
                   </p>
                   {x.details && <p className="text-xs text-slate-500">{x.details}</p>}
+                  {x.status === 'submitted' && (
+                    <p className="text-sm text-slate-700">Handed in {x.submittedAt ? fmt.format(new Date(x.submittedAt)) : ''}{x.completedNote ? ` · “${x.completedNote}”` : ''}</p>
+                  )}
+                  {x.status === 'changes_requested' && x.decisionNote && <p className="text-sm text-red-700">Changes asked: “{x.decisionNote}”</p>}
                   {x.status === 'done' && (
                     <p className="text-sm text-slate-700">
                       {x.kind === 'info' ? 'Read' : 'Finished'} {x.completedAt ? fmt.format(new Date(x.completedAt)) : ''}{x.completedNote ? ` · “${x.completedNote}”` : ''}
                     </p>
                   )}
                 </div>
-                <Button variant="secondary" aria-expanded={chatId === x.id} onClick={() => setChatId(chatId === x.id ? null : x.id)}>Chat</Button>
-                {x.status === 'open' && (
-                  confirming === x.id ? (
-                    <span className="flex items-center gap-2 text-sm">Take it back?
-                      <Button variant="danger" disabled={cancel.isPending} onClick={() => cancel.mutate(x.id)}>Yes, cancel it</Button>
-                      <Button variant="secondary" onClick={() => setConfirming(null)}>No</Button>
-                    </span>
-                  ) : <Button variant="secondary" onClick={() => setConfirming(x.id)}>Cancel</Button>
-                )}
+                <div className="flex flex-wrap gap-2">
+                  {x.status === 'submitted' && (
+                    <>
+                      <Button disabled={decide.isPending} onClick={() => decide.mutate({ id: x.id, approve: true })}>Approve</Button>
+                      <Button variant="secondary" onClick={() => { setChangesFor(changesFor === x.id ? null : x.id); setChangesNote('') }}>Ask for changes</Button>
+                    </>
+                  )}
+                  {x.kind !== 'info' && isItemActive(x.status) && (
+                    <Button variant="secondary" disabled={decide.isPending} onClick={() => decide.mutate({ id: x.id, approve: true, note: 'Marked done by management' })}>Mark done</Button>
+                  )}
+                  <Button variant="secondary" aria-expanded={historyId === x.id} onClick={() => setHistoryId(historyId === x.id ? null : x.id)}>History</Button>
+                  <Button variant="secondary" aria-expanded={chatId === x.id} onClick={() => setChatId(chatId === x.id ? null : x.id)}>Chat</Button>
+                  {unfinished && (
+                    confirming === x.id ? (
+                      <span className="flex items-center gap-2 text-sm">Close it?
+                        <Button variant="danger" disabled={cancel.isPending} onClick={() => cancel.mutate(x.id)}>Yes, close</Button>
+                        <Button variant="secondary" onClick={() => setConfirming(null)}>No</Button>
+                      </span>
+                    ) : <Button variant="secondary" onClick={() => setConfirming(x.id)}>Close</Button>
+                  )}
+                </div>
               </div>
-              {chatId === x.id && <TaskChat itemId={x.id} open={x.status === 'open'} />}
+              {changesFor === x.id && (
+                <form className="mt-3 flex flex-wrap items-end gap-2" onSubmit={(e) => { e.preventDefault(); decide.mutate({ id: x.id, approve: false, note: changesNote }) }}>
+                  <div className="min-w-64 flex-1">
+                    <Field label="What needs to change?" value={changesNote} maxLength={500} onChange={(e) => setChangesNote(e.target.value)} />
+                  </div>
+                  <Button type="submit" disabled={decide.isPending || changesNote.trim().length === 0}>Send back</Button>
+                </form>
+              )}
+              {historyId === x.id && <History itemId={x.id} />}
+              {chatId === x.id && <TaskChat itemId={x.id} open={unfinished} />}
             </Card>
           )
         })}
@@ -196,7 +266,7 @@ export default function Tasks() {
   return (
     <>
       <PageHeader title="Tasks, follow-ups and information" />
-      <p className="mb-4 max-w-2xl text-sm text-slate-600">One-time things for people. They get a notification on their phone, see it in Today, and finish it there. Repeating duties live under Checklists.</p>
+      <p className="mb-4 max-w-2xl text-sm text-slate-600">One-time things for people. They get a notification on their phone, accept it, work on it and mark it done. Tasks that need approval come back to you here. Repeating duties live under Checklists.</p>
       <Give />
       <Track />
     </>

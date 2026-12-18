@@ -25,6 +25,8 @@ import type {
   ChecklistOccurrence,
   ChecklistAssignment,
   AssignedItem,
+  AssignedItemEvent,
+  DecideItemInput,
   LeaveRequest,
   LeaveRequestInput,
   LeaveStatus,
@@ -265,9 +267,18 @@ export interface AssignedItemService {
   list(filter?: { employeeId?: string; status?: AssignedItem['status'] }): Promise<AssignedItem[]>;
   /** Employee only. Their open items first (due soonest), then recently finished ones. */
   listMine(): Promise<AssignedItem[]>;
-  /** Employee only, own item. Finishing (or, for information, reading) is idempotent. */
+  /** Employee only, own item. Finishing (or, for information, reading) is idempotent. A task that needs approval goes
+   *  to "Waiting for approval" instead of done. */
   complete(input: { id: string; note?: string | null }): Promise<AssignedItem>;
-  /** Management only. Takes back an open item. */
+  /** Employee only, own task (not information): "Accept". Only from not started; otherwise unchanged. */
+  accept(id: string): Promise<AssignedItem>;
+  /** Employee only, own task: "Working on it". From not started, accepted or changes asked. */
+  start(id: string): Promise<AssignedItem>;
+  /** Management only. Approve a task waiting for approval (or mark any unfinished task done), or ask for changes with a note. */
+  decide(input: DecideItemInput): Promise<AssignedItem>;
+  /** History of states, oldest first (management, or the assignee for their own task). */
+  history(itemId: string): Promise<AssignedItemEvent[]>;
+  /** Management only. Closes any unfinished item ("closed by management"). */
   cancel(id: string): Promise<AssignedItem>;
   /** The giver or any manager, and the assignee. Oldest first. Stays readable after the item is finished. */
   messages(itemId: string): Promise<ItemMessage[]>;

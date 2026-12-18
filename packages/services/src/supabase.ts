@@ -29,6 +29,9 @@ import {
   assignedItemInputSchema,
   assignmentOptionsSchema,
   completeAssignedItemSchema,
+  decideItemSchema,
+  isItemUnfinished,
+  type AssignedItemEvent,
   type AssignedItem,
   type ItemMessage,
   type TaskPhoto,
@@ -162,13 +165,20 @@ type AssignedRow = {
   id: string; kind: AssignedItem['kind']; title: string; details: string | null; assignee_id: string; assigned_by: string;
   due_date: string | null; is_required: boolean; priority?: 'normal' | 'high'; status: AssignedItem['status']; completed_at: string | null;
   completed_note: string | null; created_at: string;
+  requires_approval?: boolean; submitted_at?: string | null; decided_at?: string | null; decision_note?: string | null;
   assignee?: { full_name: string } | null; giver?: { full_name: string } | null;
 };
-const ASSIGNED_COLS = 'id, kind, title, details, assignee_id, assigned_by, due_date, is_required, priority, status, completed_at, completed_note, created_at';
+const ASSIGNED_COLS = 'id, kind, title, details, assignee_id, assigned_by, due_date, is_required, priority, status, completed_at, completed_note, created_at, requires_approval, submitted_at, decided_at, decision_note';
 export const toAssignedItem = (r: AssignedRow): AssignedItem => ({
   id: r.id, kind: r.kind, title: r.title, details: r.details, assigneeId: r.assignee_id, assigneeName: r.assignee?.full_name ?? null,
   assignedById: r.assigned_by, assignedByName: r.giver?.full_name ?? null, dueDate: r.due_date, isRequired: r.is_required, priority: r.priority ?? 'normal',
   status: r.status, completedAt: r.completed_at, completedNote: r.completed_note, createdAt: r.created_at,
+  requiresApproval: r.requires_approval ?? false, submittedAt: r.submitted_at ?? null, decidedAt: r.decided_at ?? null, decisionNote: r.decision_note ?? null,
+});
+
+type ItemEventRow = { id: number; item_id: string; actor_id: string | null; from_status: AssignedItem['status'] | null; to_status: AssignedItem['status']; note: string | null; at: string; actor?: { full_name: string } | null };
+export const toItemEvent = (r: ItemEventRow): AssignedItemEvent => ({
+  id: Number(r.id), itemId: r.item_id, actorId: r.actor_id, actorName: r.actor?.full_name ?? null, fromStatus: r.from_status, toStatus: r.to_status, note: r.note, at: r.at,
 });
 
 type PhotoRow = { id: string; item_id: string; uploader_id: string; path: string; size_bytes: number; content_type: string; created_at: string; expires_at: string };
@@ -791,7 +801,7 @@ export function createSupabaseServices(client: SupabaseClient, opts: SupabaseSer
         const v = parse(() => assignedItemInputSchema.parse(input));
         const res = await client.rpc('create_assigned_items', {
           p_kind: v.kind, p_title: v.title, p_details: v.details, p_assignees: [...new Set(v.assigneeIds)],
-          p_due: v.dueDate, p_required: v.isRequired, p_priority: v.priority,
+          p_due: v.dueDate, p_required: v.isRequired, p_priority: v.priority, p_requires_approval: v.requiresApproval,
         });
         if (res.error) throw mapAttendanceError(res.error);
         return (res.data as AssignedRow[]).map(toAssignedItem);
@@ -811,7 +821,7 @@ export function createSupabaseServices(client: SupabaseClient, opts: SupabaseSer
             .select(`${ASSIGNED_COLS}, giver:profiles!assigned_items_assigned_by_fkey(full_name)`)
             .neq('status', 'cancelled').order('created_at', { ascending: false }).limit(300)) as never,
         ).map(toAssignedItem);
-        const open = rows.filter((x) => x.status === 'open')
+        const open = rows.filter((x) => isItemUnfinished(x.status))
           .sort((a, b) => Number(b.priority === 'high') - Number(a.priority === 'high') || (a.dueDate ?? '9999').localeCompare(b.dueDate ?? '9999') || a.createdAt.localeCompare(b.createdAt));
         const done = rows.filter((x) => x.status === 'done')
           .sort((a, b) => (b.completedAt ?? '').localeCompare(a.completedAt ?? '')).slice(0, 20);
@@ -823,6 +833,32 @@ export function createSupabaseServices(client: SupabaseClient, opts: SupabaseSer
         const res = await client.rpc('complete_assigned_item', { p_id: v.id, p_note: v.note });
         if (res.error) throw mapAttendanceError(res.error);
         return toAssignedItem(res.data as AssignedRow);
+      },
+      async accept(id) {
+        requireReady();
+        const res = await client.rpc('accept_assigned_item', { p_id: id });
+        if (res.error) throw mapAttendanceError(res.error);
+        return toAssignedItem(res.data as AssignedRow);
+      },
+      async start(id) {
+        requireReady();
+        const res = await client.rpc('start_assigned_item', { p_id: id });
+        if (res.error) throw mapAttendanceError(res.error);
+        return toAssignedItem(res.data as AssignedRow);
+      },
+      async decide(input) {
+        requireManagement();
+        const v = parse(() => decideItemSchema.parse(input));
+        const res = await client.rpc('decide_assigned_item', { p_id: v.id, p_approve: v.approve, p_note: v.note });
+        if (res.error) throw mapAttendanceError(res.error);
+        return toAssignedItem(res.data as AssignedRow);
+      },
+      async history(itemId) {
+        requireReady();
+        return check<ItemEventRow[]>(
+          (await client.from('assigned_item_events').select('id, item_id, actor_id, from_status, to_status, note, at, actor:profiles!assigned_item_events_actor_id_fkey(full_name)')
+            .eq('item_id', itemId).order('id', { ascending: true }).limit(200)) as never,
+        ).map(toItemEvent);
       },
       async photos(itemId) {
         requireReady();

@@ -422,8 +422,41 @@ export type AssignmentOptionsInput = z.input<typeof assignmentOptionsSchema>;
 export const ASSIGNED_ITEM_KINDS = ['task', 'follow_up', 'info'] as const;
 export type AssignedItemKind = (typeof ASSIGNED_ITEM_KINDS)[number];
 export const ASSIGNED_ITEM_KIND_LABEL: Record<AssignedItemKind, string> = { task: 'Task', follow_up: 'Follow-up', info: 'Information' };
-export const ASSIGNED_ITEM_STATUSES = ['open', 'done', 'cancelled'] as const;
+export const ASSIGNED_ITEM_STATUSES = ['open', 'accepted', 'in_progress', 'submitted', 'changes_requested', 'done', 'cancelled'] as const;
 export type AssignedItemStatus = (typeof ASSIGNED_ITEM_STATUSES)[number];
+/** Plain words for each state (SOW 5.3). "Cancelled" is shown as closed by management. */
+export const ASSIGNED_ITEM_STATUS_LABEL: Record<AssignedItemStatus, string> = {
+  open: 'Not started',
+  accepted: 'Accepted',
+  in_progress: 'In progress',
+  submitted: 'Waiting for approval',
+  changes_requested: 'Changes asked',
+  done: 'Done',
+  cancelled: 'Closed by management',
+};
+/** Still the employee's to work on (counts as something to do). */
+export function isItemActive(status: AssignedItemStatus): boolean {
+  return status === 'open' || status === 'accepted' || status === 'in_progress' || status === 'changes_requested';
+}
+/** Not finished and not closed: still shows in the "open" lists, including tasks waiting for approval. */
+export function isItemUnfinished(status: AssignedItemStatus): boolean {
+  return status !== 'done' && status !== 'cancelled';
+}
+/**
+ * Whether an unfinished required item stops today's normal check-out: only if it is due today, or was given today without a
+ * date. Older unfinished items are carried forward (shown as not done) but no longer block (SOW 5.4).
+ */
+export function itemBlocksCheckout(
+  x: { status: AssignedItemStatus; isRequired: boolean; dueDate: string | null; createdAt: string },
+  today: string,
+): boolean {
+  if (!x.isRequired || !isItemActive(x.status)) return false;
+  if (x.dueDate !== null) return x.dueDate === today;
+  return istDateOf(x.createdAt) === today;
+}
+function istDateOf(iso: string): string {
+  return new Date(new Date(iso).getTime() + 330 * 60_000).toISOString().slice(0, 10);
+}
 
 export const assignedItemInputSchema = z.object({
   kind: z.enum(ASSIGNED_ITEM_KINDS),
@@ -436,6 +469,8 @@ export const assignedItemInputSchema = z.object({
   isRequired: z.boolean().default(true),
   /** Urgent items are shown first and labelled in the notification. */
   priority: z.enum(['normal', 'high']).default('normal'),
+  /** One-time tasks and follow-ups only: when finished, management approves it or asks for changes. */
+  requiresApproval: z.boolean().default(false),
 });
 export type AssignedItemInput = z.input<typeof assignedItemInputSchema>;
 
@@ -455,7 +490,32 @@ export interface AssignedItem {
   completedAt: string | null;
   completedNote: string | null;
   createdAt: string;
+  requiresApproval: boolean;
+  submittedAt: string | null;
+  decidedAt: string | null;
+  decisionNote: string | null;
 }
+
+/** One change of state on a task (who, when, from, to, note). */
+export interface AssignedItemEvent {
+  id: number;
+  itemId: string;
+  actorId: string | null;
+  actorName: string | null;
+  fromStatus: AssignedItemStatus | null;
+  toStatus: AssignedItemStatus;
+  note: string | null;
+  at: string;
+}
+
+export const decideItemSchema = z
+  .object({
+    id: z.string().min(1),
+    approve: z.boolean(),
+    note: z.string().trim().max(500, 'Keep the note under 500 characters').nullable().default(null),
+  })
+  .refine((v) => v.approve || (v.note !== null && v.note.length > 0), { message: 'Say what needs to change', path: ['note'] });
+export type DecideItemInput = z.input<typeof decideItemSchema>;
 
 export interface ItemMessage {
   id: string;
