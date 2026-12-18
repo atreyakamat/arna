@@ -7,8 +7,8 @@ import { Badge, Card, Empty, ErrorBanner, Loading, PageHeader } from '../compone
 import { errorMessage } from '../lib/errors'
 import { useServices } from '../lib/services'
 
-const STATUS_TEXT: Record<TeamStatus, string> = { working: 'At work', done: 'Left for the day', not_in: 'Not in yet', off: 'Day off' }
-const STATUS_TONE = { working: 'green', done: 'green', not_in: 'amber', off: 'slate' } as const
+const STATUS_TEXT: Record<TeamStatus, string> = { working: 'At work', done: 'Left for the day', not_in: 'Not in yet', off: 'Day off', on_leave: 'On leave' }
+const STATUS_TONE = { working: 'green', done: 'green', not_in: 'amber', off: 'slate', on_leave: 'slate' } as const
 
 const pct = (r: number | null) => (r === null ? '—' : `${Math.round(r * 100)}%`)
 
@@ -42,7 +42,7 @@ export default function Today() {
   if (q.isError && !d) return <ErrorBanner message={errorMessage(q.error)} />
   if (!d) return null
   const c = d.team.counts
-  const scheduled = d.team.rows.length - c.off
+  const scheduled = d.team.rows.length - c.off - c.onLeave
   const deptLabel = (s: string) => s || 'No department'
 
   return (
@@ -50,10 +50,11 @@ export default function Today() {
       <PageHeader title={`Today · ${formatDateLong(istDate())}`} />
       <ErrorBanner message={q.isError ? errorMessage(q.error) : null} />
 
-      <div className="mb-5 grid grid-cols-2 gap-3 md:grid-cols-5">
+      <div className="mb-5 grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
         <Tile label="Checked in" value={`${c.working + c.done} / ${scheduled}`} sub={`${c.working} at work now`} tone="green" />
         <Tile label="Late" value={c.late} sub="After shift start + grace" tone={c.late ? 'amber' : 'slate'} />
         <Tile label="Not in yet" value={c.notIn} sub="Scheduled, no check-in" tone={c.notIn ? 'red' : 'slate'} />
+        <Tile label="On leave" value={c.onLeave} sub="Approved leave" />
         <Tile label="Flagged today" value={d.flagged.length} sub={[...flagCounts].map(([f, n]) => `${n} ${FLAG_LABEL[f].toLowerCase()}`).join(' · ') || 'Nothing flagged'} tone={d.flagged.length ? 'amber' : 'slate'} to="/attendance" />
         <Tile label="To decide" value={d.queue.total} sub="Correction requests" tone={d.queue.total ? 'red' : 'slate'} to="/attendance" />
       </div>
@@ -87,7 +88,7 @@ export default function Today() {
                       <div className="text-xs text-slate-500">
                         {r.summary.firstIn
                           ? `In ${formatTimeIst(r.summary.firstIn)}${r.summary.lastOut && r.status === 'done' ? ` · Out ${formatTimeIst(r.summary.lastOut)}` : ''} · ${formatDuration(r.summary.workedMinutes)}`
-                          : r.status === 'off' ? 'Not scheduled today' : 'No check-in yet'}
+                          : r.status === 'on_leave' ? 'On approved leave' : r.status === 'off' ? 'Not scheduled today' : 'No check-in yet'}
                       </div>
                     </div>
                     <div className="flex shrink-0 gap-1.5">

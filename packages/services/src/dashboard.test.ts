@@ -86,4 +86,17 @@ describe('loadDashboard', () => {
       await expect(loadDashboard(w.s, now)).rejects.toMatchObject({ code: 'FORBIDDEN' });
     });
   });
+
+  it('people on approved leave are not counted as scheduled in their department', async () => {
+    const s = createInMemoryServices({ seed: 'full', now: () => Date.parse('2026-12-16T10:00:00+05:30'), tempPassword: () => 'Temp-Pass-1' });
+    await s.auth.signIn(DEMO_ACCOUNTS.employee.phone, DEMO_ACCOUNTS.employee.password);
+    await s.leave.request({ startDate: '2026-12-22', endDate: '2026-12-22', reason: 'Appointment' });
+    await s.auth.signOut();
+    await s.auth.signIn(DEMO_ACCOUNTS.admin.phone, DEMO_ACCOUNTS.admin.password);
+    const [l] = await s.leave.list({ status: 'pending' });
+    await s.leave.decide({ id: l!.id, approve: true });
+    const d = await loadDashboard(s, Date.parse('2026-12-22T10:00:00+05:30'));
+    expect(d.team.counts).toMatchObject({ onLeave: 1, notIn: 0 });
+    expect(d.groups.reduce((n, g) => n + g.counts.total, 0)).toBe(0);
+  });
 });

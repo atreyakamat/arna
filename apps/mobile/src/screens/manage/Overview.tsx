@@ -9,8 +9,8 @@ import { errorMessage } from '../../errors';
 import { useServices } from '../../services';
 import { useAsync, useReloadOnFocus } from '../../useAsync';
 
-export const STATUS_TEXT: Record<TeamStatus, string> = { working: 'At work', done: 'Left for the day', not_in: 'Not in yet', off: 'Day off' };
-export const STATUS_TONE = { working: 'ok', done: 'info', not_in: 'warn', off: 'neutral' } as const;
+export const STATUS_TEXT: Record<TeamStatus, string> = { working: 'At work', done: 'Left for the day', not_in: 'Not in yet', off: 'Day off', on_leave: 'On leave' };
+export const STATUS_TONE = { working: 'ok', done: 'info', not_in: 'warn', off: 'neutral', on_leave: 'info' } as const;
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
@@ -23,7 +23,7 @@ export default function Overview() {
   useReloadOnFocus(reload);
 
   const c = data?.team.counts;
-  const scheduled = data ? data.team.rows.length - data.team.counts.off : 0;
+  const scheduled = data ? data.team.rows.length - data.team.counts.off - data.team.counts.onLeave : 0;
   const q = data?.queue;
   const flagCounts = new Map<FlagKind, number>();
   for (const i of data?.flagged ?? []) for (const f of i.flags) flagCounts.set(f, (flagCounts.get(f) ?? 0) + 1);
@@ -54,6 +54,9 @@ export default function Overview() {
           </Grid>
           <Grid>
             <StatCard label="Not in yet" value={c.notIn} caption="Scheduled, no check-in" tone={c.notIn > 0 ? 'bad' : 'neutral'} />
+            <StatCard label="On leave" value={c.onLeave} caption="Approved leave" tone={c.onLeave > 0 ? 'info' : 'neutral'} />
+          </Grid>
+          <Grid>
             <StatCard label="Day off" value={c.off} caption="Weekly off or holiday" />
           </Grid>
 
@@ -93,7 +96,7 @@ export default function Overview() {
                   <Text style={{ color: colors.muted, marginTop: 2, fontFamily: r.summary.firstIn ? mono : undefined, fontSize: 13 }}>
                     {r.summary.firstIn
                       ? `In ${formatTimeIst(r.summary.firstIn)}${r.summary.lastOut && r.status === 'done' ? ` · Out ${formatTimeIst(r.summary.lastOut)}` : ''} · ${formatDuration(r.summary.workedMinutes)}`
-                      : r.status === 'off' ? 'Not scheduled today' : 'No check-in yet'}
+                      : r.status === 'on_leave' ? 'On approved leave' : r.status === 'off' ? 'Not scheduled today' : 'No check-in yet'}
                   </Text>
                 </View>
                 <View style={{ alignItems: 'flex-end', gap: 4 }}>
