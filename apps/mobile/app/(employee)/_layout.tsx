@@ -18,7 +18,7 @@ export default function Layout() {
   }, [services, router]);
   return (
     <Tabs screenOptions={{
-      headerShown: false, tabBarActiveTintColor: colors.primary, tabBarInactiveTintColor: colors.muted,
+      headerShown: false, tabBarActiveTintColor: colors.accent, tabBarInactiveTintColor: colors.muted,
       tabBarLabelStyle: { fontSize: 12, fontWeight: '600' }, tabBarStyle: tabBarStyle,
     }}>
       <Tabs.Screen name="today" options={{ title: 'Home', tabBarIcon: icon('home') }} />

@@ -72,10 +72,10 @@ export default function Today() {
             <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 px-4 py-3">
               <h2 className="mr-2 font-medium">Who is in</h2>
               <button type="button" onClick={() => setDept(null)} aria-pressed={dept === null}
-                className={`rounded-full px-3 py-1 text-xs ${dept === null ? 'bg-brand text-white' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'}`}>All</button>
+                className={`rounded-full px-3 py-1 text-xs ${dept === null ? 'bg-brand text-brand-on' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'}`}>All</button>
               {d.groups.map((g) => (
                 <button key={g.department} type="button" onClick={() => setDept(g.department)} aria-pressed={dept === g.department}
-                  className={`rounded-full px-3 py-1 text-xs ${dept === g.department ? 'bg-brand text-white' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'}`}>
+                  className={`rounded-full px-3 py-1 text-xs ${dept === g.department ? 'bg-brand text-brand-on' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'}`}>
                   {deptLabel(g.department)} <span className="opacity-70">{g.counts.in}/{g.counts.total}</span>
                 </button>
               ))}

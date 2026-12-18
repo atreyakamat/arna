@@ -104,7 +104,7 @@ export default function History() {
                   <Text style={{ color: colors.ink, fontWeight: '600' }}>
                     {e.eventType === 'check_in' ? 'In' : 'Out'} <Text style={{ fontFamily: mono }}>{formatTimeIst(e.occurredAt)}</Text>
                   </Text>
-                  <Text style={{ color: e.verification === 'verified' ? colors.ok : e.verification === 'manual_correction' ? colors.primary : colors.warn, fontSize: 12, fontWeight: '600' }}>
+                  <Text style={{ color: e.verification === 'verified' ? colors.ok : e.verification === 'manual_correction' ? colors.accent : colors.warn, fontSize: 12, fontWeight: '600' }}>
                     {VERIFICATION_LABEL[e.verification]}
                   </Text>
                 </View>

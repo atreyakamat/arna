@@ -1,8 +1,12 @@
+import { BRAND } from './brand';
 import type { ResolvedTheme } from './theme';
 
 /** Every colour the phone app uses, per mode. Status colours always come with words; colour is never the only signal. */
 export interface Palette {
+  /** Brand gold: fills for actions (buttons, selected chips). Never used for small text on light surfaces. */
   primary: string; onPrimary: string; primarySoft: string; onPrimarySoft: string;
+  /** Gold that is dark enough to read as text, links and icons on screens and cards. */
+  accent: string;
   teal: string; tealSoft: string;
   ink: string; muted: string; line: string; outline: string; bg: string; card: string; subtle: string;
   /** Text and icons placed on a solid ok or danger fill (buttons, ticks). */
@@ -16,26 +20,28 @@ export interface Palette {
 }
 
 export const LIGHT_PALETTE: Palette = {
-  primary: '#3949AB', onPrimary: '#FFFFFF', primarySoft: '#DEE0FF', onPrimarySoft: '#0E2288',
-  teal: '#00695C', tealSoft: '#D7F5EF',
-  ink: '#1B1B21', muted: '#5F6170', line: '#E3E4EC', outline: '#C6C8D4', bg: '#F5F6FA', card: '#FFFFFF', subtle: '#F1F2F7',
+  primary: BRAND.gold, onPrimary: BRAND.onyx, primarySoft: '#F1E6D2', onPrimarySoft: '#4A3510',
+  accent: '#7A5A1E',
+  teal: '#7A5A1E', tealSoft: '#F1E6D2',
+  ink: BRAND.onyx, muted: '#5C5850', line: '#E6E1D7', outline: '#CFC9BD', bg: BRAND.ivory, card: '#FFFDF9', subtle: '#F0EDE6',
   onSolid: '#FFFFFF',
   ok: '#2E7D32', okBg: '#E8F5E9', onOkBg: '#1B5E20',
   warn: '#B26A00', warnBg: '#FFF4E5', onWarnBg: '#663C00',
   danger: '#D32F2F', dangerBg: '#FFE4E1', onDangerBg: '#8C1D18',
-  info: '#3949AB', infoBg: '#E8EAF6',
+  info: '#7A5A1E', infoBg: '#F1E6D2',
   late: '#ED9B24', good: '#15803D',
 };
 
 export const DARK_PALETTE: Palette = {
-  primary: '#8C9BFF', onPrimary: '#0B1240', primarySoft: '#2A3262', onPrimarySoft: '#D3D8FF',
-  teal: '#4DB6A5', tealSoft: '#16332F',
-  ink: '#EEF0F5', muted: '#A3AABB', line: '#2A303C', outline: '#3D4555', bg: '#12151B', card: '#1B2029', subtle: '#222834',
-  onSolid: '#0F1218',
+  primary: BRAND.gold, onPrimary: BRAND.onyx, primarySoft: '#2B2418', onPrimarySoft: '#EBD7B3',
+  accent: BRAND.gold,
+  teal: BRAND.gold, tealSoft: '#2B2418',
+  ink: BRAND.ivory, muted: '#A8A398', line: BRAND.charcoal, outline: '#46433D', bg: BRAND.onyx, card: '#161616', subtle: '#1E1E1E',
+  onSolid: BRAND.onyx,
   ok: '#5BBF6E', okBg: '#12301A', onOkBg: '#A5E3B0',
   warn: '#E0A030', warnBg: '#33260F', onWarnBg: '#F5D08A',
   danger: '#F2766F', dangerBg: '#3A1819', onDangerBg: '#F9B9B5',
-  info: '#8C9BFF', infoBg: '#222A52',
+  info: BRAND.gold, infoBg: '#2B2418',
   late: '#E0A030', good: '#5BBF6E',
 };
 

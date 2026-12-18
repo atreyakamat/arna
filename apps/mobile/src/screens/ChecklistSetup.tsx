@@ -134,8 +134,8 @@ export default function ChecklistSetup() {
                 <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', minHeight: 44 }}>
                   <View style={{ flex: 1 }}>
                     <Text style={{ color: colors.ink }}>{p.fullName}</Text>
-                    {own ? <Text style={{ color: colors.primary, fontSize: 12 }}>{own}</Text> : null}
-                    {a ? <Text accessibilityRole="button" onPress={() => setTuning(tuning === key ? null : key)} style={{ color: colors.primary, fontSize: 12, textDecorationLine: 'underline', paddingVertical: 4 }}>Own settings</Text> : null}
+                    {own ? <Text style={{ color: colors.accent, fontSize: 12 }}>{own}</Text> : null}
+                    {a ? <Text accessibilityRole="button" onPress={() => setTuning(tuning === key ? null : key)} style={{ color: colors.accent, fontSize: 12, textDecorationLine: 'underline', paddingVertical: 4 }}>Own settings</Text> : null}
                   </View>
                   <Switch value={a !== undefined} disabled={busy} accessibilityLabel={`${p.fullName} does ${i.title}`}
                     onValueChange={(v) => void run(() => checklists.setAssignment({ itemId: i.id, employeeId: p.id, assigned: v }))} />

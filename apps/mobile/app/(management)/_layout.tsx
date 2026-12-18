@@ -21,7 +21,7 @@ function ManagementTabs() {
   }, [services, router, session?.role]);
   return (
     <Tabs screenOptions={{
-      headerShown: false, tabBarActiveTintColor: colors.primary, tabBarInactiveTintColor: colors.muted,
+      headerShown: false, tabBarActiveTintColor: colors.accent, tabBarInactiveTintColor: colors.muted,
       tabBarLabelStyle: { fontSize: 12, fontWeight: '600' }, tabBarStyle: tabBarStyle,
     }}>
       <Tabs.Screen name="overview" options={{ title: 'Overview', tabBarIcon: icon('grid') }} />

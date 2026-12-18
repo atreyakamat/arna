@@ -84,7 +84,7 @@ const buttonColors = (): Record<ButtonVariant, { bg: string; fg: string; border?
   success: { bg: colors.ok, fg: colors.onSolid },
   danger: { bg: colors.danger, fg: colors.onSolid },
   dangerOutline: { bg: colors.card, fg: colors.danger, border: colors.danger },
-  ghost: { bg: 'transparent', fg: colors.primary },
+  ghost: { bg: 'transparent', fg: colors.accent },
 });
 
 export function Button({
@@ -166,7 +166,7 @@ export const ErrorBanner = ({ message }: { message?: string | null }) =>
   ) : null;
 
 export const Loading = () => (
-  <View style={styles.center}><ActivityIndicator color={colors.primary} accessibilityLabel="Loading" /></View>
+  <View style={styles.center}><ActivityIndicator color={colors.accent} accessibilityLabel="Loading" /></View>
 );
 
 export const Empty = ({ title, hint, icon = 'checkmark-done-circle-outline' }: { title: string; hint?: string; icon?: IconName }) => (
@@ -178,7 +178,7 @@ export const Empty = ({ title, hint, icon = 'checkmark-done-circle-outline' }: {
 );
 
 export const Card = ({ children, tone }: { children: ReactNode; tone?: 'danger' | 'primary' }) => (
-  <View style={[styles.card, tone === 'danger' ? { borderColor: colors.danger } : tone === 'primary' ? { borderColor: colors.primary, borderWidth: 2 } : null]}>{children}</View>
+  <View style={[styles.card, tone === 'danger' ? { borderColor: colors.danger } : tone === 'primary' ? { borderColor: colors.accent, borderWidth: 2 } : null]}>{children}</View>
 );
 
 export type Tone = 'ok' | 'bad' | 'warn' | 'info' | 'neutral';
@@ -186,7 +186,7 @@ export const tones = (): Record<Tone, { bg: string; fg: string; strong: string }
   ok: { bg: colors.okBg, fg: colors.onOkBg, strong: colors.ok },
   bad: { bg: colors.dangerBg, fg: colors.onDangerBg, strong: colors.danger },
   warn: { bg: colors.warnBg, fg: colors.onWarnBg, strong: colors.warn },
-  info: { bg: colors.infoBg, fg: colors.onPrimarySoft, strong: colors.primary },
+  info: { bg: colors.infoBg, fg: colors.onPrimarySoft, strong: colors.accent },
   neutral: { bg: colors.subtle, fg: colors.muted, strong: colors.ink },
 });
 const TONE_ICON: Partial<Record<Tone, IconName>> = { ok: 'checkmark-circle', bad: 'alert-circle', warn: 'time' };
@@ -271,7 +271,7 @@ export function Segmented<T extends string>({ value, options, onChange }: { valu
         return (
           <Pressable key={o.value} accessibilityRole="tab" accessibilityState={{ selected: on }} onPress={() => onChange(o.value)}
             style={{ flex: 1, paddingVertical: 10, borderRadius: 999, backgroundColor: on ? colors.card : 'transparent', alignItems: 'center' }}>
-            <Text style={{ fontWeight: '700', fontSize: 13, color: on ? colors.primary : colors.muted }} numberOfLines={1}>{o.label}</Text>
+            <Text style={{ fontWeight: '700', fontSize: 13, color: on ? colors.accent : colors.muted }} numberOfLines={1}>{o.label}</Text>
           </Pressable>
         );
       })}
@@ -300,7 +300,7 @@ export function ListRow({ title, detail, icon, onPress }: { title: string; detai
     <Animated.View style={press.style}>
     <Pressable accessibilityRole="button" onPress={onPress} onPressIn={press.onPressIn} onPressOut={press.onPressOut} style={({ pressed }) => [styles.card, { flexDirection: 'row', alignItems: 'center', gap: 14 }, pressed && { opacity: 0.85 }]}>
       <View style={{ width: 40, height: 40, borderRadius: 12, backgroundColor: colors.primarySoft, alignItems: 'center', justifyContent: 'center' }}>
-        <Icon name={icon} color={colors.primary} />
+        <Icon name={icon} color={colors.accent} />
       </View>
       <View style={{ flex: 1 }}>
         <Text style={{ fontWeight: '700', color: colors.ink, fontSize: 16 }}>{title}</Text>
@@ -376,7 +376,7 @@ export function PasswordField({ label, error, hint, ...p }: TextInputProps & { l
           placeholderTextColor={colors.muted} style={[styles.input, { paddingRight: 64 }]} />
         <Pressable onPress={() => setShown((v) => !v)} accessibilityRole="button" accessibilityLabel={shown ? `Hide ${label}` : `Show ${label}`}
           style={{ position: 'absolute', right: 0, top: 0, bottom: 0, justifyContent: 'center', paddingHorizontal: 14 }}>
-          <Text style={{ color: colors.primary, fontWeight: '600' }}>{shown ? 'Hide' : 'Show'}</Text>
+          <Text style={{ color: colors.accent, fontWeight: '600' }}>{shown ? 'Hide' : 'Show'}</Text>
         </Pressable>
       </View>
       {hint && !error ? <Text style={styles.hint}>{hint}</Text> : null}
