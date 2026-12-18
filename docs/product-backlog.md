@@ -214,7 +214,7 @@ if the live connection is down).
 Tags: **[BUG]** something that is wrong, **[ISSUE]** an enhancement worth doing. Every item has a short status.
 
 ## Manual-test findings M1 to M21: status
-All of M1 to M21 are fixed on PR #29 and checked by unit tests, database tests and a browser smoke test. M6 (voice) needs
+All of M1 to M21 are fixed on PR #29 and checked by unit tests and database tests (not yet run on a device). M6 (voice) needs
 no build. M12, M17, M18 still need Atreya's screenshots or role details. Nothing is "ready" until it has run on the new APK.
 
 ## From the 17 Dec 16:06 screenshots
