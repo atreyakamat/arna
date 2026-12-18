@@ -16,6 +16,48 @@
 
 body { background: var(--color-slate-50); color: var(--color-slate-900); }
 
+/* Soft wash behind everything: two slow, blurred colour pools. Static for people who prefer less motion. */
+body::before {
+  content: '';
+  position: fixed;
+  inset: -25%;
+  z-index: -1;
+  pointer-events: none;
+  background:
+    radial-gradient(40% 35% at 20% 15%, color-mix(in srgb, var(--color-brand) 14%, transparent), transparent 70%),
+    radial-gradient(35% 30% at 85% 80%, color-mix(in srgb, var(--color-teal-brand) 12%, transparent), transparent 70%);
+}
+.dark body::before {
+  background:
+    radial-gradient(40% 35% at 20% 15%, color-mix(in srgb, var(--color-brand) 28%, transparent), transparent 70%),
+    radial-gradient(35% 30% at 85% 80%, color-mix(in srgb, var(--color-teal-brand) 22%, transparent), transparent 70%);
+}
+
+/* Soft, fluid motion. Everything below only runs when the device has not asked for reduced motion, and only moves
+   opacity, transform, colours and shadows (cheap for the GPU; nothing re-flows the page). */
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes arna-rise { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+  @keyframes arna-drift { from { transform: translate3d(0, 0, 0) scale(1); } to { transform: translate3d(2%, -3%, 0) scale(1.06); } }
+  @keyframes arna-pop { from { opacity: 0; transform: scale(0.96); } to { opacity: 1; transform: none; } }
+
+  body::before { animation: arna-drift 40s ease-in-out infinite alternate; will-change: transform; }
+  main > * { animation: arna-rise 0.4s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+  main > *:nth-child(2) { animation-delay: 0.04s; }
+  main > *:nth-child(3) { animation-delay: 0.08s; }
+  main > *:nth-child(n + 4) { animation-delay: 0.12s; }
+  [role='dialog'] { animation: arna-pop 0.22s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+
+  button, a, input, select, textarea, [role='tab'] {
+    transition: background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease, box-shadow 0.25s ease, transform 0.15s ease, opacity 0.2s ease;
+  }
+  button:not(:disabled):active, [role='tab']:active { transform: scale(0.97); }
+  .shadow-sm, .shadow-xl { transition: box-shadow 0.25s ease, transform 0.2s ease; }
+  html { transition: background-color 0.3s ease; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .animate-pulse { animation: none; }
+}
+
 /*
  * Dark palette. Every colour class in the app is a variable, so dark mode only has to re-point the variables:
  * the slate scale is inverted, and each tint (green, amber, red, sky, emerald) keeps its meaning but gets a dark
