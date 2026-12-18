@@ -1,13 +1,14 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import {
   VERIFICATION_LABEL, addMinutesToTime, decideGps, formatDuration, formatTimeIst, istDate, lateExplanation, summarizeDay,
 } from '@arna/business-logic';
-import { ServiceError } from '@arna/services';
-import type { AttendanceEvent, BlockedItem, Shift, Workplace } from '@arna/validation';
+import { latestTap, ServiceError, type KnownTap } from '@arna/services';
+import type { AttendanceEvent, BlockedItem, RecordAttendanceInput, Shift, Workplace } from '@arna/validation';
 import { Badge, Button, Card, ErrorBanner, Field, Icon, InfoLine, colors, mono } from '../components/ui';
 import { errorMessage } from '../errors';
 import { acquireFix, type Fix } from '../location';
+import { useOfflineCheckIns } from '../offline';
 import { useServices } from '../services';
 import { useAsync } from '../useAsync';
 
@@ -42,11 +43,20 @@ export function CheckIn({ workplaces, plan, onChanged, refreshKey = 0 }: { workp
   const services = useServices();
   const { attendance } = services;
   const today = istDate();
-  const { data: mine, reload } = useAsync(() => attendance.listMine({ from: today, to: today }), [refreshKey]);
-  const last = mine?.[0]; // newest first
+  const { data: mine, error: loadError, reload } = useAsync(() => attendance.listMine({ from: today, to: today }), [refreshKey]);
+  const offline = useOfflineCheckIns(() => { void reload(); onChanged?.(); });
+  // with no signal, the last records seen today (kept on the phone) still tell whether this person is checked in
+  const [known, setKnown] = useState<KnownTap[] | null>(null);
+  const { rememberToday, lastKnown } = offline;
+  useEffect(() => {
+    if (mine) void rememberToday(today, mine);
+    else if (loadError) void lastKnown(today).then(setKnown);
+  }, [mine, loadError, today, rememberToday, lastKnown]);
+  const last = latestTap(mine ?? known, offline.waiting); // a tap waiting to be sent counts as the newest
   const firstIn = mine ? [...mine].reverse().find((e) => e.eventType === 'check_in') : undefined;
   const summary = mine ? summarizeDay(mine, Date.now()) : null;
   const open = last?.eventType === 'check_in';
+  const [savedOnPhone, setSavedOnPhone] = useState(false);
   const [workplaceId, setWorkplaceId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -63,20 +73,48 @@ export function CheckIn({ workplaces, plan, onChanged, refreshKey = 0 }: { workp
   const shift = plan.shift;
   const deadline = shift ? addMinutesToTime(shift.startTime, shift.graceMinutes) : null;
 
+  function clearForm() {
+    attemptKey.current = null;
+    setPending(null);
+    setReason('');
+    setNote('');
+    setClosing(false);
+  }
+
+  /** No signal: keep the tap (time and location) on the phone; it is sent with the same key when back online. */
+  async function keepOnPhone(input: RecordAttendanceInput) {
+    await offline.save({ ...input, capturedAt: new Date().toISOString() });
+    clearForm();
+    setResult(null);
+    setSavedOnPhone(true);
+  }
+
   async function submit(fix: Fix, why: string | null, wpId: string, type: 'check_in' | 'check_out', key: string, exceptionReason: string | null = null) {
     setBusy(true);
     setError(null);
+    setSavedOnPhone(false);
+    const input: RecordAttendanceInput = {
+      workplaceId: wpId, eventType: type, gpsState: fix.gpsState, latitude: fix.latitude, longitude: fix.longitude,
+      accuracyM: fix.accuracyM, reason: why, exceptionReason, idempotencyKey: key,
+      note: type === 'check_out' && note.trim() ? note.trim() : null,
+    };
     try {
-      const ev = await attendance.record({
-        workplaceId: wpId, eventType: type, gpsState: fix.gpsState, latitude: fix.latitude, longitude: fix.longitude,
-        accuracyM: fix.accuracyM, reason: why, exceptionReason, idempotencyKey: key,
-        note: type === 'check_out' && note.trim() ? note.trim() : null,
-      });
-      attemptKey.current = null;
-      setPending(null);
-      setReason('');
-      setNote('');
-      setClosing(false);
+      // taps saved earlier go first, so the server sees them in the order they happened
+      if (offline.waiting.length > 0 && !(await offline.sync())) {
+        await keepOnPhone(input);
+        return;
+      }
+      let ev: AttendanceEvent;
+      try {
+        ev = await attendance.record(input);
+      } catch (e) {
+        if (e instanceof ServiceError && e.code === 'OFFLINE') {
+          await keepOnPhone(input);
+          return;
+        }
+        throw e;
+      }
+      clearForm();
       setResult(ev);
       void services.notifications.dispatchPush(); // tell management now; best effort, never blocks the employee
       await reload();
@@ -129,7 +167,7 @@ export function CheckIn({ workplaces, plan, onChanged, refreshKey = 0 }: { workp
     );
   }
 
-  const status = open ? { text: 'Checked in', tone: 'ok' as const } : mine && mine.length > 0 ? { text: 'Checked out', tone: 'info' as const } : { text: 'Not checked in', tone: 'warn' as const };
+  const status = open ? { text: 'Checked in', tone: 'ok' as const } : last ? { text: 'Checked out', tone: 'info' as const } : { text: 'Not checked in', tone: 'warn' as const };
 
   return (
     <Card>
@@ -189,6 +227,36 @@ export function CheckIn({ workplaces, plan, onChanged, refreshKey = 0 }: { workp
 
       <View style={{ height: 14 }} />
       <ErrorBanner message={error} />
+      {offline.waiting.length > 0 ? (
+        <View style={{ backgroundColor: colors.subtle, borderRadius: 12, padding: 12, marginBottom: 12, gap: 4 }} accessibilityLiveRegion="polite">
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+            <Icon name="cloud-offline-outline" color={colors.primary} size={20} />
+            <Text style={{ color: colors.ink, fontWeight: '700', flex: 1 }}>
+              {savedOnPhone ? 'Saved on your phone' : 'Waiting for signal'}
+            </Text>
+          </View>
+          <Text style={{ color: colors.muted }}>
+            No internet right now. Your {offline.waiting.length === 1 ? 'tap is' : `${offline.waiting.length} taps are`} kept with the time and
+            location, and sent by itself when you are back online. Your manager sees it marked as sent later.
+          </Text>
+          {offline.waiting.map((w) => (
+            <Text key={w.input.idempotencyKey} style={{ color: colors.ink, fontFamily: mono, fontSize: 12 }}>
+              {w.input.eventType === 'check_in' ? 'Check-in' : 'Check-out'} at {formatTimeIst(w.input.capturedAt ?? w.savedAt)}
+            </Text>
+          ))}
+          <Button title="Try sending now" variant="ghost" onPress={() => void offline.sync()} />
+        </View>
+      ) : null}
+      {offline.failed.map((f) => (
+        <View key={f.item.input.idempotencyKey} style={{ borderColor: colors.danger, borderWidth: 1, borderRadius: 12, padding: 12, marginBottom: 12, gap: 4 }}>
+          <Text style={{ color: colors.danger, fontWeight: '700' }}>
+            {f.item.input.eventType === 'check_in' ? 'Check-in' : 'Check-out'} at {formatTimeIst(f.item.input.capturedAt ?? f.item.savedAt)} was not saved
+          </Text>
+          <Text style={{ color: colors.ink }}>{f.message}</Text>
+          <Text style={{ color: colors.muted }}>Ask your manager to add it as a correction.</Text>
+          <Button title="OK, remove this" variant="ghost" onPress={() => void offline.dismiss(f.item.input.idempotencyKey)} />
+        </View>
+      ))}
       {pending?.blocked ? (
         <View>
           <Text style={{ color: colors.danger, fontWeight: '700', marginBottom: 4 }}>Finish what is left before checking out</Text>

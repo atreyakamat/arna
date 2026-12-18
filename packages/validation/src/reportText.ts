@@ -13,7 +13,7 @@ export function dailyReportText(date: string, rows: DailyReportRow[]): string {
   const lines = [`Arna daily work report, ${dayFmt.format(new Date(`${date}T00:00:00Z`))}`, ''];
   for (const r of rows) {
     lines.push(`${r.fullName}: ${WORK_DAY_STATUS_LABEL[r.status]}`);
-    if (r.firstIn) lines.push(`  In ${t(r.firstIn)}${r.isLate ? ' (late)' : ''}, out ${t(r.lastOut)}`);
+    if (r.firstIn) lines.push(`  In ${t(r.firstIn)}${r.isLate ? ' (late)' : ''}, out ${t(r.lastOut)}${r.sentLater ? ' (sent later from the phone, no signal)' : ''}`);
     if (r.checklistDue > 0) lines.push(`  Duties ${r.checklistDone}/${r.checklistDue}${r.checklistDoneLate ? `, ${r.checklistDoneLate} ticked later` : ''}`);
     if (r.tasksDue > 0) lines.push(`  Tasks ${r.tasksDone}/${r.tasksDue}`);
     if (r.missed.length > 0) lines.push(`  Not done: ${r.missed.join(', ')}`);

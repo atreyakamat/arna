@@ -1548,5 +1548,84 @@ reset role;
 select test.check('0035 one photo is singular and gives the day',
   (select bool_and(body like '1 photo will be deleted on %') from public.notifications where kind = 'photo_backup'));
 
+-- ---------- 0036 offline check-in: saved on the phone, sent later ----------
+reset role;
+insert into auth.users(id, email, raw_app_meta_data) values ('00000000-0000-0000-0000-0000000000af', 'p5@t', '{"arna_provisioned":true}');
+insert into public.profiles(id, auth_user_id, phone_e164, full_name, role, must_change_password, is_active) values
+  ('00000000-0000-0000-0000-0000000000bf', '00000000-0000-0000-0000-0000000000af', '+919000000025', 'Offline Person', 'employee', false, true);
+insert into public.employee_workplaces(employee_id, workplace_id) values ('00000000-0000-0000-0000-0000000000bf', '00000000-0000-0000-0000-0000000000c1');
+insert into public.employee_schedules(employee_id, weekday, shift_id, valid_from)
+  select '00000000-0000-0000-0000-0000000000bf', d, '00000000-0000-0000-0000-0000000000d1', '2026-01-01' from generate_series(0, 6) d;
+-- a required task due yesterday, still open: an offline check-out cannot be stopped by it, it becomes an exception
+insert into public.assigned_items(kind, title, assignee_id, assigned_by, due_date, status, is_required, created_at)
+  values ('task', 'Offline task', '00000000-0000-0000-0000-0000000000bf', '00000000-0000-0000-0000-0000000000b2', (select today from rd) - 1, 'open', true, now() - interval '3 days');
+create temp table od as select (select today from rd) as today;
+grant select on od to public;
+
+select test.login('00000000-0000-0000-0000-0000000000af');
+select test.check('0036 an offline check-in keeps the time it was taken on the phone, not the time it arrived',
+  (select occurred_at = ((select today from od) - 2 + time '08:55') at time zone 'Asia/Kolkata'
+          and ist_date = (select today from od) - 2 and recorded_offline and clock_offset_seconds = 0
+          and device_captured_at = ((select today from od) - 2 + time '08:55') at time zone 'Asia/Kolkata'
+          and received_at = now() and verification = 'verified' and not is_late and not review_required
+     from public.record_attendance('00000000-0000-0000-0000-0000000000c1', 'check_in', 'ok', 15.5, 73.8, 5, null, 'key-off-0001',
+            p_captured_at => ((select today from od) - 2 + time '08:55') at time zone 'Asia/Kolkata', p_device_now => now())));
+select test.check('0036 sending it again (the reply was lost) gives back the same record, no copy',
+  (select occurred_at = ((select today from od) - 2 + time '08:55') at time zone 'Asia/Kolkata'
+     from public.record_attendance('00000000-0000-0000-0000-0000000000c1', 'check_in', 'ok', 15.5, 73.8, 5, null, 'key-off-0001',
+            p_captured_at => ((select today from od) - 2 + time '08:55') at time zone 'Asia/Kolkata', p_device_now => now()))
+  and (select count(*) from public.attendance_events where employee_id = '00000000-0000-0000-0000-0000000000bf') = 1);
+select test.check('0036 a phone clock 20 minutes slow is corrected with the server time and flagged for review',
+  (select occurred_at = ((select today from od) - 2 + time '17:30') at time zone 'Asia/Kolkata'
+          and clock_offset_seconds = 1200 and review_required and exception_reason like '%Phone clock was 20 min off%'
+          and device_captured_at = ((select today from od) - 2 + time '17:10') at time zone 'Asia/Kolkata'
+     from public.record_attendance('00000000-0000-0000-0000-0000000000c1', 'check_out', 'ok', 15.5, 73.8, 5, null, 'key-off-0002',
+            p_captured_at => ((select today from od) - 2 + time '17:10') at time zone 'Asia/Kolkata', p_device_now => now() - interval '20 minutes')));
+select test.fails('0036 an offline entry older than the newest one on record is refused (ask the manager for a correction)',
+  $$select public.record_attendance('00000000-0000-0000-0000-0000000000c1', 'check_in', 'ok', 15.5, 73.8, 5, null, 'key-off-0003',
+      p_captured_at => ((select today from od) - 2 + time '12:00') at time zone 'Asia/Kolkata', p_device_now => now())$$, '55000');
+select test.fails('0036 an offline entry more than 3 days old is refused',
+  $$select public.record_attendance('00000000-0000-0000-0000-0000000000c1', 'check_in', 'ok', 15.5, 73.8, 5, null, 'key-off-0004',
+      p_captured_at => now() - interval '4 days', p_device_now => now())$$, '55000');
+select test.fails('0036 a phone time without the phone''s current clock is refused',
+  $$select public.record_attendance('00000000-0000-0000-0000-0000000000c1', 'check_in', 'ok', 15.5, 73.8, 5, null, 'key-off-0005',
+      p_captured_at => now() - interval '1 hour')$$, '22023');
+select test.check('0036 late is worked out from the time on the phone',
+  (select is_late and ist_date = (select today from od) - 1 and recorded_offline
+     from public.record_attendance('00000000-0000-0000-0000-0000000000c1', 'check_in', 'ok', 15.5, 73.8, 5, null, 'key-off-0006',
+            p_captured_at => ((select today from od) - 1 + time '09:40') at time zone 'Asia/Kolkata', p_device_now => now())));
+select test.check('0036 an offline check-out with required work left is saved as an exception, not stopped',
+  (select event_type = 'check_out' and review_required and exception_reason like '%Phone clock was changed%'
+     from public.record_attendance('00000000-0000-0000-0000-0000000000c1', 'check_out', 'ok', 15.5, 73.8, 5, null, 'key-off-0007',
+            p_captured_at => ((select today from od) - 1 + time '18:05') at time zone 'Asia/Kolkata', p_device_now => now(),
+            p_clock_changed => true)));
+select test.check('0036 a phone time ahead of the phone''s own clock now (clock set back) is recorded at the server time and flagged',
+  (select occurred_at = now() and review_required and exception_reason like '%Phone clock was changed%'
+     from public.record_attendance('00000000-0000-0000-0000-0000000000c1', 'check_in', 'ok', 15.5, 73.8, 5, null, 'key-off-0008',
+            p_captured_at => now() + interval '10 minutes', p_device_now => now())));
+select test.logout();
+select test.login('00000000-0000-0000-0000-0000000000a2', 'aal2');
+select test.check('0036 a check-in made online is not marked as sent later',
+  (select count(*) > 0 and bool_and(not recorded_offline and device_captured_at is null and clock_offset_seconds is null)
+     from public.attendance_events where idempotency_key like 'key-b7-%'));
+select test.check('0036 the daily report marks a day whose check-in was sent later',
+  (select sent_later from public.daily_work_report((select today from od) - 2) where employee_id = '00000000-0000-0000-0000-0000000000bf')
+  and not (select sent_later from public.daily_work_report((select today from od) - 2) where employee_id = '00000000-0000-0000-0000-0000000000be'));
+select test.check('0036 the monthly report still works after the report change',
+  exists (select 1 from public.monthly_work_report((select today from od)) where employee_id = '00000000-0000-0000-0000-0000000000bf')
+  or date_trunc('month', now() - interval '2 days') <> date_trunc('month', now()));
+select test.check('0036 management sees which entries were sent later',
+  (select count(*) from public.attendance_events where employee_id = '00000000-0000-0000-0000-0000000000bf' and recorded_offline) = 5);
+select test.check('0036 the manager sees the offline check-out as an exception with what was left',
+  exists (select 1 from public.checkout_exceptions x join public.attendance_events a on a.id = x.attendance_event_id
+           where a.idempotency_key = 'key-off-0007' and x.reason = 'Checked out while offline (automatic)'
+             and x.blocked_items @> '[{"type":"task","title":"Offline task"}]'));
+select test.logout();
+reset role;
+select test.fails('0036 the phone time cannot be changed later', $$update public.attendance_events set device_captured_at = now() where idempotency_key = 'key-off-0001'$$, '42501');
+select test.fails('0036 the sent-later mark cannot be removed', $$update public.attendance_events set recorded_offline = false where idempotency_key = 'key-off-0001'$$, '42501');
+select test.fails('0036 the clock gap cannot be changed', $$update public.attendance_events set clock_offset_seconds = 0 where idempotency_key = 'key-off-0002'$$, '42501');
+select test.fails('0036 the arrival time cannot be changed', $$update public.attendance_events set received_at = now() - interval '1 day' where idempotency_key = 'key-off-0002'$$, '42501');
+
 do $$ begin raise notice 'ALL RLS TESTS PASSED'; end $$;
 rollback;
