@@ -4,3 +4,4 @@ export * from './access';
 export * from './avatar';
 export * from './theme';
 export * from './palette';
+export * from './sharedFlag';
