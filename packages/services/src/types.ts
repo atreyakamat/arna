@@ -33,6 +33,7 @@ import type {
   DecideItemInput,
   FollowUpTaskInput,
   SetFollowUpInput,
+  LeaveBalance,
   LeaveRequest,
   LeaveRequestInput,
   LeaveStatus,
@@ -48,6 +49,7 @@ import type {
   UpcomingMonthly,
   SendAsRequiredResult,
   PaySettings,
+  PaySettingsInput,
   PayRate,
   SetPayRateInput,
   PayAdjustment,
@@ -60,7 +62,7 @@ import type {
   MySalary,
 } from '@arna/validation';
 import type { AppRole } from '@arna/shared';
-import type { ResolvedDay } from '@arna/business-logic';
+import type { DayHours, ResolvedDay } from '@arna/business-logic';
 
 export type ServiceErrorCode =
   | 'UNAUTHENTICATED'
@@ -341,7 +343,7 @@ export interface AssignedItemService {
   photoStorage(): Promise<{ usedBytes: number; limitBytes: number; photos: number }>;
 }
 
-/** Leave: employees ask at least 3 days ahead; any Admin or Super User decides. Approved leave becomes a day off. */
+/** Leave (0023, types and allowance 0043): casual leave at least 3 days ahead, sick leave from today; any Admin or Super User decides. Approved leave becomes a day off. */
 export interface LeaveService {
   /** Employee only. */
   request(input: LeaveRequestInput): Promise<LeaveRequest>;
@@ -353,18 +355,23 @@ export interface LeaveService {
   decide(input: { id: string; approve: boolean; note?: string | null }): Promise<LeaveRequest>;
   /** An employee withdraws their own pending (or not yet started) request; management can take back any. */
   cancel(id: string): Promise<LeaveRequest>;
+  /** Employee only. Leave left this year (one row, or casual and sick when split). */
+  balance(): Promise<LeaveBalance[]>;
+  /** Management only. Every active employee's leave left in a year. */
+  balances(year: number): Promise<LeaveBalance[]>;
 }
 
 /**
- * Pay (0042, change request). Admin and Super User set hourly rates and raise penalties and incentives (each the company
- * amount, ₹200 to start). Employees accept or dispute penalties; a manager other than the one who raised it settles a
- * dispute. Salary = paid hours x rate + incentives - penalties. Finalising freezes a finished month.
+ * Pay (0042/0043, change request). Admin and Super User set each person's monthly salary (or an hourly rate), raise
+ * penalties (₹200 to start) and give incentives of any amount. Employees accept or dispute penalties; a manager other
+ * than the one who raised it settles a dispute. Monthly salary loses a day's pay for each unpaid day; hourly pay is
+ * hours worked x rate; both add incentives and take off penalties. Finalising freezes a finished month.
  */
 export interface PayService {
   /** Anyone signed in. */
   settings(): Promise<PaySettings>;
-  /** Admin only. Changes the amount of new penalties and incentives (rupees). */
-  setAdjustmentAmount(rupees: number): Promise<PaySettings>;
+  /** Management only. Penalty amount, how a day's pay is worked out, and the leave allowance. Fields left out stay. */
+  setSettings(input: PaySettingsInput): Promise<PaySettings>;
   /** Management: everyone's rates (or one person's). Employee: their own. Newest start date first. */
   listRates(employeeId?: string): Promise<PayRate[]>;
   /** Management only. A start date already used for that person is replaced. Refused inside a finalised month. */
@@ -413,6 +420,8 @@ export interface ReportService {
   checklistBreakdown(month: string): Promise<ChecklistBreakdownRow[]>;
   /** One-time tasks and follow-ups given in the month. */
   tasks(month: string): Promise<MonthlyTaskRow[]>;
+  /** One person's days (0043): kind of day, hours worked, late in/out, short, overtime. At most 92 days. */
+  employeeDays(employeeId: string, from: string, to: string): Promise<DayHours[]>;
 }
 
 /** SOW 6.1: the employee's own end-of-day report, with private attachments. */

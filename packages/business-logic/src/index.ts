@@ -5,3 +5,4 @@ export * from './dayview';
 export * from './insights';
 export * from './format';
 export * from './pay';
+export * from './hours';

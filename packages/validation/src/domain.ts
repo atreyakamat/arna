@@ -90,6 +90,8 @@ export const workplaceInputSchema = z.object({
   latitude: z.number().min(-90).max(90),
   longitude: z.number().min(-180).max(180),
   geofenceRadiusM: z.number().int().positive().max(MAX_GEOFENCE_RADIUS_M, 'Radius can be at most 1000 m').default(DEFAULT_GEOFENCE_RADIUS_M),
+  /** Minutes after the shift start before a check-in here is late (0043). Null = use the shift's grace. */
+  graceMinutes: z.number().int().min(0, 'Grace must be 0 to 60 minutes').max(60, 'Grace must be 0 to 60 minutes').nullable().optional(),
 });
 export type WorkplaceInput = z.input<typeof workplaceInputSchema>;
 export const workplaceSchema = workplaceInputSchema.extend({
@@ -98,6 +100,11 @@ export const workplaceSchema = workplaceInputSchema.extend({
 });
 export type Workplace = z.infer<typeof workplaceSchema>;
 
+/** Unpaid break on a shift unless set otherwise (0043). */
+export const DEFAULT_BREAK_MINUTES = 60;
+/** Lateness grace for a new workplace (0043). */
+export const DEFAULT_WORKPLACE_GRACE_MINUTES = 15;
+
 /** v1: overnight shifts are not supported, so end must be after start on the same day. */
 export const shiftInputSchema = z
   .object({
@@ -105,6 +112,8 @@ export const shiftInputSchema = z
     startTime: timeSchema,
     endTime: timeSchema,
     graceMinutes: z.number().int().min(0).max(60).default(LATE_GRACE_MINUTES),
+    /** Unpaid break in minutes (0043). A shift of 5 hours or less has none. */
+    breakMinutes: z.number().int().min(0, 'The break must be 0 to 240 minutes').max(240, 'The break must be 0 to 240 minutes').default(DEFAULT_BREAK_MINUTES),
   })
   .refine((s) => s.endTime > s.startTime, {
     message: 'Shift must end after it starts (overnight shifts are not supported in v1)',
@@ -716,10 +725,15 @@ export const completeAssignedItemSchema = z.object({
 /** Leave must start at least this many days after today (IST). */
 export const LEAVE_NOTICE_DAYS = 3;
 export const LEAVE_MAX_DAYS = 31;
+export const LEAVE_TYPES = ['casual', 'sick'] as const;
+export type LeaveType = (typeof LEAVE_TYPES)[number];
+export const LEAVE_TYPE_LABEL: Record<LeaveType, string> = { casual: 'Casual leave', sick: 'Sick leave' };
 export const leaveRequestSchema = z.object({
   startDate: isoDateSchema,
   endDate: isoDateSchema,
   reason: z.string().trim().min(3, 'Please say why').max(500, 'Keep the reason under 500 characters'),
+  /** Casual needs 3 days notice; sick can start today (0043). */
+  leaveType: z.enum(LEAVE_TYPES).default('casual'),
 });
 export type LeaveRequestInput = z.input<typeof leaveRequestSchema>;
 export const LEAVE_STATUSES = ['pending', 'approved', 'rejected', 'cancelled'] as const;
@@ -736,6 +750,18 @@ export interface LeaveRequest {
   decidedAt: string | null;
   decisionNote: string | null;
   createdAt: string;
+  leaveType: LeaveType;
+  /** Set on approval: days counted against the allowance, and days beyond it (unpaid). */
+  paidDays: number;
+  unpaidDays: number;
+}
+/** Leave left this year. leaveType 'any' = one shared pool of casual and sick. */
+export interface LeaveBalance {
+  employeeId?: string;
+  leaveType: LeaveType | 'any';
+  allowance: number;
+  used: number;
+  remaining: number;
 }
 
 // ---------- work reports (0033): Admin and Super User only ----------
@@ -851,15 +877,43 @@ export const PAY_MIN_PAISE = 100;
 export const PAY_MAX_PAISE = 10_000_000;
 export const DEFAULT_ADJUSTMENT_PAISE = 20_000;
 
-export interface PaySettings {
-  /** The amount of every new penalty and incentive (₹200 to start). Only the Admin changes it. */
-  adjustmentPaise: number;
-}
+/** A day's pay = monthly salary / this many days; 0 = the days in that month. */
+export const SALARY_DAY_BASES = [30, 26, 0] as const;
+export type SalaryDayBasis = (typeof SALARY_DAY_BASES)[number];
+export const SALARY_DAY_BASIS_LABEL: Record<SalaryDayBasis, string> = { 30: '30 days', 26: '26 working days', 0: 'Days in the month' };
+/** Quick amounts on the incentive buttons. */
+export const INCENTIVE_QUICK_RUPEES = [200, 500, 1000] as const;
 
+export interface PaySettings {
+  /** The amount of a new penalty (₹200 to start). Incentives are chosen each time. */
+  adjustmentPaise: number;
+  dayBasis: SalaryDayBasis;
+  /** Paid leave a year. Split into casual and sick only when both of those are set. */
+  annualLeaveDays: number;
+  casualLeaveDays: number | null;
+  sickLeaveDays: number | null;
+}
+export const paySettingsInputSchema = z.object({
+  penaltyRupees: z.number().refine(Number.isFinite, 'Enter an amount').transform((r) => Math.round(r * 100))
+    .refine((p) => p >= 100 && p <= 10_000_000, 'Enter a penalty between ₹1 and ₹1,00,000').optional(),
+  dayBasis: z.union([z.literal(30), z.literal(26), z.literal(0)]).optional(),
+  annualLeaveDays: z.number().int().min(0).max(60, 'At most 60 days').optional(),
+  splitLeave: z.boolean().optional(),
+  casualLeaveDays: z.number().int().min(0).max(60, 'At most 60 days').optional(),
+  sickLeaveDays: z.number().int().min(0).max(60, 'At most 60 days').optional(),
+}).refine((v) => !v.splitLeave || (v.casualLeaveDays !== undefined && v.sickLeaveDays !== undefined), {
+  message: 'Give the casual and the sick days', path: ['casualLeaveDays'],
+});
+export type PaySettingsInput = z.input<typeof paySettingsInputSchema>;
+
+export const PAY_BASES = ['monthly', 'hourly'] as const;
+export type PayBasis = (typeof PAY_BASES)[number];
 export interface PayRate {
   id: string;
   employeeId: string;
-  ratePaise: number;
+  basis: PayBasis;
+  /** The monthly salary, or the rate for one hour. */
+  amountPaise: number;
   /** IST date the rate applies from (inclusive). */
   effectiveFrom: string;
   setByName: string | null;
@@ -870,8 +924,11 @@ const rupeesToPaise = z.number().refine(Number.isFinite, 'Enter an amount')
   .refine((p) => p >= PAY_MIN_PAISE && p <= PAY_MAX_PAISE, 'Enter an amount between ₹1 and ₹1,00,000');
 export const setPayRateSchema = z.object({
   employeeId: z.string().min(1),
-  /** Rupees per hour, up to 2 decimals (stored as paise). */
-  rupeesPerHour: rupeesToPaise,
+  basis: z.enum(PAY_BASES).default('monthly'),
+  /** Rupees (a month's salary or an hour's rate), up to 2 decimals (stored as paise). */
+  rupees: z.number().refine(Number.isFinite, 'Enter an amount')
+    .transform((r) => Math.round(r * 100))
+    .refine((p) => p >= PAY_MIN_PAISE && p <= 100_000_000, 'Enter an amount between ₹1 and ₹10,00,000'),
   effectiveFrom: isoDateSchema,
 });
 export type SetPayRateInput = z.input<typeof setPayRateSchema>;
@@ -921,7 +978,9 @@ export const raiseAdjustmentSchema = z.object({
   reason: reasonText,
   occurrenceId: z.string().min(1).nullable().default(null),
   itemId: z.string().min(1).nullable().default(null),
-});
+  /** Rupees. Required for an incentive (typed or a quick amount); a penalty uses the setting when left empty. */
+  rupees: rupeesToPaise.nullable().default(null),
+}).refine((v) => v.kind !== 'incentive' || v.rupees !== null, { message: 'Choose or type the amount', path: ['rupees'] });
 export type RaiseAdjustmentInput = z.input<typeof raiseAdjustmentSchema>;
 export const respondPenaltySchema = z.object({ id: z.string().min(1), accept: z.boolean(), reason: z.string().trim().max(500).nullable().default(null) })
   .refine((v) => v.accept || (v.reason ?? '').length >= 3, { message: 'Say why you dispute it (at least 3 characters)', path: ['reason'] });
@@ -936,16 +995,28 @@ export interface SalaryLine {
   employeeId: string;
   fullName: string;
   employeeCode: string | null;
+  /** Pay in force on the last day counted (month end, or today). Null when no pay is set. */
+  basis: PayBasis | null;
+  amountPaise: number | null;
+  /** A day's pay = monthly salary / dayBasis. */
+  dayBasis: number;
   daysPresent: number;
+  /** Working days with no check-in (past days, from the day the person started). */
+  absentDays: number;
+  paidLeaveDays: number;
+  unpaidLeaveDays: number;
+  /** absent + unpaid leave + days before the person started: each takes a day's pay off a monthly salary. */
+  unpaidDays: number;
+  lateDays: number;
   workedMinutes: number;
+  overtimeMinutes: number;
   /** Check-ins never checked out: those sessions count 0 until a manager fixes them with a correction. */
   openSessions: number;
-  /** Days worked with no hourly rate set: those days count 0. */
+  /** Days worked with no pay set: those days count 0. */
   missingRateDays: number;
-  /** The rate on the last day of the month (or today, for the current month). Null when no rate is set. */
-  ratePaise: number | null;
-  /** How many times the rate changed inside the month. */
+  /** How many times the pay changed inside the month. */
   rateChanges: number;
+  deductionPaise: number;
   basePaise: number;
   incentivePaise: number;
   incentives: number;

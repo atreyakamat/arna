@@ -62,7 +62,9 @@ import {
   type MonthlyTaskRow,
   monthStart,
   setPayRateSchema,
-  adjustmentAmountSchema,
+  paySettingsInputSchema,
+  type PaySettings,
+  type LeaveBalance,
   raiseAdjustmentSchema,
   respondPenaltySchema,
   decideDisputeSchema,
@@ -75,7 +77,7 @@ import {
   type MySalary,
 } from '@arna/validation';
 import { canManageAccount, isManagement, type AppRole } from '@arna/shared';
-import { istDate, resolveDay } from '@arna/business-logic';
+import { istDate, resolveDay, type DayHours } from '@arna/business-logic';
 import { ServiceError, type AuditEntry, type ProvisionEmployeeInput, type Services, type Session } from './types';
 
 /**
@@ -206,10 +208,27 @@ export const toUpcoming = (r: UpcomingRow): UpcomingMonthly => ({
 });
 
 // ---------- pay (0042) ----------
-type PayRateRow = { id: string; employee_id: string; rate_paise: number; effective_from: string; created_at: string; setter?: { full_name: string } | null };
-const PAY_RATE_COLS = 'id, employee_id, rate_paise, effective_from, created_at';
+type PayRateRow = { id: string; employee_id: string; basis: PayRate['basis']; amount_paise: number; effective_from: string; created_at: string; setter?: { full_name: string } | null };
+const PAY_RATE_COLS = 'id, employee_id, basis, amount_paise, effective_from, created_at';
 export const toPayRate = (r: PayRateRow): PayRate => ({
-  id: r.id, employeeId: r.employee_id, ratePaise: Number(r.rate_paise), effectiveFrom: r.effective_from, setByName: r.setter?.full_name ?? null, createdAt: r.created_at,
+  id: r.id, employeeId: r.employee_id, basis: r.basis, amountPaise: Number(r.amount_paise), effectiveFrom: r.effective_from,
+  setByName: r.setter?.full_name ?? null, createdAt: r.created_at,
+});
+type PaySettingsRow = { adjustment_paise: number; salary_day_basis: number; annual_leave_days: number; casual_leave_days: number | null; sick_leave_days: number | null };
+const PAY_SETTINGS_COLS = 'adjustment_paise, salary_day_basis, annual_leave_days, casual_leave_days, sick_leave_days';
+export const toPaySettings = (r: PaySettingsRow | null): PaySettings => ({
+  adjustmentPaise: Number(r?.adjustment_paise ?? 20_000), dayBasis: (r?.salary_day_basis ?? 30) as PaySettings['dayBasis'],
+  annualLeaveDays: r?.annual_leave_days ?? 15, casualLeaveDays: r?.casual_leave_days ?? null, sickLeaveDays: r?.sick_leave_days ?? null,
+});
+type DayRow = {
+  work_date: string; day_kind: DayHours['kind']; leave_type: DayHours['leaveType']; leave_paid: boolean | null; paid_minutes: number;
+  worked_minutes: number; first_in: string | null; last_out: string | null; late_in: boolean; late_out: boolean;
+  short_minutes: number; overtime_minutes: number; open_session: boolean;
+};
+export const toDayHours = (r: DayRow): DayHours => ({
+  date: r.work_date, kind: r.day_kind, leaveType: r.leave_type, leavePaid: r.leave_paid, paidMinutes: r.paid_minutes,
+  workedMinutes: r.worked_minutes, firstIn: r.first_in, lastOut: r.last_out, lateIn: r.late_in, lateOut: r.late_out,
+  shortMinutes: r.short_minutes, overtimeMinutes: r.overtime_minutes, openSession: r.open_session,
 });
 type PayAdjustmentRow = {
   id: string; employee_id: string; kind: PayAdjustment['kind']; amount_paise: number; work_date: string; reason: string;
@@ -226,16 +245,21 @@ export const toPayAdjustment = (r: PayAdjustmentRow): PayAdjustment => ({
   disputeReason: r.dispute_reason, decidedByName: r.decider?.full_name ?? null, decidedAt: r.decided_at, decisionNote: r.decision_note,
 });
 type SalaryLineRow = {
-  employee_id: string; full_name: string; employee_code: string | null; days_present: number; worked_minutes: number; open_sessions: number;
-  missing_rate_days: number; rate_paise: number | null; rate_changes: number; base_paise: number | string; incentive_paise: number | string;
-  incentives: number; penalty_paise: number | string; penalties: number; pending_penalties: number; total_paise: number | string; month?: string;
+  employee_id: string; full_name: string; employee_code: string | null; basis: SalaryLine['basis']; amount_paise: number | null; day_basis: number;
+  days_present: number; absent_days: number; paid_leave_days: number; unpaid_leave_days: number; unpaid_days: number; late_days: number;
+  worked_minutes: number; overtime_minutes: number; open_sessions: number; missing_rate_days: number; rate_changes: number;
+  deduction_paise: number | string; base_paise: number | string; incentive_paise: number | string; incentives: number;
+  penalty_paise: number | string; penalties: number; pending_penalties: number; total_paise: number | string; month?: string;
 };
-const SALARY_LINE_COLS = 'employee_id, full_name, employee_code, days_present, worked_minutes, open_sessions, missing_rate_days, rate_paise, rate_changes, base_paise, incentive_paise, incentives, penalty_paise, penalties, pending_penalties, total_paise';
+const SALARY_LINE_COLS = 'employee_id, full_name, employee_code, basis, amount_paise, day_basis, days_present, absent_days, paid_leave_days, unpaid_leave_days, unpaid_days, late_days, worked_minutes, overtime_minutes, open_sessions, missing_rate_days, rate_changes, deduction_paise, base_paise, incentive_paise, incentives, penalty_paise, penalties, pending_penalties, total_paise';
 export const toSalaryLine = (r: SalaryLineRow): SalaryLine => ({
-  employeeId: r.employee_id, fullName: r.full_name, employeeCode: r.employee_code, daysPresent: r.days_present, workedMinutes: r.worked_minutes,
-  openSessions: r.open_sessions, missingRateDays: r.missing_rate_days, ratePaise: r.rate_paise === null ? null : Number(r.rate_paise),
-  rateChanges: r.rate_changes, basePaise: Number(r.base_paise), incentivePaise: Number(r.incentive_paise), incentives: r.incentives,
-  penaltyPaise: Number(r.penalty_paise), penalties: r.penalties, pendingPenalties: r.pending_penalties, totalPaise: Number(r.total_paise),
+  employeeId: r.employee_id, fullName: r.full_name, employeeCode: r.employee_code, basis: r.basis,
+  amountPaise: r.amount_paise === null ? null : Number(r.amount_paise), dayBasis: r.day_basis, daysPresent: r.days_present,
+  absentDays: r.absent_days, paidLeaveDays: r.paid_leave_days, unpaidLeaveDays: r.unpaid_leave_days, unpaidDays: r.unpaid_days,
+  lateDays: r.late_days, workedMinutes: r.worked_minutes, overtimeMinutes: r.overtime_minutes, openSessions: r.open_sessions,
+  missingRateDays: r.missing_rate_days, rateChanges: r.rate_changes, deductionPaise: Number(r.deduction_paise), basePaise: Number(r.base_paise),
+  incentivePaise: Number(r.incentive_paise), incentives: r.incentives, penaltyPaise: Number(r.penalty_paise), penalties: r.penalties,
+  pendingPenalties: r.pending_penalties, totalPaise: Number(r.total_paise),
 });
 type ExceptionRow = {
   id: string; attendance_event_id: string; employee_id: string; reason: string; blocked_items: BlockedItem[];
@@ -302,12 +326,18 @@ export const toItemMessage = (r: ItemMessageRow): ItemMessage => ({
 type LeaveRow = {
   id: string; employee_id: string; start_date: string; end_date: string; reason: string; status: LeaveRequest['status'];
   decided_at: string | null; decision_note: string | null; created_at: string;
+  leave_type: LeaveRequest['leaveType']; paid_days: number; unpaid_days: number;
   employee?: { full_name: string } | null; decider?: { full_name: string } | null;
 };
-const LEAVE_COLS = 'id, employee_id, start_date, end_date, reason, status, decided_at, decision_note, created_at';
+const LEAVE_COLS = 'id, employee_id, start_date, end_date, reason, status, decided_at, decision_note, created_at, leave_type, paid_days, unpaid_days';
 export const toLeave = (r: LeaveRow): LeaveRequest => ({
   id: r.id, employeeId: r.employee_id, employeeName: r.employee?.full_name ?? null, startDate: r.start_date, endDate: r.end_date,
   reason: r.reason, status: r.status, decidedByName: r.decider?.full_name ?? null, decidedAt: r.decided_at, decisionNote: r.decision_note, createdAt: r.created_at,
+  leaveType: r.leave_type ?? 'casual', paidDays: r.paid_days ?? 0, unpaidDays: r.unpaid_days ?? 0,
+});
+type BalanceRow = { employee_id?: string; leave_type: LeaveBalance['leaveType']; allowance: number; used: number; remaining: number };
+const toBalance = (r: BalanceRow): LeaveBalance => ({
+  ...(r.employee_id ? { employeeId: r.employee_id } : {}), leaveType: r.leave_type, allowance: r.allowance, used: r.used, remaining: r.remaining,
 });
 
 type NotificationRow = {
@@ -385,14 +415,15 @@ interface DetailsRow { employee_code: string | null; job_title: string | null; d
 export const toDetails = (r: DetailsRow): EmployeeDetails => ({
   employeeCode: r.employee_code, jobTitle: r.job_title, department: r.department, joinedOn: r.joined_on, employmentStatus: r.employment_status, contactEmail: r.contact_email ?? null,
 });
-interface WorkplaceRow { id: string; name: string; address: string | null; latitude: number; longitude: number; geofence_radius_m: number; is_active: boolean }
+interface WorkplaceRow { id: string; name: string; address: string | null; latitude: number; longitude: number; geofence_radius_m: number; is_active: boolean; grace_minutes: number | null }
 export const toWorkplace = (r: WorkplaceRow): Workplace => ({
   id: r.id, name: r.name, ...(r.address ? { address: r.address } : {}),
-  latitude: r.latitude, longitude: r.longitude, geofenceRadiusM: r.geofence_radius_m, isActive: r.is_active,
+  latitude: r.latitude, longitude: r.longitude, geofenceRadiusM: r.geofence_radius_m, isActive: r.is_active, graceMinutes: r.grace_minutes ?? null,
 });
-interface ShiftRow { id: string; name: string; start_time: string; end_time: string; grace_minutes: number }
+interface ShiftRow { id: string; name: string; start_time: string; end_time: string; grace_minutes: number; break_minutes: number }
 export const toShift = (r: ShiftRow): Shift => ({
   id: r.id, name: r.name, startTime: r.start_time.slice(0, 5), endTime: r.end_time.slice(0, 5), graceMinutes: r.grace_minutes,
+  breakMinutes: r.break_minutes ?? 0,
 });
 interface WeeklyRow { employee_id: string; weekday: number; shift_id: string; valid_from: string; valid_to: string | null }
 export const toWeekly = (r: WeeklyRow): EmployeeScheduleRow => ({
@@ -404,8 +435,8 @@ export const toOverride = (r: OverrideRow): ScheduleOverride => ({
 });
 
 const PROFILE_COLS = 'id, phone_e164, full_name, role, must_change_password, is_active, created_at';
-const WORKPLACE_COLS = 'id, name, address, latitude, longitude, geofence_radius_m, is_active';
-const SHIFT_COLS = 'id, name, start_time, end_time, grace_minutes';
+const WORKPLACE_COLS = 'id, name, address, latitude, longitude, geofence_radius_m, is_active, grace_minutes';
+const SHIFT_COLS = 'id, name, start_time, end_time, grace_minutes, break_minutes';
 
 /** Tables whose changes should refresh screens. Must match the 0018 publication. */
 /** Splits ids into groups, so a filter on many people stays well inside the request size limit. */
@@ -736,7 +767,7 @@ export function createSupabaseServices(client: SupabaseClient, opts: SupabaseSer
         const p = parse(() => workplaceInputSchema.parse(input));
         const row = check<WorkplaceRow>(
           await client.from('workplaces')
-            .insert({ name: p.name, address: p.address ?? null, latitude: p.latitude, longitude: p.longitude, geofence_radius_m: p.geofenceRadiusM })
+            .insert({ name: p.name, address: p.address ?? null, latitude: p.latitude, longitude: p.longitude, geofence_radius_m: p.geofenceRadiusM, grace_minutes: p.graceMinutes ?? null })
             .select(WORKPLACE_COLS).single(),
         );
         return toWorkplace(row);
@@ -750,7 +781,7 @@ export function createSupabaseServices(client: SupabaseClient, opts: SupabaseSer
           await client.from('workplaces')
             .update({
               name: merged.name, address: merged.address ?? null, latitude: merged.latitude, longitude: merged.longitude,
-              geofence_radius_m: merged.geofenceRadiusM, is_active: isActive ?? cur.is_active,
+              geofence_radius_m: merged.geofenceRadiusM, is_active: isActive ?? cur.is_active, grace_minutes: merged.graceMinutes ?? null,
             })
             .eq('id', id).select(WORKPLACE_COLS).single(),
         );
@@ -1136,15 +1167,17 @@ export function createSupabaseServices(client: SupabaseClient, opts: SupabaseSer
     pay: {
       async settings() {
         requireReady();
-        const r = check<{ adjustment_paise: number }>((await client.from('pay_settings').select('adjustment_paise').maybeSingle()) as never);
-        return { adjustmentPaise: Number(r?.adjustment_paise ?? 20_000) };
+        return toPaySettings(check<PaySettingsRow | null>((await client.from('pay_settings').select(PAY_SETTINGS_COLS).maybeSingle()) as never));
       },
-      async setAdjustmentAmount(rupees) {
-        requireAdmin();
-        const paise = parse(() => adjustmentAmountSchema.parse(rupees));
-        const res = await client.rpc('set_pay_adjustment_amount', { p_paise: paise });
+      async setSettings(input) {
+        requireManagement();
+        const v = parse(() => paySettingsInputSchema.parse(input));
+        const res = await client.rpc('set_pay_settings', {
+          p_penalty_paise: v.penaltyRupees ?? null, p_day_basis: v.dayBasis ?? null, p_annual_leave: v.annualLeaveDays ?? null,
+          p_casual_leave: v.casualLeaveDays ?? null, p_sick_leave: v.sickLeaveDays ?? null, p_split_leave: v.splitLeave ?? null,
+        });
         if (res.error) throw mapAttendanceError(res.error);
-        return { adjustmentPaise: Number((res.data as { adjustment_paise: number }).adjustment_paise) };
+        return toPaySettings(res.data as PaySettingsRow);
       },
       async listRates(employeeId) {
         requireReady();
@@ -1155,7 +1188,7 @@ export function createSupabaseServices(client: SupabaseClient, opts: SupabaseSer
       async setRate(input) {
         requireManagement();
         const v = parse(() => setPayRateSchema.parse(input));
-        const res = await client.rpc('set_pay_rate', { p_employee: v.employeeId, p_rate_paise: v.rupeesPerHour, p_from: v.effectiveFrom });
+        const res = await client.rpc('set_pay_rate', { p_employee: v.employeeId, p_basis: v.basis, p_amount_paise: v.rupees, p_from: v.effectiveFrom });
         if (res.error) throw mapAttendanceError(res.error);
         return toPayRate(res.data as PayRateRow);
       },
@@ -1183,6 +1216,7 @@ export function createSupabaseServices(client: SupabaseClient, opts: SupabaseSer
         const v = parse(() => raiseAdjustmentSchema.parse(input));
         const res = await client.rpc('raise_pay_adjustment', {
           p_employee: v.employeeId, p_kind: v.kind, p_date: v.workDate, p_reason: v.reason, p_occurrence: v.occurrenceId, p_item: v.itemId,
+          p_amount_paise: v.rupees,
         });
         if (res.error) throw mapAttendanceError(res.error);
         return toPayAdjustment(res.data as PayAdjustmentRow);
@@ -1239,7 +1273,7 @@ export function createSupabaseServices(client: SupabaseClient, opts: SupabaseSer
       async request(input) {
         requireReady();
         const v = parse(() => leaveRequestSchema.parse(input));
-        const res = await client.rpc('request_leave', { p_start: v.startDate, p_end: v.endDate, p_reason: v.reason });
+        const res = await client.rpc('request_leave', { p_start: v.startDate, p_end: v.endDate, p_reason: v.reason, p_type: v.leaveType });
         if (res.error) throw mapAttendanceError(res.error);
         return toLeave(res.data as LeaveRow);
       },
@@ -1268,6 +1302,18 @@ export function createSupabaseServices(client: SupabaseClient, opts: SupabaseSer
         const res = await client.rpc('cancel_leave', { p_id: id });
         if (res.error) throw mapAttendanceError(res.error);
         return toLeave(res.data as LeaveRow);
+      },
+      async balance() {
+        requireReady();
+        const res = await client.rpc('my_leave_balance');
+        if (res.error) throw mapAttendanceError(res.error);
+        return (res.data as BalanceRow[]).map(toBalance);
+      },
+      async balances(year) {
+        requireManagement();
+        const res = await client.rpc('leave_balances', { p_year: year });
+        if (res.error) throw mapAttendanceError(res.error);
+        return (res.data as BalanceRow[]).map(toBalance);
       },
     },
 
@@ -1370,6 +1416,12 @@ export function createSupabaseServices(client: SupabaseClient, opts: SupabaseSer
         if (res.error) throw mapDbError(res.error);
         return (res.data as Record<string, unknown>[]).map((r) => camelRow<MonthlyTaskRow>(r));
       },
+      async employeeDays(employeeId, from, to) {
+        requireReady();
+        const res = await client.rpc('employee_days', { p_employee: employeeId, p_from: from, p_to: to });
+        if (res.error) throw mapDbError(res.error);
+        return (res.data as DayRow[]).map(toDayHours);
+      },
     },
     passwordResets: {
       async list() {
@@ -1433,7 +1485,7 @@ export function createSupabaseServices(client: SupabaseClient, opts: SupabaseSer
         return toShift(
           check<ShiftRow>(
             await client.from('shifts')
-              .insert({ name: p.name, start_time: p.startTime, end_time: p.endTime, grace_minutes: p.graceMinutes })
+              .insert({ name: p.name, start_time: p.startTime, end_time: p.endTime, grace_minutes: p.graceMinutes, break_minutes: p.breakMinutes })
               .select(SHIFT_COLS).single(),
           ),
         );
@@ -1443,7 +1495,7 @@ export function createSupabaseServices(client: SupabaseClient, opts: SupabaseSer
         const p = parse(() => shiftInputSchema.parse(input));
         const rows = check<ShiftRow[]>(
           await client.from('shifts')
-            .update({ name: p.name, start_time: p.startTime, end_time: p.endTime, grace_minutes: p.graceMinutes })
+            .update({ name: p.name, start_time: p.startTime, end_time: p.endTime, grace_minutes: p.graceMinutes, break_minutes: p.breakMinutes })
             .eq('id', id).eq('is_active', true).select(SHIFT_COLS),
         );
         if (rows.length === 0) throw new ServiceError('NOT_FOUND', 'Shift not found');
