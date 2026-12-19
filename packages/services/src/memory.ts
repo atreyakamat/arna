@@ -803,6 +803,13 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
             clockNotes.push('Phone clock was changed (automatic)');
             nowMs = Math.min(nowMs, serverMs);
           }
+          // Sent long after it was taken: the manager reviews it. The phone time alone cannot be trusted (it could be typed in).
+          const lateMin = Math.round((serverMs - nowMs) / 60_000);
+          if (serverMs - nowMs > 10 * 60_000) {
+            const h = Math.round(lateMin / 60);
+            const after = lateMin < 120 ? `${lateMin} min` : lateMin < 1440 ? `${h} h` : `${Math.round(lateMin / 1440)} day${Math.round(lateMin / 1440) === 1 ? '' : 's'}`;
+            clockNotes.push(`Sent ${after} after it was taken (automatic)`);
+          }
           if (nowMs < serverMs - 3 * 86_400_000) {
             throw new ServiceError('CONFLICT', 'This was saved on the phone more than 3 days ago. Ask your manager to add it as a correction.');
           }

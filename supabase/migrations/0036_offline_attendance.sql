@@ -60,6 +60,7 @@ declare
   offline boolean := p_captured_at is not null;
   offset_s integer;
   clock_note text;
+  late_min integer;
   at timestamptz := now();
   today date;
   verif public.attendance_verification;
@@ -113,6 +114,15 @@ begin
     if coalesce(p_clock_changed, false) or p_captured_at > p_device_now + interval '1 minute' or at > now() then
       clock_note := concat_ws('; ', clock_note, 'Phone clock was changed (automatic)');
       at := least(at, now());
+    end if;
+    -- Sent long after it was taken: always flagged for review. The phone time can be typed in, so it is never trusted alone.
+    late_min := round(extract(epoch from now() - at) / 60.0)::integer;
+    if late_min > 10 then
+      clock_note := concat_ws('; ', clock_note, 'Sent ' ||
+        case when late_min < 120 then late_min || ' min'
+             when late_min < 1440 then round(late_min / 60.0)::integer || ' h'
+             else round(late_min / 1440.0)::integer || case when round(late_min / 1440.0)::integer = 1 then ' day' else ' days' end end
+        || ' after it was taken (automatic)');
     end if;
     if at < now() - interval '3 days' then
       raise exception 'This was saved on the phone more than 3 days ago. Ask your manager to add it as a correction.'

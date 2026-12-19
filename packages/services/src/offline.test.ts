@@ -33,13 +33,33 @@ async function world(start = at('2026-12-16', '11:00')) {
 
 describe('offline check-in (in-memory adapter mirrors 0036)', () => {
   it('keeps the time it was taken on the phone and marks it as sent later', async () => {
-    const w = await world();
+    const w = await world(at('2026-12-16', '09:05'));
     const e = await w.offline('check_in', at('2026-12-16', '09:02'));
     expect(e).toMatchObject({
       occurredAt: iso(at('2026-12-16', '09:02')), istDate: '2026-12-16', isLate: false, verification: 'verified',
       recordedOffline: true, deviceCapturedAt: iso(at('2026-12-16', '09:02')), clockOffsetSeconds: 0,
       receivedAt: iso(w.now()), reviewRequired: false,
     });
+  });
+  it('an entry sent more than 10 minutes after it was taken is flagged for review - a late person cannot quietly backdate to look on time', async () => {
+    const w = await world();
+    w.setTime(at('2026-12-16', '09:40')); // arrives late, but says it was taken at 08:55 with a phone clock that looks right
+    const e = await w.offline('check_in', at('2026-12-16', '08:55'), w.now());
+    expect(e).toMatchObject({ recordedOffline: true, reviewRequired: true });
+    expect(e.reason).toMatch(/Sent 45 min after it was taken \(automatic\)/);
+  });
+  it('10 minutes or less is not flagged; longer waits are described in hours and days', async () => {
+    const w = await world();
+    const ok = await w.offline('check_in', w.now() - 10 * MIN);
+    expect(ok.reviewRequired).toBe(false);
+    const w2 = await world();
+    w2.setTime(at('2026-12-17', '09:05'));
+    const e2 = await w2.offline('check_in', at('2026-12-16', '09:00'));
+    expect(e2.reason).toMatch(/Sent 1 day after it was taken/);
+    const w3 = await world();
+    w3.setTime(at('2026-12-16', '14:05'));
+    const e3 = await w3.offline('check_in', at('2026-12-16', '09:05'));
+    expect(e3.reason).toMatch(/Sent 5 h after it was taken/);
   });
   it('a check-in made online is not marked', async () => {
     const w = await world();
@@ -58,7 +78,7 @@ describe('offline check-in (in-memory adapter mirrors 0036)', () => {
     expect(e.reason).toContain('Phone clock was 20 min off');
   });
   it('a small clock gap (under 5 minutes) is corrected without a flag', async () => {
-    const w = await world();
+    const w = await world(at('2026-12-16', '09:05'));
     const e = await w.offline('check_in', at('2026-12-16', '09:00'), w.now() - 3 * MIN);
     expect(e).toMatchObject({ occurredAt: iso(at('2026-12-16', '09:03')), clockOffsetSeconds: 180, reviewRequired: false });
   });
