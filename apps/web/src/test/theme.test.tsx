@@ -35,6 +35,12 @@ describe('theme helpers', () => {
     mockSystem(true); applyTheme('system'); expect(html().classList.contains('dark')).toBe(true)
     mockSystem(false); applyTheme('system'); expect(html().classList.contains('dark')).toBe(false)
   })
+  it('paints the phone browser bar to match the mode', () => {
+    const meta = document.createElement('meta'); meta.name = 'theme-color'; meta.content = '#0B0B0B'; document.head.appendChild(meta)
+    applyTheme('light'); expect(meta.content).toBe('#F8F6F2')
+    applyTheme('dark'); expect(meta.content).toBe('#0B0B0B')
+    meta.remove()
+  })
   it('works where matchMedia does not exist', () => {
     vi.stubGlobal('matchMedia', undefined)
     expect(() => applyTheme('system')).not.toThrow()
