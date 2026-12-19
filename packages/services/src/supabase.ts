@@ -320,6 +320,23 @@ const WORKPLACE_COLS = 'id, name, address, latitude, longitude, geofence_radius_
 const SHIFT_COLS = 'id, name, start_time, end_time, grace_minutes';
 
 /** Tables whose changes should refresh screens. Must match the 0018 publication. */
+/** Splits ids into groups, so a filter on many people stays well inside the request size limit. */
+export function chunk<T>(items: readonly T[], size: number): T[][] {
+  const out: T[][] = [];
+  for (let i = 0; i < items.length; i += size) out.push(items.slice(i, i + size));
+  return out;
+}
+
+/** The API returns at most 1000 rows a request: asks page by page until a short page, so nothing is silently cut. */
+export async function allPages<T>(page: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: DbError }>, size = 1000): Promise<T[]> {
+  const out: T[] = [];
+  for (let from = 0; ; from += size) {
+    const rows = check<T[]>(await page(from, from + size - 1));
+    out.push(...rows);
+    if (rows.length < size) return out;
+  }
+}
+
 export const LIVE_TABLES = [
   'attendance_events', 'attendance_corrections', 'password_reset_requests', 'assigned_item_messages', 'checkout_exceptions', 'notifications', 'checklist_occurrences', 'assigned_items', 'leave_requests',
   'profiles', 'employee_details', 'departments', 'workplaces', 'employee_workplaces', 'employee_schedules', 'schedule_overrides',
@@ -1209,6 +1226,25 @@ export function createSupabaseServices(client: SupabaseClient, opts: SupabaseSer
         parse(() => isoDateSchema.parse(date));
         const inputs = await loadScheduleInputs(employeeId);
         return resolveDay(date, { employeeId, ...inputs });
+      },
+      async listInputsFor(employeeIds) {
+        requireReady();
+        const ids = [...new Set(employeeIds)];
+        const groups = chunk(ids, 100);
+        const [w, o, h] = await Promise.all([
+          Promise.all(groups.map((g) => allPages<WeeklyRow>((from, to) =>
+            client.from('employee_schedules').select('employee_id, weekday, shift_id, valid_from, valid_to').in('employee_id', g)
+              .order('employee_id').order('weekday').order('valid_from').range(from, to)))),
+          Promise.all(groups.map((g) => allPages<OverrideRow>((from, to) =>
+            client.from('schedule_overrides').select('employee_id, override_date, is_off, shift_id').in('employee_id', g)
+              .order('override_date').order('employee_id').range(from, to)))),
+          client.from('holidays').select('holiday_date, name').order('holiday_date'),
+        ]);
+        return {
+          weekly: w.flat().map(toWeekly),
+          overrides: o.flat().map(toOverride).sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0)),
+          holidays: check<{ holiday_date: string; name: string }[]>(h).map((x) => ({ date: x.holiday_date, name: x.name })),
+        };
       },
     },
   };

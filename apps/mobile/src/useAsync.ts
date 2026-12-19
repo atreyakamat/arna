@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState } from 'react-native';
 import { useFocusEffect } from 'expo-router';
+import { coalesce } from '@arna/shared';
 import { useServices } from './services';
 
 interface State<T> {
@@ -16,9 +17,8 @@ export function useAsync<T>(fn: () => Promise<T>, deps: readonly unknown[] = [])
   const fnRef = useRef(fn);
   fnRef.current = fn;
 
-  /** `silent` refreshes in the background: no spinner, no flash, what is on screen stays until the new data arrives. */
-  const reload = useCallback(async (opts?: { silent?: boolean }) => {
-    if (!opts?.silent) setState((s) => ({ ...s, loading: true, error: null }));
+  const load = useCallback(async (silent: boolean) => {
+    if (!silent) setState((s) => ({ ...s, loading: true, error: null }));
     try {
       const data = await fnRef.current();
       if (alive.current) setState({ data, error: null, loading: false });
@@ -27,6 +27,12 @@ export function useAsync<T>(fn: () => Promise<T>, deps: readonly unknown[] = [])
       if (alive.current) setState((s) => ({ data: s.data, error, loading: false }));
     }
   }, []);
+  // Background refreshes (live changes, the 30 s safety net, coming back to the app) never overlap: on a slow
+  // connection extra requests wait and collapse into one catch-up refresh instead of piling up.
+  const quiet = useRef(coalesce(() => load(true))).current;
+
+  /** `silent` refreshes in the background: no spinner, no flash, what is on screen stays until the new data arrives. */
+  const reload = useCallback((opts?: { silent?: boolean }) => (opts?.silent ? quiet() : load(false)), [load, quiet]);
 
   useEffect(() => {
     alive.current = true;

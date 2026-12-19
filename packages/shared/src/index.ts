@@ -6,3 +6,4 @@ export * from './theme';
 export * from './palette';
 export * from './sharedFlag';
 export * from './brand';
+export * from './coalesce';

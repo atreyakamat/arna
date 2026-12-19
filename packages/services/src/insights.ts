@@ -34,8 +34,8 @@ export async function loadInsights(services: Services, q: InsightQuery): Promise
   const people = (await services.employees.list()).filter((p) => p.role === 'employee' && (p.isActive || q.employeeId === p.id));
   let staff = q.employeeId ? people.filter((p) => p.id === q.employeeId) : people.filter((p) => p.isActive);
   if (q.workplaceId) {
-    const assigned = await Promise.all(staff.map((p) => services.workplaces.listForEmployee(p.id)));
-    staff = staff.filter((_, i) => assigned[i]!.some((w) => w.id === q.workplaceId));
+    const here = new Set((await services.workplaces.listAssignments()).filter((a) => a.workplaceId === q.workplaceId).map((a) => a.employeeId));
+    staff = staff.filter((p) => here.has(p.id));
   }
 
   const windows: { from: string; to: string }[] = [];
@@ -43,12 +43,11 @@ export async function loadInsights(services: Services, q: InsightQuery): Promise
     const e = addDays(s, CHUNK_DAYS - 1);
     windows.push({ from: s, to: e > to ? to : e });
   }
-  const [chunks, holidays, weekly, overrides] = await Promise.all([
+  const [chunks, inputs] = await Promise.all([
     Promise.all(windows.map((w) => services.attendance.list({ from: w.from, to: w.to, employeeId: q.employeeId, workplaceId: q.workplaceId }))),
-    services.schedules.listHolidays(),
-    Promise.all(staff.map((p) => services.schedules.listWeekly(p.id))),
-    Promise.all(staff.map((p) => services.schedules.listOverrides(p.id))),
+    services.schedules.listInputsFor(staff.map((p) => p.id)), // one lookup for everyone, not two requests per person
   ]);
+  const { holidays } = inputs;
   const ids = new Set(staff.map((p) => p.id));
   const seen = new Set<string>();
   const events: InsightEvent[] = [];
@@ -57,7 +56,10 @@ export async function loadInsights(services: Services, q: InsightQuery): Promise
     seen.add(e.id);
     events.push({ ...e, workplaceId: e.workplaceId ?? null });
   }
-  const sched = new Map(staff.map((p, i) => [p.id, { weekly: weekly[i]!, overrides: overrides[i]! }]));
+  const sched = new Map(staff.map((p) => [p.id, {
+    weekly: inputs.weekly.filter((r) => r.employeeId === p.id),
+    overrides: inputs.overrides.filter((o) => o.employeeId === p.id),
+  }]));
   return computeInsights({
     from: q.from, to: q.to, today, nowMs, events,
     employees: staff.map((p) => ({ id: p.id, name: p.fullName, startDate: startOf(p.createdAt) })),

@@ -1633,6 +1633,16 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
         parse(() => isoDateSchema.parse(date));
         return resolveDay(date, { employeeId, weekly, holidays: [...holidays.values()], overrides });
       },
+      async listInputsFor(employeeIds) {
+        const s = requireSession();
+        if (!isManagement(s.role) && employeeIds.some((id) => id !== s.profileId)) throw new ServiceError('FORBIDDEN');
+        const ids = new Set(employeeIds);
+        return clone({
+          weekly: weekly.filter((r) => ids.has(r.employeeId)),
+          overrides: overrides.filter((o) => ids.has(o.employeeId)).sort((a, b) => (a.date < b.date ? -1 : 1)),
+          holidays: [...holidays.values()].sort((a, b) => (a.date < b.date ? -1 : 1)),
+        });
+      },
     },
   };
 

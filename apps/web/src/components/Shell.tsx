@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { Suspense, useEffect, useRef, useState } from 'react'
 import { NavLink, Outlet, useLocation } from 'react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { loadReviewQueue } from '@arna/services'
@@ -94,7 +94,7 @@ export default function Shell() {
           </div>
         </div>
       </header>
-      <main className="mx-auto max-w-6xl px-4 py-6"><div key={location.pathname} className="arna-page"><Outlet /></div></main>
+      <main className="mx-auto max-w-6xl px-4 py-6"><div key={location.pathname} className="arna-page"><Suspense fallback={<p className="text-sm text-slate-500">Loading…</p>}><Outlet /></Suspense></div></main>
     </div>
   )
 }
