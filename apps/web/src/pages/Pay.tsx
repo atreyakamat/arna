@@ -23,6 +23,12 @@ const STATUS_TONE: Record<PayAdjustmentStatus, 'slate' | 'green' | 'red' | 'ambe
 
 type Tab = 'salary' | 'adjustments' | 'rates' | 'settings'
 
+/** The message of the first error that is set, or null. */
+const firstError = (...errors: unknown[]): string | null => {
+  const e = errors.find((x) => x !== null && x !== undefined)
+  return e === undefined ? null : errorMessage(e)
+}
+
 export default function Pay() {
   const [tab, setTab] = useState<Tab>('salary')
   const tabs: [Tab, string][] = [['salary', 'Salary'], ['adjustments', 'Penalties and incentives'], ['rates', 'Hourly rates'], ['settings', 'Amount']]
@@ -91,7 +97,7 @@ function Salary() {
         {data?.status === 'draft' && monthOver && !confirming && <Button onClick={() => setConfirming(true)}>Finalise {monthTitle(month)}…</Button>}
         {data?.status === 'final' && !reopening && <Button variant="secondary" onClick={() => setReopening(true)}>Reopen…</Button>}
       </div>
-      <ErrorBanner message={q.isError ? errorMessage(q.error) : finalise.isError ? errorMessage(finalise.error) : reopen.isError ? errorMessage(reopen.error) : null} />
+      <ErrorBanner message={firstError(q.error, finalise.error, reopen.error)} />
       {confirming && (
         <Card className="mb-4 space-y-2 p-4 print:hidden">
           <p className="text-sm">Finalising freezes {monthTitle(month)}: later changes to rates, attendance or penalties will not change these numbers, and penalties and rates in this month are locked until someone reopens it.</p>
@@ -162,7 +168,7 @@ function Salary() {
 }
 
 /** One statement per person, only when printing (Save as PDF). */
-function Statements({ data }: { data: SalaryMonth }) {
+function Statements({ data }: Readonly<{ data: SalaryMonth }>) {
   return (
     <div className="hidden print:block">
       {data.lines.map((l) => (
@@ -212,13 +218,13 @@ function RaiseForm() {
       <p className="text-sm font-medium">Raise a penalty or give an incentive ({amount} each)</p>
       <ErrorBanner message={raise.isError ? errorMessage(raise.error) : null} />
       <div className="grid gap-3 sm:grid-cols-3">
-        <label className="text-sm font-medium text-slate-700">Employee
+        <label className="text-sm font-medium text-slate-700"><span className="block">Employee</span>
           <select className={selectClass} value={employeeId} onChange={(e) => { setEmployeeId(e.target.value); raise.reset() }}>
             <option value="">Choose a person</option>
             {staff.map((p) => <option key={p.id} value={p.id}>{p.fullName}</option>)}
           </select>
         </label>
-        <label className="text-sm font-medium text-slate-700">Type
+        <label className="text-sm font-medium text-slate-700"><span className="block">Type</span>
           <select className={selectClass} value={kind} onChange={(e) => setKind(e.target.value as PayAdjustmentKind)}>
             <option value="penalty">Penalty (the employee accepts or disputes)</option>
             <option value="incentive">Incentive (counts at once)</option>
@@ -237,7 +243,7 @@ function RaiseForm() {
   )
 }
 
-function AdjustmentRow({ a, me }: { a: PayAdjustment; me: string }) {
+function AdjustmentRow({ a, me }: Readonly<{ a: PayAdjustment; me: string }>) {
   const { pay } = useServices()
   const qc = useQueryClient()
   const [mode, setMode] = useState<'none' | 'decide' | 'cancel'>('none')
@@ -246,7 +252,7 @@ function AdjustmentRow({ a, me }: { a: PayAdjustment; me: string }) {
   const decide = useMutation({ mutationFn: (uphold: boolean) => pay.decideDispute({ id: a.id, uphold, note }), onSuccess: after })
   const cancel = useMutation({ mutationFn: () => pay.cancel({ id: a.id, note }), onSuccess: after })
   const mine = a.raisedById === me
-  const failure = decide.isError ? errorMessage(decide.error) : cancel.isError ? errorMessage(cancel.error) : null
+  const failure = firstError(decide.error, cancel.error)
   return (
     <Card className="p-4">
       <div className="flex flex-wrap items-start justify-between gap-2">
@@ -298,13 +304,14 @@ function Adjustments() {
   const q = useQuery({ queryKey: ['pay-adjustments', month], queryFn: () => pay.listAdjustments({ month }) })
   const rows = (q.data ?? []).filter((a) => filter === 'all' || a.status === filter)
   const disputed = (q.data ?? []).filter((a) => a.status === 'disputed').length
+  const disputedLabel = disputed > 0 ? `Disputed (${disputed})` : 'Disputed'
   return (
     <>
       <RaiseForm />
       <div className="mb-3 flex flex-wrap items-end gap-3">
         <div className="w-48"><Field label="Month" type="month" max={today.slice(0, 7)} value={month} onChange={(e) => e.target.value && setMonth(e.target.value)} /></div>
         <div role="tablist" aria-label="Filter" className="flex flex-wrap gap-2">
-          {([['all', 'All'], ['disputed', `Disputed${disputed ? ` (${disputed})` : ''}`], ['pending', 'Waiting for the employee']] as const).map(([k, label]) => (
+          {([['all', 'All'], ['disputed', disputedLabel], ['pending', 'Waiting for the employee']] as const).map(([k, label]) => (
             <Button key={k} role="tab" aria-selected={filter === k} variant={filter === k ? 'primary' : 'secondary'} onClick={() => setFilter(k)}>{label}</Button>
           ))}
         </div>
@@ -342,7 +349,7 @@ function Rates() {
         <p className="text-sm font-medium">Set an hourly rate</p>
         <ErrorBanner message={save.isError ? errorMessage(save.error) : null} />
         <div className="grid gap-3 sm:grid-cols-3">
-          <label className="text-sm font-medium text-slate-700">Employee
+          <label className="text-sm font-medium text-slate-700"><span className="block">Employee</span>
             <select className={selectClass} value={employeeId} onChange={(e) => { setEmployeeId(e.target.value); save.reset() }}>
               <option value="">Choose a person</option>
               {staff.map((p) => <option key={p.id} value={p.id}>{p.fullName}</option>)}
@@ -352,7 +359,7 @@ function Rates() {
           <Field label="From" type="date" value={from} hint="A raise from the 16th pays the new rate from the 16th" onChange={(e) => e.target.value && setFrom(e.target.value)} />
         </div>
         <div className="flex flex-wrap items-center gap-3">
-          <Button disabled={!employeeId || !(Number(rupees) > 0) || save.isPending} onClick={() => save.mutate()}>Save rate</Button>
+          <Button disabled={!employeeId || Number(rupees) <= 0 || !Number.isFinite(Number(rupees)) || save.isPending} onClick={() => save.mutate()}>Save rate</Button>
           {save.isSuccess && <span role="status" className="text-sm text-slate-600">Saved: {formatRupees(save.data.ratePaise)}/h from {dayTitle(save.data.effectiveFrom)}.</span>}
         </div>
       </Card>
@@ -410,7 +417,7 @@ function Settings() {
       {isAdmin ? (
         <div className="flex flex-wrap items-end gap-3">
           <div className="w-40"><Field label="New amount (₹)" type="number" min={1} step="0.01" inputMode="decimal" value={rupees} onChange={(e) => setRupees(e.target.value)} /></div>
-          <Button disabled={!(Number(rupees) > 0) || save.isPending} onClick={() => save.mutate()}>Save amount</Button>
+          <Button disabled={Number(rupees) <= 0 || !Number.isFinite(Number(rupees)) || save.isPending} onClick={() => save.mutate()}>Save amount</Button>
         </div>
       ) : <p className="text-xs text-slate-500">Only the Admin can change it.</p>}
     </Card>

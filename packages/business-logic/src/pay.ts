@@ -23,42 +23,38 @@ export interface DayMinutes {
  * A session still open at the end of the day counts 0.
  */
 export function paidMinutesByDay(events: readonly PayEvent[]): DayMinutes[] {
-  const sorted = [...events].sort((a, b) => a.istDate.localeCompare(b.istDate) || Date.parse(a.occurredAt) - Date.parse(b.occurredAt));
-  const out: DayMinutes[] = [];
-  let cur: string | null = null;
-  let open = false;
-  let closed = false;
-  let sAt = 0;
-  let sCorr = false;
-  let eAt = 0;
-  let eCorr = false;
+  const byDay = new Map<string, PayEvent[]>();
+  for (const ev of events) byDay.set(ev.istDate, [...(byDay.get(ev.istDate) ?? []), ev]);
+  return [...byDay.keys()].sort((a, b) => a.localeCompare(b)).map((date) => ({ date, ...dayMinutes(byDay.get(date)!) }));
+}
+
+/** One day's sessions, in time order (see paidMinutesByDay). */
+function dayMinutes(events: readonly PayEvent[]): { minutes: number; openSessions: number } {
+  const sorted = [...events].sort((a, b) => Date.parse(a.occurredAt) - Date.parse(b.occurredAt));
+  type Open = { at: number; corr: boolean };
+  type Closed = { from: number; to: number; corr: boolean };
+  let open = null as Open | null;
+  let last = null as Closed | null; // the latest closed session, still adjustable
   let total = 0;
-  const flush = () => {
-    if (cur === null) return;
-    if (closed) total += (eAt - sAt) / 60_000;
-    out.push({ date: cur, minutes: Math.floor(total), openSessions: open ? 1 : 0 });
-  };
   for (const ev of sorted) {
-    if (ev.istDate !== cur) {
-      flush();
-      cur = ev.istDate; open = false; closed = false; total = 0; sCorr = false; eCorr = false;
-    }
     const t = Date.parse(ev.occurredAt);
     if (ev.eventType === 'check_in') {
-      if (open) {
-        if (ev.isCorrection || !sCorr) { sAt = t; sCorr = ev.isCorrection; }
-      } else {
-        if (closed) total += (eAt - sAt) / 60_000;
-        open = true; closed = false; sAt = t; sCorr = ev.isCorrection;
+      if (open === null) {
+        if (last) total += last.to - last.from;
+        last = null;
+        open = { at: t, corr: ev.isCorrection };
+      } else if (ev.isCorrection || !open.corr) {
+        open = { at: t, corr: ev.isCorrection };
       }
-    } else if (open) {
-      open = false; closed = true; eAt = t; eCorr = ev.isCorrection;
-    } else if (closed && (ev.isCorrection || !eCorr)) {
-      eAt = t; eCorr = ev.isCorrection;
+    } else if (open !== null) {
+      last = { from: open.at, to: t, corr: ev.isCorrection };
+      open = null;
+    } else if (last && (ev.isCorrection || !last.corr)) {
+      last = { from: last.from, to: t, corr: ev.isCorrection };
     }
   }
-  flush();
-  return out;
+  if (last) total += last.to - last.from;
+  return { minutes: Math.floor(total / 60_000), openSessions: open === null ? 0 : 1 };
 }
 
 /** The hourly rate (paise) that applies on a date: the latest one starting on or before it. */

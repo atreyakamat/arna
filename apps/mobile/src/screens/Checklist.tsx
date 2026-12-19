@@ -1,9 +1,16 @@
 import { useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
+import type { ChecklistOccurrence } from '@arna/validation';
 import { Card, ErrorBanner, Icon, ProgressBar, colors } from '../components/ui';
 import { errorMessage } from '../errors';
 import { useServices } from '../services';
 import { useAsync } from '../useAsync';
+
+const SOURCE_TAG = { schedule: null, monthly: 'Monthly', as_required: 'As required' } as const;
+/** "As required · Required · by 10:00" */
+function lineDetail(o: ChecklistOccurrence): string {
+  return [SOURCE_TAG[o.source], o.isRequired ? 'Required' : 'Optional', o.targetTime ? `by ${o.targetTime}` : null].filter(Boolean).join(' · ');
+}
 
 /** Today's checklist. Tapping toggles done; the server refuses changes after check-out and for waived items. */
 export function Checklist({ version = 0 }: { version?: number }) {
@@ -69,7 +76,7 @@ export function Checklist({ version = 0 }: { version?: number }) {
             <View style={{ flex: 1 }}>
               <Text style={{ color: colors.ink, textDecorationLine: done || waived ? 'line-through' : 'none' }}>{o.title}</Text>
               <Text style={{ color: colors.muted, fontSize: 12 }}>
-                {waived ? 'Removed by your manager' : `${o.source === 'as_required' ? 'As required · ' : o.source === 'monthly' ? 'Monthly · ' : ''}${o.isRequired ? 'Required' : 'Optional'}${o.targetTime ? ` · by ${o.targetTime}` : ''}`}
+                {waived ? 'Removed by your manager' : lineDetail(o)}
               </Text>
             </View>
           </Pressable>
@@ -81,9 +88,10 @@ export function Checklist({ version = 0 }: { version?: number }) {
 }
 
 const shortDay = new Intl.DateTimeFormat('en-IN', { timeZone: 'UTC', weekday: 'short', day: 'numeric', month: 'short' });
+const dueText = (d: string) => shortDay.format(new Date(`${d}T00:00:00Z`));
 
 /** Monthly duties due in the next 7 days (0041). They can be ticked early; then they show as done on the day. */
-function ComingUp({ version }: { version: number }) {
+function ComingUp({ version }: Readonly<{ version: number }>) {
   const { checklists } = useServices();
   const { data, reload } = useAsync(() => checklists.myUpcoming(), [version]);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -103,7 +111,7 @@ function ComingUp({ version }: { version: number }) {
         const done = u.status === 'completed';
         return (
           <Pressable key={u.itemId} accessibilityRole="checkbox" accessibilityState={{ checked: done, disabled: busyId === u.itemId }}
-            accessibilityLabel={`${u.title}, due ${shortDay.format(new Date(`${u.dueDate}T00:00:00Z`))}`}
+            accessibilityLabel={`${u.title}, due ${dueText(u.dueDate)}`}
             disabled={busyId === u.itemId || u.status === 'waived'} onPress={() => void toggle(u.itemId, !done)}
             style={{ flexDirection: 'row', alignItems: 'center', paddingVertical: 10, gap: 12, minHeight: 48 }}>
             <View style={{ width: 28, height: 28, borderRadius: 8, borderWidth: 2, borderColor: done ? colors.ok : colors.outline, backgroundColor: done ? colors.ok : 'transparent', alignItems: 'center', justifyContent: 'center' }}>
@@ -111,7 +119,7 @@ function ComingUp({ version }: { version: number }) {
             </View>
             <View style={{ flex: 1 }}>
               <Text style={{ color: colors.ink, textDecorationLine: done ? 'line-through' : 'none' }}>{u.title}</Text>
-              <Text style={{ color: colors.muted, fontSize: 12 }}>Due {shortDay.format(new Date(`${u.dueDate}T00:00:00Z`))}{done ? ' · done early' : ''}</Text>
+              <Text style={{ color: colors.muted, fontSize: 12 }}>Due {dueText(u.dueDate)}{done ? ' · done early' : ''}</Text>
             </View>
           </Pressable>
         );

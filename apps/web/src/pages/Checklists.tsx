@@ -198,8 +198,10 @@ function CopyDuties() {
   )
 }
 
+const peopleWord = (n: number) => (n === 1 ? 'person' : 'people')
+
 /** "As required": put the item on the chosen people's list for today. */
-function SendNow({ item, staff }: { item: ChecklistItem; staff: Profile[] }) {
+function SendNow({ item, staff }: Readonly<{ item: ChecklistItem; staff: Profile[] }>) {
   const { checklists } = useServices()
   const qc = useQueryClient()
   const [chosen, setChosen] = useState<string[]>([])
@@ -225,7 +227,7 @@ function SendNow({ item, staff }: { item: ChecklistItem; staff: Profile[] }) {
         {item.status !== 'active' && <span className="text-slate-500">Set it to Active to send it.</span>}
         {r && (
           <span role="status" className="text-slate-600">
-            {[r.sent ? `Sent to ${r.sent} ${r.sent === 1 ? 'person' : 'people'}` : null,
+            {[r.sent ? `Sent to ${r.sent} ${peopleWord(r.sent)}` : null,
               r.notWorking ? `${r.notWorking} not working today` : null,
               r.already ? `${r.already} already had it today` : null].filter(Boolean).join(' · ') || 'Nothing sent'}
           </span>

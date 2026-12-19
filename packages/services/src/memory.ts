@@ -293,7 +293,7 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
       if (a.employeeId !== employeeId || !a.active) continue;
       const item = checklistItems.get(a.itemId);
       const rule = a.recurrence ?? item?.recurrence;
-      if (!item || item.status !== 'active' || !rule || rule.kind !== 'monthly') continue;
+      if (item?.status !== 'active' || rule?.kind !== 'monthly') continue;
       const due = monthlyEffectiveDue(monthlyNominalOnOrAfter(rule.day, addDays(today, 1)), (d) => isWorkingDay(employeeId, d));
       if (!due || due <= today || due > addDays(today, 7) || a.startsOn > due || (a.endsOn !== null && a.endsOn < due)) continue;
       const occ = occurrences.find((o) => occurrenceAssignment.get(o.id) === a.id && o.date === due);
@@ -1276,7 +1276,7 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
         const r = { sent: 0, notWorking: 0, already: 0 };
         for (const e of ids) {
           const emp = profiles.get(e);
-          if (!emp || emp.role !== 'employee' || !emp.isActive) throw new ServiceError('NOT_FOUND', 'Employee not found or inactive');
+          if (emp?.role !== 'employee' || !emp.isActive) throw new ServiceError('NOT_FOUND', 'Employee not found or inactive');
           if (!isWorkingDay(e, today)) { r.notWorking++; continue; }
           let a = checklistAssignments.find((x) => x.itemId === itemId && x.employeeId === e && x.active);
           if (!a) {
@@ -1621,7 +1621,7 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
         if (v.effectiveFrom > addDays(today, 366) || v.effectiveFrom < addDays(today, -730)) {
           throw new ServiceError('VALIDATION', 'Choose a start date within two years back and one year ahead');
         }
-        const lastFinal = salaryRuns.filter((r) => r.status === 'final').map((r) => r.month).sort().at(-1);
+        const lastFinal = salaryRuns.filter((r) => r.status === 'final').map((r) => r.month).sort((a, b) => a.localeCompare(b)).at(-1);
         if (lastFinal && v.effectiveFrom <= monthEndOf(lastFinal)) {
           throw new ServiceError('CONFLICT', `Salary up to ${monthName(lastFinal)} is finalised. Start the new rate after it, or reopen that month.`);
         }
@@ -1654,7 +1654,7 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
         const today = istDate(new Date(now()));
         if (v.workDate > today || v.workDate < addDays(today, -62)) throw new ServiceError('VALIDATION', 'The date must be within the last 62 days and not in the future');
         const emp = profiles.get(v.employeeId);
-        if (!emp || emp.role !== 'employee' || !emp.isActive) throw new ServiceError('NOT_FOUND', 'Employee not found or inactive');
+        if (emp?.role !== 'employee' || !emp.isActive) throw new ServiceError('NOT_FOUND', 'Employee not found or inactive');
         if (v.employeeId === s.profileId) throw new ServiceError('FORBIDDEN', 'You cannot do this for yourself');
         payLock(v.workDate);
         if (v.occurrenceId && !occurrences.some((o) => o.id === v.occurrenceId && o.employeeId === v.employeeId)) throw new ServiceError('VALIDATION', "That duty is not this person's");

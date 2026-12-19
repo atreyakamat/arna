@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { formatHours, formatRupees, istDate } from '@arna/business-logic';
-import { PAY_ADJUSTMENT_STATUS_LABEL, type PayAdjustment, type PayAdjustmentStatus } from '@arna/validation';
+import { PAY_ADJUSTMENT_STATUS_LABEL, type MySalary, type PayAdjustment, type PayAdjustmentStatus, type PayRate } from '@arna/validation';
 import { prettyDate } from '../components/DateField';
 import { Badge, Button, Card, Empty, ErrorBanner, Field, Loading, Page, SectionTitle, Title, colors } from '../components/ui';
 import { errorMessage } from '../errors';
@@ -16,7 +16,7 @@ const longMonth = new Intl.DateTimeFormat('en-IN', { timeZone: 'UTC', month: 'lo
 const monthTitle = (m: string) => longMonth.format(new Date(`${m.slice(0, 7)}-01T00:00:00Z`));
 
 /** A penalty waiting for the employee: accept it, or dispute it with a reason. */
-function Waiting({ a, onDone }: { a: PayAdjustment; onDone: () => Promise<void> }) {
+function Waiting({ a, onDone }: Readonly<{ a: PayAdjustment; onDone: () => Promise<void> }>) {
   const { pay } = useServices();
   const [disputing, setDisputing] = useState(false);
   const [why, setWhy] = useState('');
@@ -49,6 +49,51 @@ function Waiting({ a, onDone }: { a: PayAdjustment; onDone: () => Promise<void> 
   );
 }
 
+function RateCard({ rates, today, adjustmentPaise }: Readonly<{ rates: PayRate[]; today: string; adjustmentPaise: number | null }>) {
+  const rateNow = rates.find((r) => r.effectiveFrom <= today) ?? null;
+  const next = [...rates].reverse().find((r) => r.effectiveFrom > today) ?? null;
+  return (
+    <Card>
+      <Text style={{ color: colors.muted }}>Hourly rate</Text>
+      <Text style={{ color: colors.ink, fontSize: 22, fontWeight: '700' }}>{rateNow ? `${formatRupees(rateNow.ratePaise)} / hour` : 'Not set yet'}</Text>
+      {next ? <Text style={{ color: colors.muted, marginTop: 2 }}>{formatRupees(next.ratePaise)} / hour from {prettyDate(next.effectiveFrom)}</Text> : null}
+      <Text style={{ color: colors.muted, fontSize: 12, marginTop: 6 }}>
+        Salary = hours checked in × your rate + incentives − penalties. A day you forget to check out counts 0 hours until your manager fixes it.
+        {adjustmentPaise === null ? '' : ` Each penalty or incentive is ${formatRupees(adjustmentPaise)}.`}
+      </Text>
+    </Card>
+  );
+}
+
+function AdjustmentCard({ a }: Readonly<{ a: PayAdjustment }>) {
+  return (
+    <Card>
+      <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+        <Text style={{ color: colors.ink, fontWeight: '700', flex: 1 }}>{a.kind === 'penalty' ? 'Penalty' : 'Incentive'} {formatRupees(a.amountPaise)}</Text>
+        <Badge text={PAY_ADJUSTMENT_STATUS_LABEL[a.status]} tone={TONE[a.status]} icon={null} />
+      </View>
+      <Text style={{ color: colors.muted, marginTop: 2 }}>{prettyDate(a.workDate)} · {a.reason}</Text>
+      {a.disputeReason ? <Text style={{ color: colors.ink, marginTop: 4 }}>You said: “{a.disputeReason}”</Text> : null}
+      {a.decisionNote ? <Text style={{ color: colors.ink, marginTop: 4 }}>{a.decidedByName ?? 'Manager'}: “{a.decisionNote}”</Text> : null}
+    </Card>
+  );
+}
+
+function StatementCard({ l }: Readonly<{ l: MySalary }>) {
+  const extras = [
+    `${l.daysPresent} days`, formatHours(l.workedMinutes), `base ${formatRupees(l.basePaise)}`,
+    l.incentives > 0 ? `+${formatRupees(l.incentivePaise)} incentives` : null,
+    l.penalties > 0 ? `−${formatRupees(l.penaltyPaise)} penalties` : null,
+  ].filter(Boolean).join(' · ');
+  return (
+    <Card>
+      <Text style={{ color: colors.ink, fontWeight: '700' }}>{monthTitle(l.month)}</Text>
+      <Text style={{ color: colors.ink, fontSize: 20, fontWeight: '700', marginTop: 2 }}>{formatRupees(l.totalPaise)}</Text>
+      <Text style={{ color: colors.muted, marginTop: 2 }}>{extras}</Text>
+    </Card>
+  );
+}
+
 /** Employee: my hourly rate, penalties to answer, penalties and incentives, and finalised salary statements (0042). */
 export default function Pay() {
   const { pay } = useServices();
@@ -56,8 +101,6 @@ export default function Pay() {
   const today = istDate();
   const { data, error, loading, reload } = useAsync(() => Promise.all([pay.listRates(), pay.myAdjustments(), pay.mySalary(), pay.settings()]));
   const [rates, adjustments, salary, settings] = data ?? [[], [], [], null];
-  const rateNow = rates.find((r) => r.effectiveFrom <= today) ?? null;
-  const next = [...rates].reverse().find((r) => r.effectiveFrom > today) ?? null;
   const waiting = adjustments.filter((a) => a.kind === 'penalty' && a.status === 'pending');
   const others = adjustments.filter((a) => !(a.kind === 'penalty' && a.status === 'pending'));
   const refresh = () => reload({ silent: true });
@@ -68,43 +111,15 @@ export default function Pay() {
       {loading && !data ? <Loading /> : null}
       {data ? (
         <>
-          <Card>
-            <Text style={{ color: colors.muted }}>Hourly rate</Text>
-            <Text style={{ color: colors.ink, fontSize: 22, fontWeight: '700' }}>{rateNow ? `${formatRupees(rateNow.ratePaise)} / hour` : 'Not set yet'}</Text>
-            {next ? <Text style={{ color: colors.muted, marginTop: 2 }}>{formatRupees(next.ratePaise)} / hour from {prettyDate(next.effectiveFrom)}</Text> : null}
-            <Text style={{ color: colors.muted, fontSize: 12, marginTop: 6 }}>
-              Salary = hours checked in × your rate + incentives − penalties. A day you forget to check out counts 0 hours until your manager fixes it.
-              {settings ? ` Each penalty or incentive is ${formatRupees(settings.adjustmentPaise)}.` : ''}
-            </Text>
-          </Card>
+          <RateCard rates={rates} today={today} adjustmentPaise={settings?.adjustmentPaise ?? null} />
           {waiting.length > 0 ? <SectionTitle>To answer</SectionTitle> : null}
           {waiting.map((a) => <Waiting key={a.id} a={a} onDone={refresh} />)}
           <SectionTitle>Penalties and incentives</SectionTitle>
           {others.length === 0 ? <Empty title="None yet" icon="wallet-outline" /> : null}
-          {others.map((a) => (
-            <Card key={a.id}>
-              <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-                <Text style={{ color: colors.ink, fontWeight: '700', flex: 1 }}>{a.kind === 'penalty' ? 'Penalty' : 'Incentive'} {formatRupees(a.amountPaise)}</Text>
-                <Badge text={PAY_ADJUSTMENT_STATUS_LABEL[a.status]} tone={TONE[a.status]} icon={null} />
-              </View>
-              <Text style={{ color: colors.muted, marginTop: 2 }}>{prettyDate(a.workDate)} · {a.reason}</Text>
-              {a.disputeReason ? <Text style={{ color: colors.ink, marginTop: 4 }}>You said: “{a.disputeReason}”</Text> : null}
-              {a.decisionNote ? <Text style={{ color: colors.ink, marginTop: 4 }}>{a.decidedByName ?? 'Manager'}: “{a.decisionNote}”</Text> : null}
-            </Card>
-          ))}
+          {others.map((a) => <AdjustmentCard key={a.id} a={a} />)}
           <SectionTitle>Salary statements</SectionTitle>
           {salary.length === 0 ? <Empty title="No finalised months yet" hint="A month shows here once your manager finalises it." icon="document-text-outline" /> : null}
-          {salary.map((l) => (
-            <Card key={l.month}>
-              <Text style={{ color: colors.ink, fontWeight: '700' }}>{monthTitle(l.month)}</Text>
-              <Text style={{ color: colors.ink, fontSize: 20, fontWeight: '700', marginTop: 2 }}>{formatRupees(l.totalPaise)}</Text>
-              <Text style={{ color: colors.muted, marginTop: 2 }}>
-                {l.daysPresent} days · {formatHours(l.workedMinutes)} · base {formatRupees(l.basePaise)}
-                {l.incentives > 0 ? ` · +${formatRupees(l.incentivePaise)} incentives` : ''}
-                {l.penalties > 0 ? ` · −${formatRupees(l.penaltyPaise)} penalties` : ''}
-              </Text>
-            </Card>
-          ))}
+          {salary.map((l) => <StatementCard key={l.month} l={l} />)}
         </>
       ) : null}
       <Button title="Back" variant="secondary" onPress={() => router.back()} />
