@@ -137,7 +137,14 @@ function Records() {
                 <tr key={e.id} className="border-b border-slate-100 align-top last:border-0">
                   <td className="whitespace-nowrap px-4 py-2 text-xs text-slate-600">{fmt.format(new Date(e.occurredAt))}</td>
                   <td className="px-4 py-2">{nameOf(e.employeeId)}</td>
-                  <td className="px-4 py-2">{e.eventType === 'check_in' ? 'Check-in' : 'Check-out'} {e.isLate && <Badge tone="red">Late</Badge>}</td>
+                  <td className="px-4 py-2">
+                    {e.eventType === 'check_in' ? 'Check-in' : 'Check-out'} {e.isLate && <Badge tone="red">Late</Badge>}
+                    {e.recordedOffline && (
+                      <span className="mt-1 block text-xs text-slate-500" title="Saved on the phone without signal. The time is when it was tapped, set by the server clock.">
+                        <Badge tone="blue">Sent later</Badge> Arrived {fmt.format(new Date(e.receivedAt))}
+                      </span>
+                    )}
+                  </td>
                   <td className="px-4 py-2">{placeOf(e.workplaceId)}{e.distanceM !== null && <span className="block text-xs text-slate-500">{Math.round(e.distanceM)} m away</span>}</td>
                   <td className="px-4 py-2"><Badge tone={TONE[e.verification]}>{LABEL[e.verification]}</Badge></td>
                   <td className="px-4 py-2">

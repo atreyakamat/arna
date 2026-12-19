@@ -9,7 +9,7 @@ const key = process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY;
 export const usingSupabase = Boolean(url && key);
 
 // Auth tokens live in the device's secure storage, not plain AsyncStorage.
-const secureStorage = {
+export const secureStorage = {
   getItem: (k: string) => SecureStore.getItemAsync(k),
   setItem: (k: string, v: string) => SecureStore.setItemAsync(k, v),
   removeItem: (k: string) => SecureStore.deleteItemAsync(k),

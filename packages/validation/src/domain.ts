@@ -224,10 +224,20 @@ export const recordAttendanceSchema = z
     note: z.string().trim().max(1000).nullable().default(null),
     /** Generated once per tap and re-sent on retries, so a retry can never create a second record. */
     idempotencyKey: z.string().min(8).max(100),
+    /** Offline (0036): when the phone saved the tap, by the phone's clock. Null for a tap sent straight away. */
+    capturedAt: z.string().datetime({ offset: true }).nullable().default(null),
+    /** Offline: the phone's clock at the moment of sending, so the server can measure how far off it is. */
+    deviceNow: z.string().datetime({ offset: true }).nullable().default(null),
+    /** Offline: the phone saw its clock being set back while the app was open. */
+    clockChanged: z.boolean().default(false),
   })
   .refine((v) => v.gpsState !== 'ok' || (v.latitude !== null && v.longitude !== null), {
     message: 'Coordinates are required when GPS is available',
     path: ['latitude'],
+  })
+  .refine((v) => v.capturedAt === null || v.deviceNow !== null, {
+    message: "The phone's current time is needed with a saved check-in",
+    path: ['deviceNow'],
   });
 export type RecordAttendanceInput = z.input<typeof recordAttendanceSchema>;
 
@@ -258,6 +268,14 @@ export interface AttendanceEvent {
   reviewNote: string | null;
   /** What the employee typed at check-out (check-outs only). */
   note: string | null;
+  /** Saved on the phone with no network and sent later (0036). occurredAt is then the phone time moved onto the server clock. */
+  recordedOffline: boolean;
+  /** Offline only: the phone's own clock when the tap was saved. */
+  deviceCapturedAt: string | null;
+  /** Offline only: server clock minus phone clock at sending, in seconds (positive = phone was slow). */
+  clockOffsetSeconds: number | null;
+  /** When the server received it. Equals occurredAt for a tap sent straight away. */
+  receivedAt: string;
 }
 
 export interface AttendanceFilter {
@@ -614,6 +632,8 @@ export interface DailyReportRow {
   lastOut: string | null;
   isLate: boolean;
   checkoutNote: string | null;
+  /** A check-in or check-out that day was saved on the phone and sent later (0036). */
+  sentLater: boolean;
   checklistDue: number;
   /** Ticked on the day. */
   checklistDone: number;

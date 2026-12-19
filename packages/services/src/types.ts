@@ -52,7 +52,9 @@ export type ServiceErrorCode =
   | 'NOT_FOUND'
   | 'VALIDATION'
   | 'CONFLICT'
-  | 'UNAVAILABLE';
+  | 'UNAVAILABLE'
+  /** The request never reached the server (no network). Safe to keep and send again with the same key. */
+  | 'OFFLINE';
 
 export class ServiceError extends Error {
   readonly code: ServiceErrorCode;

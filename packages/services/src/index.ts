@@ -9,3 +9,4 @@ export * from './dashboard';
 export * from './pushRoute';
 export * from './onboarding';
 export * from './bulkImport';
+export * from './offlineQueue';

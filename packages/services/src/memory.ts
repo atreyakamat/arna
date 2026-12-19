@@ -344,6 +344,7 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
         const lastOut = outs.map((e) => e.occurredAt).sort(byTime).at(-1) ?? null;
         const isLateDay = ins.some((e) => e.isLate);
         const checkoutNote = [...outs].reverse().find((e) => e.note)?.note ?? null;
+        const sentLater = ev.some((e) => e.recordedOffline);
         const occ = occurrences.filter((o) => o.employeeId === p.id && o.date === d && o.status !== 'waived');
         const doneOnDay = (o: ChecklistOccurrence) => o.status === 'completed' && (istDay(o.completedAt) ?? '') <= d;
         const doneLater = (o: ChecklistOccurrence) => o.status === 'completed' && (istDay(o.completedAt) ?? '') > d;
@@ -363,7 +364,7 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
           : !firstIn ? 'absent' : due === 0 ? 'no_duties' : done === due ? 'complete' : done === 0 ? 'not_done' : 'partial';
         rows.push({
           employeeId: p.id, reportDate: d, shiftName: shift?.name ?? null, shiftStart: shift?.startTime ?? null, shiftEnd: shift?.endTime ?? null,
-          dayKind, firstIn, lastOut, isLate: isLateDay, checkoutNote, checklistDue: occ.length, checklistDone: cDone, checklistDoneLate: cLate,
+          dayKind, firstIn, lastOut, isLate: isLateDay, checkoutNote, sentLater, checklistDue: occ.length, checklistDone: cDone, checklistDoneLate: cLate,
           checklistOnTime: cOnTime, tasksDue: tasks.length, tasksDone: tDone, missed, status,
         });
       }
@@ -732,11 +733,33 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
         const mine = attendance.filter((e) => e.employeeId === s.profileId);
         const again = mine.find((e) => e.idempotencyKey === v.idempotencyKey);
         if (again) return clone(stripKey(again)); // a retried request returns the original
+        const serverMs = now();
+        // Offline (mirrors 0036): move the phone time onto the server clock by the gap seen at sending; flag what looks odd.
+        const offline = v.capturedAt !== null;
+        let nowMs = serverMs;
+        let offsetS: number | null = null;
+        const clockNotes: string[] = [];
+        if (offline) {
+          const gapMs = serverMs - Date.parse(v.deviceNow!);
+          const captured = Date.parse(v.capturedAt!);
+          offsetS = Math.round(gapMs / 1000);
+          nowMs = captured + gapMs;
+          if (Math.abs(offsetS) > 300) clockNotes.push(`Phone clock was ${Math.round(Math.abs(offsetS) / 60)} min off (automatic)`);
+          if (v.clockChanged || captured > Date.parse(v.deviceNow!) + 60_000 || nowMs > serverMs) {
+            clockNotes.push('Phone clock was changed (automatic)');
+            nowMs = Math.min(nowMs, serverMs);
+          }
+          if (nowMs < serverMs - 3 * 86_400_000) {
+            throw new ServiceError('CONFLICT', 'This was saved on the phone more than 3 days ago. Ask your manager to add it as a correction.');
+          }
+          if (mine.some((e) => Date.parse(e.occurredAt) > nowMs)) {
+            throw new ServiceError('CONFLICT', 'A newer check-in or check-out is already recorded. Ask your manager to add this one as a correction.');
+          }
+        }
         const w = workplaces.get(v.workplaceId);
         if (!w || !w.isActive || !assignments.has(`${s.profileId}|${w.id}`)) {
           throw new ServiceError('FORBIDDEN', 'You are not assigned to this workplace');
         }
-        const nowMs = now();
         const today = istDate(new Date(nowMs));
         // only today's events decide the open session (an approved correction for another day cannot change it)
         const last = mine.filter((e) => e.istDate === today).at(-1);
@@ -747,7 +770,7 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
           if (last.workplaceId !== null && last.workplaceId !== v.workplaceId) throw new ServiceError('CONFLICT', 'Check out at the workplace you checked in to');
         }
         let blocked: BlockedItem[] = [];
-        const exc = v.exceptionReason ? v.exceptionReason.trim() : '';
+        let exc = v.exceptionReason ? v.exceptionReason.trim() : '';
         if (v.eventType === 'check_out') {
           generateChecklist(s.profileId, today);
           blocked = occurrences
@@ -760,6 +783,8 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
               .map((x) => ({ type: 'task' as const, id: x.id, title: x.title }))
               .sort((a, b) => a.title.localeCompare(b.title) || a.id.localeCompare(b.id)),
           );
+          // the phone could not ask while offline; the manager sees it as an exception instead
+          if (blocked.length > 0 && offline && exc.length < 3) exc = 'Checked out while offline (automatic)';
           if (blocked.length > 0 && exc.length < 3) {
             throw new ServiceError('CONFLICT', 'Complete your required items first, or check out as an exception with a reason', blocked);
           }
@@ -788,11 +813,14 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
           latitude: v.gpsState === 'ok' ? v.latitude : null, longitude: v.gpsState === 'ok' ? v.longitude : null,
           accuracyM: v.gpsState === 'ok' ? v.accuracyM : null, distanceM: d.distanceM,
           verification: d.verification,
-          reason: d.reviewRequired || newHire ? ([d.reviewRequired ? reason : null, newHire ? NEW_HIRE_NOTE : null].filter(Boolean).join('; ') || null) : null,
-          reviewRequired: d.reviewRequired || newHire,
+          reason: d.reviewRequired || newHire || clockNotes.length > 0
+            ? ([d.reviewRequired ? reason : null, newHire ? NEW_HIRE_NOTE : null, ...clockNotes].filter(Boolean).join('; ') || null) : null,
+          reviewRequired: d.reviewRequired || newHire || clockNotes.length > 0,
           isLate: late, shiftId: shift?.id ?? null, shiftStart: shift?.startTime ?? null, shiftEnd: shift?.endTime ?? null,
           graceMinutes: shift?.graceMinutes ?? null, reviewedAt: null, reviewNote: null,
           note: v.eventType === 'check_out' && v.note && v.note.trim() ? v.note.trim() : null, idempotencyKey: v.idempotencyKey,
+          recordedOffline: offline, deviceCapturedAt: offline ? v.capturedAt : null, clockOffsetSeconds: offsetS,
+          receivedAt: new Date(serverMs).toISOString(),
         };
         attendance.push(ev);
         notifyAttendance(ev);
@@ -881,6 +909,7 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
             istDate: istDate(new Date(c.requestedTime)), latitude: null, longitude: null, accuracyM: null, distanceM: null,
             verification: 'manual_correction', reason: c.reason, reviewRequired: false, isLate: false, shiftId: null,
             shiftStart: null, shiftEnd: null, graceMinutes: null, reviewedAt: new Date(now()).toISOString(), reviewNote: note, note: null,
+            recordedOffline: false, deviceCapturedAt: null, clockOffsetSeconds: null, receivedAt: new Date(now()).toISOString(),
             idempotencyKey: `correction:${c.id}`,
           });
         }

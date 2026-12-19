@@ -91,14 +91,14 @@ const isRawPostgres = (message?: string) => !message || /violates .*constraint|d
 type DailyRow = {
   employee_id: string; full_name: string; employee_code: string | null; department: string | null;
   shift_name: string | null; shift_start: string | null; shift_end: string | null; day_kind: DailyReportRow['dayKind'];
-  first_in: string | null; last_out: string | null; is_late: boolean; checkout_note: string | null;
+  first_in: string | null; last_out: string | null; is_late: boolean; checkout_note: string | null; sent_later?: boolean;
   checklist_due: number; checklist_done: number; checklist_done_late: number; checklist_on_time: number;
   tasks_due: number; tasks_done: number; missed: string[] | null; status: DailyReportRow['status'];
 };
 export const toDailyRow = (r: DailyRow): DailyReportRow => ({
   employeeId: r.employee_id, fullName: r.full_name, employeeCode: r.employee_code, department: r.department,
   shiftName: r.shift_name, shiftStart: hhmm(r.shift_start), shiftEnd: hhmm(r.shift_end), dayKind: r.day_kind,
-  firstIn: r.first_in, lastOut: r.last_out, isLate: r.is_late, checkoutNote: r.checkout_note,
+  firstIn: r.first_in, lastOut: r.last_out, isLate: r.is_late, checkoutNote: r.checkout_note, sentLater: r.sent_later ?? false,
   checklistDue: r.checklist_due, checklistDone: r.checklist_done, checklistDoneLate: r.checklist_done_late, checklistOnTime: r.checklist_on_time,
   tasksDue: r.tasks_due, tasksDone: r.tasks_done, missed: r.missed ?? [], status: r.status,
 });
@@ -133,8 +133,9 @@ interface AttendanceRow {
   distance_from_workplace_m: number | null; verification: AttendanceEvent['verification']; exception_reason: string | null;
   review_required: boolean; is_late: boolean; shift_id: string | null; shift_start: string | null; shift_end: string | null;
   shift_grace_minutes: number | null; reviewed_at?: string | null; review_note?: string | null; checkout_note?: string | null;
+  recorded_offline?: boolean; device_captured_at?: string | null; clock_offset_seconds?: number | null; received_at?: string | null;
 }
-const ATTENDANCE_COLS = 'id, employee_id, workplace_id, event_type, occurred_at, ist_date, latitude, longitude, location_accuracy_m, distance_from_workplace_m, verification, exception_reason, review_required, is_late, shift_id, shift_start, shift_end, shift_grace_minutes, reviewed_at, review_note, checkout_note, seq';
+const ATTENDANCE_COLS = 'id, employee_id, workplace_id, event_type, occurred_at, ist_date, latitude, longitude, location_accuracy_m, distance_from_workplace_m, verification, exception_reason, review_required, is_late, shift_id, shift_start, shift_end, shift_grace_minutes, reviewed_at, review_note, checkout_note, recorded_offline, device_captured_at, clock_offset_seconds, received_at, seq';
 const hhmm = (t: string | null) => (t ? t.slice(0, 5) : null);
 export const toAttendance = (r: AttendanceRow): AttendanceEvent => ({
   id: r.id, employeeId: r.employee_id, workplaceId: r.workplace_id, eventType: r.event_type, occurredAt: r.occurred_at,
@@ -143,6 +144,8 @@ export const toAttendance = (r: AttendanceRow): AttendanceEvent => ({
   reviewRequired: r.review_required, isLate: r.is_late, shiftId: r.shift_id, shiftStart: hhmm(r.shift_start),
   shiftEnd: hhmm(r.shift_end), graceMinutes: r.shift_grace_minutes,
   reviewedAt: r.reviewed_at ?? null, reviewNote: r.review_note ?? null, note: r.checkout_note ?? null,
+  recordedOffline: r.recorded_offline ?? false, deviceCapturedAt: r.device_captured_at ?? null,
+  clockOffsetSeconds: r.clock_offset_seconds ?? null, receivedAt: r.received_at ?? r.occurred_at,
 });
 interface CorrectionRow {
   id: string; employee_id: string; attendance_event_id: string | null; requested_event_type: AttendanceCorrection['requestedEventType'];
@@ -270,6 +273,15 @@ export function mapAttendanceError(error: NonNullable<DbError>): ServiceError {
     default:
       return mapDbError(error);
   }
+}
+
+/**
+ * A request that never got an answer (no network, or the connection dropped) comes back with status 0. That is OFFLINE,
+ * which the phone treats as "keep it and send later"; anything the server answered keeps its own meaning.
+ */
+export function rpcError(res: { status: number; error: NonNullable<DbError> }): ServiceError {
+  if (res.status === 0) return new ServiceError('OFFLINE', 'No connection');
+  return mapAttendanceError(res.error);
 }
 
 const check = <T>(res: { data: T | null; error: DbError }): T => {
@@ -667,8 +679,9 @@ export function createSupabaseServices(client: SupabaseClient, opts: SupabaseSer
           p_workplace_id: v.workplaceId, p_event_type: v.eventType, p_gps_state: v.gpsState,
           p_latitude: v.latitude, p_longitude: v.longitude, p_accuracy_m: v.accuracyM,
           p_reason: v.reason, p_idempotency_key: v.idempotencyKey, p_exception_reason: v.exceptionReason, p_note: v.note,
+          p_captured_at: v.capturedAt, p_device_now: v.deviceNow, p_clock_changed: v.clockChanged,
         });
-        if (res.error) throw mapAttendanceError(res.error);
+        if (res.error) throw rpcError(res);
         return toAttendance(res.data as AttendanceRow);
       },
       async listMine(range) {
