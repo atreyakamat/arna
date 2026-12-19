@@ -735,15 +735,15 @@ insert into public.shifts(id, name, start_time, end_time) values ('00000000-0000
 insert into public.employee_schedules(employee_id, weekday, shift_id, valid_from)
   values ('00000000-0000-0000-0000-0000000000b4', 6, '00000000-0000-0000-0000-0000000000f8', '2020-01-01'); -- Saturdays
 set local role service_role;
-select test.check('0028 inside the shift is a work window (Sat 11:00 IST)', public.in_work_window('00000000-0000-0000-0000-0000000000b4', '2026-12-19 11:00+05:30'));
-select test.check('0028 15 minutes before the start counts (Sat 09:45 IST)', public.in_work_window('00000000-0000-0000-0000-0000000000b4', '2026-12-19 09:45+05:30'));
-select test.check('0028 too early is outside (Sat 09:00 IST)', not public.in_work_window('00000000-0000-0000-0000-0000000000b4', '2026-12-19 09:00+05:30'));
-select test.check('0028 after the shift is outside (Sat 19:00 IST)', not public.in_work_window('00000000-0000-0000-0000-0000000000b4', '2026-12-19 19:00+05:30'));
+select test.check('0028 inside the shift is a work window (Sat 11:00 IST)', public.in_work_window('00000000-0000-0000-0000-0000000000b4', '2027-03-06 11:00+05:30'));
+select test.check('0028 15 minutes before the start counts (Sat 09:45 IST)', public.in_work_window('00000000-0000-0000-0000-0000000000b4', '2027-03-06 09:45+05:30'));
+select test.check('0028 too early is outside (Sat 09:00 IST)', not public.in_work_window('00000000-0000-0000-0000-0000000000b4', '2027-03-06 09:00+05:30'));
+select test.check('0028 after the shift is outside (Sat 19:00 IST)', not public.in_work_window('00000000-0000-0000-0000-0000000000b4', '2027-03-06 19:00+05:30'));
 select test.check('0028 a day without a shift is outside (Mon 11:00 IST)', not public.in_work_window('00000000-0000-0000-0000-0000000000b4', '2026-12-21 11:00+05:30'));
 reset role;
-insert into public.schedule_overrides(employee_id, override_date, is_off) values ('00000000-0000-0000-0000-0000000000b4', '2026-12-19', true);
+insert into public.schedule_overrides(employee_id, override_date, is_off) values ('00000000-0000-0000-0000-0000000000b4', '2027-03-06', true);
 set local role service_role;
-select test.check('0028 a day off is outside even on a scheduled weekday', not public.in_work_window('00000000-0000-0000-0000-0000000000b4', '2026-12-19 11:00+05:30'));
+select test.check('0028 a day off is outside even on a scheduled weekday', not public.in_work_window('00000000-0000-0000-0000-0000000000b4', '2027-03-06 11:00+05:30'));
 reset role;
 select test.login('00000000-0000-0000-0000-0000000000b4');
 select test.fails('0028 employees cannot call the work-window check', $$select public.in_work_window('00000000-0000-0000-0000-0000000000b4')$$, '42501');
@@ -989,7 +989,8 @@ select test.check('the approved days became day-off overrides (3 days, every wee
 select test.logout();
 select test.check('the day is off for the person',
   public.shift_for('00000000-0000-0000-0000-0000000000bb', (now() at time zone 'Asia/Kolkata')::date + 4) is null
-  and public.shift_for('00000000-0000-0000-0000-0000000000bb', (now() at time zone 'Asia/Kolkata')::date + 6) is not null);
+  -- after the leave the person works again (holidays such as 25 Dec can fall on a single day, so look at four days)
+  and (select count(*) from generate_series(6, 9) g where public.shift_for('00000000-0000-0000-0000-0000000000bb', (now() at time zone 'Asia/Kolkata')::date + g) is not null) >= 2);
 select test.check('the employee heard the decision',
   (select title = 'Your leave was approved' from public.notifications where kind = 'leave_decision' and recipient_id = '00000000-0000-0000-0000-0000000000bb'));
 select test.login('00000000-0000-0000-0000-0000000000ab');
