@@ -123,6 +123,8 @@ describe('Reports page: written reports (SOW 6.1)', () => {
     expect(await screen.findByText('Painted the back wall')).toBeTruthy()
     expect(screen.getByText('Ran out of tape')).toBeTruthy()
     expect(screen.getByRole('button', { name: 'wall.png' })).toBeTruthy()
+    // pictures follow the task-photo rule: management sees when they will be deleted, so they can save them in time
+    expect(screen.getByText('Pictures are deleted on 16 Jan 2027. Open and save the ones you need to keep.')).toBeTruthy()
   })
 
   it('says so when nobody wrote a report that day', async () => {

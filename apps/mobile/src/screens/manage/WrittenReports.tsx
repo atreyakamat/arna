@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Linking, Text, View } from 'react-native';
 import { addDays, istDate } from '@arna/business-logic';
+import { reportFilesDeletionDay } from '@arna/validation';
 import { Badge, Button, Card, Empty, ErrorBanner, Loading, Page, Title, colors } from '../../components/ui';
 import { errorMessage } from '../../errors';
 import { useServices } from '../../services';
@@ -36,6 +37,7 @@ export default function WrittenReports() {
             <View style={{ marginTop: 8, gap: 6 }}>
               {r.attachments.map((f) => <Button key={f.id} title={f.name} variant="secondary" onPress={() => void open(f.path)} />)}
               <Badge text={`${r.attachments.length} file${r.attachments.length === 1 ? '' : 's'}`} />
+              <Text style={{ color: colors.muted, fontSize: 12 }}>Pictures are deleted on {reportFilesDeletionDay(r.attachments)}. Open and save the ones you need to keep.</Text>
             </View>
           ) : null}
         </Card>

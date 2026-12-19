@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { addDays, istDate } from '@arna/business-logic'
 import {
-  describeRecurrence, WORK_DAY_STATUS_LABEL, ASSIGNED_ITEM_STATUS_LABEL,
+  describeRecurrence, reportFilesDeletionDay, WORK_DAY_STATUS_LABEL, ASSIGNED_ITEM_STATUS_LABEL,
   type DailyReportRow, type MonthlyReportRow, type ChecklistBreakdownRow, type MonthlyTaskRow, type WorkDayStatus,
 } from '@arna/validation'
 import { Badge, Button, Card, Empty, ErrorBanner, Field, Loading, PageHeader } from '../components/ui'
@@ -78,6 +78,9 @@ function Written() {
                       <li key={f.id}><Button variant="secondary" onClick={() => open(f.path)}>{f.name}</Button></li>
                     ))}
                   </ul>
+                )}
+                {r.attachments.length > 0 && (
+                  <p className="mt-2 text-xs text-slate-500">Pictures are deleted on {reportFilesDeletionDay(r.attachments)}. Open and save the ones you need to keep.</p>
                 )}
               </Card>
             </li>

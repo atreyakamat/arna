@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Linking, Text, View } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
 import { istDate } from '@arna/business-logic';
-import { checkReportFile, REPORT_MAX_FILES, type EmployeeReport } from '@arna/validation';
+import { checkReportFile, REPORT_KEEP_DAYS, REPORT_MAX_BYTES, REPORT_MAX_FILES, type EmployeeReport } from '@arna/validation';
 import { Badge, Button, Card, ErrorBanner, Field, Loading, Page, SectionTitle, Title, colors } from '../components/ui';
 import { errorMessage } from '../errors';
 import { useServices } from '../services';
@@ -79,7 +79,7 @@ export default function DailyReport() {
                 <View style={{ flex: 1 }}><Button title="Gallery" icon="images-outline" variant="secondary" busy={busy === 'file'} onPress={() => void attach('gallery')} /></View>
               </View>
             ) : null}
-            <Text style={{ color: colors.muted, fontSize: 12, marginTop: 6 }}>{today.attachments.length} of {REPORT_MAX_FILES} files · up to 10 MB each</Text>
+            <Text style={{ color: colors.muted, fontSize: 12, marginTop: 6 }}>{today.attachments.length} of {REPORT_MAX_FILES} files · up to {REPORT_MAX_BYTES / 1024 / 1024} MB each · deleted after {REPORT_KEEP_DAYS} days</Text>
           </Card>
         </>
       ) : null}

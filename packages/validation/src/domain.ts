@@ -597,7 +597,9 @@ export function checkPhoto(p: { size: number; contentType: string }): string | n
 
 // ---------- SOW 6.1 employee daily work report ----------
 export const REPORT_MAX_FILES = 5;
-export const REPORT_MAX_BYTES = 10 * 1024 * 1024;
+export const REPORT_MAX_BYTES = 6 * 1024 * 1024; // same as task photos (Atreya, 19 Dec)
+/** Report files are deleted this many days after they are added; the written report stays. */
+export const REPORT_KEEP_DAYS = 30;
 const REPORT_TYPES = { 'image/jpeg': 'jpg', 'image/jpg': 'jpg', 'image/png': 'png', 'application/pdf': 'pdf' } as const;
 
 /** Storage extension for an allowed report file type, or null. */
@@ -607,9 +609,16 @@ export const reportFileExtension = (contentType: string): 'jpg' | 'png' | 'pdf' 
 /** Plain-language reason a report file cannot be used, or null when it is fine. */
 export function checkReportFile(p: { size: number; contentType: string }): string | null {
   if (!Number.isInteger(p.size) || p.size < 1) return 'This file is empty';
-  if (p.size > REPORT_MAX_BYTES) return 'Files can be at most 10 MB';
+  if (p.size > REPORT_MAX_BYTES) return 'Files can be at most 6 MB';
   if (!reportFileExtension(p.contentType)) return 'Only JPG, PNG or PDF files';
   return null;
+}
+
+/** The first day a report's files are deleted, as "16 Jan 2027" in IST; null when it has no files. */
+export function reportFilesDeletionDay(files: readonly { expiresAt: string }[]): string | null {
+  if (files.length === 0) return null;
+  return new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata' })
+    .format(new Date(Math.min(...files.map((f) => Date.parse(f.expiresAt)))));
 }
 
 /** A file name that is safe to store and show: no folders, no control characters, at most 100 characters. */
@@ -638,6 +647,8 @@ export interface ReportFile {
   sizeBytes: number;
   contentType: string;
   createdAt: string;
+  /** When the file is deleted (30 days after it was added). */
+  expiresAt: string;
 }
 export interface EmployeeReport {
   id: string;

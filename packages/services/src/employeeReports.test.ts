@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { REPORT_MAX_BYTES } from '@arna/validation';
+import { REPORT_KEEP_DAYS, REPORT_MAX_BYTES } from '@arna/validation';
 import { createInMemoryServices, DEMO_ACCOUNTS } from './memory';
 import { onboardEmployee } from './onboarding';
 
@@ -85,13 +85,13 @@ describe('SOW 6.1 attachments', () => {
     expect((await s.employeeReports.mine())[0]!.attachments).toHaveLength(5);
   });
 
-  it('JPG, PNG and PDF up to exactly 10 MB are fine; one byte more, GIF, text and empty files are refused', async () => {
+  it('JPG, PNG and PDF up to exactly 6 MB are fine; one byte more, GIF, text and empty files are refused', async () => {
     const { s } = await world();
     const r = await s.employeeReports.submit({ workDone: 'Done' });
     await s.employeeReports.addFile({ reportId: r.id, ...file('a.jpg', 'image/jpeg', REPORT_MAX_BYTES) });
     await s.employeeReports.addFile({ reportId: r.id, ...file('b.png', 'image/png', 5) });
     await s.employeeReports.addFile({ reportId: r.id, ...file('c.pdf', 'application/pdf', 1) });
-    await expect(s.employeeReports.addFile({ reportId: r.id, ...file('big.pdf', 'application/pdf', REPORT_MAX_BYTES + 1) })).rejects.toMatchObject({ code: 'VALIDATION', message: expect.stringMatching(/10 MB/) });
+    await expect(s.employeeReports.addFile({ reportId: r.id, ...file('big.pdf', 'application/pdf', REPORT_MAX_BYTES + 1) })).rejects.toMatchObject({ code: 'VALIDATION', message: expect.stringMatching(/6 MB/) });
     await expect(s.employeeReports.addFile({ reportId: r.id, ...file('x.gif', 'image/gif') })).rejects.toMatchObject({ code: 'VALIDATION' });
     await expect(s.employeeReports.addFile({ reportId: r.id, ...file('x.txt', 'text/plain') })).rejects.toMatchObject({ code: 'VALIDATION' });
     await expect(s.employeeReports.addFile({ reportId: r.id, ...file('empty.pdf', 'application/pdf', 0) })).rejects.toMatchObject({ code: 'VALIDATION' });
@@ -176,5 +176,21 @@ describe('SOW 6.1 management view and private access', () => {
   it('removing a file belonging to someone else, or one that is not there, is refused', async () => {
     const w = await world();
     await expect(w.s.employeeReports.removeFile('missing')).rejects.toMatchObject({ code: 'NOT_FOUND' });
+  });
+
+  it('pictures are deleted after 30 days; the written report itself stays', async () => {
+    const { s, as, setTime } = await world();
+    const r = await s.employeeReports.submit({ workDone: 'Counted stock' });
+    const f = await s.employeeReports.addFile({ reportId: r.id, ...file('shelf.jpg', 'image/jpeg', 2000) });
+    expect(Date.parse(f.expiresAt) - Date.parse(f.createdAt)).toBe(REPORT_KEEP_DAYS * 86_400_000);
+    setTime(at('2027-01-14', '17:29')); // one minute before day 30 ends: still there
+    expect((await s.employeeReports.mine())[0]!.attachments.map((a) => a.id)).toEqual([f.id]);
+    await expect(s.employeeReports.fileUrl(f.path)).resolves.toContain(f.path);
+    setTime(at('2027-01-15', '17:30')); // 30 days on: gone for the employee and for management, the text stays
+    expect((await s.employeeReports.mine())[0]).toMatchObject({ id: r.id, workDone: 'Counted stock', attachments: [] });
+    await expect(s.employeeReports.fileUrl(f.path)).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    await as('superUser');
+    expect((await s.employeeReports.listForDate('2026-12-16')).find((x) => x.id === r.id)).toMatchObject({ workDone: 'Counted stock', attachments: [] });
+    await expect(s.employeeReports.fileUrl(f.path)).rejects.toMatchObject({ code: 'NOT_FOUND' });
   });
 });
