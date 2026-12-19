@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  VERIFICATION_LABEL, addMinutesToTime, formatDateLong, formatDateShort, formatDateTimeIst, formatTimeIst, greeting, initials, lateExplanation,
+  VERIFICATION_LABEL, addMinutesToTime, formatDateLong, formatDateShort, formatDateTimeIst, formatTimeIst, greeting, initials, lateExplanation, splitTaskText,
 } from './format';
 
 describe('display formatting (IST, locale independent)', () => {
@@ -56,5 +56,25 @@ describe('attendance notification text (mirrors 0014 SQL)', () => {
     const out = attendanceNotificationText({ ...base, eventType: 'check_out' });
     expect(earlyCheckoutNotificationText(out, 'Asha', ['Lock up', 'Count till'], 'Bus'))
       .toEqual({ title: 'Asha left early', body: '09:04 · Shop · Not done: Lock up, Count till · “Bus”', flagged: true });
+  });
+});
+
+describe('splitTaskText', () => {
+  it('one short sentence is just the title', () => {
+    expect(splitTaskText('  Get a quote for the AC repair. ')).toEqual({ title: 'Get a quote for the AC repair', details: null });
+  });
+  it('more than one sentence keeps everything as the details', () => {
+    expect(splitTaskText('Get two AC quotes. Ask Ramesh and the Mapusa shop, and send me both by Friday.'))
+      .toEqual({ title: 'Get two AC quotes', details: 'Get two AC quotes. Ask Ramesh and the Mapusa shop, and send me both by Friday.' });
+  });
+  it('a long run-on sentence is cut at a word for the title', () => {
+    const long = 'Please call the electricity office about the bill for the Parra villas because the meter reading looks wrong and we were charged twice last month';
+    const r = splitTaskText(long);
+    expect(r.title.length).toBeLessThanOrEqual(120);
+    expect(r.title.endsWith('…')).toBe(true);
+    expect(r.details).toBe(long);
+  });
+  it('empty stays empty', () => {
+    expect(splitTaskText('   ')).toEqual({ title: '', details: null });
   });
 });

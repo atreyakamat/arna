@@ -103,9 +103,9 @@ function ComingUp({ version }: Readonly<{ version: number }>) {
     catch (e) { setFail(errorMessage(e)); } finally { setBusyId(null); }
   }
   return (
-    <View style={{ marginTop: 10, borderTopWidth: 1, borderTopColor: colors.outline, paddingTop: 10 }}>
-      <Text style={{ fontWeight: '700', color: colors.ink }}>Monthly, coming up</Text>
-      <Text style={{ color: colors.muted, fontSize: 12, marginBottom: 4 }}>You can tick these early. They then show as done on the day.</Text>
+    <View style={{ marginTop: 10, borderRadius: 12, borderWidth: 1, borderColor: colors.danger, backgroundColor: colors.dangerBg, padding: 10 }}>
+      <Text style={{ fontWeight: '700', color: colors.onDangerBg }}>Coming up soon, please prepare</Text>
+      <Text style={{ color: colors.onDangerBg, fontSize: 12, marginBottom: 4 }}>Monthly tasks due in the next 7 days. Tick one here when it is done; it then shows as done on the day too.</Text>
       <ErrorBanner message={fail} />
       {data.map((u) => {
         const done = u.status === 'completed';
@@ -118,8 +118,8 @@ function ComingUp({ version }: Readonly<{ version: number }>) {
               {done ? <Icon name="checkmark" color={colors.onSolid} size={18} /> : null}
             </View>
             <View style={{ flex: 1 }}>
-              <Text style={{ color: colors.ink, textDecorationLine: done ? 'line-through' : 'none' }}>{u.title}</Text>
-              <Text style={{ color: colors.muted, fontSize: 12 }}>Due {dueText(u.dueDate)}{done ? ' · done early' : ''}</Text>
+              <Text style={{ color: colors.onDangerBg, fontWeight: '600', textDecorationLine: done ? 'line-through' : 'none' }}>{u.title}</Text>
+              <Text style={{ color: colors.onDangerBg, fontSize: 12 }}>Due {dueText(u.dueDate)}{done ? ' · done early' : ''}</Text>
             </View>
           </Pressable>
         );

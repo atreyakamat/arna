@@ -13,6 +13,7 @@ export default function MoreLayout() {
       <Stack.Screen name="written-reports" options={{ title: '', headerBackTitle: 'More', headerShadowVisible: false }} />
       <Stack.Screen name="password-requests" options={{ title: '', headerBackTitle: 'More', headerShadowVisible: false }} />
       <Stack.Screen name="tasks" options={{ title: '', headerBackTitle: 'More', headerShadowVisible: false }} />
+      <Stack.Screen name="tickets" options={{ title: '', headerBackTitle: 'More', headerShadowVisible: false }} />
       <Stack.Screen name="workplaces" options={{ title: '', headerBackTitle: 'More', headerShadowVisible: false }} />
       <Stack.Screen name="shifts" options={{ title: '', headerBackTitle: 'More', headerShadowVisible: false }} />
       <Stack.Screen name="holidays" options={{ title: '', headerBackTitle: 'More', headerShadowVisible: false }} />

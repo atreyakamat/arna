@@ -2187,5 +2187,40 @@ select test.fails('0042 anon cannot read the draft', $$select * from public.sala
 select test.fails('0043 anon cannot read a balance', $$select * from public.my_leave_balance()$$, '42501');
 select test.logout();
 
+-- ---------- 0044: tickets ----------
+select test.login('00000000-0000-0000-0000-000000000a41');
+create temp table t44 as select id from public.raise_ticket('AC quote to approve', 'Two quotes: Rs 18,000 and Rs 21,500');
+grant select on t44 to authenticated, anon;
+select test.check('0044 an employee raises a ticket', (select status = 'open' and title = 'AC quote to approve' from public.tickets where id = (select id from t44)));
+select test.fails('0044 a title is needed', $$select public.raise_ticket('  ')$$, '22023');
+select test.fails('0044 an employee cannot close it', $$select public.close_ticket((select id from t44), null)$$, '42501');
+select test.fails('0044 nobody writes tickets directly', $$update public.tickets set status = 'closed', closed_at = now()$$, '42501');
+select test.logout();
+select test.check('0044 every active manager is told', (select count(*) >= 2 from public.notifications where kind = 'ticket' and entity_id = (select id from t44)));
+select test.login('00000000-0000-0000-0000-000000000a42');
+select test.check('0044 another employee sees nothing', (select count(*) from public.tickets) = 0);
+select test.fails('0044 another employee cannot write on it', $$select public.post_ticket_message((select id from t44), 'Me too')$$, 'P0002');
+select test.logout();
+select test.login('00000000-0000-0000-0000-0000000000a2', 'aal2');
+select test.fails('0044 a manager cannot raise a ticket', $$select public.raise_ticket('Mine')$$, '42501');
+select test.check('0044 a manager writes back', (select body = 'Go with the second one' from public.post_ticket_message((select id from t44), 'Go with the second one')));
+select test.logout();
+select test.check('0044 the employee is told about the reply',
+  exists (select 1 from public.notifications where kind = 'ticket_message' and recipient_id = '00000000-0000-0000-0000-000000000b41' and title = 'Reply on your ticket'));
+select test.login('00000000-0000-0000-0000-000000000a41');
+select test.check('0044 the employee sees the conversation', (select count(*) = 1 from public.ticket_messages where ticket_id = (select id from t44)));
+select test.check('0044 the employee answers', (select ticket_id = (select id from t44) from public.post_ticket_message((select id from t44), 'Booked for Friday')));
+select test.fails('0044 messages cannot be changed', $$update public.ticket_messages set body = 'x'$$, '42501');
+select test.logout();
+select test.login('00000000-0000-0000-0000-0000000000a1', 'aal2');
+select test.check('0044 a manager closes it with a note', (select status = 'closed' and closing_note = 'Done' from public.close_ticket((select id from t44), 'Done')));
+select test.fails('0044 closing twice is refused', $$select public.close_ticket((select id from t44), null)$$, '55000');
+select test.fails('0044 a closed ticket takes no more messages', $$select public.post_ticket_message((select id from t44), 'More')$$, '55000');
+select test.logout();
+select test.anon();
+select test.fails('0044 anon cannot raise a ticket', $$select public.raise_ticket('x')$$, '42501');
+select test.check('0044 anon sees no tickets', (select count(*) from public.tickets) = 0);
+select test.logout();
+
 do $$ begin raise notice 'ALL RLS TESTS PASSED'; end $$;
 rollback;

@@ -1,5 +1,5 @@
 export interface PushRoute {
-  path: '/today' | '/pay' | '/activity' | '/more/tasks' | '/more/password-requests';
+  path: '/today' | '/pay' | '/tickets' | '/activity' | '/more/tasks' | '/more/tickets' | '/more/password-requests';
   params?: { item: string };
 }
 
@@ -13,9 +13,11 @@ export function routeForNotification(role: 'admin' | 'super_user' | 'employee', 
   const id = typeof entityId === 'string' && entityId.length > 0 ? entityId : null;
   if (role === 'employee') {
     if (PAY_KINDS.has(k)) return { path: '/pay' };
+    if (k === 'ticket_message' || k === 'ticket_closed') return id ? { path: '/tickets', params: { item: id } } : { path: '/tickets' };
     return TASK_KINDS.has(k) && id ? { path: '/today', params: { item: id } } : { path: '/today' };
   }
   if (k === 'password_reset_request' && role === 'admin') return { path: '/more/password-requests' };
+  if (k === 'ticket' || k === 'ticket_message') return id ? { path: '/more/tickets', params: { item: id } } : { path: '/more/tickets' };
   if (k === 'item_message' || k === 'assigned_item_done' || k === 'assigned_item_submitted' || k === 'task_overdue') return id ? { path: '/more/tasks', params: { item: id } } : { path: '/more/tasks' };
   return { path: '/activity' };
 }

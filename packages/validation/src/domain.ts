@@ -1041,3 +1041,43 @@ export interface SalaryMonth {
 export interface MySalary extends SalaryLine {
   month: string;
 }
+
+// ---------- tickets (0044; a change request): an employee raises something, management answers and closes it ----------
+export const TICKET_STATUSES = ['open', 'closed'] as const;
+export type TicketStatus = (typeof TICKET_STATUSES)[number];
+export interface Ticket {
+  id: string;
+  employeeId: string;
+  employeeName: string | null;
+  title: string;
+  details: string | null;
+  status: TicketStatus;
+  createdAt: string;
+  updatedAt: string;
+  closedByName: string | null;
+  closedAt: string | null;
+  closingNote: string | null;
+}
+export interface TicketMessage {
+  id: string;
+  ticketId: string;
+  authorId: string;
+  authorName: string | null;
+  body: string;
+  createdAt: string;
+}
+export const raiseTicketSchema = z.object({
+  title: z.string().trim().min(1, 'Say what it is about').max(120, 'Keep the title under 120 characters'),
+  details: z.string().trim().max(1000, 'Keep the details under 1000 characters').nullable().default(null),
+});
+export type RaiseTicketInput = z.input<typeof raiseTicketSchema>;
+export const ticketMessageSchema = z.object({
+  ticketId: z.string().min(1),
+  body: z.string().trim().min(1, 'Write a message').max(1000, 'Keep it under 1000 characters'),
+});
+export type TicketMessageInput = z.input<typeof ticketMessageSchema>;
+export const closeTicketSchema = z.object({
+  id: z.string().min(1),
+  note: z.string().trim().max(500, 'Keep the note under 500 characters').nullable().default(null),
+});
+export type CloseTicketInput = z.input<typeof closeTicketSchema>;

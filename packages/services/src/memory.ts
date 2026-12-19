@@ -75,6 +75,11 @@ import {
   DEFAULT_ADJUSTMENT_PAISE,
   setPayRateSchema,
   paySettingsInputSchema,
+  raiseTicketSchema,
+  ticketMessageSchema,
+  closeTicketSchema,
+  type Ticket,
+  type TicketMessage,
   type PaySettings,
   type LeaveType,
   type LeaveBalance,
@@ -201,6 +206,8 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
   const taskPhotos: TaskPhoto[] = [];
   const employeeReports: EmployeeReport[] = [];
   const leaves: LeaveRequest[] = [];
+  const tickets: (Ticket & { closedById: string | null })[] = [];
+  const ticketMessages: TicketMessage[] = [];
   // pay (0042)
   const paySettings: PaySettings = { adjustmentPaise: DEFAULT_ADJUSTMENT_PAISE, dayBasis: 30, annualLeaveDays: 15, casualLeaveDays: null, sickLeaveDays: null };
   const payRates: (PayRate & { setById: string })[] = [];
@@ -1954,6 +1961,75 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
         return [...profiles.values()].filter((p) => p.role === 'employee' && p.isActive)
           .sort((a, b) => a.fullName.localeCompare(b.fullName) || a.id.localeCompare(b.id))
           .flatMap((p) => balancesFor(p.id, String(year)).map((b) => ({ ...b, employeeId: p.id })));
+      },
+    },
+
+    tickets: {
+      async raise(input) {
+        const s = requireSession();
+        if (s.role !== 'employee') throw new ServiceError('FORBIDDEN', 'Only employees raise tickets');
+        const v = parse(() => raiseTicketSchema.parse(input));
+        if (tickets.filter((t) => t.employeeId === s.profileId && Date.parse(t.createdAt) > now() - 86_400_000).length >= 20) {
+          throw new ServiceError('CONFLICT', 'Too many tickets today. Add to an open one instead.');
+        }
+        const at = new Date(now()).toISOString();
+        const who = profiles.get(s.profileId)?.fullName ?? null;
+        const t = { id: newId(), employeeId: s.profileId, employeeName: who, title: v.title, details: v.details || null, status: 'open' as const,
+          createdAt: at, updatedAt: at, closedByName: null, closedAt: null, closingNote: null, closedById: null };
+        tickets.push(t);
+        for (const p of profiles.values()) {
+          if (p.role !== 'employee' && p.isActive) addNotice(p.id, 'ticket', t.id, `${who ?? 'Employee'} raised a ticket`, `${t.title}${t.details ? ` · ${t.details}` : ''}`.slice(0, 300));
+        }
+        const { closedById: _c, ...out } = t;
+        return clone(out);
+      },
+      async listMine() {
+        const s = requireSession();
+        if (s.role !== 'employee') throw new ServiceError('FORBIDDEN', 'Only employees have tickets');
+        return clone(tickets.filter((t) => t.employeeId === s.profileId).sort((a, b) => b.createdAt.localeCompare(a.createdAt)).map(({ closedById: _c, ...t }) => t));
+      },
+      async list(filter = {}) {
+        requireManagement();
+        return clone(tickets.filter((t) => !filter.status || t.status === filter.status)
+          .sort((a, b) => Number(a.status === 'closed') - Number(b.status === 'closed') || b.updatedAt.localeCompare(a.updatedAt))
+          .map(({ closedById: _c, ...t }) => t));
+      },
+      async messages(ticketId) {
+        const s = requireSession();
+        const t = tickets.find((x) => x.id === ticketId && (isManagement(s.role) || x.employeeId === s.profileId));
+        if (!t) throw new ServiceError('NOT_FOUND', 'Ticket not found');
+        return clone(ticketMessages.filter((m) => m.ticketId === ticketId));
+      },
+      async post(input) {
+        const s = requireSession();
+        const v = parse(() => ticketMessageSchema.parse(input));
+        const t = tickets.find((x) => x.id === v.ticketId && (isManagement(s.role) || x.employeeId === s.profileId));
+        if (!t) throw new ServiceError('NOT_FOUND', 'Ticket not found');
+        if (t.status !== 'open') throw new ServiceError('CONFLICT', 'This ticket is closed');
+        const who = profiles.get(s.profileId)?.fullName ?? null;
+        const m: TicketMessage = { id: newId(), ticketId: t.id, authorId: s.profileId, authorName: who, body: v.body, createdAt: new Date(now()).toISOString() };
+        ticketMessages.push(m);
+        t.updatedAt = m.createdAt;
+        if (t.employeeId === s.profileId) {
+          for (const p of profiles.values()) {
+            if (p.role !== 'employee' && p.isActive && p.id !== s.profileId) addNotice(p.id, 'ticket_message', t.id, `${who ?? 'Employee'} wrote on a ticket`, `${t.title} · ${m.body}`.slice(0, 300));
+          }
+        } else {
+          addNotice(t.employeeId, 'ticket_message', t.id, 'Reply on your ticket', `${t.title} · ${who ?? 'Manager'}: ${m.body}`.slice(0, 300));
+        }
+        return clone(m);
+      },
+      async close(input) {
+        const s = requireManagement();
+        const v = parse(() => closeTicketSchema.parse(input));
+        const t = mustFind(tickets.find((x) => x.id === v.id), 'Ticket');
+        if (t.status !== 'open') throw new ServiceError('CONFLICT', 'Already closed');
+        t.status = 'closed'; t.closedById = s.profileId; t.closedByName = profiles.get(s.profileId)?.fullName ?? null;
+        t.closedAt = new Date(now()).toISOString(); t.updatedAt = t.closedAt; t.closingNote = v.note || null;
+        addNotice(t.employeeId, 'ticket_closed', t.id, 'Your ticket was closed', `${t.title}${t.closingNote ? ` · ${t.closingNote}` : ''}`.slice(0, 300));
+        audit(s.profileId, 'ticket.closed', 'ticket', t.id, `Closed ticket "${t.title.slice(0, 120)}"${t.closingNote ? `: ${t.closingNote.slice(0, 200)}` : ''}`);
+        const { closedById: _c, ...out } = t;
+        return clone(out);
       },
     },
 

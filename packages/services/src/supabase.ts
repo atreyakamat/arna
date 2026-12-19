@@ -63,6 +63,11 @@ import {
   monthStart,
   setPayRateSchema,
   paySettingsInputSchema,
+  raiseTicketSchema,
+  ticketMessageSchema,
+  closeTicketSchema,
+  type Ticket,
+  type TicketMessage,
   type PaySettings,
   type LeaveBalance,
   raiseAdjustmentSchema,
@@ -318,6 +323,20 @@ const hex = (n: number) => Array.from({ length: n }, () => Math.floor(Math.rando
 /** Random lowercase UUID v4 (works where crypto.randomUUID does not exist, e.g. older phones). */
 const photoId = () => (globalThis.crypto?.randomUUID?.() ?? `${hex(8)}-${hex(4)}-4${hex(3)}-${'89ab'[Math.floor(Math.random() * 4)]}${hex(3)}-${hex(12)}`).toLowerCase();
 
+type TicketRow = {
+  id: string; employee_id: string; title: string; details: string | null; status: Ticket['status']; created_at: string; updated_at: string;
+  closed_at: string | null; closing_note: string | null; employee?: { full_name: string } | null; closer?: { full_name: string } | null;
+};
+const TICKET_COLS = 'id, employee_id, title, details, status, created_at, updated_at, closed_at, closing_note';
+const TICKET_NAMES = 'employee:profiles!tickets_employee_id_fkey(full_name), closer:profiles!tickets_closed_by_fkey(full_name)';
+export const toTicket = (r: TicketRow): Ticket => ({
+  id: r.id, employeeId: r.employee_id, employeeName: r.employee?.full_name ?? null, title: r.title, details: r.details, status: r.status,
+  createdAt: r.created_at, updatedAt: r.updated_at, closedByName: r.closer?.full_name ?? null, closedAt: r.closed_at, closingNote: r.closing_note,
+});
+type TicketMessageRow = { id: string; ticket_id: string; author_id: string; body: string; created_at: string; author?: { full_name: string } | null };
+export const toTicketMessage = (r: TicketMessageRow): TicketMessage => ({
+  id: r.id, ticketId: r.ticket_id, authorId: r.author_id, authorName: r.author?.full_name ?? null, body: r.body, createdAt: r.created_at,
+});
 type ItemMessageRow = { id: string; item_id: string; author_id: string; body: string; created_at: string; author?: { full_name: string } | null };
 export const toItemMessage = (r: ItemMessageRow): ItemMessage => ({
   id: r.id, itemId: r.item_id, authorId: r.author_id, authorName: r.author?.full_name ?? null, body: r.body, createdAt: r.created_at,
@@ -457,7 +476,7 @@ export async function allPages<T>(page: (from: number, to: number) => PromiseLik
 }
 
 export const LIVE_TABLES = [
-  'attendance_events', 'attendance_corrections', 'password_reset_requests', 'assigned_item_messages', 'checkout_exceptions', 'notifications', 'checklist_occurrences', 'assigned_items', 'leave_requests', 'pay_adjustments',
+  'attendance_events', 'attendance_corrections', 'password_reset_requests', 'assigned_item_messages', 'checkout_exceptions', 'notifications', 'checklist_occurrences', 'assigned_items', 'leave_requests', 'pay_adjustments', 'tickets', 'ticket_messages',
   'profiles', 'employee_details', 'departments', 'workplaces', 'employee_workplaces', 'employee_schedules', 'schedule_overrides',
 ] as const;
 
@@ -1266,6 +1285,50 @@ export function createSupabaseServices(client: SupabaseClient, opts: SupabaseSer
           (await client.from('salary_lines').select(`month, ${SALARY_LINE_COLS}`).eq('employee_id', s.profileId)
             .order('month', { ascending: false }).limit(36)) as never,
         ).map((r): MySalary => ({ ...toSalaryLine(r), month: r.month }));
+      },
+    },
+
+    tickets: {
+      async raise(input) {
+        requireReady();
+        const v = parse(() => raiseTicketSchema.parse(input));
+        const res = await client.rpc('raise_ticket', { p_title: v.title, p_details: v.details || null });
+        if (res.error) throw mapAttendanceError(res.error);
+        return toTicket(res.data as TicketRow);
+      },
+      async listMine() {
+        const s = requireReady();
+        return check<TicketRow[]>(
+          (await client.from('tickets').select(`${TICKET_COLS}, ${TICKET_NAMES}`).eq('employee_id', s.profileId).order('created_at', { ascending: false }).limit(100)) as never,
+        ).map(toTicket);
+      },
+      async list(filter = {}) {
+        requireManagement();
+        let q = client.from('tickets').select(`${TICKET_COLS}, ${TICKET_NAMES}`);
+        if (filter.status) q = q.eq('status', filter.status);
+        const rows = check<TicketRow[]>((await q.order('updated_at', { ascending: false }).limit(300)) as never).map(toTicket);
+        return rows.sort((a, b) => Number(a.status === 'closed') - Number(b.status === 'closed') || b.updatedAt.localeCompare(a.updatedAt));
+      },
+      async messages(ticketId) {
+        requireReady();
+        return check<TicketMessageRow[]>(
+          (await client.from('ticket_messages').select('id, ticket_id, author_id, body, created_at, author:profiles!ticket_messages_author_id_fkey(full_name)')
+            .eq('ticket_id', ticketId).order('created_at', { ascending: true }).limit(500)) as never,
+        ).map(toTicketMessage);
+      },
+      async post(input) {
+        requireReady();
+        const v = parse(() => ticketMessageSchema.parse(input));
+        const res = await client.rpc('post_ticket_message', { p_ticket: v.ticketId, p_body: v.body });
+        if (res.error) throw mapAttendanceError(res.error);
+        return toTicketMessage(res.data as TicketMessageRow);
+      },
+      async close(input) {
+        requireManagement();
+        const v = parse(() => closeTicketSchema.parse(input));
+        const res = await client.rpc('close_ticket', { p_ticket: v.id, p_note: v.note || null });
+        if (res.error) throw mapAttendanceError(res.error);
+        return toTicket(res.data as TicketRow);
       },
     },
 

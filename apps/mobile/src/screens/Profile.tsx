@@ -36,6 +36,7 @@ export default function Profile() {
       {isManagement(session!.role) ? null : <Button title="Daily report" variant="secondary" icon="document-text-outline" onPress={() => router.push('/report')} />}
       {isManagement(session!.role) ? null : <Button title="Leave" variant="secondary" icon="calendar-outline" onPress={() => router.push('/leave')} />}
       {isManagement(session!.role) ? null : <Button title="My pay" variant="secondary" icon="wallet-outline" onPress={() => router.push('/pay')} />}
+      {isManagement(session!.role) ? null : <Button title="Tickets" variant="secondary" icon="chatbubbles-outline" onPress={() => router.push('/tickets')} />}
       <Button title="Email and password" variant="secondary" icon="key-outline" onPress={() => router.push('/account')} />
       <Button title="Phone permissions" variant="secondary" icon="shield-checkmark-outline" onPress={() => router.push('/permissions')} />
       <ListRow icon={theme.mode === 'dark' ? 'moon-outline' : 'sunny-outline'} title="Appearance" detail={`${themeLabel(theme.preference)} · tap to change`} onPress={theme.cycle} />

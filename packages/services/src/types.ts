@@ -34,6 +34,12 @@ import type {
   FollowUpTaskInput,
   SetFollowUpInput,
   LeaveBalance,
+  Ticket,
+  TicketMessage,
+  TicketStatus,
+  RaiseTicketInput,
+  TicketMessageInput,
+  CloseTicketInput,
   LeaveRequest,
   LeaveRequestInput,
   LeaveStatus,
@@ -398,6 +404,22 @@ export interface PayService {
   mySalary(): Promise<MySalary[]>;
 }
 
+/** Tickets (0044): an employee raises something for the office; any Admin or Super User writes back and closes it. */
+export interface TicketService {
+  /** Employee only. Every active manager is told. */
+  raise(input: RaiseTicketInput): Promise<Ticket>;
+  /** Employee only. Their own tickets, newest first. */
+  listMine(): Promise<Ticket[]>;
+  /** Management only. Open first, then the latest activity first. */
+  list(filter?: { status?: TicketStatus }): Promise<Ticket[]>;
+  /** The person who raised it or management. Oldest first. */
+  messages(ticketId: string): Promise<TicketMessage[]>;
+  /** The person who raised it or management, while it is open. The other side is told. */
+  post(input: TicketMessageInput): Promise<TicketMessage>;
+  /** Management only. Closes it with an optional note the person sees. */
+  close(input: CloseTicketInput): Promise<Ticket>;
+}
+
 export interface NotificationService {
   /** Own notifications, newest first (management receive one per employee check-in/out). */
   listMine(filter?: { flaggedOnly?: boolean; limit?: number }): Promise<AppNotification[]>;
@@ -452,6 +474,7 @@ export interface Services {
   assigned: AssignedItemService;
   leave: LeaveService;
   pay: PayService;
+  tickets: TicketService;
   audit: AuditService;
   notifications: NotificationService;
   passwordResets: PasswordResetService;

@@ -19,6 +19,7 @@ const Checklists = lazy(() => import('./pages/Checklists'))
 const Tasks = lazy(() => import('./pages/Tasks'))
 const Leave = lazy(() => import('./pages/Leave'))
 const Performance = lazy(() => import('./pages/Performance'))
+const Tickets = lazy(() => import('./pages/Tickets'))
 const Workplaces = lazy(() => import('./pages/Workplaces'))
 const Schedules = lazy(() => import('./pages/Schedules'))
 const Audit = lazy(() => import('./pages/Audit'))
@@ -45,6 +46,7 @@ export default function App() {
         <Route path="checklists" element={<Checklists />} />
         <Route path="tasks" element={<Tasks />} />
         <Route path="leave" element={<Leave />} />
+        <Route path="tickets" element={<Tickets />} />
         <Route path="performance" element={<Performance />} />
         <Route path="pay" element={<Navigate to="/performance" replace />} />
         <Route path="workplaces" element={<Workplaces />} />
