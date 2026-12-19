@@ -2,13 +2,14 @@ import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { formatHours, formatRupees, istDate, toCsv } from '@arna/business-logic'
 import {
-  PAY_ADJUSTMENT_STATUS_LABEL, type PayAdjustment, type PayAdjustmentKind, type PayAdjustmentStatus, type PayRate, type SalaryLine, type SalaryMonth,
+  INCENTIVE_QUICK_RUPEES, PAY_ADJUSTMENT_STATUS_LABEL, SALARY_DAY_BASES, SALARY_DAY_BASIS_LABEL,
+  type PayAdjustment, type PayAdjustmentKind, type PayAdjustmentStatus, type PayBasis, type PayRate, type SalaryDayBasis, type SalaryLine, type SalaryMonth,
 } from '@arna/validation'
-import { Badge, Button, Card, Empty, ErrorBanner, Field, Loading, PageHeader } from '../components/ui'
-import { downloadCsv } from '../lib/download'
-import { errorMessage } from '../lib/errors'
-import { useServices } from '../lib/services'
-import { useSession } from '../lib/session'
+import { Badge, Button, Card, Empty, ErrorBanner, Field, Loading } from '../../components/ui'
+import { downloadCsv } from '../../lib/download'
+import { errorMessage } from '../../lib/errors'
+import { useServices } from '../../lib/services'
+import { useSession } from '../../lib/session'
 
 const selectClass = 'mt-1 block w-full rounded-md border border-slate-300 px-3 py-2 text-sm'
 const longMonth = new Intl.DateTimeFormat('en-IN', { timeZone: 'UTC', month: 'long', year: 'numeric' })
@@ -21,44 +22,30 @@ const STATUS_TONE: Record<PayAdjustmentStatus, 'slate' | 'green' | 'red' | 'ambe
   pending: 'amber', accepted: 'red', disputed: 'amber', upheld: 'red', given: 'green', cancelled: 'slate',
 }
 
-type Tab = 'salary' | 'adjustments' | 'rates' | 'settings'
-
 /** The message of the first error that is set, or null. */
 const firstError = (...errors: unknown[]): string | null => {
   const e = errors.find((x) => x !== null && x !== undefined)
   return e === undefined ? null : errorMessage(e)
 }
 
-export default function Pay() {
-  const [tab, setTab] = useState<Tab>('salary')
-  const tabs: [Tab, string][] = [['salary', 'Salary'], ['adjustments', 'Penalties and incentives'], ['rates', 'Hourly rates'], ['settings', 'Amount']]
-  return (
-    <>
-      <PageHeader title="Pay" />
-      <p className="mb-4 max-w-3xl text-sm text-slate-600 print:hidden">
-        Salary = paid hours × hourly rate + incentives − penalties. Paid hours come from check-in to check-out. Arna prepares the numbers; it does not pay anyone.
-      </p>
-      <div role="tablist" aria-label="Pay sections" className="mb-4 flex flex-wrap gap-2 print:hidden">
-        {tabs.map(([k, label]) => (
-          <Button key={k} role="tab" aria-selected={tab === k} variant={tab === k ? 'primary' : 'secondary'} onClick={() => setTab(k)}>{label}</Button>
-        ))}
-      </div>
-      {tab === 'salary' ? <Salary /> : tab === 'adjustments' ? <Adjustments /> : tab === 'rates' ? <Rates /> : <Settings />}
-    </>
-  )
-}
-
 // ---------------- Salary ----------------
+const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
 function warningsOf(l: SalaryLine): string[] {
   return [
-    l.openSessions > 0 ? `${l.openSessions} check-in${l.openSessions === 1 ? '' : 's'} never checked out (counted 0)` : null,
-    l.missingRateDays > 0 ? `${l.missingRateDays} day${l.missingRateDays === 1 ? '' : 's'} with no hourly rate (counted 0)` : null,
+    l.basis === null ? 'No pay set (nothing to pay)' : null,
+    l.openSessions > 0 ? `${plural(l.openSessions, 'check-in')} never checked out (counted 0)` : null,
+    l.missingRateDays > 0 && l.basis !== null ? `${plural(l.missingRateDays, 'day')} worked before the pay started (counted 0)` : null,
     l.pendingPenalties > 0 ? `${l.pendingPenalties} penalt${l.pendingPenalties === 1 ? 'y' : 'ies'} still waiting (not counted)` : null,
   ].filter((x): x is string => x !== null)
 }
-const rateText = (l: SalaryLine) => (l.ratePaise === null ? 'No rate' : `${formatRupees(l.ratePaise)}/h${l.rateChanges > 0 ? ' (changed in month)' : ''}`)
+const payText = (basis: PayBasis | null, amount: number | null) =>
+  basis === null || amount === null ? 'No pay set' : basis === 'monthly' ? `${formatRupees(amount)} a month` : `${formatRupees(amount)} an hour`
+const lineDays = (l: SalaryLine) => l.basis === 'monthly'
+  ? `${l.unpaidDays} unpaid (${[l.absentDays > 0 ? `${l.absentDays} absent` : '', l.unpaidLeaveDays > 0 ? `${l.unpaidLeaveDays} unpaid leave` : '',
+    l.unpaidDays - l.absentDays - l.unpaidLeaveDays > 0 ? `${l.unpaidDays - l.absentDays - l.unpaidLeaveDays} before starting` : ''].filter(Boolean).join(', ') || 'none'})`
+  : formatHours(l.workedMinutes)
 
-function Salary() {
+export function Salary() {
   const { pay } = useServices()
   const qc = useQueryClient()
   const today = istDate()
@@ -73,17 +60,19 @@ function Salary() {
   const data = q.data
   const lines = data?.lines ?? []
   const totals = lines.reduce((t, l) => ({
-    minutes: t.minutes + l.workedMinutes, base: t.base + l.basePaise, inc: t.inc + l.incentivePaise, pen: t.pen + l.penaltyPaise, total: t.total + l.totalPaise,
-  }), { minutes: 0, base: 0, inc: 0, pen: 0, total: 0 })
+    ded: t.ded + l.deductionPaise, base: t.base + l.basePaise, inc: t.inc + l.incentivePaise, pen: t.pen + l.penaltyPaise, total: t.total + l.totalPaise,
+  }), { ded: 0, base: 0, inc: 0, pen: 0, total: 0 })
   const warnings = lines.reduce((n, l) => n + warningsOf(l).length, 0)
   const monthOver = month < today.slice(0, 7)
 
   const exportCsv = () => {
-    const rows = lines.map((l) => [l.employeeCode, l.fullName, l.daysPresent, (l.workedMinutes / 60).toFixed(2), l.openSessions, l.missingRateDays,
-      l.ratePaise === null ? null : rupeesPlain(l.ratePaise), rupeesPlain(l.basePaise), rupeesPlain(l.incentivePaise), rupeesPlain(l.penaltyPaise),
+    const rows = lines.map((l) => [l.employeeCode, l.fullName, l.basis === null ? 'none' : l.basis, l.amountPaise === null ? null : rupeesPlain(l.amountPaise),
+      l.daysPresent, l.absentDays, l.paidLeaveDays, l.unpaidLeaveDays, l.unpaidDays, l.lateDays, (l.workedMinutes / 60).toFixed(2), (l.overtimeMinutes / 60).toFixed(2),
+      l.openSessions, rupeesPlain(l.deductionPaise), rupeesPlain(l.basePaise), rupeesPlain(l.incentivePaise), rupeesPlain(l.penaltyPaise),
       l.pendingPenalties, rupeesPlain(l.totalPaise)])
     downloadCsv(`arna-salary-${month}${data?.status === 'final' ? '' : '-draft'}.csv`, toCsv([
-      ['Employee code', 'Name', 'Days present', 'Hours worked', 'Never checked out', 'Days without rate', 'Rate (₹/hour)', 'Base (₹)', 'Incentives (₹)', 'Penalties (₹)', 'Penalties waiting', 'Total (₹)'],
+      ['Employee code', 'Name', 'Pay basis', 'Monthly salary or hourly rate (₹)', 'Days present', 'Absent days', 'Paid leave days', 'Unpaid leave days', 'Unpaid days',
+        'Late days', 'Hours worked', 'Overtime hours', 'Never checked out', 'Deduction (₹)', 'Base (₹)', 'Incentives (₹)', 'Penalties (₹)', 'Penalties waiting', 'Total (₹)'],
       ...rows,
     ]))
   }
@@ -100,7 +89,7 @@ function Salary() {
       <ErrorBanner message={firstError(q.error, finalise.error, reopen.error)} />
       {confirming && (
         <Card className="mb-4 space-y-2 p-4 print:hidden">
-          <p className="text-sm">Finalising freezes {monthTitle(month)}: later changes to rates, attendance or penalties will not change these numbers, and penalties and rates in this month are locked until someone reopens it.</p>
+          <p className="text-sm">Finalising freezes {monthTitle(month)}: later changes to pay, attendance or penalties will not change these numbers, and penalties and pay in this month are locked until someone reopens it.</p>
           {warnings > 0 && <p className="text-sm text-amber-700">There {warnings === 1 ? 'is 1 warning' : `are ${warnings} warnings`} below. Anything not fixed is frozen as it is.</p>}
           <div className="flex gap-2">
             <Button disabled={finalise.isPending} onClick={() => finalise.mutate()}>Finalise now</Button>
@@ -131,7 +120,7 @@ function Salary() {
             <Card className="overflow-x-auto p-0">
               <table className="w-full text-left text-sm">
                 <thead className="border-b border-slate-200 text-xs uppercase text-slate-500">
-                  <tr>{['Employee', 'Days', 'Hours', 'Rate', 'Base', 'Incentives', 'Penalties', 'Total', 'Check'].map((h) => <th key={h} className="px-3 py-2">{h}</th>)}</tr>
+                  <tr>{['Employee', 'Pay', 'Present', 'Unpaid days or hours', 'Deduction', 'Base', 'Incentives', 'Penalties', 'Total', 'Check'].map((h) => <th key={h} className="px-3 py-2">{h}</th>)}</tr>
                 </thead>
                 <tbody>
                   {lines.map((l) => {
@@ -139,9 +128,10 @@ function Salary() {
                     return (
                       <tr key={l.employeeId} className="border-b border-slate-100 align-top last:border-0">
                         <td className="px-3 py-2"><span className="font-medium">{l.fullName}</span>{l.employeeCode && <span className="block text-xs text-slate-500">{l.employeeCode}</span>}</td>
-                        <td className="px-3 py-2">{l.daysPresent}</td>
-                        <td className="px-3 py-2">{formatHours(l.workedMinutes)}</td>
-                        <td className="px-3 py-2">{rateText(l)}</td>
+                        <td className="px-3 py-2">{payText(l.basis, l.amountPaise)}{l.rateChanges > 0 && <span className="block text-xs text-slate-500">changed in the month</span>}</td>
+                        <td className="px-3 py-2">{l.daysPresent}{l.paidLeaveDays > 0 && <span className="block text-xs text-slate-500">+{plural(l.paidLeaveDays, 'paid leave day')}</span>}</td>
+                        <td className="px-3 py-2">{lineDays(l)}</td>
+                        <td className="px-3 py-2">{l.deductionPaise > 0 ? `−${formatRupees(l.deductionPaise)}` : '–'}</td>
                         <td className="px-3 py-2">{formatRupees(l.basePaise)}</td>
                         <td className="px-3 py-2">{l.incentives > 0 ? `+${formatRupees(l.incentivePaise)} (${l.incentives})` : '–'}</td>
                         <td className="px-3 py-2">{l.penalties > 0 ? `−${formatRupees(l.penaltyPaise)} (${l.penalties})` : '–'}</td>
@@ -151,7 +141,8 @@ function Salary() {
                     )
                   })}
                   <tr className="border-t border-slate-300 font-semibold">
-                    <td className="px-3 py-2">Total</td><td /><td className="px-3 py-2">{formatHours(totals.minutes)}</td><td />
+                    <td className="px-3 py-2">Total</td><td /><td /><td />
+                    <td className="px-3 py-2">{totals.ded > 0 ? `−${formatRupees(totals.ded)}` : '–'}</td>
                     <td className="px-3 py-2">{formatRupees(totals.base)}</td><td className="px-3 py-2">+{formatRupees(totals.inc)}</td>
                     <td className="px-3 py-2">−{formatRupees(totals.pen)}</td><td className="px-3 py-2">{formatRupees(totals.total)}</td><td />
                   </tr>
@@ -159,7 +150,11 @@ function Salary() {
               </table>
             </Card>
           )}
-          {warnings > 0 && <p className="mt-2 text-xs text-slate-500">Fix a missed check-out with an attendance correction, set missing rates under Hourly rates, and ask people to answer waiting penalties.</p>}
+          <p className="mt-2 text-xs text-slate-500">
+            Monthly salary: a day&apos;s pay (salary ÷ {lines[0]?.dayBasis ?? 30}) comes off for each absent working day, unpaid leave day and day before the person started.
+            Paid leave, weekly offs and holidays are paid. Late days are only flagged. Hourly pay: hours worked × the rate.
+            {warnings > 0 && ' Fix a missed check-out with an attendance correction, set pay under Pay per person, and ask people to answer waiting penalties.'}
+          </p>
         </div>
       )}
       {data && <Statements data={data} />}
@@ -179,9 +174,14 @@ function Statements({ data }: Readonly<{ data: SalaryMonth }>) {
           <table className="mt-2 w-full max-w-md">
             <tbody>
               {[
+                ['Pay', payText(l.basis, l.amountPaise)],
                 ['Days present', String(l.daysPresent)],
+                ['Paid leave days', String(l.paidLeaveDays)],
+                ['Unpaid days', String(l.unpaidDays)],
+                ['Late days (not deducted)', String(l.lateDays)],
                 ['Hours worked', formatHours(l.workedMinutes)],
-                ['Hourly rate', rateText(l)],
+                ['Overtime', formatHours(l.overtimeMinutes)],
+                ['Deduction', l.deductionPaise > 0 ? `−${formatRupees(l.deductionPaise)}` : '–'],
                 ['Base pay', formatRupees(l.basePaise)],
                 [`Incentives (${l.incentives})`, `+${formatRupees(l.incentivePaise)}`],
                 [`Penalties (${l.penalties})`, `−${formatRupees(l.penaltyPaise)}`],
@@ -197,6 +197,20 @@ function Statements({ data }: Readonly<{ data: SalaryMonth }>) {
 }
 
 // ---------------- Penalties and incentives ----------------
+/** Quick amounts or a typed one. Shared by the raise form and the reward buttons on the Performance overview. */
+export function AmountPicker({ value, onChange, idPrefix }: Readonly<{ value: string; onChange: (v: string) => void; idPrefix: string }>) {
+  return (
+    <div className="flex flex-wrap items-end gap-2">
+      {INCENTIVE_QUICK_RUPEES.map((r) => (
+        <Button key={r} type="button" variant={value === String(r) ? 'primary' : 'secondary'} aria-pressed={value === String(r)} onClick={() => onChange(String(r))}>
+          {formatRupees(r * 100)}
+        </Button>
+      ))}
+      <div className="w-36"><Field id={`${idPrefix}-amount`} label="Or type ₹" type="number" min={1} step="1" inputMode="decimal" value={value} onChange={(e) => onChange(e.target.value)} /></div>
+    </div>
+  )
+}
+
 function RaiseForm() {
   const { pay, employees } = useServices()
   const qc = useQueryClient()
@@ -208,14 +222,16 @@ function RaiseForm() {
   const [kind, setKind] = useState<PayAdjustmentKind>('penalty')
   const [workDate, setWorkDate] = useState(today)
   const [reason, setReason] = useState('')
+  const [amount, setAmount] = useState('')
   const raise = useMutation({
-    mutationFn: () => pay.raise({ employeeId, kind, workDate, reason }),
-    onSuccess: () => { setReason(''); void qc.invalidateQueries({ queryKey: ['pay-adjustments'] }); void qc.invalidateQueries({ queryKey: ['salary'] }) },
+    mutationFn: () => pay.raise({ employeeId, kind, workDate, reason, rupees: amount.trim() === '' ? null : Number(amount) }),
+    onSuccess: () => { setReason(''); setAmount(''); void qc.invalidateQueries({ queryKey: ['pay-adjustments'] }); void qc.invalidateQueries({ queryKey: ['salary'] }); void qc.invalidateQueries({ queryKey: ['performance'] }) },
   })
-  const amount = settings.data ? formatRupees(settings.data.adjustmentPaise) : '…'
+  const penalty = settings.data ? formatRupees(settings.data.adjustmentPaise) : '…'
+  const shown = amount.trim() !== '' && Number(amount) > 0 ? formatRupees(Math.round(Number(amount) * 100)) : kind === 'penalty' ? penalty : null
   return (
     <Card className="mb-4 space-y-3 p-4">
-      <p className="text-sm font-medium">Raise a penalty or give an incentive ({amount} each)</p>
+      <p className="text-sm font-medium">Raise a penalty or give an incentive</p>
       <ErrorBanner message={raise.isError ? errorMessage(raise.error) : null} />
       <div className="grid gap-3 sm:grid-cols-3">
         <label className="text-sm font-medium text-slate-700"><span className="block">Employee</span>
@@ -225,17 +241,20 @@ function RaiseForm() {
           </select>
         </label>
         <label className="text-sm font-medium text-slate-700"><span className="block">Type</span>
-          <select className={selectClass} value={kind} onChange={(e) => setKind(e.target.value as PayAdjustmentKind)}>
+          <select className={selectClass} value={kind} onChange={(e) => { setKind(e.target.value as PayAdjustmentKind); setAmount('') }}>
             <option value="penalty">Penalty (the employee accepts or disputes)</option>
             <option value="incentive">Incentive (counts at once)</option>
           </select>
         </label>
         <Field label="Day it is about" type="date" max={today} value={workDate} onChange={(e) => e.target.value && setWorkDate(e.target.value)} />
       </div>
+      {kind === 'incentive'
+        ? <div className="text-sm"><span className="mb-1 block font-medium text-slate-700">Amount</span><AmountPicker idPrefix="raise" value={amount} onChange={setAmount} /></div>
+        : <div className="w-56"><Field label="Amount (₹)" type="number" min={1} step="1" inputMode="decimal" placeholder={penalty.replace('₹', '')} hint={`Leave empty for the usual ${penalty}`} value={amount} onChange={(e) => setAmount(e.target.value)} /></div>}
       <Field label="Reason (the employee sees this)" value={reason} maxLength={500} onChange={(e) => setReason(e.target.value)} />
       <div className="flex flex-wrap items-center gap-3">
-        <Button disabled={!employeeId || reason.trim().length < 3 || raise.isPending} onClick={() => raise.mutate()}>
-          {kind === 'penalty' ? `Raise ${amount} penalty` : `Give ${amount} incentive`}
+        <Button disabled={!employeeId || reason.trim().length < 3 || shown === null || raise.isPending} onClick={() => raise.mutate()}>
+          {kind === 'penalty' ? `Raise ${shown ?? ''} penalty` : `Give ${shown ?? 'an'} incentive`}
         </Button>
         {raise.isSuccess && <span role="status" className="text-sm text-slate-600">{raise.data.kind === 'penalty' ? 'Penalty sent. It counts once the employee accepts it.' : 'Incentive given.'}</span>}
       </div>
@@ -295,7 +314,7 @@ function AdjustmentRow({ a, me }: Readonly<{ a: PayAdjustment; me: string }>) {
   )
 }
 
-function Adjustments() {
+export function Adjustments() {
   const { pay } = useServices()
   const { session } = useSession()
   const today = istDate()
@@ -324,8 +343,8 @@ function Adjustments() {
   )
 }
 
-// ---------------- Hourly rates ----------------
-function Rates() {
+// ---------------- Pay per person ----------------
+export function Rates() {
   const { pay, employees } = useServices()
   const qc = useQueryClient()
   const today = istDate()
@@ -333,11 +352,12 @@ function Rates() {
   const rates = useQuery({ queryKey: ['pay-rates'], queryFn: () => pay.listRates() })
   const staff = (people.data ?? []).filter((p) => p.role === 'employee' && p.isActive)
   const [employeeId, setEmployeeId] = useState('')
+  const [basis, setBasis] = useState<PayBasis>('monthly')
   const [rupees, setRupees] = useState('')
-  const [from, setFrom] = useState(today)
+  const [from, setFrom] = useState(`${today.slice(0, 7)}-01`)
   const [open, setOpen] = useState<string | null>(null)
   const save = useMutation({
-    mutationFn: () => pay.setRate({ employeeId, rupeesPerHour: Number(rupees), effectiveFrom: from }),
+    mutationFn: () => pay.setRate({ employeeId, basis, rupees: Number(rupees), effectiveFrom: from }),
     onSuccess: () => { setRupees(''); void qc.invalidateQueries({ queryKey: ['pay-rates'] }); void qc.invalidateQueries({ queryKey: ['salary'] }) },
   })
   const byPerson = (id: string) => (rates.data ?? []).filter((r) => r.employeeId === id)
@@ -346,21 +366,27 @@ function Rates() {
   return (
     <>
       <Card className="mb-4 space-y-3 p-4">
-        <p className="text-sm font-medium">Set an hourly rate</p>
+        <p className="text-sm font-medium">Set someone&apos;s pay</p>
         <ErrorBanner message={save.isError ? errorMessage(save.error) : null} />
-        <div className="grid gap-3 sm:grid-cols-3">
+        <div className="grid gap-3 sm:grid-cols-4">
           <label className="text-sm font-medium text-slate-700"><span className="block">Employee</span>
             <select className={selectClass} value={employeeId} onChange={(e) => { setEmployeeId(e.target.value); save.reset() }}>
               <option value="">Choose a person</option>
               {staff.map((p) => <option key={p.id} value={p.id}>{p.fullName}</option>)}
             </select>
           </label>
-          <Field label="₹ per hour" type="number" min={1} step="0.01" inputMode="decimal" value={rupees} onChange={(e) => setRupees(e.target.value)} />
-          <Field label="From" type="date" value={from} hint="A raise from the 16th pays the new rate from the 16th" onChange={(e) => e.target.value && setFrom(e.target.value)} />
+          <label className="text-sm font-medium text-slate-700"><span className="block">Paid</span>
+            <select className={selectClass} value={basis} onChange={(e) => setBasis(e.target.value as PayBasis)}>
+              <option value="monthly">Monthly salary</option>
+              <option value="hourly">By the hour</option>
+            </select>
+          </label>
+          <Field label={basis === 'monthly' ? '₹ a month' : '₹ an hour'} type="number" min={1} step="0.01" inputMode="decimal" value={rupees} onChange={(e) => setRupees(e.target.value)} />
+          <Field label="From" type="date" value={from} hint="A raise from the 16th pays the new amount from the 16th" onChange={(e) => e.target.value && setFrom(e.target.value)} />
         </div>
         <div className="flex flex-wrap items-center gap-3">
-          <Button disabled={!employeeId || Number(rupees) <= 0 || !Number.isFinite(Number(rupees)) || save.isPending} onClick={() => save.mutate()}>Save rate</Button>
-          {save.isSuccess && <span role="status" className="text-sm text-slate-600">Saved: {formatRupees(save.data.ratePaise)}/h from {dayTitle(save.data.effectiveFrom)}.</span>}
+          <Button disabled={!employeeId || Number(rupees) <= 0 || !Number.isFinite(Number(rupees)) || save.isPending} onClick={() => save.mutate()}>Save pay</Button>
+          {save.isSuccess && <span role="status" className="text-sm text-slate-600">Saved: {payText(save.data.basis, save.data.amountPaise)} from {dayTitle(save.data.effectiveFrom)}.</span>}
         </div>
       </Card>
       <ErrorBanner message={rates.isError ? errorMessage(rates.error) : null} />
@@ -368,7 +394,7 @@ function Rates() {
       {rates.isSuccess && people.isSuccess && (
         <Card className="overflow-x-auto p-0">
           <table className="w-full text-left text-sm">
-            <thead className="border-b border-slate-200 text-xs uppercase text-slate-500"><tr><th className="px-4 py-2">Employee</th><th className="px-4 py-2">Rate now</th><th className="px-4 py-2">Coming up</th><th className="px-4 py-2" /></tr></thead>
+            <thead className="border-b border-slate-200 text-xs uppercase text-slate-500"><tr><th className="px-4 py-2">Employee</th><th className="px-4 py-2">Pay now</th><th className="px-4 py-2">Coming up</th><th className="px-4 py-2" /></tr></thead>
             <tbody>
               {staff.map((p) => {
                 const list = byPerson(p.id)
@@ -377,13 +403,13 @@ function Rates() {
                 return (
                   <tr key={p.id} className="border-b border-slate-100 align-top last:border-0">
                     <td className="px-4 py-2 font-medium">{p.fullName}</td>
-                    <td className="px-4 py-2">{now ? `${formatRupees(now.ratePaise)}/h since ${dayTitle(now.effectiveFrom)}` : <span className="text-amber-700">No rate set</span>}</td>
-                    <td className="px-4 py-2">{next ? `${formatRupees(next.ratePaise)}/h from ${dayTitle(next.effectiveFrom)}` : '–'}</td>
+                    <td className="px-4 py-2">{now ? `${payText(now.basis, now.amountPaise)} since ${dayTitle(now.effectiveFrom)}` : <span className="text-amber-700">No pay set</span>}</td>
+                    <td className="px-4 py-2">{next ? `${payText(next.basis, next.amountPaise)} from ${dayTitle(next.effectiveFrom)}` : '–'}</td>
                     <td className="px-4 py-2">
                       {list.length > 0 && <button type="button" className="text-xs text-brand-ink underline" onClick={() => setOpen(open === p.id ? null : p.id)}>{open === p.id ? 'Hide history' : `History (${list.length})`}</button>}
                       {open === p.id && (
                         <ul className="mt-1 text-xs text-slate-600">
-                          {list.map((r) => <li key={r.id}>{formatRupees(r.ratePaise)}/h from {dayTitle(r.effectiveFrom)}{r.setByName ? ` · set by ${r.setByName}` : ''}</li>)}
+                          {list.map((r) => <li key={r.id}>{payText(r.basis, r.amountPaise)} from {dayTitle(r.effectiveFrom)}{r.setByName ? ` · set by ${r.setByName}` : ''}</li>)}
                         </ul>
                       )}
                     </td>
@@ -398,28 +424,66 @@ function Rates() {
   )
 }
 
-// ---------------- Amount of penalties and incentives ----------------
-function Settings() {
+// ---------------- Settings ----------------
+export function Settings() {
   const { pay } = useServices()
-  const { session } = useSession()
   const qc = useQueryClient()
   const q = useQuery({ queryKey: ['pay-settings'], queryFn: () => pay.settings() })
-  const [rupees, setRupees] = useState('')
+  const [penalty, setPenalty] = useState('')
+  const [dayBasis, setDayBasis] = useState<SalaryDayBasis | ''>('')
+  const [annual, setAnnual] = useState('')
+  const [split, setSplit] = useState<boolean | null>(null)
+  const [casual, setCasual] = useState('')
+  const [sick, setSick] = useState('')
+  const s = q.data
+  const isSplit = split ?? (s ? s.casualLeaveDays !== null && s.sickLeaveDays !== null : false)
+  const num = (v: string) => (v.trim() === '' ? undefined : Number(v))
   const save = useMutation({
-    mutationFn: () => pay.setAdjustmentAmount(Number(rupees)),
-    onSuccess: (s) => { qc.setQueryData(['pay-settings'], s); setRupees('') },
+    mutationFn: () => pay.setSettings({
+      penaltyRupees: num(penalty), dayBasis: dayBasis === '' ? undefined : dayBasis,
+      ...(isSplit
+        ? { splitLeave: true, casualLeaveDays: num(casual) ?? s?.casualLeaveDays ?? undefined, sickLeaveDays: num(sick) ?? s?.sickLeaveDays ?? undefined }
+        : { splitLeave: split === false ? false : undefined, annualLeaveDays: num(annual) }),
+    }),
+    onSuccess: (x) => { qc.setQueryData(['pay-settings'], x); setPenalty(''); setDayBasis(''); setAnnual(''); setSplit(null); setCasual(''); setSick(''); void qc.invalidateQueries({ queryKey: ['salary'] }) },
   })
-  const isAdmin = session?.role === 'admin'
   return (
-    <Card className="max-w-xl space-y-3 p-4">
-      <ErrorBanner message={q.isError ? errorMessage(q.error) : save.isError ? errorMessage(save.error) : null} />
-      <p className="text-sm">Each penalty and each incentive is <strong>{q.data ? formatRupees(q.data.adjustmentPaise) : '…'}</strong>. A change applies to new ones only.</p>
-      {isAdmin ? (
-        <div className="flex flex-wrap items-end gap-3">
-          <div className="w-40"><Field label="New amount (₹)" type="number" min={1} step="0.01" inputMode="decimal" value={rupees} onChange={(e) => setRupees(e.target.value)} /></div>
-          <Button disabled={Number(rupees) <= 0 || !Number.isFinite(Number(rupees)) || save.isPending} onClick={() => save.mutate()}>Save amount</Button>
-        </div>
-      ) : <p className="text-xs text-slate-500">Only the Admin can change it.</p>}
+    <Card className="max-w-2xl space-y-4 p-4">
+      <ErrorBanner message={firstError(q.error, save.error)} />
+      {q.isPending && <Loading />}
+      {s && (
+        <>
+          <p className="text-sm">
+            A penalty is <strong>{formatRupees(s.adjustmentPaise)}</strong> unless you type another amount. A day&apos;s pay is the monthly salary ÷ <strong>{SALARY_DAY_BASIS_LABEL[s.dayBasis].toLowerCase()}</strong>.
+            Paid leave: <strong>{s.casualLeaveDays !== null && s.sickLeaveDays !== null ? `${s.casualLeaveDays} casual + ${s.sickLeaveDays} sick days` : `${s.annualLeaveDays} days (casual or sick)`}</strong> a year.
+            Changes apply from now on, and to months not yet finalised.
+          </p>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field label="Penalty amount (₹)" type="number" min={1} step="1" inputMode="decimal" placeholder={String(s.adjustmentPaise / 100)} value={penalty} onChange={(e) => setPenalty(e.target.value)} />
+            <label className="text-sm font-medium text-slate-700"><span className="block">A day&apos;s pay is the monthly salary divided by</span>
+              <select className={selectClass} value={dayBasis === '' ? s.dayBasis : dayBasis} onChange={(e) => setDayBasis(Number(e.target.value) as SalaryDayBasis)}>
+                {SALARY_DAY_BASES.map((b) => <option key={b} value={b}>{SALARY_DAY_BASIS_LABEL[b]}</option>)}
+              </select>
+            </label>
+          </div>
+          <fieldset className="space-y-2">
+            <legend className="text-sm font-medium text-slate-700">Paid leave a year</legend>
+            <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={isSplit} onChange={(e) => setSplit(e.target.checked)} /> Separate casual and sick days</label>
+            {isSplit ? (
+              <div className="grid gap-3 sm:grid-cols-2">
+                <Field label="Casual days" type="number" min={0} max={60} placeholder={String(s.casualLeaveDays ?? '')} value={casual} onChange={(e) => setCasual(e.target.value)} />
+                <Field label="Sick days" type="number" min={0} max={60} placeholder={String(s.sickLeaveDays ?? '')} value={sick} onChange={(e) => setSick(e.target.value)} />
+              </div>
+            ) : (
+              <div className="w-48"><Field label="Days (casual or sick)" type="number" min={0} max={60} placeholder={String(s.annualLeaveDays)} value={annual} onChange={(e) => setAnnual(e.target.value)} /></div>
+            )}
+          </fieldset>
+          <div className="flex items-center gap-3">
+            <Button disabled={save.isPending} onClick={() => save.mutate()}>Save settings</Button>
+            {save.isSuccess && <span role="status" className="text-sm text-slate-600">Saved.</span>}
+          </div>
+        </>
+      )}
     </Card>
   )
 }

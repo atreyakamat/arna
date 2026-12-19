@@ -49,17 +49,21 @@ function Waiting({ a, onDone }: Readonly<{ a: PayAdjustment; onDone: () => Promi
   );
 }
 
+const payWords = (r: PayRate) => `${formatRupees(r.amountPaise)} ${r.basis === 'hourly' ? '/ hour' : 'a month'}`;
+
 function RateCard({ rates, today, adjustmentPaise }: Readonly<{ rates: PayRate[]; today: string; adjustmentPaise: number | null }>) {
   const rateNow = rates.find((r) => r.effectiveFrom <= today) ?? null;
   const next = [...rates].reverse().find((r) => r.effectiveFrom > today) ?? null;
   return (
     <Card>
-      <Text style={{ color: colors.muted }}>Hourly rate</Text>
-      <Text style={{ color: colors.ink, fontSize: 22, fontWeight: '700' }}>{rateNow ? `${formatRupees(rateNow.ratePaise)} / hour` : 'Not set yet'}</Text>
-      {next ? <Text style={{ color: colors.muted, marginTop: 2 }}>{formatRupees(next.ratePaise)} / hour from {prettyDate(next.effectiveFrom)}</Text> : null}
+      <Text style={{ color: colors.muted }}>{rateNow?.basis === 'hourly' ? 'Hourly rate' : 'Monthly salary'}</Text>
+      <Text style={{ color: colors.ink, fontSize: 22, fontWeight: '700' }}>{rateNow ? payWords(rateNow) : 'Not set yet'}</Text>
+      {next ? <Text style={{ color: colors.muted, marginTop: 2 }}>{payWords(next)} from {prettyDate(next.effectiveFrom)}</Text> : null}
       <Text style={{ color: colors.muted, fontSize: 12, marginTop: 6 }}>
-        Salary = hours checked in × your rate + incentives − penalties. A day you forget to check out counts 0 hours until your manager fixes it.
-        {adjustmentPaise === null ? '' : ` Each penalty or incentive is ${formatRupees(adjustmentPaise)}.`}
+        {rateNow?.basis === 'hourly'
+          ? 'Pay = hours checked in × your rate + incentives − penalties. A day you forget to check out counts 0 hours until your manager fixes it.'
+          : 'A day\'s pay comes off for each working day you are absent without leave, and for leave beyond your allowance. Paid leave, weekly offs and holidays are paid. Incentives are added and penalties taken off.'}
+        {adjustmentPaise === null ? '' : ` A penalty is usually ${formatRupees(adjustmentPaise)}.`}
       </Text>
     </Card>
   );
@@ -81,7 +85,9 @@ function AdjustmentCard({ a }: Readonly<{ a: PayAdjustment }>) {
 
 function StatementCard({ l }: Readonly<{ l: MySalary }>) {
   const extras = [
-    `${l.daysPresent} days`, formatHours(l.workedMinutes), `base ${formatRupees(l.basePaise)}`,
+    `${l.daysPresent} days present`, l.basis === 'hourly' ? formatHours(l.workedMinutes) : null,
+    l.unpaidDays > 0 ? `${l.unpaidDays} unpaid ${l.unpaidDays === 1 ? 'day' : 'days'} (−${formatRupees(l.deductionPaise)})` : null,
+    l.overtimeMinutes > 0 ? `${formatHours(l.overtimeMinutes)} overtime` : null, `base ${formatRupees(l.basePaise)}`,
     l.incentives > 0 ? `+${formatRupees(l.incentivePaise)} incentives` : null,
     l.penalties > 0 ? `−${formatRupees(l.penaltyPaise)} penalties` : null,
   ].filter(Boolean).join(' · ');

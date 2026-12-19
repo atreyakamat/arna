@@ -1,6 +1,6 @@
 import { fireEvent, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { DEMO_ACCOUNTS } from '@arna/services'
 import { renderApp } from './render'
 
@@ -13,8 +13,8 @@ async function signIn(user: ReturnType<typeof userEvent.setup>, who: 'superUser'
   await user.click(screen.getByRole('button', { name: 'Sign in' }))
 }
 
-describe('Pay page', () => {
-  it('sets a rate, raises a penalty and shows the salary draft with its warnings', async () => {
+describe('Performance page', () => {
+  async function world() {
     let clock = Date.parse('2026-12-14T09:00:00+05:30')
     const { services } = renderApp({ requireMfa: false, now: () => clock })
     // the demo employee works 09:00-13:00 on 14 Dec, then checks in on 15 Dec and never checks out
@@ -30,16 +30,43 @@ describe('Pay page', () => {
     await punch('check_in', 'c')
     await services.auth.signOut()
     clock = NOW
+    return services
+  }
 
+  it('shows each person\'s month, the day-by-day view, and gives an incentive with a quick amount', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(NOW) // the page's own "today" (the incentive is dated the last day shown)
+    onTestFinished(() => { vi.useRealTimers() })
+    await world()
     const user = userEvent.setup()
     await signIn(user)
-    await user.click(await screen.findByRole('link', { name: 'Pay' }))
-    await user.click(await screen.findByRole('tab', { name: 'Hourly rates' }, { timeout: 4000 }))
+    await user.click(await screen.findByRole('link', { name: 'Performance' }))
+    const name = await screen.findByRole('button', { name: 'Demo Employee' }, { timeout: 4000 })
+    expect(screen.getByRole('group', { name: /Late arrivals/ })).toBeTruthy()
+    await user.click(name)
+    expect(await screen.findByText('Demo Employee: December 2026')).toBeTruthy()
+    expect(screen.getAllByText('Never checked out', { selector: 'span' }).length).toBeGreaterThan(0)
+    expect(screen.getByRole('img', { name: /^Days:/ })).toBeTruthy()
+
+    await user.click(screen.getAllByRole('button', { name: 'Reward…' })[0]!)
+    await user.click(screen.getByRole('button', { name: '₹500' }))
+    await user.type(screen.getByLabelText('Reason (they see this)'), 'Great month')
+    await user.click(screen.getByRole('button', { name: 'Give ₹500' }))
+    expect(await screen.findByText('Incentive given.')).toBeTruthy()
+    expect(await screen.findByText('+₹500')).toBeTruthy()
+  })
+
+  it('sets a monthly salary, raises a penalty and shows the salary draft with its warnings', async () => {
+    await world()
+    const user = userEvent.setup()
+    await signIn(user)
+    await user.click(await screen.findByRole('link', { name: 'Performance' }))
+    await user.click(await screen.findByRole('tab', { name: 'Pay per person' }, { timeout: 4000 }))
     await user.selectOptions(await screen.findByLabelText('Employee'), 'Demo Employee')
-    await user.type(screen.getByLabelText('₹ per hour'), '100')
+    await user.type(screen.getByLabelText('₹ a month'), '30000')
     fireEvent.change(screen.getByLabelText('From'), { target: { value: '2026-12-01' } })
-    await user.click(screen.getByRole('button', { name: 'Save rate' }))
-    expect(await screen.findByText(/Saved: ₹100\/h from/)).toBeTruthy()
+    await user.click(screen.getByRole('button', { name: 'Save pay' }))
+    expect(await screen.findByText(/Saved: ₹30,000 a month from/)).toBeTruthy()
 
     await user.click(screen.getByRole('tab', { name: 'Penalties and incentives' }))
     await user.selectOptions(await screen.findByLabelText('Employee'), 'Demo Employee')
@@ -51,19 +78,33 @@ describe('Pay page', () => {
 
     await user.click(screen.getByRole('tab', { name: 'Salary' }))
     expect(await screen.findByText('Draft')).toBeTruthy()
-    expect(await screen.findAllByText('₹400')).not.toHaveLength(0) // 4 h at ₹100
+    expect(await screen.findAllByText('₹30,000 a month')).not.toHaveLength(0)
     expect(screen.getByText('1 check-in never checked out (counted 0)')).toBeTruthy()
     expect(screen.getByText('1 penalty still waiting (not counted)')).toBeTruthy()
     expect(screen.queryByRole('button', { name: /Finalise/ })).toBeNull() // December is not over
   })
 
-  it('only the Admin changes the amount', async () => {
+  it('a Super User changes the settings', async () => {
     renderApp({ requireMfa: false, now: () => NOW })
     const user = userEvent.setup()
     await signIn(user)
-    await user.click(await screen.findByRole('link', { name: 'Pay' }))
-    await user.click(screen.getByRole('tab', { name: 'Amount' }))
-    expect(await screen.findByText('Only the Admin can change it.')).toBeTruthy()
+    await user.click(await screen.findByRole('link', { name: 'Performance' }))
+    await user.click(await screen.findByRole('tab', { name: 'Settings' }, { timeout: 4000 }))
+    await user.type(await screen.findByLabelText('Penalty amount (₹)'), '300')
+    await user.click(screen.getByLabelText('Separate casual and sick days'))
+    await user.type(screen.getByLabelText('Casual days'), '8')
+    await user.type(screen.getByLabelText('Sick days'), '7')
+    await user.click(screen.getByRole('button', { name: 'Save settings' }))
+    expect(await screen.findByText('Saved.')).toBeTruthy()
+    expect(screen.getByText('₹300')).toBeTruthy()
+    expect(screen.getByText('8 casual + 7 sick days')).toBeTruthy()
+  })
+
+  it('the old Pay address opens Performance', async () => {
+    renderApp({ requireMfa: false, now: () => NOW }, '/pay')
+    const user = userEvent.setup()
+    await signIn(user)
+    expect(await screen.findByRole('heading', { name: 'Performance' }, { timeout: 4000 })).toBeTruthy()
   })
 })
 
