@@ -415,7 +415,8 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
         const due = occ.length + tasks.length;
         const done = cDone + tDone;
         const status: DailyReportRow['status'] = !firstIn && dayKind !== 'working' ? dayKind
-          : !firstIn ? 'absent' : due === 0 ? 'no_duties' : done === due ? 'complete' : done === 0 ? 'not_done' : 'partial';
+          : !firstIn ? (d === istDate(new Date(now())) && shift && (shift.endTime < shift.startTime || istHhmm(new Date(now()).toISOString()) <= shift.endTime.slice(0, 5)) ? 'not_in_yet' : 'absent')
+          : due === 0 ? 'no_duties' : done === due ? 'complete' : done === 0 ? 'not_done' : 'partial';
         rows.push({
           employeeId: p.id, reportDate: d, shiftName: shift?.name ?? null, shiftStart: shift?.startTime ?? null, shiftEnd: shift?.endTime ?? null,
           dayKind, firstIn, lastOut, isLate: isLateDay, checkoutNote, sentLater, checklistDue: occ.length, checklistDone: cDone, checklistDoneLate: cLate,
@@ -429,7 +430,7 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
     const det = details.get(id);
     return { fullName: profiles.get(id)?.fullName ?? '', employeeCode: det?.employeeCode ?? null, department: det?.department ?? null };
   };
-  const STATUS_ORDER = ['absent', 'not_done', 'partial', 'complete', 'no_duties'];
+  const STATUS_ORDER = ['absent', 'not_in_yet', 'not_done', 'partial', 'complete', 'no_duties'];
 
   // ---- guards ----
   const requireSession = (): Session => {

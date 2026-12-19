@@ -12,7 +12,7 @@ import { useServices } from '../../services';
 import { useAsync } from '../../useAsync';
 
 const TONE: Record<WorkDayStatus, Tone> = {
-  complete: 'ok', partial: 'warn', not_done: 'bad', absent: 'bad', no_duties: 'neutral', off: 'neutral', leave: 'info', holiday: 'info',
+  complete: 'ok', partial: 'warn', not_done: 'bad', absent: 'bad', not_in_yet: 'warn', no_duties: 'neutral', off: 'neutral', leave: 'info', holiday: 'info',
 };
 const monthName = (m: string) => new Intl.DateTimeFormat('en-IN', { timeZone: 'UTC', month: 'long', year: 'numeric' }).format(new Date(`${m}-01T00:00:00Z`));
 const shiftMonth = (m: string, by: number) => {

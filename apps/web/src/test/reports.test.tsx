@@ -49,9 +49,9 @@ describe('Work reports page', () => {
     await user.click(await screen.findByRole('link', { name: 'Reports' }))
     expect(await screen.findByText(/Daily work report: Thursday, 17 December 2026/)).toBeTruthy()
     expect(screen.getByText(/Today so far/)).toBeTruthy()
-    // today nobody has checked in yet
+    // today (11:00, shift runs to 18:00) nobody who has not checked in is Absent: they are Not in yet
     const today = await screen.findByRole('row', { name: /Demo Employee/ })
-    expect(within(today).getByText('Absent')).toBeTruthy()
+    expect(within(today).getByText('Not in yet')).toBeTruthy()
     // the day before: one of two duties done
     await user.click(screen.getByRole('button', { name: 'Previous day' }))
     expect(await screen.findByText(/Daily work report: Wednesday, 16 December 2026/)).toBeTruthy()

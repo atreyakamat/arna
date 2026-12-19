@@ -1789,5 +1789,18 @@ select test.fails('0038 an older report cannot lose a file', $$select public.rem
 select test.check('0038 today starts a fresh report', (select id <> (select id from dr1) from public.submit_daily_report('Next day', null, null)));
 select test.logout();
 
+-- ---------- 0039 "Not in yet": today, before the shift ends, no check-in yet ----------
+select test.login('00000000-0000-0000-0000-0000000000a2', 'aal2');
+select test.check('0039 today with no check-in is "Not in yet" while the shift runs and "Absent" once it has ended',
+  (select status = case when (now() at time zone 'Asia/Kolkata')::time <= (select end_time from public.shifts where id = '00000000-0000-0000-0000-0000000000d1')
+                        then 'not_in_yet' else 'absent' end
+     from public.daily_work_report((select today from rd)) where employee_id = '00000000-0000-0000-0000-0000000000be'));
+select test.check('0039 yesterday with no check-in is still "Absent"',
+  (select status = 'absent' from public.daily_work_report((select today from rd) - 1) where employee_id = '00000000-0000-0000-0000-0000000000be'));
+select test.check('0039 nobody who has not checked in is ever "Absent" while their shift still runs',
+  not exists (select 1 from public.daily_work_report((select today from rd)) w
+               where w.status = 'absent' and w.shift_end is not null and (now() at time zone 'Asia/Kolkata')::time <= w.shift_end and w.shift_end >= w.shift_start));
+select test.logout();
+
 do $$ begin raise notice 'ALL RLS TESTS PASSED'; end $$;
 rollback;

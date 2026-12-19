@@ -60,10 +60,32 @@ describe('work reports (in-memory adapter mirrors 0033)', () => {
     expect(Array.isArray(await w.s.reports.monthly('2025-12'))).toBe(true);
   });
 
+  it('daily: today, before the shift ends, nobody who has not checked in is "Not in yet" - never "Absent"; after the shift ends they are Absent', async () => {
+    const w = await world(at('2026-12-16', '09:05'));
+    expect(w.me(await w.s.reports.daily('2026-12-16'))).toMatchObject({ status: 'not_in_yet', dayKind: 'working' });
+    w.setTime(at('2026-12-16', '17:59'));
+    expect(w.me(await w.s.reports.daily('2026-12-16'))).toMatchObject({ status: 'not_in_yet' });
+    w.setTime(at('2026-12-16', '18:01'));
+    expect(w.me(await w.s.reports.daily('2026-12-16'))).toMatchObject({ status: 'absent' });
+    // a day that is already over is Absent, whatever the time now
+    w.setTime(at('2026-12-17', '09:05'));
+    expect(w.me(await w.s.reports.daily('2026-12-16'))).toMatchObject({ status: 'absent' });
+    // someone who did check in is never "Not in yet"
+    await w.as('employee'); w.setTime(at('2026-12-17', '09:10')); await w.punch('check_in');
+    await w.as('admin');
+    expect(w.me(await w.s.reports.daily('2026-12-17')).status).not.toBe('not_in_yet');
+    // the monthly count of absent days does not count a day that is still going
+    w.setTime(at('2026-12-18', '09:05'));
+    const m1 = (await w.s.reports.monthly('2026-12')).find((r) => r.employeeId === w.empId)!;
+    w.setTime(at('2026-12-18', '19:00'));
+    const m2 = (await w.s.reports.monthly('2026-12')).find((r) => r.employeeId === w.empId)!;
+    expect(m2.absentDays).toBe(m1.absentDays + 1); // 18 Dec only becomes an absent day once the shift has ended
+  });
+
   it('daily: absent before check-in, then partial with what is missing, then complete', async () => {
     const w = await world();
     await w.duties();
-    expect(w.me(await w.s.reports.daily('2026-12-16'))).toMatchObject({ status: 'absent', dayKind: 'working', shiftName: 'Day', checklistDue: 2 });
+    expect(w.me(await w.s.reports.daily('2026-12-16'))).toMatchObject({ status: 'not_in_yet', dayKind: 'working', shiftName: 'Day', checklistDue: 2 });
     await w.as('employee');
     await w.punch('check_in');
     const [a, b] = await w.s.checklists.myChecklist();
