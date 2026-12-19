@@ -1581,7 +1581,7 @@ select test.check('0036 an offline check-in keeps the time it was taken on the p
   (select occurred_at = ((select today from od) - 2 + time '08:55') at time zone 'Asia/Kolkata'
           and ist_date = (select today from od) - 2 and recorded_offline and clock_offset_seconds = 0
           and device_captured_at = ((select today from od) - 2 + time '08:55') at time zone 'Asia/Kolkata'
-          and received_at = now() and verification = 'verified' and not is_late and not review_required
+          and received_at = now() and verification = 'verified' and not is_late and review_required and exception_reason like 'Sent 2 days after it was taken%'
      from public.record_attendance('00000000-0000-0000-0000-0000000000c1', 'check_in', 'ok', 15.5, 73.8, 5, null, 'key-off-0001',
             p_captured_at => ((select today from od) - 2 + time '08:55') at time zone 'Asia/Kolkata', p_device_now => now())));
 select test.check('0036 sending it again (the reply was lost) gives back the same record, no copy',
@@ -1617,6 +1617,10 @@ select test.check('0036 a phone time ahead of the phone''s own clock now (clock 
   (select occurred_at = now() and review_required and exception_reason like '%Phone clock was changed%'
      from public.record_attendance('00000000-0000-0000-0000-0000000000c1', 'check_in', 'ok', 15.5, 73.8, 5, null, 'key-off-0008',
             p_captured_at => now() + interval '10 minutes', p_device_now => now())));
+select test.check('0036 sent right away (within 10 minutes) is not flagged as sent late',
+  (select recorded_offline and (exception_reason is null or exception_reason not like '%after it was taken%')
+     from public.record_attendance('00000000-0000-0000-0000-0000000000c1', 'check_out', 'ok', 15.5, 73.8, 5, null, 'key-off-0010',
+            p_captured_at => now(), p_device_now => now())));
 select test.logout();
 select test.login('00000000-0000-0000-0000-0000000000a2', 'aal2');
 select test.check('0036 a check-in made online is not marked as sent later',
@@ -1629,7 +1633,7 @@ select test.check('0036 the monthly report still works after the report change',
   exists (select 1 from public.monthly_work_report((select today from od)) where employee_id = '00000000-0000-0000-0000-0000000000bf')
   or date_trunc('month', now() - interval '2 days') <> date_trunc('month', now()));
 select test.check('0036 management sees which entries were sent later',
-  (select count(*) from public.attendance_events where employee_id = '00000000-0000-0000-0000-0000000000bf' and recorded_offline) = 5);
+  (select count(*) from public.attendance_events where employee_id = '00000000-0000-0000-0000-0000000000bf' and recorded_offline) = 6);
 select test.check('0036 the manager sees the offline check-out as an exception with what was left',
   exists (select 1 from public.checkout_exceptions x join public.attendance_events a on a.id = x.attendance_event_id
            where a.idempotency_key = 'key-off-0007' and x.reason = 'Checked out while offline (automatic)'

@@ -41,3 +41,6 @@ later, clearly marked.
   server check at sending catches a clock that is still wrong; the GPS fix still has to be at the workplace.
 - Fake-GPS detection is a separate item, on hold until Atreya confirms.
 - Taps older than 3 days, or behind a newer record, need a manager correction.
+
+## Update: backdating (added after review)
+Any offline entry sent more than 10 minutes after it was taken is saved with review_required and the note "Sent N min/h/days after it was taken (automatic)". The phone time is never trusted alone, so a late person cannot claim an earlier time without the manager seeing it.
