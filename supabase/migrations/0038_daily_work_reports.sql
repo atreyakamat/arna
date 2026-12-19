@@ -1,4 +1,4 @@
--- 0037 SOW 6.1: the employee's daily work report with private attachments.
+-- 0038 SOW 6.1: the employee's daily work report with private attachments.
 --  * One report per employee per day (IST). The employee writes it (work done, issues, remarks) and can edit it until the day ends.
 --  * Up to 5 files, 10 MB each, JPG, PNG or PDF, in the private bucket `report-files` under <report id>/<uuid>.<jpg|png|pdf>.
 --  * The employee sees their own reports; Admin and Super User see all. Files open only through a permission-checked link.

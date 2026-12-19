@@ -66,7 +66,7 @@ export default function Activity() {
               <Card tone={n.flagged ? 'danger' : undefined}>
                 <View style={{ flexDirection: 'row', gap: 12, alignItems: 'flex-start' }}>
                   <View style={{ width: 10, paddingTop: 6 }}>
-                    {!n.readAt ? <View accessibilityLabel="Unread" style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: colors.primary }} /> : null}
+                    {!n.readAt ? <View accessibilityLabel="Unread" style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: colors.accent }} /> : null}
                   </View>
                   <View style={{ flex: 1 }}>
                     <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 8 }}>

@@ -54,7 +54,7 @@ export function DateField({ label, value, onChange, min, max, optional, hint, er
         disabled={disabled} onPress={() => { setView({ y: +start.slice(0, 4), m: +start.slice(5, 7) - 1 }); setOpen(true); }}
         style={{ flexDirection: 'row', alignItems: 'center', gap: 10, borderWidth: 1, borderColor: colors.outline, borderRadius: 12, paddingHorizontal: 14, paddingVertical: 12, backgroundColor: disabled ? colors.subtle : colors.card }}
       >
-        <Icon name="calendar-outline" size={20} color={colors.primary} />
+        <Icon name="calendar-outline" size={20} color={colors.accent} />
         <Text style={{ flex: 1, fontSize: 16, color: value ? colors.ink : colors.muted }}>{value ? prettyDate(value) : 'Choose a date'}</Text>
         {value && optional && !disabled ? (
           <Pressable accessibilityRole="button" accessibilityLabel={`Clear ${label}`} hitSlop={10} onPress={() => onChange('')}><Icon name="close-circle" size={20} color={colors.muted} /></Pressable>
@@ -85,7 +85,7 @@ export function DateField({ label, value, onChange, min, max, optional, hint, er
                   return (
                     <Pressable key={j} accessibilityRole="button" accessibilityLabel={prettyDate(ds)} accessibilityState={{ disabled: !ok, selected: sel }}
                       disabled={!ok} onPress={() => { onChange(ds); setOpen(false); }}
-                      style={{ flex: 1, height: 42, alignItems: 'center', justifyContent: 'center', borderRadius: 21, backgroundColor: sel ? colors.primary : 'transparent', borderWidth: ds === today && !sel ? 1.5 : 0, borderColor: colors.primary }}>
+                      style={{ flex: 1, height: 42, alignItems: 'center', justifyContent: 'center', borderRadius: 21, backgroundColor: sel ? colors.primary : 'transparent', borderWidth: ds === today && !sel ? 1.5 : 0, borderColor: colors.accent }}>
                       <Text style={{ color: sel ? colors.onPrimary : ok ? colors.ink : colors.outline, fontWeight: sel ? '700' : '400' }}>{d}</Text>
                     </Pressable>
                   );

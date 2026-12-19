@@ -68,6 +68,30 @@ describe('Work reports page', () => {
     expect(print).toHaveBeenCalledTimes(1)
   })
 
+  it('daily: a day whose times were sent later from the phone says so', async () => {
+    const r = await seed()
+    const s = r.services
+    await s.auth.signIn(DEMO_ACCOUNTS.employee.phone, DEMO_ACCOUNTS.employee.password)
+    const me = s.auth.getSession()!.profileId
+    const [shop] = await s.workplaces.listForEmployee(me)
+    // saved on the phone at 10:00 with no signal, sent at 11:00
+    await s.attendance.record({
+      workplaceId: shop!.id, eventType: 'check_in', gpsState: 'ok', ...NEAR, idempotencyKey: 'web-rep-off-0001',
+      capturedAt: new Date(NOW - 3_600_000).toISOString(), deviceNow: new Date(NOW).toISOString(),
+    } as never)
+    await s.auth.signOut()
+    const user = userEvent.setup()
+    await signInManager(user)
+    await user.click(await screen.findByRole('link', { name: 'Reports' }))
+    const today = await screen.findByRole('row', { name: /Demo Employee/ })
+    expect(await within(today).findByText('Sent later')).toBeTruthy()
+    expect(within(today).getByTitle(/saved on the phone without signal/i)).toBeTruthy()
+    await user.click(screen.getByRole('button', { name: 'Previous day' }))
+    const before = await screen.findByRole('row', { name: /Demo Employee/ })
+    await waitFor(() => expect(within(before).getByText('Some done')).toBeTruthy())
+    expect(within(before).queryByText('Sent later')).toBeNull()
+  })
+
   it('monthly: totals per person and who fell short on which duty', async () => {
     await seed()
     const user = userEvent.setup()

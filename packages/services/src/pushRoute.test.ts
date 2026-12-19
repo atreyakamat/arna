@@ -35,4 +35,11 @@ describe('where a tapped notification opens', () => {
     expect(routeForNotification('admin', 'photo_backup', 'x')).toEqual({ path: '/activity' });
     expect(routeForNotification('admin', 'storage_warning', undefined)).toEqual({ path: '/activity' });
   });
+  it('task follow-ups (0037): the employee opens the task; management opens it from the overdue notice', () => {
+    expect(routeForNotification('employee', 'task_followup', 'it-9')).toEqual({ path: '/today', params: { item: 'it-9' } });
+    expect(routeForNotification('employee', 'task_followup', undefined)).toEqual({ path: '/today' });
+    expect(routeForNotification('super_user', 'task_overdue', 'it-9')).toEqual({ path: '/more/tasks', params: { item: 'it-9' } });
+    expect(routeForNotification('admin', 'task_overdue', 'it-9')).toEqual({ path: '/more/tasks', params: { item: 'it-9' } });
+    expect(routeForNotification('admin', 'task_overdue', null)).toEqual({ path: '/more/tasks' });
+  });
 });

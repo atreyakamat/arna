@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { istDate } from '@arna/business-logic'
 import { ASSIGNED_ITEM_KIND_LABEL, ASSIGNED_ITEM_STATUS_LABEL, isItemActive, isItemUnfinished, type AssignedItem, type AssignedItemKind } from '@arna/validation'
 import { Avatar } from '../components/Avatar'
+import { FollowUpPanel } from '../components/FollowUpPanel'
 import { TaskChat } from '../components/TaskChat'
 import { Badge, Button, Card, Empty, ErrorBanner, Field, Loading, PageHeader } from '../components/ui'
 import { errorMessage } from '../lib/errors'
@@ -104,8 +105,8 @@ function Give() {
       <fieldset>
         <legend className="mb-1 flex flex-wrap items-center gap-3 text-sm font-medium text-slate-700">
           Who? <span className="text-xs font-normal text-slate-500">{chosen.length} chosen</span>
-          <button type="button" className="text-xs text-brand underline" onClick={() => setChosen(staff.map((p) => p.id))}>Everyone</button>
-          <button type="button" className="text-xs text-brand underline" onClick={() => setChosen([])}>Nobody</button>
+          <button type="button" className="text-xs text-brand-ink underline" onClick={() => setChosen(staff.map((p) => p.id))}>Everyone</button>
+          <button type="button" className="text-xs text-brand-ink underline" onClick={() => setChosen([])}>Nobody</button>
         </legend>
         {people.isPending && <Loading />}
         {people.isSuccess && staff.length === 0 && <p className="text-sm text-slate-500">No active employees yet.</p>}
@@ -156,6 +157,7 @@ function Track() {
   const [filter, setFilter] = useState<TrackFilter>('open')
   const [confirming, setConfirming] = useState<string | null>(null)
   const [chatId, setChatId] = useState<string | null>(null)
+  const [followId, setFollowId] = useState<string | null>(null)
   const [historyId, setHistoryId] = useState<string | null>(null)
   const [changesFor, setChangesFor] = useState<string | null>(null)
   const [changesNote, setChangesNote] = useState('')
@@ -233,6 +235,7 @@ function Track() {
                     <Button variant="secondary" disabled={decide.isPending} onClick={() => decide.mutate({ id: x.id, approve: true, note: 'Marked done by management' })}>Mark done</Button>
                   )}
                   <Button variant="secondary" aria-expanded={historyId === x.id} onClick={() => setHistoryId(historyId === x.id ? null : x.id)}>History</Button>
+                  <Button variant="secondary" aria-expanded={followId === x.id} onClick={() => setFollowId(followId === x.id ? null : x.id)}>Follow-up</Button>
                   <Button variant="secondary" aria-expanded={chatId === x.id} onClick={() => setChatId(chatId === x.id ? null : x.id)}>Chat</Button>
                   {unfinished && (
                     confirming === x.id ? (
@@ -252,6 +255,7 @@ function Track() {
                   <Button type="submit" disabled={decide.isPending || changesNote.trim().length === 0}>Send back</Button>
                 </form>
               )}
+              {followId === x.id && <FollowUpPanel item={x} />}
               {historyId === x.id && <History itemId={x.id} />}
               {chatId === x.id && <TaskChat itemId={x.id} open={unfinished} />}
             </Card>

@@ -42,7 +42,7 @@ export function Checklist({ version = 0 }: { version?: number }) {
     <Card>
       <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
         <Text style={{ fontWeight: '700', color: colors.ink, fontSize: 16 }}>Today's checklist</Text>
-        <Text style={{ color: colors.primary, fontWeight: '700' }}>{data?.filter((o) => o.status === 'completed').length ?? 0}/{data?.filter((o) => o.status !== 'waived').length ?? 0}</Text>
+        <Text style={{ color: colors.accent, fontWeight: '700' }}>{data?.filter((o) => o.status === 'completed').length ?? 0}/{data?.filter((o) => o.status !== 'waived').length ?? 0}</Text>
       </View>
       <Text style={{ color: left > 0 ? colors.warn : colors.ok, marginTop: 2, marginBottom: 10 }}>
         {left > 0 ? `${left} required before check-out` : 'Required items done'}

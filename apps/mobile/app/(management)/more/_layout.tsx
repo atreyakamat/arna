@@ -3,7 +3,7 @@ import { colors } from '../../../src/components/ui';
 
 export default function MoreLayout() {
   return (
-    <Stack screenOptions={{ headerTintColor: colors.primary, headerTitleStyle: { color: colors.ink, fontWeight: '700' }, headerStyle: { backgroundColor: colors.card }, contentStyle: { backgroundColor: colors.bg } }}>
+    <Stack screenOptions={{ headerTintColor: colors.accent, headerTitleStyle: { color: colors.ink, fontWeight: '700' }, headerStyle: { backgroundColor: colors.card }, contentStyle: { backgroundColor: colors.bg } }}>
       <Stack.Screen name="index" options={{ headerShown: false }} />
       <Stack.Screen name="team" options={{ title: '', headerBackTitle: 'More', headerShadowVisible: false }} />
       <Stack.Screen name="person" options={{ title: '', headerBackTitle: 'Team', headerShadowVisible: false }} />

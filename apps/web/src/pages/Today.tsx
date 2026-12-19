@@ -50,11 +50,12 @@ export default function Today() {
       <PageHeader title={`Today · ${formatDateLong(istDate())}`} />
       <ErrorBanner message={q.isError ? errorMessage(q.error) : null} />
 
-      <div className="mb-5 grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
+      <div className="mb-5 grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-7">
         <Tile label="Checked in" value={`${c.working + c.done} / ${scheduled}`} sub={`${c.working} at work now`} tone="green" />
         <Tile label="Late" value={c.late} sub="After shift start + grace" tone={c.late ? 'amber' : 'slate'} />
         <Tile label="Not in yet" value={c.notIn} sub="Scheduled, no check-in" tone={c.notIn ? 'red' : 'slate'} />
         <Tile label="On leave" value={c.onLeave} sub="Approved leave" />
+        <Tile label="Day off" value={c.off} sub="Weekly day off" />
         <Tile label="Flagged today" value={d.flagged.length} sub={[...flagCounts].map(([f, n]) => `${n} ${FLAG_LABEL[f].toLowerCase()}`).join(' · ') || 'Nothing flagged'} tone={d.flagged.length ? 'amber' : 'slate'} to="/attendance" />
         <Tile label="To decide" value={d.queue.total} sub="Correction requests" tone={d.queue.total ? 'red' : 'slate'} to="/attendance" />
       </div>
@@ -71,10 +72,10 @@ export default function Today() {
             <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 px-4 py-3">
               <h2 className="mr-2 font-medium">Who is in</h2>
               <button type="button" onClick={() => setDept(null)} aria-pressed={dept === null}
-                className={`rounded-full px-3 py-1 text-xs ${dept === null ? 'bg-brand text-white' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'}`}>All</button>
+                className={`rounded-full px-3 py-1 text-xs ${dept === null ? 'bg-brand text-brand-on' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'}`}>All</button>
               {d.groups.map((g) => (
                 <button key={g.department} type="button" onClick={() => setDept(g.department)} aria-pressed={dept === g.department}
-                  className={`rounded-full px-3 py-1 text-xs ${dept === g.department ? 'bg-brand text-white' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'}`}>
+                  className={`rounded-full px-3 py-1 text-xs ${dept === g.department ? 'bg-brand text-brand-on' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'}`}>
                   {deptLabel(g.department)} <span className="opacity-70">{g.counts.in}/{g.counts.total}</span>
                 </button>
               ))}

@@ -231,3 +231,55 @@ describe('Leave page', () => {
     })
   })
 })
+
+describe('Tasks page: follow-ups and links', () => {
+  it('follow-ups (SOW 5.5, 5.6): management switches reminders, sets the overdue limit and adds a linked follow-up task', async () => {
+    const { services: s } = renderApp({ requireMfa: false, now: () => NOW })
+    await s.auth.signIn(DEMO_ACCOUNTS.superUser.phone, DEMO_ACCOUNTS.superUser.password)
+    const empId = (await s.employees.list()).find((p) => p.role === 'employee')!.id
+    await s.assigned.create({ kind: 'task', title: 'Order paint', assigneeIds: [empId], dueDate: '2026-12-18' })
+    await s.auth.signOut()
+    const user = userEvent.setup()
+    await signInManager(user)
+    await user.click(await screen.findByRole('link', { name: 'Tasks' }))
+    const card = (await screen.findByText('Order paint')).closest('div.p-4') as HTMLElement
+    await user.click(within(card).getByRole('button', { name: 'Follow-up' }))
+    // reminder settings: on by default, 3 overdue reminders
+    const remind = within(card).getByLabelText(/Remind Demo Employee/) as HTMLInputElement
+    expect(remind.checked).toBe(true)
+    expect((within(card).getByLabelText('Overdue reminders') as HTMLSelectElement).value).toBe('3')
+    await user.selectOptions(within(card).getByLabelText('Overdue reminders'), '5')
+    await user.click(within(card).getByRole('button', { name: 'Save reminders' }))
+    await waitFor(async () => expect((await s.assigned.list())[0]!).toMatchObject({ followUpEnabled: true, maxOverdueReminders: 5 }))
+    await user.click(remind)
+    await user.click(within(card).getByRole('button', { name: 'Save reminders' }))
+    await waitFor(async () => expect((await s.assigned.list())[0]!.followUpEnabled).toBe(false))
+    // a linked follow-up task for the same person
+    const add = within(card).getByRole('button', { name: 'Add follow-up' }) as HTMLButtonElement
+    expect(add.disabled).toBe(true) // needs a title
+    await user.type(within(card).getByLabelText('Follow-up title'), 'Check paint arrived')
+    fireEvent.change(within(card).getByLabelText('Follow-up due date'), { target: { value: '2026-12-21' } })
+    await user.click(add)
+    await waitFor(async () => {
+      const all = await s.assigned.list()
+      expect(all.find((x) => x.title === 'Check paint arrived')).toMatchObject({ kind: 'follow_up', dueDate: '2026-12-21', parentItemId: all.find((x) => x.title === 'Order paint')!.id })
+    })
+    expect(await within(card).findByText(/Check paint arrived/)).toBeTruthy()
+  })
+
+  it('the follow-up shows which task it follows up', async () => {
+    const { services: s } = renderApp({ requireMfa: false, now: () => NOW })
+    await s.auth.signIn(DEMO_ACCOUNTS.superUser.phone, DEMO_ACCOUNTS.superUser.password)
+    const empId = (await s.employees.list()).find((p) => p.role === 'employee')!.id
+    const [parent] = await s.assigned.create({ kind: 'task', title: 'Order paint', assigneeIds: [empId] })
+    await s.assigned.createFollowUp({ parentId: parent!.id, title: 'Check paint arrived' })
+    await s.auth.signOut()
+    const user = userEvent.setup()
+    await signInManager(user)
+    await user.click(await screen.findByRole('link', { name: 'Tasks' }))
+    const card = (await screen.findByText('Check paint arrived')).closest('div.p-4') as HTMLElement
+    await user.click(within(card).getByRole('button', { name: 'Follow-up' }))
+    expect(await within(card).findByText(/Follows up: Order paint/)).toBeTruthy()
+  })
+
+})

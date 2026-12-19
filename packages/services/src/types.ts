@@ -29,7 +29,10 @@ import type {
   DailyReportInput,
   EmployeeReport,
   ReportFile,
+  AssignedItemLinks,
   DecideItemInput,
+  FollowUpTaskInput,
+  SetFollowUpInput,
   LeaveRequest,
   LeaveRequestInput,
   LeaveStatus,
@@ -55,7 +58,9 @@ export type ServiceErrorCode =
   | 'NOT_FOUND'
   | 'VALIDATION'
   | 'CONFLICT'
-  | 'UNAVAILABLE';
+  | 'UNAVAILABLE'
+  /** The request never reached the server (no network). Safe to keep and send again with the same key. */
+  | 'OFFLINE';
 
 export class ServiceError extends Error {
   readonly code: ServiceErrorCode;
@@ -289,6 +294,12 @@ export interface AssignedItemService {
   decide(input: DecideItemInput): Promise<AssignedItem>;
   /** History of states, oldest first (management, or the assignee for their own task). */
   history(itemId: string): Promise<AssignedItemEvent[]>;
+  /** Management only (SOW 5.5). Per-task follow-up switch and the number of overdue reminders (0 to 7). */
+  setFollowUp(input: SetFollowUpInput): Promise<AssignedItem>;
+  /** Management only (SOW 5.6). A follow-up task for the same person, linked to the original. */
+  createFollowUp(input: FollowUpTaskInput): Promise<AssignedItem>;
+  /** The task this one follows up and the follow-ups made from it (management, or the assignee for their own). */
+  links(itemId: string): Promise<AssignedItemLinks>;
   /** Management only. Closes any unfinished item ("closed by management"). */
   cancel(id: string): Promise<AssignedItem>;
   /** The giver or any manager, and the assignee. Oldest first. Stays readable after the item is finished. */

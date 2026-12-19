@@ -735,15 +735,15 @@ insert into public.shifts(id, name, start_time, end_time) values ('00000000-0000
 insert into public.employee_schedules(employee_id, weekday, shift_id, valid_from)
   values ('00000000-0000-0000-0000-0000000000b4', 6, '00000000-0000-0000-0000-0000000000f8', '2020-01-01'); -- Saturdays
 set local role service_role;
-select test.check('0028 inside the shift is a work window (Sat 11:00 IST)', public.in_work_window('00000000-0000-0000-0000-0000000000b4', '2026-12-19 11:00+05:30'));
-select test.check('0028 15 minutes before the start counts (Sat 09:45 IST)', public.in_work_window('00000000-0000-0000-0000-0000000000b4', '2026-12-19 09:45+05:30'));
-select test.check('0028 too early is outside (Sat 09:00 IST)', not public.in_work_window('00000000-0000-0000-0000-0000000000b4', '2026-12-19 09:00+05:30'));
-select test.check('0028 after the shift is outside (Sat 19:00 IST)', not public.in_work_window('00000000-0000-0000-0000-0000000000b4', '2026-12-19 19:00+05:30'));
+select test.check('0028 inside the shift is a work window (Sat 11:00 IST)', public.in_work_window('00000000-0000-0000-0000-0000000000b4', '2027-03-06 11:00+05:30'));
+select test.check('0028 15 minutes before the start counts (Sat 09:45 IST)', public.in_work_window('00000000-0000-0000-0000-0000000000b4', '2027-03-06 09:45+05:30'));
+select test.check('0028 too early is outside (Sat 09:00 IST)', not public.in_work_window('00000000-0000-0000-0000-0000000000b4', '2027-03-06 09:00+05:30'));
+select test.check('0028 after the shift is outside (Sat 19:00 IST)', not public.in_work_window('00000000-0000-0000-0000-0000000000b4', '2027-03-06 19:00+05:30'));
 select test.check('0028 a day without a shift is outside (Mon 11:00 IST)', not public.in_work_window('00000000-0000-0000-0000-0000000000b4', '2026-12-21 11:00+05:30'));
 reset role;
-insert into public.schedule_overrides(employee_id, override_date, is_off) values ('00000000-0000-0000-0000-0000000000b4', '2026-12-19', true);
+insert into public.schedule_overrides(employee_id, override_date, is_off) values ('00000000-0000-0000-0000-0000000000b4', '2027-03-06', true);
 set local role service_role;
-select test.check('0028 a day off is outside even on a scheduled weekday', not public.in_work_window('00000000-0000-0000-0000-0000000000b4', '2026-12-19 11:00+05:30'));
+select test.check('0028 a day off is outside even on a scheduled weekday', not public.in_work_window('00000000-0000-0000-0000-0000000000b4', '2027-03-06 11:00+05:30'));
 reset role;
 select test.login('00000000-0000-0000-0000-0000000000b4');
 select test.fails('0028 employees cannot call the work-window check', $$select public.in_work_window('00000000-0000-0000-0000-0000000000b4')$$, '42501');
@@ -989,7 +989,8 @@ select test.check('the approved days became day-off overrides (3 days, every wee
 select test.logout();
 select test.check('the day is off for the person',
   public.shift_for('00000000-0000-0000-0000-0000000000bb', (now() at time zone 'Asia/Kolkata')::date + 4) is null
-  and public.shift_for('00000000-0000-0000-0000-0000000000bb', (now() at time zone 'Asia/Kolkata')::date + 6) is not null);
+  -- after the leave the person works again (holidays such as 25 Dec can fall on a single day, so look at four days)
+  and (select count(*) from generate_series(6, 9) g where public.shift_for('00000000-0000-0000-0000-0000000000bb', (now() at time zone 'Asia/Kolkata')::date + g) is not null) >= 2);
 select test.check('the employee heard the decision',
   (select title = 'Your leave was approved' from public.notifications where kind = 'leave_decision' and recipient_id = '00000000-0000-0000-0000-0000000000bb'));
 select test.login('00000000-0000-0000-0000-0000000000ab');
@@ -1059,6 +1060,19 @@ update public.password_reset_requests set status = 'done' where status = 'pendin
 set local role service_role;
 select test.check('...the 6th request in the month is refused', not public.create_password_reset_request('+919000000021'));
 reset role;
+
+-- A Super User can ask for a reset too; only the Admin sees and approves it
+update public.password_reset_requests set status = 'done' where status = 'pending';
+set local role service_role;
+select test.check('a Super User request is created too', public.create_password_reset_request('+919000000098'));
+reset role;
+select test.login('00000000-0000-0000-0000-0000000000a2', 'aal2');
+select test.check('another Super User cannot see a Super User request', (select count(*) from public.password_reset_requests) = 0);
+select test.fails('a Super User cannot dismiss it', $$select public.dismiss_password_reset((select id from public.password_reset_requests limit 1))$$, '42501');
+select test.logout();
+select test.login('00000000-0000-0000-0000-0000000000a1', 'aal2');
+select test.check('the Admin sees the Super User request', (select count(*) from public.password_reset_requests where status = 'pending' and employee_id = (select id from public.profiles where phone_e164 = '+919000000098')) = 1);
+select test.logout();
 
 -- ---------- 0030 chat on one-time tasks ----------
 select test.login('00000000-0000-0000-0000-0000000000a2', 'aal2');
@@ -1548,81 +1562,231 @@ reset role;
 select test.check('0035 one photo is singular and gives the day',
   (select bool_and(body like '1 photo will be deleted on %') from public.notifications where kind = 'photo_backup'));
 
--- ---------- 0037 employee daily work report (SOW 6.1) ----------
+-- ---------- 0036 offline check-in: saved on the phone, sent later ----------
+reset role;
+insert into auth.users(id, email, raw_app_meta_data) values ('00000000-0000-0000-0000-0000000000af', 'p5@t', '{"arna_provisioned":true}');
+insert into public.profiles(id, auth_user_id, phone_e164, full_name, role, must_change_password, is_active) values
+  ('00000000-0000-0000-0000-0000000000bf', '00000000-0000-0000-0000-0000000000af', '+919000000025', 'Offline Person', 'employee', false, true);
+insert into public.employee_workplaces(employee_id, workplace_id) values ('00000000-0000-0000-0000-0000000000bf', '00000000-0000-0000-0000-0000000000c1');
+insert into public.employee_schedules(employee_id, weekday, shift_id, valid_from)
+  select '00000000-0000-0000-0000-0000000000bf', d, '00000000-0000-0000-0000-0000000000d1', '2026-01-01' from generate_series(0, 6) d;
+-- a required task due yesterday, still open: an offline check-out cannot be stopped by it, it becomes an exception
+insert into public.assigned_items(kind, title, assignee_id, assigned_by, due_date, status, is_required, created_at)
+  values ('task', 'Offline task', '00000000-0000-0000-0000-0000000000bf', '00000000-0000-0000-0000-0000000000b2', (select today from rd) - 1, 'open', true, now() - interval '3 days');
+create temp table od as select (select today from rd) as today;
+grant select on od to public;
+
+select test.login('00000000-0000-0000-0000-0000000000af');
+select test.check('0036 an offline check-in keeps the time it was taken on the phone, not the time it arrived',
+  (select occurred_at = ((select today from od) - 2 + time '08:55') at time zone 'Asia/Kolkata'
+          and ist_date = (select today from od) - 2 and recorded_offline and clock_offset_seconds = 0
+          and device_captured_at = ((select today from od) - 2 + time '08:55') at time zone 'Asia/Kolkata'
+          and received_at = now() and verification = 'verified' and not is_late and not review_required
+     from public.record_attendance('00000000-0000-0000-0000-0000000000c1', 'check_in', 'ok', 15.5, 73.8, 5, null, 'key-off-0001',
+            p_captured_at => ((select today from od) - 2 + time '08:55') at time zone 'Asia/Kolkata', p_device_now => now())));
+select test.check('0036 sending it again (the reply was lost) gives back the same record, no copy',
+  (select occurred_at = ((select today from od) - 2 + time '08:55') at time zone 'Asia/Kolkata'
+     from public.record_attendance('00000000-0000-0000-0000-0000000000c1', 'check_in', 'ok', 15.5, 73.8, 5, null, 'key-off-0001',
+            p_captured_at => ((select today from od) - 2 + time '08:55') at time zone 'Asia/Kolkata', p_device_now => now()))
+  and (select count(*) from public.attendance_events where employee_id = '00000000-0000-0000-0000-0000000000bf') = 1);
+select test.check('0036 a phone clock 20 minutes slow is corrected with the server time and flagged for review',
+  (select occurred_at = ((select today from od) - 2 + time '17:30') at time zone 'Asia/Kolkata'
+          and clock_offset_seconds = 1200 and review_required and exception_reason like '%Phone clock was 20 min off%'
+          and device_captured_at = ((select today from od) - 2 + time '17:10') at time zone 'Asia/Kolkata'
+     from public.record_attendance('00000000-0000-0000-0000-0000000000c1', 'check_out', 'ok', 15.5, 73.8, 5, null, 'key-off-0002',
+            p_captured_at => ((select today from od) - 2 + time '17:10') at time zone 'Asia/Kolkata', p_device_now => now() - interval '20 minutes')));
+select test.fails('0036 an offline entry older than the newest one on record is refused (ask the manager for a correction)',
+  $$select public.record_attendance('00000000-0000-0000-0000-0000000000c1', 'check_in', 'ok', 15.5, 73.8, 5, null, 'key-off-0003',
+      p_captured_at => ((select today from od) - 2 + time '12:00') at time zone 'Asia/Kolkata', p_device_now => now())$$, '55000');
+select test.fails('0036 an offline entry more than 3 days old is refused',
+  $$select public.record_attendance('00000000-0000-0000-0000-0000000000c1', 'check_in', 'ok', 15.5, 73.8, 5, null, 'key-off-0004',
+      p_captured_at => now() - interval '4 days', p_device_now => now())$$, '55000');
+select test.fails('0036 a phone time without the phone''s current clock is refused',
+  $$select public.record_attendance('00000000-0000-0000-0000-0000000000c1', 'check_in', 'ok', 15.5, 73.8, 5, null, 'key-off-0005',
+      p_captured_at => now() - interval '1 hour')$$, '22023');
+select test.check('0036 late is worked out from the time on the phone',
+  (select is_late and ist_date = (select today from od) - 1 and recorded_offline
+     from public.record_attendance('00000000-0000-0000-0000-0000000000c1', 'check_in', 'ok', 15.5, 73.8, 5, null, 'key-off-0006',
+            p_captured_at => ((select today from od) - 1 + time '09:40') at time zone 'Asia/Kolkata', p_device_now => now())));
+select test.check('0036 an offline check-out with required work left is saved as an exception, not stopped',
+  (select event_type = 'check_out' and review_required and exception_reason like '%Phone clock was changed%'
+     from public.record_attendance('00000000-0000-0000-0000-0000000000c1', 'check_out', 'ok', 15.5, 73.8, 5, null, 'key-off-0007',
+            p_captured_at => ((select today from od) - 1 + time '18:05') at time zone 'Asia/Kolkata', p_device_now => now(),
+            p_clock_changed => true)));
+select test.check('0036 a phone time ahead of the phone''s own clock now (clock set back) is recorded at the server time and flagged',
+  (select occurred_at = now() and review_required and exception_reason like '%Phone clock was changed%'
+     from public.record_attendance('00000000-0000-0000-0000-0000000000c1', 'check_in', 'ok', 15.5, 73.8, 5, null, 'key-off-0008',
+            p_captured_at => now() + interval '10 minutes', p_device_now => now())));
+select test.logout();
+select test.login('00000000-0000-0000-0000-0000000000a2', 'aal2');
+select test.check('0036 a check-in made online is not marked as sent later',
+  (select count(*) > 0 and bool_and(not recorded_offline and device_captured_at is null and clock_offset_seconds is null)
+     from public.attendance_events where idempotency_key like 'key-b7-%'));
+select test.check('0036 the daily report marks a day whose check-in was sent later',
+  (select sent_later from public.daily_work_report((select today from od) - 2) where employee_id = '00000000-0000-0000-0000-0000000000bf')
+  and not (select sent_later from public.daily_work_report((select today from od) - 2) where employee_id = '00000000-0000-0000-0000-0000000000be'));
+select test.check('0036 the monthly report still works after the report change',
+  exists (select 1 from public.monthly_work_report((select today from od)) where employee_id = '00000000-0000-0000-0000-0000000000bf')
+  or date_trunc('month', now() - interval '2 days') <> date_trunc('month', now()));
+select test.check('0036 management sees which entries were sent later',
+  (select count(*) from public.attendance_events where employee_id = '00000000-0000-0000-0000-0000000000bf' and recorded_offline) = 5);
+select test.check('0036 the manager sees the offline check-out as an exception with what was left',
+  exists (select 1 from public.checkout_exceptions x join public.attendance_events a on a.id = x.attendance_event_id
+           where a.idempotency_key = 'key-off-0007' and x.reason = 'Checked out while offline (automatic)'
+             and x.blocked_items @> '[{"type":"task","title":"Offline task"}]'));
+select test.logout();
+reset role;
+select test.fails('0036 the phone time cannot be changed later', $$update public.attendance_events set device_captured_at = now() where idempotency_key = 'key-off-0001'$$, '42501');
+select test.fails('0036 the sent-later mark cannot be removed', $$update public.attendance_events set recorded_offline = false where idempotency_key = 'key-off-0001'$$, '42501');
+select test.fails('0036 the clock gap cannot be changed', $$update public.attendance_events set clock_offset_seconds = 0 where idempotency_key = 'key-off-0002'$$, '42501');
+select test.fails('0036 the arrival time cannot be changed', $$update public.attendance_events set received_at = now() - interval '1 day' where idempotency_key = 'key-off-0002'$$, '42501');
+
+-- ---------- 0037 task follow-ups and linked follow-up tasks (SOW 5.5, 5.6) ----------
+-- Missing One (e2) works Saturdays 10:00-18:00. Sat 26 Dec 2026.
+insert into public.assigned_items(id, kind, title, assignee_id, assigned_by, due_date, is_required) values
+  ('00000000-0000-0000-0000-00000000f101', 'task', 'FU soon', '00000000-0000-0000-0000-0000000000e2', '00000000-0000-0000-0000-0000000000b1', '2026-12-27', true),
+  ('00000000-0000-0000-0000-00000000f102', 'task', 'FU today', '00000000-0000-0000-0000-0000000000e2', '00000000-0000-0000-0000-0000000000b1', '2026-12-26', true),
+  ('00000000-0000-0000-0000-00000000f103', 'task', 'FU overdue', '00000000-0000-0000-0000-0000000000e2', '00000000-0000-0000-0000-0000000000b1', '2026-12-20', true),
+  ('00000000-0000-0000-0000-00000000f104', 'task', 'FU switched off', '00000000-0000-0000-0000-0000000000e2', '00000000-0000-0000-0000-0000000000b1', '2026-12-26', true),
+  ('00000000-0000-0000-0000-00000000f105', 'info', 'FU info', '00000000-0000-0000-0000-0000000000e2', '00000000-0000-0000-0000-0000000000b1', '2026-12-26', false),
+  ('00000000-0000-0000-0000-00000000f106', 'task', 'FU no date', '00000000-0000-0000-0000-0000000000e2', '00000000-0000-0000-0000-0000000000b1', null, true);
+update public.assigned_items set follow_up_enabled = false where id = '00000000-0000-0000-0000-00000000f104';
+create function pg_temp.fu_count(p_item uuid, p_stage text default null) returns bigint language sql as
+  $f$ select count(*) from public.notifications where kind = 'task_followup' and entity_id = p_item and (p_stage is null or payload ->> 'stage' = p_stage) $f$;
+set local role service_role;
+select public.notify_task_followups('2026-12-26 08:00+05:30');
+select test.check('0037 nothing before the person''s work hours', (select count(*) from public.notifications where kind in ('task_followup', 'task_overdue') and entity_id::text like '00000000-0000-0000-0000-00000000f10%') = 0);
+select public.notify_task_followups('2026-12-26 10:30+05:30');
+select test.check('0037 heads-up the day before the deadline', pg_temp.fu_count('00000000-0000-0000-0000-00000000f101', 'soon') = 1);
+select test.check('0037 "due today" on the day', pg_temp.fu_count('00000000-0000-0000-0000-00000000f102', 'today') = 1);
+select test.check('0037 first overdue reminder', pg_temp.fu_count('00000000-0000-0000-0000-00000000f103', 'overdue') = 1);
+select test.check('0037 follow-ups switched off, information and undated items are never chased',
+  pg_temp.fu_count('00000000-0000-0000-0000-00000000f104') = 0 and pg_temp.fu_count('00000000-0000-0000-0000-00000000f105') = 0 and pg_temp.fu_count('00000000-0000-0000-0000-00000000f106') = 0);
+select public.notify_task_followups('2026-12-26 11:00+05:30');
+select test.check('0037 running again the same day creates nothing more', pg_temp.fu_count('00000000-0000-0000-0000-00000000f101') = 1 and pg_temp.fu_count('00000000-0000-0000-0000-00000000f103') = 1);
+select public.notify_task_followups('2026-12-26 20:00+05:30');
+select public.notify_task_followups('2027-01-02 10:30+05:30'); -- a holiday: nobody is at work
+select public.notify_task_followups('2026-12-26 20:00+05:30');
+select test.check('0037 nothing after the shift, and nothing on a holiday', pg_temp.fu_count('00000000-0000-0000-0000-00000000f103') = 1);
+select public.notify_task_followups('2027-01-09 10:30+05:30');
+select public.notify_task_followups('2027-01-16 10:30+05:30');
+select test.check('0037 three overdue reminders', pg_temp.fu_count('00000000-0000-0000-0000-00000000f103', 'overdue') = 3);
+select public.notify_task_followups('2027-01-23 10:30+05:30');
+select test.check('0037 then it stops (default limit 3)', pg_temp.fu_count('00000000-0000-0000-0000-00000000f103', 'overdue') = 3);
+reset role;
+select test.check('0037 Admin and every Super User are told once when it goes overdue, flagged',
+  (select count(*) from public.notifications where kind = 'task_overdue' and entity_id = '00000000-0000-0000-0000-00000000f103') = (select count(*) from public.profiles where role in ('admin','super_user') and is_active)
+  and (select bool_and(flagged) from public.notifications where kind = 'task_overdue' and entity_id = '00000000-0000-0000-0000-00000000f103'));
+select test.check('0037 the overdue message goes to management, not to the employee as an escalation',
+  not exists (select 1 from public.notifications n join public.profiles p on p.id = n.recipient_id where n.kind = 'task_overdue' and p.role = 'employee'));
+-- finished and closed items are not chased
+update public.assigned_items set status = 'cancelled' where id = '00000000-0000-0000-0000-00000000f102';
+delete from public.notifications where kind = 'task_followup' and entity_id = '00000000-0000-0000-0000-00000000f102';
+set local role service_role;
+select public.notify_task_followups('2027-01-30 10:30+05:30');
+select test.check('0037 a closed task is not chased', pg_temp.fu_count('00000000-0000-0000-0000-00000000f102') = 0);
+reset role;
+select test.login('00000000-0000-0000-0000-0000000000d2');
+select test.fails('0037 clients cannot call the follow-up job', $$select public.notify_task_followups()$$, '42501');
+select test.fails('0037 an employee cannot change follow-up settings', $$select public.set_item_followup('00000000-0000-0000-0000-00000000f101', false, 0)$$, '42501');
+select test.fails('0037 an employee cannot create a linked follow-up', $$select public.create_follow_up_item('00000000-0000-0000-0000-00000000f101', 'x', null, null, true)$$, '42501');
+select test.logout();
+select test.login('00000000-0000-0000-0000-0000000000a2', 'aal2');
+select test.check('0037 a Super User sets the switch and the limit', (select not follow_up_enabled and max_overdue_reminders = 5 from public.set_item_followup('00000000-0000-0000-0000-00000000f101', false, 5)));
+select test.fails('0037 8 overdue reminders is refused', $$select public.set_item_followup('00000000-0000-0000-0000-00000000f101', true, 8)$$, '22023');
+select test.fails('0037 -1 overdue reminders is refused', $$select public.set_item_followup('00000000-0000-0000-0000-00000000f101', true, -1)$$, '22023');
+select test.fails('0037 an unknown task is refused', $$select public.set_item_followup('00000000-0000-0000-0000-00000000ffff', true, 1)$$, 'P0002');
+create temp table fu_child as select * from public.create_follow_up_item('00000000-0000-0000-0000-00000000f101', '  Check it arrived ', 'Call them', '2026-12-30', true);
+grant select on fu_child to authenticated;
+select test.check('0037 the follow-up is for the same person and linked to the original',
+  (select kind = 'follow_up' and assignee_id = '00000000-0000-0000-0000-0000000000e2' and parent_item_id = '00000000-0000-0000-0000-00000000f101' and title = 'Check it arrived' from fu_child));
+select test.fails('0037 a blank title is refused', $$select public.create_follow_up_item('00000000-0000-0000-0000-00000000f101', '   ', null, null, true)$$, '22023');
+select test.fails('0037 a past date is refused', $$select public.create_follow_up_item('00000000-0000-0000-0000-00000000f101', 'x', null, '2020-01-01', true)$$, '22023');
+select test.fails('0037 an unknown parent is refused', $$select public.create_follow_up_item('00000000-0000-0000-0000-00000000ffff', 'x', null, null, true)$$, 'P0002');
+select test.check('0037 management sees both ends of the link', (select count(*) from public.assigned_items where parent_item_id = '00000000-0000-0000-0000-00000000f101') = 1);
+select test.logout();
+select test.login('00000000-0000-0000-0000-0000000000d2');
+select test.check('0037 the person sees the follow-up and the original', (select count(*) from public.assigned_items where id in ('00000000-0000-0000-0000-00000000f101', (select id from fu_child))) = 2);
+select test.check('0037 the person was told about the follow-up', (select count(*) from public.notifications where kind = 'assigned_item' and entity_id = (select id from fu_child)) = 1);
+select test.logout();
+select test.login('00000000-0000-0000-0000-0000000000d3');
+select test.check('0037 another employee sees neither', (select count(*) from public.assigned_items where id in ('00000000-0000-0000-0000-00000000f101', (select id from fu_child))) = 0);
+
+-- ---------- 0038 employee daily work report (SOW 6.1) ----------
 -- Employee "Task Person" (profile bb, auth ab); a second employee (Missing One, profile e2, auth d2); Super User a2; Admin a1.
 select test.login('00000000-0000-0000-0000-0000000000ab');
 create temp table dr1 as select * from public.submit_daily_report('  Opened the shop  ', 'Fan broken', null);
 grant select on dr1 to authenticated;
-select test.check('0037 an employee writes today''s report, trimmed, in IST',
+select test.check('0038 an employee writes today''s report, trimmed, in IST',
   (select work_summary = 'Opened the shop' and issues_blockers = 'Fan broken' and remarks is null and report_date = (now() at time zone 'Asia/Kolkata')::date and employee_id = '00000000-0000-0000-0000-0000000000bb' from dr1));
-select test.check('0037 writing again the same day edits the same report',
+select test.check('0038 writing again the same day edits the same report',
   (select id = (select id from dr1) and work_summary = 'Opened and counted' from public.submit_daily_report('Opened and counted', null, 'Need paint')));
-select test.check('0037 still only one report that day', (select count(*) from public.daily_reports where employee_id = '00000000-0000-0000-0000-0000000000bb' and report_date = (now() at time zone 'Asia/Kolkata')::date) = 1);
-select test.fails('0037 an empty report is refused', $$select public.submit_daily_report('   ', null, null)$$, '22023');
-select test.fails('0037 a null report is refused', $$select public.submit_daily_report(null, null, null)$$, '22023');
-select test.fails('0037 2001 characters are refused', $$select public.submit_daily_report(repeat('a', 2001), null, null)$$, '22023');
-select test.fails('0037 long issues are refused', $$select public.submit_daily_report('ok', repeat('a', 1001), null)$$, '22023');
-select test.check('0037 exactly 2000 characters is fine', (select length(work_summary) = 2000 from public.submit_daily_report(repeat('a', 2000), null, null)));
+select test.check('0038 still only one report that day', (select count(*) from public.daily_reports where employee_id = '00000000-0000-0000-0000-0000000000bb' and report_date = (now() at time zone 'Asia/Kolkata')::date) = 1);
+select test.fails('0038 an empty report is refused', $$select public.submit_daily_report('   ', null, null)$$, '22023');
+select test.fails('0038 a null report is refused', $$select public.submit_daily_report(null, null, null)$$, '22023');
+select test.fails('0038 2001 characters are refused', $$select public.submit_daily_report(repeat('a', 2001), null, null)$$, '22023');
+select test.fails('0038 long issues are refused', $$select public.submit_daily_report('ok', repeat('a', 1001), null)$$, '22023');
+select test.check('0038 exactly 2000 characters is fine', (select length(work_summary) = 2000 from public.submit_daily_report(repeat('a', 2000), null, null)));
 select public.submit_daily_report('Opened and counted', null, 'Need paint');
-select test.fails('0037 a client cannot write the table directly', $$insert into public.daily_reports(employee_id, report_date, work_summary) values ('00000000-0000-0000-0000-0000000000bb', current_date + 1, 'x')$$, '42501');
-select test.fails('0037 a client cannot edit reports', $$update public.daily_reports set work_summary = 'hacked'$$, '42501');
-select test.fails('0037 a client cannot delete reports', $$delete from public.daily_reports$$, '42501');
-select test.fails('0037 a client cannot write files directly', $$delete from public.report_attachments$$, '42501');
+select test.fails('0038 a client cannot write the table directly', $$insert into public.daily_reports(employee_id, report_date, work_summary) values ('00000000-0000-0000-0000-0000000000bb', current_date + 1, 'x')$$, '42501');
+select test.fails('0038 a client cannot edit reports', $$update public.daily_reports set work_summary = 'hacked'$$, '42501');
+select test.fails('0038 a client cannot delete reports', $$delete from public.daily_reports$$, '42501');
+select test.fails('0038 a client cannot write files directly', $$delete from public.report_attachments$$, '42501');
 -- files
 create function pg_temp.rp(ext text, n text default '11111111-aaaa-bbbb-cccc-000000000001') returns text language sql as $f$ select (select id from dr1)::text || '/' || n || '.' || ext $f$;
-select test.check('0037 the owner may use the report folder for today', public.can_use_report_folder(pg_temp.rp('pdf')) and public.can_use_report_folder(pg_temp.rp('jpg')) and public.can_use_report_folder(pg_temp.rp('png')));
-select test.check('0037 odd folders and extensions are refused', not public.can_use_report_folder('../etc/passwd') and not public.can_use_report_folder('x/y.pdf') and not public.can_use_report_folder(pg_temp.rp('gif')) and not public.can_use_report_folder(pg_temp.rp('exe')) and not public.can_use_report_folder(''));
-select test.check('0037 an unknown report folder is refused', not public.can_use_report_folder('00000000-0000-0000-0000-00000000dead/11111111-aaaa-bbbb-cccc-000000000001.pdf'));
-select test.check('0037 a PDF is registered', (select original_filename = 'bill.pdf' and mime_type = 'application/pdf' and size_bytes = 5000 from public.register_report_file((select id from dr1), pg_temp.rp('pdf', '11111111-aaaa-bbbb-cccc-000000000001'), 'bill.pdf', 5000, 'application/pdf')));
-select test.check('0037 exactly 10 MB is fine; the name is cleaned',
+select test.check('0038 the owner may use the report folder for today', public.can_use_report_folder(pg_temp.rp('pdf')) and public.can_use_report_folder(pg_temp.rp('jpg')) and public.can_use_report_folder(pg_temp.rp('png')));
+select test.check('0038 odd folders and extensions are refused', not public.can_use_report_folder('../etc/passwd') and not public.can_use_report_folder('x/y.pdf') and not public.can_use_report_folder(pg_temp.rp('gif')) and not public.can_use_report_folder(pg_temp.rp('exe')) and not public.can_use_report_folder(''));
+select test.check('0038 an unknown report folder is refused', not public.can_use_report_folder('00000000-0000-0000-0000-00000000dead/11111111-aaaa-bbbb-cccc-000000000001.pdf'));
+select test.check('0038 a PDF is registered', (select original_filename = 'bill.pdf' and mime_type = 'application/pdf' and size_bytes = 5000 from public.register_report_file((select id from dr1), pg_temp.rp('pdf', '11111111-aaaa-bbbb-cccc-000000000001'), 'bill.pdf', 5000, 'application/pdf')));
+select test.check('0038 exactly 10 MB is fine; the name is cleaned',
   (select original_filename = 'passwd.png' from public.register_report_file((select id from dr1), pg_temp.rp('png', '11111111-aaaa-bbbb-cccc-000000000002'), '../etc/passwd.png', 10485760, 'image/png')));
-select test.fails('0037 10 MB and one byte is refused', $$select public.register_report_file((select id from dr1), (select id from dr1)::text || '/11111111-aaaa-bbbb-cccc-000000000003.pdf', 'big.pdf', 10485761, 'application/pdf')$$, '22023');
-select test.fails('0037 an empty file is refused', $$select public.register_report_file((select id from dr1), (select id from dr1)::text || '/11111111-aaaa-bbbb-cccc-000000000003.pdf', 'e.pdf', 0, 'application/pdf')$$, '22023');
-select test.fails('0037 a GIF is refused', $$select public.register_report_file((select id from dr1), (select id from dr1)::text || '/11111111-aaaa-bbbb-cccc-000000000003.gif', 'a.gif', 100, 'image/gif')$$, '22023');
-select test.fails('0037 a type that does not match the extension is refused', $$select public.register_report_file((select id from dr1), (select id from dr1)::text || '/11111111-aaaa-bbbb-cccc-000000000003.pdf', 'a.pdf', 100, 'image/png')$$, '22023');
-select test.fails('0037 a path outside the report folder is refused', $$select public.register_report_file((select id from dr1), '00000000-0000-0000-0000-00000000dead/11111111-aaaa-bbbb-cccc-000000000003.pdf', 'a.pdf', 100, 'application/pdf')$$, '22023');
-select test.fails('0037 an unknown report is refused', $$select public.register_report_file('00000000-0000-0000-0000-00000000dead', 'x', 'a.pdf', 100, 'application/pdf')$$, 'P0002');
+select test.fails('0038 10 MB and one byte is refused', $$select public.register_report_file((select id from dr1), (select id from dr1)::text || '/11111111-aaaa-bbbb-cccc-000000000003.pdf', 'big.pdf', 10485761, 'application/pdf')$$, '22023');
+select test.fails('0038 an empty file is refused', $$select public.register_report_file((select id from dr1), (select id from dr1)::text || '/11111111-aaaa-bbbb-cccc-000000000003.pdf', 'e.pdf', 0, 'application/pdf')$$, '22023');
+select test.fails('0038 a GIF is refused', $$select public.register_report_file((select id from dr1), (select id from dr1)::text || '/11111111-aaaa-bbbb-cccc-000000000003.gif', 'a.gif', 100, 'image/gif')$$, '22023');
+select test.fails('0038 a type that does not match the extension is refused', $$select public.register_report_file((select id from dr1), (select id from dr1)::text || '/11111111-aaaa-bbbb-cccc-000000000003.pdf', 'a.pdf', 100, 'image/png')$$, '22023');
+select test.fails('0038 a path outside the report folder is refused', $$select public.register_report_file((select id from dr1), '00000000-0000-0000-0000-00000000dead/11111111-aaaa-bbbb-cccc-000000000003.pdf', 'a.pdf', 100, 'application/pdf')$$, '22023');
+select test.fails('0038 an unknown report is refused', $$select public.register_report_file('00000000-0000-0000-0000-00000000dead', 'x', 'a.pdf', 100, 'application/pdf')$$, 'P0002');
 select public.register_report_file((select id from dr1), pg_temp.rp('jpg', '11111111-aaaa-bbbb-cccc-000000000003'), 'a.jpg', 100, 'image/jpeg');
 select public.register_report_file((select id from dr1), pg_temp.rp('jpg', '11111111-aaaa-bbbb-cccc-000000000004'), 'b.jpg', 100, 'image/jpeg');
 select public.register_report_file((select id from dr1), pg_temp.rp('pdf', '11111111-aaaa-bbbb-cccc-000000000005'), 'c.pdf', 100, 'application/pdf');
-select test.fails('0037 the 6th file is refused', $$select public.register_report_file((select id from dr1), (select id from dr1)::text || '/11111111-aaaa-bbbb-cccc-000000000006.pdf', 'd.pdf', 100, 'application/pdf')$$, '55000');
-select test.check('0037 the owner sees all five files', (select count(*) = 5 from public.report_attachments where report_id = (select id from dr1)));
-select test.check('0037 the owner may open their file', public.can_open_report_file(pg_temp.rp('pdf', '11111111-aaaa-bbbb-cccc-000000000001')));
-select test.check('0037 an unregistered path cannot be opened', not public.can_open_report_file(pg_temp.rp('pdf', '11111111-aaaa-bbbb-cccc-0000000000ff')));
-select test.check('0037 removing a file frees a place and returns its path',
+select test.fails('0038 the 6th file is refused', $$select public.register_report_file((select id from dr1), (select id from dr1)::text || '/11111111-aaaa-bbbb-cccc-000000000006.pdf', 'd.pdf', 100, 'application/pdf')$$, '55000');
+select test.check('0038 the owner sees all five files', (select count(*) = 5 from public.report_attachments where report_id = (select id from dr1)));
+select test.check('0038 the owner may open their file', public.can_open_report_file(pg_temp.rp('pdf', '11111111-aaaa-bbbb-cccc-000000000001')));
+select test.check('0038 an unregistered path cannot be opened', not public.can_open_report_file(pg_temp.rp('pdf', '11111111-aaaa-bbbb-cccc-0000000000ff')));
+select test.check('0038 removing a file frees a place and returns its path',
   (select public.remove_report_file((select id from public.report_attachments where original_filename = 'c.pdf')) like '%000000000005.pdf'));
 select public.register_report_file((select id from dr1), pg_temp.rp('pdf', '11111111-aaaa-bbbb-cccc-000000000007'), 'e.pdf', 100, 'application/pdf');
-select test.fails('0037 a file that is not there cannot be removed', $$select public.remove_report_file('00000000-0000-0000-0000-00000000dead')$$, 'P0002');
+select test.fails('0038 a file that is not there cannot be removed', $$select public.remove_report_file('00000000-0000-0000-0000-00000000dead')$$, 'P0002');
 select test.logout();
 -- another employee
 select test.login('00000000-0000-0000-0000-0000000000d2');
-select test.check('0037 another employee sees no one else''s report or file', (select count(*) from public.daily_reports) = 0 and (select count(*) from public.report_attachments) = 0);
-select test.check('0037 another employee cannot use or open the folder', not public.can_use_report_folder(pg_temp.rp('pdf', '11111111-aaaa-bbbb-cccc-000000000099')) and not public.can_open_report_file(pg_temp.rp('pdf', '11111111-aaaa-bbbb-cccc-000000000001')));
-select test.fails('0037 another employee cannot add a file to it', $$select public.register_report_file((select id from dr1), (select id from dr1)::text || '/11111111-aaaa-bbbb-cccc-000000000008.pdf', 'x.pdf', 100, 'application/pdf')$$, '42501');
-select test.check('0037 the second employee writes their own report', (select id <> (select id from dr1) from public.submit_daily_report('Second person did stuff', null, null)));
+select test.check('0038 another employee sees no one else''s report or file', (select count(*) from public.daily_reports) = 0 and (select count(*) from public.report_attachments) = 0);
+select test.check('0038 another employee cannot use or open the folder', not public.can_use_report_folder(pg_temp.rp('pdf', '11111111-aaaa-bbbb-cccc-000000000099')) and not public.can_open_report_file(pg_temp.rp('pdf', '11111111-aaaa-bbbb-cccc-000000000001')));
+select test.fails('0038 another employee cannot add a file to it', $$select public.register_report_file((select id from dr1), (select id from dr1)::text || '/11111111-aaaa-bbbb-cccc-000000000008.pdf', 'x.pdf', 100, 'application/pdf')$$, '42501');
+select test.check('0038 the second employee writes their own report', (select id <> (select id from dr1) from public.submit_daily_report('Second person did stuff', null, null)));
 select test.logout();
 -- management
 select test.login('00000000-0000-0000-0000-0000000000a2', 'aal2');
-select test.check('0037 a Super User sees every report and every file', (select count(*) >= 2 from public.daily_reports where report_date = (now() at time zone 'Asia/Kolkata')::date) and (select count(*) = 5 from public.report_attachments where report_id = (select id from dr1)));
-select test.check('0037 management may open the file', public.can_open_report_file(pg_temp.rp('pdf', '11111111-aaaa-bbbb-cccc-000000000001')));
-select test.check('0037 management cannot put files in a report folder', not public.can_use_report_folder(pg_temp.rp('pdf', '11111111-aaaa-bbbb-cccc-000000000099')));
-select test.fails('0037 management does not write employee reports', $$select public.submit_daily_report('x', null, null)$$, '42501');
-select test.fails('0037 management cannot register files', $$select public.register_report_file((select id from dr1), (select id from dr1)::text || '/11111111-aaaa-bbbb-cccc-000000000009.pdf', 'x.pdf', 100, 'application/pdf')$$, '42501');
+select test.check('0038 a Super User sees every report and every file', (select count(*) >= 2 from public.daily_reports where report_date = (now() at time zone 'Asia/Kolkata')::date) and (select count(*) = 5 from public.report_attachments where report_id = (select id from dr1)));
+select test.check('0038 management may open the file', public.can_open_report_file(pg_temp.rp('pdf', '11111111-aaaa-bbbb-cccc-000000000001')));
+select test.check('0038 management cannot put files in a report folder', not public.can_use_report_folder(pg_temp.rp('pdf', '11111111-aaaa-bbbb-cccc-000000000099')));
+select test.fails('0038 management does not write employee reports', $$select public.submit_daily_report('x', null, null)$$, '42501');
+select test.fails('0038 management cannot register files', $$select public.register_report_file((select id from dr1), (select id from dr1)::text || '/11111111-aaaa-bbbb-cccc-000000000009.pdf', 'x.pdf', 100, 'application/pdf')$$, '42501');
 select test.logout();
 select test.login('00000000-0000-0000-0000-0000000000a1', 'aal2');
-select test.check('0037 the Admin sees reports too', (select count(*) >= 2 from public.daily_reports));
+select test.check('0038 the Admin sees reports too', (select count(*) >= 2 from public.daily_reports));
 select test.logout();
 select test.anon();
-select test.fails('0037 signed-out people cannot write a report', $$select public.submit_daily_report('x', null, null)$$, '42501');
+select test.fails('0038 signed-out people cannot write a report', $$select public.submit_daily_report('x', null, null)$$, '42501');
 select test.logout();
 -- yesterday's report is closed
 reset role;
 update public.daily_reports set report_date = report_date - 1 where id = (select id from dr1);
 select test.login('00000000-0000-0000-0000-0000000000ab');
-select test.check('0037 an older report can no longer take files', not public.can_use_report_folder(pg_temp.rp('pdf', '11111111-aaaa-bbbb-cccc-000000000099')));
-select test.fails('0037 an older report cannot be given another file', $$select public.register_report_file((select id from dr1), (select id from dr1)::text || '/11111111-aaaa-bbbb-cccc-00000000000a.pdf', 'x.pdf', 100, 'application/pdf')$$, '55000');
-select test.fails('0037 an older report cannot lose a file', $$select public.remove_report_file((select id from public.report_attachments limit 1))$$, '55000');
-select test.check('0037 today starts a fresh report', (select id <> (select id from dr1) from public.submit_daily_report('Next day', null, null)));
+select test.check('0038 an older report can no longer take files', not public.can_use_report_folder(pg_temp.rp('pdf', '11111111-aaaa-bbbb-cccc-000000000099')));
+select test.fails('0038 an older report cannot be given another file', $$select public.register_report_file((select id from dr1), (select id from dr1)::text || '/11111111-aaaa-bbbb-cccc-00000000000a.pdf', 'x.pdf', 100, 'application/pdf')$$, '55000');
+select test.fails('0038 an older report cannot lose a file', $$select public.remove_report_file((select id from public.report_attachments limit 1))$$, '55000');
+select test.check('0038 today starts a fresh report', (select id <> (select id from dr1) from public.submit_daily_report('Next day', null, null)));
 select test.logout();
 
 do $$ begin raise notice 'ALL RLS TESTS PASSED'; end $$;

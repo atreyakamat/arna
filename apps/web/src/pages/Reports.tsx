@@ -147,6 +147,11 @@ function DailyRow({ r }: Readonly<{ r: DailyReportRow }>) {
       <td className="whitespace-nowrap px-3 py-2 text-xs text-slate-600">{r.shiftName ? `${r.shiftName} ${r.shiftStart}–${r.shiftEnd}` : '–'}</td>
       <td className="whitespace-nowrap px-3 py-2 text-xs">
         {at(r.firstIn)} / {at(r.lastOut)} {r.isLate && <Badge tone="amber">Late</Badge>}
+        {r.sentLater && (
+          <span className="ml-1" title="Saved on the phone without signal and sent when it was back online. The time is when it was tapped.">
+            <Badge tone="blue">Sent later</Badge>
+          </span>
+        )}
       </td>
       <td className="whitespace-nowrap px-3 py-2">
         {r.checklistDue === 0 ? '–' : `${r.checklistDone} of ${r.checklistDue}`}

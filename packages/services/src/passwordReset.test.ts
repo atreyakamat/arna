@@ -83,3 +83,33 @@ describe('password reset by approval', () => {
     await expect(s.employees.resetPassword('x')).rejects.toMatchObject({ code: 'FORBIDDEN' });
   });
 });
+
+describe('Super User password reset (Admin approves)', () => {
+  it('a Super User can ask from the sign-in screen; only the Admin sees it', async () => {
+    await s.auth.requestPasswordReset(DEMO_ACCOUNTS.superUser.phone);
+    await asAdmin();
+    const list = await s.passwordResets.list();
+    expect(list).toHaveLength(1);
+    expect(list[0]).toMatchObject({ status: 'pending', employeePhone: DEMO_ACCOUNTS.superUser.phone });
+    expect((await s.notifications.listMine()).filter((n) => n.kind === 'password_reset_request')).toHaveLength(1);
+  });
+
+  it('a Super User cannot approve their own request or anyone else\'s', async () => {
+    await s.auth.requestPasswordReset(DEMO_ACCOUNTS.superUser.phone);
+    await asSuper();
+    await expect(s.employees.resetPassword('x')).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    await expect(s.passwordResets.list()).rejects.toMatchObject({ code: 'FORBIDDEN' });
+  });
+
+  it('the Admin approves: the Super User gets a new code and must change it', async () => {
+    await s.auth.requestPasswordReset(DEMO_ACCOUNTS.superUser.phone);
+    await asAdmin();
+    const [req] = await s.passwordResets.list();
+    const { temporaryPassword } = await s.employees.resetPassword(req!.employeeId);
+    expect((await s.passwordResets.list())[0]!.status).toBe('done');
+    await s.auth.signOut();
+    await expect(asSuper()).rejects.toMatchObject({ code: 'INVALID_CREDENTIALS' });
+    const session = await s.auth.signIn(DEMO_ACCOUNTS.superUser.phone, temporaryPassword);
+    expect(session.mustChangePassword).toBe(true);
+  });
+});

@@ -3,15 +3,28 @@
 /* Dark mode is switched by a `dark` class on <html> (see lib/theme.ts). */
 @custom-variant dark (&:where(.dark, .dark *));
 
-/* Brand tokens from the Stitch "Workforce" direction (shared with the mobile app). */
+/* Arna One brand: Ivory #F8F6F2, Arna Gold #D4AF7A, Charcoal #2B2B2B, Onyx #0B0B0B. Typeface: Inter.
+   Gold fills the actions (dark text on it); the deeper gold --color-brand-ink is for gold text and links, because plain gold is too pale to read on Ivory. */
 @theme {
-  --color-brand: #3949ab;
-  --color-brand-hover: #2f3d94;
-  --color-brand-soft: #dee0ff;
-  --color-brand-ink: #0e2288;
-  --color-teal-brand: #00695c;
-  /* Cards, header, dialogs and inputs (white in light mode). */
-  --color-surface: #ffffff;
+  --font-sans: 'Inter Variable', Inter, ui-sans-serif, system-ui, sans-serif;
+  --color-brand: #d4af7a;
+  --color-brand-hover: #c49a5e;
+  --color-brand-soft: #f1e6d2;
+  --color-brand-ink: #7a5a1e;
+  --color-brand-on: #0b0b0b;
+  /* Cards, header, dialogs and inputs. */
+  --color-surface: #fffdf9;
+  /* Warm neutrals: Ivory page, Onyx text. */
+  --color-slate-50: #f8f6f2;
+  --color-slate-100: #f0ede6;
+  --color-slate-200: #e6e1d7;
+  --color-slate-300: #cfc9bd;
+  --color-slate-400: #9a9487;
+  --color-slate-500: #6b665c;
+  --color-slate-600: #55514a;
+  --color-slate-700: #3e3b36;
+  --color-slate-800: #2b2b2b;
+  --color-slate-900: #0b0b0b;
 }
 
 body { background: var(--color-slate-50); color: var(--color-slate-900); }
@@ -24,13 +37,13 @@ body::before {
   z-index: -1;
   pointer-events: none;
   background:
-    radial-gradient(40% 35% at 20% 15%, color-mix(in srgb, var(--color-brand) 14%, transparent), transparent 70%),
-    radial-gradient(35% 30% at 85% 80%, color-mix(in srgb, var(--color-teal-brand) 12%, transparent), transparent 70%);
+    radial-gradient(40% 35% at 20% 15%, color-mix(in srgb, var(--color-brand) 22%, transparent), transparent 70%),
+    radial-gradient(35% 30% at 85% 80%, color-mix(in srgb, var(--color-slate-800) 6%, transparent), transparent 70%);
 }
 .dark body::before {
   background:
-    radial-gradient(40% 35% at 20% 15%, color-mix(in srgb, var(--color-brand) 28%, transparent), transparent 70%),
-    radial-gradient(35% 30% at 85% 80%, color-mix(in srgb, var(--color-teal-brand) 22%, transparent), transparent 70%);
+    radial-gradient(40% 35% at 20% 15%, color-mix(in srgb, var(--color-brand) 16%, transparent), transparent 70%),
+    radial-gradient(35% 30% at 85% 80%, color-mix(in srgb, var(--color-brand) 8%, transparent), transparent 70%);
 }
 
 /* Soft, fluid motion. Everything below only runs when the device has not asked for reduced motion, and only moves
@@ -60,20 +73,21 @@ body::before {
  * background with light text. Unlayered, so it beats the generated theme.
  */
 .dark {
-  --color-surface: #1b2029;
-  --color-slate-50: #12151b;
-  --color-slate-100: #1f2430;
-  --color-slate-200: #2c3340;
-  --color-slate-300: #3d4555;
-  --color-slate-400: #6b7487;
-  --color-slate-500: #a0a8b8;
-  --color-slate-600: #b4bbc9;
-  --color-slate-700: #cbd1dc;
-  --color-slate-800: #e0e4ea;
-  --color-slate-900: #f1f3f6;
+  --color-surface: #161616;
+  --color-slate-50: #0b0b0b;
+  --color-slate-100: #1e1e1e;
+  --color-slate-200: #2b2b2b;
+  --color-slate-300: #46433d;
+  --color-slate-400: #77736b;
+  --color-slate-500: #a39e94;
+  --color-slate-600: #b9b4aa;
+  --color-slate-700: #d2cec5;
+  --color-slate-800: #e8e5de;
+  --color-slate-900: #f8f6f2;
 
-  --color-brand-soft: #27305f;
-  --color-brand-ink: #d3d8ff;
+  --color-brand-hover: #e3c390;
+  --color-brand-soft: #2b2418;
+  --color-brand-ink: #d4af7a;
 
   --color-green-50: #11271a; --color-green-100: #163523; --color-green-300: #2f6d46;
   --color-green-700: #7fd69b; --color-green-800: #99e0b0; --color-green-900: #b8ecc8;
