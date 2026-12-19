@@ -97,6 +97,13 @@ begin
    where a.employee_id = p_employee and a.is_active and i.status = 'active'
      and a.starts_on <= p_date and (a.ends_on is null or a.ends_on >= p_date)
      and public.checklist_due_for(p_employee, coalesce(a.recurrence_override, i.recurrence_rule), p_date)
+     -- a monthly duty already on another day of the same due window (ticked early, then leave moved the due day) is
+     -- not made again
+     and not (coalesce(a.recurrence_override, i.recurrence_rule) ->> 'kind' = 'monthly' and exists (
+           select 1 from public.checklist_occurrences o, lateral (select public.monthly_nominal_on_or_after(
+                    (coalesce(a.recurrence_override, i.recurrence_rule) ->> 'day')::int, p_date) as nominal) n
+            where o.assignment_id = a.id and o.employee_id = a.employee_id and o.scheduled_date <> p_date
+              and o.scheduled_date between n.nominal - 7 and n.nominal))
   on conflict (assignment_id, employee_id, scheduled_date) do nothing;
   get diagnostics n = row_count;
   return n;
@@ -120,8 +127,11 @@ $$
   ), e as (select r.*, public.monthly_effective_due(p_employee, r.nominal) as due from r)
   select e.assignment_id, e.item_id, e.title, e.due, e.nominal, e.is_required, e.target_time, o.id, o.status
     from e
-    left join public.checklist_occurrences o
-      on o.assignment_id = e.assignment_id and o.employee_id = p_employee and o.scheduled_date = e.due
+    -- the line for this month's duty: any day of its due window (the due day can move after an early tick)
+    left join lateral (select o2.id, o2.status from public.checklist_occurrences o2
+                        where o2.assignment_id = e.assignment_id and o2.employee_id = p_employee
+                          and o2.scheduled_date between e.nominal - 7 and e.nominal
+                        order by (o2.status = 'completed') desc, o2.scheduled_date desc limit 1) o on true
    where e.due is not null and e.due > p_today and e.due <= p_today + 7
      and e.starts_on <= e.due and (e.ends_on is null or e.ends_on >= e.due)
 $$;
@@ -159,8 +169,7 @@ begin
   if not found then
     raise exception 'Only monthly tasks due in the next 7 days can be ticked early' using errcode = '55000';
   end if;
-  select * into o from public.checklist_occurrences
-   where assignment_id = u.assignment_id and employee_id = emp and scheduled_date = u.due_date for update;
+  select * into o from public.checklist_occurrences where id = u.occurrence_id for update;
   if not found then
     if not p_done then raise exception 'It is not ticked' using errcode = '55000'; end if;
     insert into public.checklist_occurrences(assignment_id, item_id, employee_id, scheduled_date, title_snapshot,

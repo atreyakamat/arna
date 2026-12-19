@@ -168,6 +168,60 @@ describe('leave types (in-memory adapter mirrors 0043)', () => {
   });
 });
 
+describe('review fixes (in-memory adapter mirrors 0042/0043)', () => {
+  it('a month cannot be finalised while a penalty waits for an answer', async () => {
+    const { s, as, empId, setTime } = await world();
+    setTime(at('2026-12-16', '10:00'));
+    await as('superUser');
+    await s.pay.setRate({ employeeId: empId, rupees: 30_000, effectiveFrom: '2026-11-01' });
+    const pen = await s.pay.raise({ employeeId: empId, kind: 'penalty', workDate: '2026-11-20', reason: 'Late' });
+    await expect(s.pay.finalise('2026-11')).rejects.toMatchObject({ code: 'CONFLICT' });
+    await as('employee');
+    await s.pay.respond({ id: pen.id, accept: true });
+    await as('superUser');
+    expect((await s.pay.finalise('2026-11')).status).toBe('final');
+  });
+
+  it('the date of joining decides when pay starts', async () => {
+    const { s, as, empId, setTime } = await world();
+    setTime(at('2026-12-16', '10:00'));
+    await as('superUser');
+    await s.pay.setRate({ employeeId: empId, rupees: 30_000, effectiveFrom: '2026-11-01' });
+    // account made 5 Nov: 4 days before it unpaid, 22 absent working days after it
+    expect((await s.pay.salaryMonth('2026-11')).lines.find((l) => l.employeeId === empId)).toMatchObject({ unpaidDays: 26 });
+    const d = await s.employees.getDetails(empId);
+    await s.employees.saveDetails(empId, { ...d, joinedOn: '2025-04-01' } as never);
+    expect((await s.pay.salaryMonth('2026-11')).lines.find((l) => l.employeeId === empId)).toMatchObject({ unpaidDays: 22, absentDays: 22 });
+  });
+
+  it('sick leave approved a day late covers its first day; withdrawn on its first day gives the day back', async () => {
+    const { s, as, empId, setTime } = await world();
+    setTime(at('2026-12-16', '08:00'));
+    await as('employee');
+    const late = await s.leave.request({ startDate: '2026-12-16', endDate: '2026-12-16', reason: 'Fever', leaveType: 'sick' });
+    setTime(at('2026-12-17', '08:00'));
+    await as('superUser');
+    expect(await s.leave.decide({ id: late.id, approve: true })).toMatchObject({ status: 'approved', paidDays: 1 });
+    expect((await s.reports.employeeDays(empId, '2026-12-16', '2026-12-16'))[0]).toMatchObject({ kind: 'leave', leaveType: 'sick' });
+
+    await as('employee');
+    const today = await s.leave.request({ startDate: '2026-12-17', endDate: '2026-12-18', reason: 'Still unwell', leaveType: 'sick' });
+    await as('superUser');
+    await s.leave.decide({ id: today.id, approve: true });
+    setTime(at('2026-12-17', '09:00'));
+    expect((await s.leave.cancel(today.id)).status).toBe('cancelled');
+    expect((await s.reports.employeeDays(empId, '2026-12-17', '2026-12-18')).map((x) => x.kind)).toEqual(['working', 'working']);
+  });
+
+  it('split leave over 60 days, or one total while split, is refused', async () => {
+    const { s, as } = await world();
+    await as('superUser');
+    await expect(s.pay.setSettings({ splitLeave: true, casualLeaveDays: 40, sickLeaveDays: 30 })).rejects.toMatchObject({ code: 'VALIDATION' });
+    await s.pay.setSettings({ splitLeave: true, casualLeaveDays: 8, sickLeaveDays: 7 });
+    await expect(s.pay.setSettings({ annualLeaveDays: 20 })).rejects.toMatchObject({ code: 'VALIDATION' });
+  });
+});
+
 describe('task types (in-memory adapter mirrors 0041)', () => {
   it('"as required" goes on today\'s list only when a manager sends it, once a day', async () => {
     const { s, as, empId, setTime } = await world();

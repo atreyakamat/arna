@@ -1946,6 +1946,20 @@ select test.check('0041 on the due day the early tick stands (generation does no
   public.generate_checklist_occurrences('00000000-0000-0000-0000-000000000b41', (now() at time zone 'Asia/Kolkata')::date + 3) = 0
   and (select status = 'completed' from public.checklist_occurrences o join t41 on t41.k = 'monthly' and o.item_id = t41.id
         where o.employee_id = '00000000-0000-0000-0000-000000000b41' and o.scheduled_date = (now() at time zone 'Asia/Kolkata')::date + 3));
+-- after an early tick, leave on the due day moves it a day earlier: the tick still counts, no new pending line
+insert into public.schedule_overrides(employee_id, override_date, is_off, shift_id)
+values ('00000000-0000-0000-0000-000000000b41', (now() at time zone 'Asia/Kolkata')::date + 2, false,
+        public.shift_for('00000000-0000-0000-0000-000000000b41', (now() at time zone 'Asia/Kolkata')::date + 3))
+on conflict (employee_id, override_date) do update set is_off = false, shift_id = excluded.shift_id;
+insert into public.schedule_overrides(employee_id, override_date, is_off, shift_id)
+values ('00000000-0000-0000-0000-000000000b41', (now() at time zone 'Asia/Kolkata')::date + 3, true, null)
+on conflict (employee_id, override_date) do update set is_off = true, shift_id = null;
+select test.check('0041 an early tick still counts after the due day moves (no second line)',
+  public.generate_checklist_occurrences('00000000-0000-0000-0000-000000000b41', (now() at time zone 'Asia/Kolkata')::date + 2) = 0);
+select test.login('00000000-0000-0000-0000-000000000a41');
+select test.check('0041 ...and it still shows as done in "coming up"',
+  (select due_date = (now() at time zone 'Asia/Kolkata')::date + 2 and status = 'completed' from public.my_upcoming_monthly() where title = 'Pay the electricity bill'));
+select test.logout();
 -- Pay Two is off on the due day: it moves to their last working day before it
 update public.schedule_overrides set is_off = true, shift_id = null
  where employee_id = '00000000-0000-0000-0000-000000000b42' and override_date = (now() at time zone 'Asia/Kolkata')::date + 3;
@@ -2116,9 +2130,15 @@ select test.fails('0042 cancelling needs a note', $$select public.cancel_pay_adj
 select test.check('0042 the settings change the penalty for new entries only', (select adjustment_paise = 25000 from public.set_pay_settings(25000))
   and (select amount_paise = 20000 from public.pay_adjustments where id = (select id from t41 where k = 'pen1')));
 select test.fails('0042 the current month cannot be finalised yet', $$select public.finalise_salary_month((now() at time zone 'Asia/Kolkata')::date)$$, '22023');
+select test.fails('0042 a month with a penalty still waiting for an answer cannot be finalised', $$select public.finalise_salary_month((select m0 from t42))$$, '55000');
+select test.logout();
+select test.login('00000000-0000-0000-0000-000000000a41');
+select test.check('0042 the employee accepts the other penalty', (select status = 'accepted' from public.respond_penalty((select id from t41 where k = 'pen2'), true, null)));
+select test.logout();
+select test.login('00000000-0000-0000-0000-0000000000a1', 'aal2');
 select test.check('0042 last month is finalised with a snapshot line per person',
   (select status = 'final' from public.finalise_salary_month((select m0 from t42))));
-select test.check('0042 ...the snapshot keeps the numbers', (select total_paise = 1830000 and unpaid_days = 12 and overtime_minutes = 120
+select test.check('0042 ...the snapshot keeps the numbers', (select total_paise = 1810000 and pending_penalties = 0 and unpaid_days = 12 and overtime_minutes = 120
   from public.salary_lines where employee_id = '00000000-0000-0000-0000-000000000b41'));
 select test.fails('0042 finalising twice is refused', $$select public.finalise_salary_month((select m0 from t42))$$, '55000');
 select test.fails('0042 a finalised month is locked for new penalties', $$select public.raise_pay_adjustment('00000000-0000-0000-0000-000000000b41', 'penalty', (select m0 from t42) + 4, 'Late again', null, null)$$, '55000');
@@ -2127,8 +2147,7 @@ select test.fails('0042 ...and for cancelling', $$select public.cancel_pay_adjus
 select test.fails('0042 snapshot lines cannot be changed', $$update public.salary_lines set total_paise = 1$$, '42501');
 select test.logout();
 select test.login('00000000-0000-0000-0000-000000000a41');
-select test.fails('0042 the employee cannot answer a penalty in a finalised month', $$select public.respond_penalty((select id from t41 where k = 'pen2'), true, null)$$, '55000');
-select test.check('0042 the employee sees their own finalised line only', (select count(*) = 1 and bool_and(total_paise = 1830000) from public.salary_lines));
+select test.check('0042 the employee sees their own finalised line only', (select count(*) = 1 and bool_and(total_paise = 1810000) from public.salary_lines));
 select test.logout();
 select test.login('00000000-0000-0000-0000-0000000000a2', 'aal2');
 select test.fails('0042 reopening needs a reason', $$select public.reopen_salary_month((select m0 from t42), null)$$, '22023');
@@ -2136,11 +2155,10 @@ select test.check('0042 a manager reopens it', (select status = 'reopened' from 
 select test.logout();
 select test.login('00000000-0000-0000-0000-000000000a41');
 select test.check('0042 a reopened month is hidden from the employee', (select count(*) from public.salary_lines) = 0);
-select test.check('0042 ...and the pending penalty can be answered again', (select status = 'accepted' from public.respond_penalty((select id from t41 where k = 'pen2'), true, null)));
 select test.logout();
 select test.login('00000000-0000-0000-0000-0000000000a2', 'aal2');
-select test.check('0042 finalised again with the new numbers', (select status = 'final' from public.finalise_salary_month((select m0 from t42))));
-select test.check('0042 ...the accepted penalty now counts', (select l.total_paise = 1810000 and l.pending_penalties = 0 from public.salary_lines l join public.salary_runs r on r.id = l.run_id and r.status = 'final'
+select test.check('0042 finalised again', (select status = 'final' from public.finalise_salary_month((select m0 from t42))));
+select test.check('0042 ...with the accepted penalty counted', (select l.total_paise = 1810000 and l.pending_penalties = 0 from public.salary_lines l join public.salary_runs r on r.id = l.run_id and r.status = 'final'
         where l.employee_id = '00000000-0000-0000-0000-000000000b41'));
 select test.logout();
 
@@ -2185,6 +2203,53 @@ select test.logout();
 select test.anon();
 select test.fails('0042 anon cannot read the draft', $$select * from public.salary_draft(current_date)$$, '42501');
 select test.fails('0043 anon cannot read a balance', $$select * from public.my_leave_balance()$$, '42501');
+select test.logout();
+
+-- ---------- 0043 review fixes ----------
+-- the date of joining decides when pay starts; days before the account existed are not absent
+insert into public.employee_details(employee_id, joined_on) values ('00000000-0000-0000-0000-000000000b41', (select m0 from t42) - 100)
+on conflict (employee_id) do update set joined_on = excluded.joined_on;
+update public.profiles set created_at = ((select m0 from t42) + 25)::timestamp at time zone 'Asia/Kolkata' where id = '00000000-0000-0000-0000-000000000b41';
+select test.check('0043 an account made late in the month, joined long before: nothing deducted for the days before it',
+  (select before_unpaid = 1 from (select unpaid_days as before_unpaid from public.salary_lines_for((select m0 from t42))
+     where employee_id = '00000000-0000-0000-0000-000000000b41') x));
+update public.employee_details set joined_on = null where employee_id = '00000000-0000-0000-0000-000000000b41';
+select test.check('0043 ...with no date of joining, pay starts the day the account was made',
+  (select unpaid_days = 26 from public.salary_lines_for((select m0 from t42)) where employee_id = '00000000-0000-0000-0000-000000000b41'));
+update public.profiles set created_at = now() - interval '120 days' where id = '00000000-0000-0000-0000-000000000b41';
+
+-- sick leave approved the day after it started still covers that day
+insert into public.schedule_overrides(employee_id, override_date, is_off, shift_id)
+values ('00000000-0000-0000-0000-000000000b42', (now() at time zone 'Asia/Kolkata')::date - 1, false, '00000000-0000-0000-0000-000000000d43')
+on conflict (employee_id, override_date) do update set is_off = false, shift_id = excluded.shift_id;
+insert into public.leave_requests(id, employee_id, start_date, end_date, reason, status, leave_type, created_at)
+values ('00000000-0000-0000-0000-00000000e433', '00000000-0000-0000-0000-000000000b42', (now() at time zone 'Asia/Kolkata')::date - 1,
+        (now() at time zone 'Asia/Kolkata')::date - 1, 'Migraine', 'pending', 'sick', now() - interval '1 day');
+select test.login('00000000-0000-0000-0000-0000000000a1', 'aal2');
+select test.check('0043 sick leave approved a day late covers its first day',
+  case when extract(day from (now() at time zone 'Asia/Kolkata')) = 1 then true   -- (yesterday is in last month, which is finalised)
+       else (select status = 'approved' and paid_days + unpaid_days = 1 from public.decide_leave('00000000-0000-0000-0000-00000000e433', true, null)) end);
+select test.check('0043 ...yesterday is now a sick-leave day',
+  case when extract(day from (now() at time zone 'Asia/Kolkata')) = 1 then true
+       else (select day_kind = 'leave' and leave_type = 'sick' from public.employee_days('00000000-0000-0000-0000-000000000b42',
+               (now() at time zone 'Asia/Kolkata')::date - 1, (now() at time zone 'Asia/Kolkata')::date - 1)) end);
+-- withdrawing sick leave that started today gives today back
+select test.check('0043 a manager withdraws sick leave that started today',
+  (select status = 'cancelled' from public.cancel_leave((select id from t41 where k = 'sick'))));
+select test.check('0043 ...today is a working day again',
+  (select day_kind <> 'leave' from public.employee_days('00000000-0000-0000-0000-000000000b41',
+         (now() at time zone 'Asia/Kolkata')::date, (now() at time zone 'Asia/Kolkata')::date)));
+-- a change from hourly to monthly inside a month is flagged, not silently paid 0
+select public.set_pay_rate('00000000-0000-0000-0000-000000000b42', 'monthly', 2500000, (now() at time zone 'Asia/Kolkata')::date);
+select test.check('0043 days paid hourly before a switch to monthly are flagged on the monthly line',
+  (select basis = 'monthly' and missing_rate_days = (now() at time zone 'Asia/Kolkata')::date - date_trunc('month', (now() at time zone 'Asia/Kolkata'))::date
+     from public.salary_draft((now() at time zone 'Asia/Kolkata')::date) where employee_id = '00000000-0000-0000-0000-000000000b42'));
+-- leave settings
+select test.fails('0043 split leave over 60 days is refused with a clear message',
+  $$select public.set_pay_settings(p_split_leave => true, p_casual_leave => 40, p_sick_leave => 30)$$, '22023');
+select public.set_pay_settings(p_split_leave => true, p_casual_leave => 8, p_sick_leave => 7);
+select test.fails('0043 one total cannot be set while leave is split', $$select public.set_pay_settings(p_annual_leave => 20)$$, '22023');
+select public.set_pay_settings(p_split_leave => false, p_annual_leave => 15);
 select test.logout();
 
 -- ---------- 0044: tickets ----------

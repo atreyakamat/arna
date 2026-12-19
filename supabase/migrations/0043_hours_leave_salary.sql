@@ -127,8 +127,8 @@ begin
   return r;
 end $$;
 
--- Approving writes the day-off overrides for the working days ahead (sick leave: from today), each paid while the
--- allowance for that year lasts.
+-- Approving writes the day-off overrides for the working days ahead (sick leave: from its first day, skipping a day
+-- already worked), each paid while the allowance for that year lasts.
 create or replace function public.decide_leave(p_id uuid, p_approve boolean, p_note text default null)
 returns public.leave_requests
 language plpgsql security definer set search_path = '' as
@@ -153,14 +153,20 @@ begin
   if not found then raise exception 'Request not found' using errcode = 'P0002'; end if;
   if r.status <> 'pending' then raise exception 'Already decided' using errcode = '55000'; end if;
   if not p_approve and note is null then raise exception 'Say why it was rejected' using errcode = '22023'; end if;
-  first_day := greatest(r.start_date, case when r.leave_type = 'sick' then today else today + 1 end);
+  -- Sick leave is often approved after it starts, so its days count from its own first day (never before the request
+  -- was made); casual leave only from tomorrow.
+  first_day := case when r.leave_type = 'sick' then r.start_date else greatest(r.start_date, today + 1) end;
   if p_approve and r.end_date < first_day then
     raise exception 'These days have already passed' using errcode = '55000';
   end if;
+  if p_approve and first_day < today then perform public.pay_lock_check(first_day); end if;
   perform pg_advisory_xact_lock(hashtextextended(r.employee_id::text, 2));
   if p_approve then
     for d in select g::date from generate_series(first_day, r.end_date, interval '1 day') g loop
-      if public.shift_for(r.employee_id, d) is not null then
+      -- a day already worked stays a working day
+      if public.shift_for(r.employee_id, d) is not null
+         and not (d <= today and exists (select 1 from public.attendance_events e where e.employee_id = r.employee_id
+                    and e.event_type = 'check_in' and (e.occurred_at at time zone 'Asia/Kolkata')::date = d)) then
         -- (this request is not approved yet, so its own days are counted here, per calendar year)
         if yr is distinct from extract(year from d)::int then yr := extract(year from d)::int; paid_in_yr := 0; end if;
         paid := public.leave_used(r.employee_id, yr, r.leave_type) + paid_in_yr < public.leave_allowance(r.leave_type);
@@ -179,6 +185,37 @@ begin
    where id = r.id returning * into r;
   return r;
 end $$;
+
+-- Withdrawing sick leave on a day not yet worked gives that day back as a working day too.
+create or replace function public.cancel_leave(p_id uuid)
+returns public.leave_requests
+language plpgsql security definer set search_path = '' as
+$$
+declare
+  me uuid := public.current_profile_id();
+  today date := (now() at time zone 'Asia/Kolkata')::date;
+  r public.leave_requests;
+  mgmt boolean := public.can_manage();
+begin
+  if me is null or not public.is_ready() then raise exception 'Not signed in' using errcode = '42501'; end if;
+  select * into r from public.leave_requests where id = p_id for update;
+  if not found or (not mgmt and r.employee_id <> me) then raise exception 'Request not found' using errcode = 'P0002'; end if;
+  if r.status not in ('pending', 'approved') then raise exception 'This request is already closed' using errcode = '55000'; end if;
+  if not mgmt and r.status = 'approved' and r.start_date <= today then
+    raise exception 'This leave has already started: ask your manager' using errcode = '55000';
+  end if;
+  update public.leave_requests set status = 'cancelled', decided_by = case when mgmt then me else decided_by end,
+         decided_at = case when mgmt then now() else decided_at end
+   where id = r.id returning * into r;
+  delete from public.schedule_overrides o
+   where o.leave_request_id = r.id
+     and (o.override_date > today
+          or (o.override_date = today and not exists (select 1 from public.attendance_events e where e.employee_id = r.employee_id
+                and e.event_type = 'check_in' and (e.occurred_at at time zone 'Asia/Kolkata')::date = today)));
+  return r;
+end $$;
+revoke all on function public.cancel_leave(uuid) from public, anon;
+grant execute on function public.cancel_leave(uuid) to authenticated;
 
 revoke all on function public.request_leave(date, date, text, text) from public, anon;
 grant execute on function public.request_leave(date, date, text, text) to authenticated;
@@ -393,10 +430,18 @@ declare
   p record;
   before_start integer;
   started date;
+  tracked date;
+  mismatch integer;
+  line_basis text;
 begin
   select salary_day_basis into setting from public.pay_settings where id;
   for p in
-    select pr.id, pr.full_name, dt.employee_code, (pr.created_at at time zone 'Asia/Kolkata')::date as started
+    -- started: the date of joining when it is set, else the day the account was made. Days before it are unpaid.
+    -- tracked: no day before the account existed counts as absent (the app could not see it).
+    select pr.id, pr.full_name, dt.employee_code,
+           coalesce(dt.joined_on, (pr.created_at at time zone 'Asia/Kolkata')::date) as started,
+           greatest(coalesce(dt.joined_on, (pr.created_at at time zone 'Asia/Kolkata')::date),
+                    (pr.created_at at time zone 'Asia/Kolkata')::date) as tracked
       from public.profiles pr left join public.employee_details dt on dt.employee_id = pr.id
      where pr.role = 'employee'
        and (pr.is_active
@@ -404,16 +449,17 @@ begin
             or exists (select 1 from public.pay_adjustments x where x.employee_id = pr.id and x.work_date between m0 and m1))
      order by pr.full_name, pr.id
   loop
-    employee_id := p.id; full_name := p.full_name; employee_code := p.employee_code; started := p.started;
+    employee_id := p.id; full_name := p.full_name; employee_code := p.employee_code; started := p.started; tracked := p.tracked;
     day_basis := case when setting = 0 then (m1 - m0 + 1) else setting end;
     select r.basis, r.amount_paise into basis, amount_paise from public.pay_rates r
      where r.employee_id = p.id and r.effective_from <= upto order by r.effective_from desc limit 1;
     if not found then basis := null; amount_paise := null; end if;
+    line_basis := basis;
     select count(*)::int into rate_changes from public.pay_rates r4
      where r4.employee_id = p.id and r4.effective_from > m0 and r4.effective_from <= upto;
 
     select count(*) filter (where dd.first_in is not null)::int,
-           count(*) filter (where dd.day_kind = 'working' and dd.first_in is null and dd.work_date < today and dd.work_date >= started)::int,
+           count(*) filter (where dd.day_kind = 'working' and dd.first_in is null and dd.work_date < today and dd.work_date >= tracked)::int,
            count(*) filter (where dd.day_kind = 'leave' and dd.leave_paid)::int,
            count(*) filter (where dd.day_kind = 'leave' and not dd.leave_paid)::int,
            count(*) filter (where dd.late_in)::int,
@@ -421,9 +467,13 @@ begin
            coalesce(sum(dd.overtime_minutes), 0)::int,
            count(*) filter (where dd.open_session and dd.work_date < today)::int,
            count(*) filter (where dd.worked_minutes > 0 and r.amount_paise is null)::int,
-           coalesce(round(sum(dd.worked_minutes * r.amount_paise) filter (where r.basis = 'hourly') / 60.0), 0)::bigint
+           -- days whose own rate is on the other basis (monthly and hourly changed inside the month) are not paid by
+           -- this line, so they are flagged with the days that have no rate
+           count(*) filter (where dd.work_date >= started and r.basis is not null and r.basis is distinct from line_basis
+                              and (line_basis = 'monthly' or dd.worked_minutes > 0))::int,
+           coalesce(round(sum(dd.worked_minutes::numeric * r.amount_paise) filter (where r.basis = 'hourly') / 60.0), 0)::bigint
       into days_present, absent_days, paid_leave_days, unpaid_leave_days, late_days, worked_minutes, overtime_minutes,
-           open_sessions, missing_rate_days, base_paise
+           open_sessions, missing_rate_days, mismatch, base_paise
       from public.attendance_days(p.id, m0, upto) dd
       left join lateral (select r2.basis, r2.amount_paise from public.pay_rates r2
                           where r2.employee_id = p.id and r2.effective_from <= dd.work_date
@@ -433,10 +483,10 @@ begin
     if basis = 'monthly' then
       deduction_paise := least(amount_paise::bigint, round(amount_paise::numeric * unpaid_days / day_basis)::bigint);
       base_paise := amount_paise - deduction_paise;
-      missing_rate_days := 0;
+      missing_rate_days := mismatch;
     else
       deduction_paise := 0;
-      if basis is null then base_paise := 0; end if;
+      if basis is null then base_paise := 0; else missing_rate_days := missing_rate_days + mismatch; end if;
     end if;
     select coalesce(sum(x.amount_paise) filter (where x.kind = 'incentive' and x.status = 'given'), 0)::bigint,
            (count(*) filter (where x.kind = 'incentive' and x.status = 'given'))::int,
@@ -489,6 +539,11 @@ begin
   end if;
   perform pg_advisory_xact_lock(hashtextextended('salary:' || m0, 1));
   if public.salary_month_is_final(m0) then raise exception 'This month is already finalised' using errcode = '55000'; end if;
+  -- once final, an employee can no longer answer a penalty, so every penalty must be settled first
+  if exists (select 1 from public.pay_adjustments x where x.kind = 'penalty' and x.status in ('pending', 'disputed')
+              and x.work_date between m0 and (m0 + interval '1 month - 1 day')::date) then
+    raise exception 'Some penalties for this month are still waiting for an answer or a decision' using errcode = '55000';
+  end if;
   insert into public.salary_runs(month, finalised_by) values (m0, me) returning * into r;
   insert into public.salary_lines(run_id, month, employee_id, full_name, employee_code, basis, amount_paise, day_basis,
                                   days_present, absent_days, paid_leave_days, unpaid_leave_days, unpaid_days, late_days,

@@ -285,6 +285,11 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
       const rule = a.recurrence ?? item?.recurrence;
       if (!item || !rule || item.status !== 'active' || !dueFor(employeeId, rule, date)) continue;
       if (occurrences.some((o) => occurrenceAssignment.get(o.id) === a.id && o.date === date)) continue;
+      if (rule.kind === 'monthly') {
+        // already on another day of the same due window (ticked early, then the due day moved)
+        const nominal = monthlyNominalOnOrAfter(rule.day, date);
+        if (occurrences.some((o) => occurrenceAssignment.get(o.id) === a.id && o.date >= addDays(nominal, -7) && o.date <= nominal)) continue;
+      }
       const o: ChecklistOccurrence = {
         id: newId(), itemId: item.id, employeeId, employeeName: profiles.get(employeeId)?.fullName ?? null, date,
         title: item.title, isRequired: a.isRequired ?? item.isRequired, targetTime: a.targetTime ?? item.targetTime, status: 'pending', completedAt: null,
@@ -306,9 +311,12 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
       const item = checklistItems.get(a.itemId);
       const rule = a.recurrence ?? item?.recurrence;
       if (item?.status !== 'active' || rule?.kind !== 'monthly') continue;
-      const due = monthlyEffectiveDue(monthlyNominalOnOrAfter(rule.day, addDays(today, 1)), (d) => isWorkingDay(employeeId, d));
+      const nominal = monthlyNominalOnOrAfter(rule.day, addDays(today, 1));
+      const due = monthlyEffectiveDue(nominal, (d) => isWorkingDay(employeeId, d));
       if (!due || due <= today || due > addDays(today, 7) || a.startsOn > due || (a.endsOn !== null && a.endsOn < due)) continue;
-      const occ = occurrences.find((o) => occurrenceAssignment.get(o.id) === a.id && o.date === due);
+      const inWindow = occurrences.filter((o) => occurrenceAssignment.get(o.id) === a.id && o.date >= addDays(nominal, -7) && o.date <= nominal)
+        .sort((x, y) => Number(y.status === 'completed') - Number(x.status === 'completed') || y.date.localeCompare(x.date));
+      const occ = inWindow[0];
       out.push({ a, item, due, occ });
     }
     return out.sort((x, y) => x.due.localeCompare(y.due) || x.item.title.localeCompare(y.item.title));
@@ -593,19 +601,28 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
       const hasEvents = attendance.some((e) => e.employeeId === p.id && e.istDate >= m0 && e.istDate <= m1);
       const adj = payAdjustments.filter((x) => x.employeeId === p.id && x.workDate >= m0 && x.workDate <= m1);
       if (!p.isActive && !hasEvents && adj.length === 0) continue;
-      const started = istDate(new Date(p.createdAt ?? 0));
+      const created = istDate(new Date(p.createdAt ?? 0));
+      const started = details.get(p.id)?.joinedOn ?? created;
+      const tracked = started > created ? started : created;
       const days = daysFor(p.id, m0, upto);
       const rate = payOn(p.id, upto);
       const dayBasis = paySettings.dayBasis === 0 ? Number(m1.slice(8, 10)) : paySettings.dayBasis;
-      const absentDays = days.filter((d) => d.kind === 'working' && d.firstIn === null && d.date < today && d.date >= started).length;
+      const absentDays = days.filter((d) => d.kind === 'working' && d.firstIn === null && d.date < today && d.date >= tracked).length;
       const unpaidLeaveDays = days.filter((d) => d.kind === 'leave' && d.leavePaid === false).length;
       const beforeStart = Math.max(0, Math.min(Date.parse(started), Date.parse(addDays(upto, 1))) - Date.parse(m0)) / 86_400_000;
       const unpaidDays = absentDays + unpaidLeaveDays + beforeStart;
       let basePaise = 0;
       let deductionPaise = 0;
       let missingRateDays = 0;
-      if (rate?.basis === 'monthly') ({ basePaise, deductionPaise } = monthlyBase(rate.amountPaise, dayBasis, unpaidDays));
-      else {
+      // days whose own rate is on the other basis are not paid by this line, so they are flagged
+      const mismatch = rate ? days.filter((d) => {
+        const r = payOn(p.id, d.date)
+        return d.date >= started && r !== undefined && r.basis !== rate.basis && (rate.basis === 'monthly' || d.workedMinutes > 0)
+      }).length : 0;
+      if (rate?.basis === 'monthly') {
+        ({ basePaise, deductionPaise } = monthlyBase(rate.amountPaise, dayBasis, unpaidDays));
+        missingRateDays = mismatch;
+      } else {
         let sum = 0;
         for (const d of days) {
           if (d.workedMinutes <= 0) continue;
@@ -614,6 +631,7 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
           else if (r.basis === 'hourly') sum += d.workedMinutes * r.amountPaise;
         }
         basePaise = Math.round(sum / 60);
+        if (rate) missingRateDays += mismatch;
       }
       const counted = adj.filter((x) => adjustmentCounts(x.status));
       const inc = counted.filter((x) => x.kind === 'incentive');
@@ -1690,6 +1708,10 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
       async setSettings(input) {
         const s = requireManagement();
         const v = parse(() => paySettingsInputSchema.parse(input));
+        if (v.splitLeave && v.casualLeaveDays! + v.sickLeaveDays! > 60) throw new ServiceError('VALIDATION', 'Casual and sick leave together must be 60 days or fewer');
+        if (v.splitLeave === undefined && v.annualLeaveDays !== undefined && paySettings.casualLeaveDays !== null && paySettings.sickLeaveDays !== null) {
+          throw new ServiceError('VALIDATION', 'Leave is split into casual and sick: change those, or stop splitting it');
+        }
         if (v.penaltyRupees !== undefined) paySettings.adjustmentPaise = v.penaltyRupees;
         if (v.dayBasis !== undefined) paySettings.dayBasis = v.dayBasis;
         if (v.splitLeave) {
@@ -1828,6 +1850,9 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
         const m0 = checkSalaryMonth(month);
         if (m0 >= monthStart(istDate(new Date(now())))) throw new ServiceError('VALIDATION', 'A month can be finalised once it is over');
         if (salaryRuns.some((r) => r.month === m0 && r.status === 'final')) throw new ServiceError('CONFLICT', 'This month is already finalised');
+        if (payAdjustments.some((x) => x.kind === 'penalty' && (x.status === 'pending' || x.status === 'disputed') && x.workDate >= m0 && x.workDate <= monthEndOf(m0))) {
+          throw new ServiceError('CONFLICT', 'Some penalties for this month are still waiting for an answer or a decision');
+        }
         const run: SalaryRun = { id: newId(), month: m0, status: 'final', finalisedById: s.profileId, finalisedAt: new Date(now()).toISOString(),
           reopenedAt: null, reopenReason: null, lines: salaryLinesFor(m0) };
         salaryRuns.push(run);
@@ -1898,8 +1923,10 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
         if (l.status !== 'pending') throw new ServiceError('CONFLICT', 'Already decided');
         if (!v.approve && !note) throw new ServiceError('VALIDATION', 'Say why it was rejected');
         const today = istDate(new Date(now()));
-        const firstDay = l.leaveType === 'sick' ? today : addDays(today, 1);
-        if (v.approve && l.endDate < (l.startDate > firstDay ? l.startDate : firstDay)) throw new ServiceError('CONFLICT', 'These days have already passed');
+        // sick leave counts from its own first day (often approved after it starts); casual only from tomorrow
+        const firstDay = l.leaveType === 'sick' ? l.startDate : (l.startDate > addDays(today, 1) ? l.startDate : addDays(today, 1));
+        if (v.approve && l.endDate < firstDay) throw new ServiceError('CONFLICT', 'These days have already passed');
+        if (v.approve && firstDay < today) payLock(firstDay);
         l.status = v.approve ? 'approved' : 'rejected';
         l.decidedByName = profiles.get(s.profileId)?.fullName ?? null;
         l.decidedAt = new Date(now()).toISOString();
@@ -1908,9 +1935,10 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
           const made: string[] = [];
           const paidIn = new Map<string, number>(); // this request's own paid days, per year (it is not approved yet in the database)
           l.status = 'pending'; // (so leaveUsed below does not count this request twice)
-          for (let d = l.startDate > firstDay ? l.startDate : firstDay; d <= l.endDate; d = addDays(d, 1)) {
+          for (let d = firstDay; d <= l.endDate; d = addDays(d, 1)) {
             const day = resolveDay(d, { employeeId: l.employeeId, weekly, holidays: [...holidays.values()], overrides });
             if (day.kind !== 'working') continue;
+            if (d <= today && attendance.some((e) => e.employeeId === l.employeeId && e.eventType === 'check_in' && e.istDate === d)) continue; // a day already worked stays a working day
             const yr = d.slice(0, 4);
             const paid = leaveUsed(l.employeeId, yr, l.leaveType) + (paidIn.get(yr) ?? 0) < leaveAllowance(l.leaveType);
             if (paid) paidIn.set(yr, (paidIn.get(yr) ?? 0) + 1);
@@ -1942,7 +1970,8 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
         if (mgmt) { l.decidedByName = profiles.get(s.profileId)?.fullName ?? null; l.decidedAt = new Date(now()).toISOString(); }
         for (const key of leaveDays.get(l.id) ?? []) {
           const [emp, date] = key.split('|');
-          if (date! > today) {
+          const worked = attendance.some((e) => e.employeeId === emp && e.eventType === 'check_in' && e.istDate === date);
+          if (date! > today || (date === today && !worked)) {
             const i = overrides.findIndex((x) => x.employeeId === emp && x.date === date);
             if (i >= 0) overrides.splice(i, 1);
           }

@@ -207,6 +207,13 @@ begin
   if p_split_leave and (p_casual_leave is null or p_sick_leave is null) then
     raise exception 'Give the casual and the sick days' using errcode = '22023';
   end if;
+  if p_split_leave and p_casual_leave + p_sick_leave > 60 then
+    raise exception 'Casual and sick leave together must be 60 days or fewer' using errcode = '22023';
+  end if;
+  if p_split_leave is null and p_annual_leave is not null
+     and exists (select 1 from public.pay_settings where id and casual_leave_days is not null and sick_leave_days is not null) then
+    raise exception 'Leave is split into casual and sick: change those, or stop splitting it' using errcode = '22023';
+  end if;
   update public.pay_settings
      set adjustment_paise = coalesce(p_penalty_paise, adjustment_paise),
          salary_day_basis = coalesce(p_day_basis, salary_day_basis),

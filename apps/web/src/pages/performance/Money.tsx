@@ -34,7 +34,7 @@ function warningsOf(l: SalaryLine): string[] {
   return [
     l.basis === null ? 'No pay set (nothing to pay)' : null,
     l.openSessions > 0 ? `${plural(l.openSessions, 'check-in')} never checked out (counted 0)` : null,
-    l.missingRateDays > 0 && l.basis !== null ? `${plural(l.missingRateDays, 'day')} worked before the pay started (counted 0)` : null,
+    l.missingRateDays > 0 && l.basis !== null ? `${plural(l.missingRateDays, 'day')} not covered by this pay (no rate, or a different pay type that month; counted 0)` : null,
     l.pendingPenalties > 0 ? `${l.pendingPenalties} penalt${l.pendingPenalties === 1 ? 'y' : 'ies'} still waiting (not counted)` : null,
   ].filter((x): x is string => x !== null)
 }
