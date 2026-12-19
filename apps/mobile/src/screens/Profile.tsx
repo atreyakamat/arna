@@ -33,6 +33,7 @@ export default function Profile() {
           <InfoLine label="Role" value={ROLE[data.role]} />
         </Card>
       ) : null}
+      {isManagement(session!.role) ? null : <Button title="Daily report" variant="secondary" icon="document-text-outline" onPress={() => router.push('/report')} />}
       {isManagement(session!.role) ? null : <Button title="Leave" variant="secondary" icon="calendar-outline" onPress={() => router.push('/leave')} />}
       <Button title="Email and password" variant="secondary" icon="key-outline" onPress={() => router.push('/account')} />
       <Button title="Phone permissions" variant="secondary" icon="shield-checkmark-outline" onPress={() => router.push('/permissions')} />

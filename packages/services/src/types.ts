@@ -26,6 +26,9 @@ import type {
   ChecklistAssignment,
   AssignedItem,
   AssignedItemEvent,
+  DailyReportInput,
+  EmployeeReport,
+  ReportFile,
   AssignedItemLinks,
   DecideItemInput,
   FollowUpTaskInput,
@@ -351,6 +354,22 @@ export interface ReportService {
   tasks(month: string): Promise<MonthlyTaskRow[]>;
 }
 
+/** SOW 6.1: the employee's own end-of-day report, with private attachments. */
+export interface EmployeeReportService {
+  /** Employee only. Today's report (IST): the first call creates it, later calls the same day edit it. */
+  submit(input: DailyReportInput): Promise<EmployeeReport>;
+  /** Employee only. Their own reports, newest first (last 31). */
+  mine(): Promise<EmployeeReport[]>;
+  /** Management only. Every report sent for one day (IST date, YYYY-MM-DD), by name. */
+  listForDate(date: string): Promise<EmployeeReport[]>;
+  /** Employee only, on today's own report: at most 5 files, 10 MB each, JPG, PNG or PDF. */
+  addFile(input: { reportId: string; name: string; data: ArrayBuffer | Blob; contentType: string }): Promise<ReportFile>;
+  /** Employee only, on today's own report. */
+  removeFile(fileId: string): Promise<void>;
+  /** A temporary link to open a file (private storage). The owner and management only. */
+  fileUrl(path: string): Promise<string>;
+}
+
 export interface Services {
   auth: AuthService;
   employees: EmployeeService;
@@ -366,4 +385,5 @@ export interface Services {
   notifications: NotificationService;
   passwordResets: PasswordResetService;
   reports: ReportService;
+  employeeReports: EmployeeReportService;
 }

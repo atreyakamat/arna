@@ -38,6 +38,12 @@ import {
   type ItemMessage,
   type TaskPhoto,
   checkPhoto,
+  checkReportFile,
+  cleanReportFileName,
+  dailyReportInputSchema,
+  reportFileExtension,
+  type EmployeeReport,
+  type ReportFile,
   photoExtension,
   postItemMessageSchema,
   type LeaveRequest,
@@ -217,6 +223,20 @@ type PhotoRow = { id: string; item_id: string; uploader_id: string; path: string
 export const toTaskPhoto = (r: PhotoRow): TaskPhoto => ({
   id: r.id, itemId: r.item_id, uploaderId: r.uploader_id, path: r.path, sizeBytes: r.size_bytes, contentType: r.content_type, createdAt: r.created_at, expiresAt: r.expires_at,
 });
+type ReportFileRow = { id: string; report_id: string; storage_path: string; original_filename: string; mime_type: string; size_bytes: number; created_at: string };
+type ReportRow = {
+  id: string; employee_id: string; report_date: string; work_summary: string; issues_blockers: string | null; remarks: string | null;
+  submitted_at: string; updated_at: string; employee?: { full_name: string } | null; report_attachments?: ReportFileRow[] | null;
+};
+export const toReportFile = (r: ReportFileRow): ReportFile => ({
+  id: r.id, reportId: r.report_id, path: r.storage_path, name: r.original_filename, sizeBytes: Number(r.size_bytes), contentType: r.mime_type, createdAt: r.created_at,
+});
+export const toEmployeeReport = (r: ReportRow): EmployeeReport => ({
+  id: r.id, employeeId: r.employee_id, employeeName: r.employee?.full_name ?? null, reportDate: r.report_date, workDone: r.work_summary,
+  issues: r.issues_blockers, remarks: r.remarks, submittedAt: r.submitted_at, updatedAt: r.updated_at,
+  attachments: (r.report_attachments ?? []).map(toReportFile).sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id)),
+});
+const REPORT_COLS = 'id, employee_id, report_date, work_summary, issues_blockers, remarks, submitted_at, updated_at, report_attachments(id, report_id, storage_path, original_filename, mime_type, size_bytes, created_at)';
 const PHOTO_COLS = 'id, item_id, uploader_id, path, size_bytes, content_type, created_at, expires_at';
 const hex = (n: number) => Array.from({ length: n }, () => Math.floor(Math.random() * 16).toString(16)).join('');
 /** Random lowercase UUID v4 (works where crypto.randomUUID does not exist, e.g. older phones). */
@@ -1053,6 +1073,63 @@ export function createSupabaseServices(client: SupabaseClient, opts: SupabaseSer
           id: r.id, at: r.created_at, actorId: r.actor_id ?? '', actorName: r.actor?.full_name ?? 'System',
           action: r.action, entityType: r.entity_type, entityId: r.entity_id, summary: r.summary ?? r.action,
         }));
+      },
+    },
+
+    employeeReports: {
+      async submit(input) {
+        const s = requireReady();
+        if (s.role !== 'employee') throw new ServiceError('FORBIDDEN', 'Only employees write a daily report');
+        const v = parse(() => dailyReportInputSchema.parse(input));
+        const res = await client.rpc('submit_daily_report', { p_work: v.workDone, p_issues: v.issues, p_remarks: v.remarks });
+        if (res.error) throw mapAttendanceError(res.error);
+        const row = res.data as { id: string };
+        const full = check<ReportRow>((await client.from('daily_reports').select(REPORT_COLS).eq('id', row.id).single()) as never);
+        return toEmployeeReport(full);
+      },
+      async mine() {
+        const s = requireReady();
+        if (s.role !== 'employee') throw new ServiceError('FORBIDDEN', 'Only employees write a daily report');
+        const rows = check<ReportRow[]>((await client.from('daily_reports').select(REPORT_COLS).order('report_date', { ascending: false }).limit(31)) as never);
+        return rows.map(toEmployeeReport);
+      },
+      async listForDate(date) {
+        requireManagement();
+        if (typeof date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new ServiceError('VALIDATION', 'Choose a date');
+        const rows = check<ReportRow[]>((await client.from('daily_reports')
+          .select(`${REPORT_COLS}, employee:profiles!daily_reports_employee_id_fkey(full_name)`).eq('report_date', date).limit(1000)) as never);
+        return rows.map(toEmployeeReport).sort((a, b) => (a.employeeName ?? '').localeCompare(b.employeeName ?? ''));
+      },
+      async addFile(input) {
+        const s = requireReady();
+        if (s.role !== 'employee') throw new ServiceError('FORBIDDEN', 'Only the employee adds files to their report');
+        const size = input.data instanceof Blob ? input.data.size : input.data.byteLength;
+        const bad = checkReportFile({ size, contentType: input.contentType });
+        if (bad) throw new ServiceError('VALIDATION', bad);
+        const type = input.contentType.toLowerCase();
+        const path = `${input.reportId}/${photoId()}.${reportFileExtension(type)}`;
+        const up = await client.storage.from('report-files').upload(path, input.data, { contentType: type === 'image/jpg' ? 'image/jpeg' : type, upsert: false });
+        if (up.error) throw new ServiceError('FORBIDDEN', 'The file could not be uploaded. Check the connection, that it is today\'s report and that there are fewer than 5 files.');
+        const res = await client.rpc('register_report_file', {
+          p_report: input.reportId, p_path: path, p_name: cleanReportFileName(input.name, type), p_size: size, p_type: type,
+        });
+        if (res.error) {
+          await client.storage.from('report-files').remove([path]); // never leave an unregistered file behind
+          throw mapAttendanceError(res.error);
+        }
+        return toReportFile(res.data as ReportFileRow);
+      },
+      async removeFile(fileId) {
+        requireReady();
+        const res = await client.rpc('remove_report_file', { p_file: fileId });
+        if (res.error) throw mapAttendanceError(res.error);
+        await client.storage.from('report-files').remove([res.data as string]);
+      },
+      async fileUrl(path) {
+        requireReady();
+        const res = await client.storage.from('report-files').createSignedUrl(path, 600);
+        if (res.error || !res.data?.signedUrl) throw new ServiceError('NOT_FOUND', 'File not found');
+        return res.data.signedUrl;
       },
     },
 

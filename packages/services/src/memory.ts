@@ -31,6 +31,13 @@ import {
   type ItemMessage,
   type TaskPhoto,
   checkPhoto,
+  checkReportFile,
+  cleanReportFileName,
+  dailyReportInputSchema,
+  reportFileExtension,
+  REPORT_MAX_FILES,
+  type EmployeeReport,
+  type ReportFile,
   photoExtension,
   PHOTO_KEEP_DAYS,
   PHOTO_MAX_PER_TASK,
@@ -172,6 +179,7 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
     return x;
   };
   const taskPhotos: TaskPhoto[] = [];
+  const employeeReports: EmployeeReport[] = [];
   const leaves: LeaveRequest[] = [];
   const leaveDays = new Map<string, string[]>(); // leave id -> the day-off overrides it created (`${employeeId}|${date}`)
   const remindersSent = new Set<string>(); // `${check-in id}:${2-hour slot}`
@@ -1478,6 +1486,70 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
       async list() {
         requireManagement();
         return clone([...auditLog].reverse());
+      },
+    },
+
+    employeeReports: {
+      async submit(input) {
+        const s = requireSession();
+        if (s.role !== 'employee') throw new ServiceError('FORBIDDEN', 'Only employees write a daily report');
+        const v = parse(() => dailyReportInputSchema.parse(input));
+        const today = istDate(new Date(now()));
+        const stamp = new Date(now()).toISOString();
+        const existing = employeeReports.find((r) => r.employeeId === s.profileId && r.reportDate === today);
+        if (existing) {
+          existing.workDone = v.workDone; existing.issues = v.issues; existing.remarks = v.remarks; existing.updatedAt = stamp;
+          return clone(existing);
+        }
+        const r: EmployeeReport = {
+          id: newId(), employeeId: s.profileId, employeeName: profiles.get(s.profileId)?.fullName ?? null, reportDate: today,
+          workDone: v.workDone, issues: v.issues, remarks: v.remarks, submittedAt: stamp, updatedAt: stamp, attachments: [],
+        };
+        employeeReports.push(r);
+        return clone(r);
+      },
+      async mine() {
+        const s = requireSession();
+        if (s.role !== 'employee') throw new ServiceError('FORBIDDEN', 'Only employees write a daily report');
+        return clone(employeeReports.filter((r) => r.employeeId === s.profileId).sort((a, b) => b.reportDate.localeCompare(a.reportDate)).slice(0, 31));
+      },
+      async listForDate(date) {
+        requireManagement();
+        if (typeof date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new ServiceError('VALIDATION', 'Choose a date');
+        return clone(employeeReports.filter((r) => r.reportDate === date).sort((a, b) => (a.employeeName ?? '').localeCompare(b.employeeName ?? '')));
+      },
+      async addFile(input) {
+        const s = requireSession();
+        if (s.role !== 'employee') throw new ServiceError('FORBIDDEN', 'Only the employee adds files to their report');
+        const r = employeeReports.find((x) => x.id === input.reportId);
+        if (!r) throw new ServiceError('NOT_FOUND', 'Report not found');
+        if (r.employeeId !== s.profileId) throw new ServiceError('FORBIDDEN', 'Not your report');
+        if (r.reportDate !== istDate(new Date(now()))) throw new ServiceError('CONFLICT', 'Only today\'s report can be changed');
+        const size = input.data instanceof Blob ? input.data.size : input.data.byteLength;
+        const bad = checkReportFile({ size, contentType: input.contentType });
+        if (bad) throw new ServiceError('VALIDATION', bad);
+        if (r.attachments.length >= REPORT_MAX_FILES) throw new ServiceError('CONFLICT', `At most ${REPORT_MAX_FILES} files per report`);
+        const id = newId();
+        const f: ReportFile = {
+          id, reportId: r.id, path: `${r.id}/${id}.${reportFileExtension(input.contentType)}`, name: cleanReportFileName(input.name, input.contentType),
+          sizeBytes: size, contentType: input.contentType.toLowerCase(), createdAt: new Date(now()).toISOString(),
+        };
+        r.attachments.push(f);
+        return clone(f);
+      },
+      async removeFile(fileId) {
+        const s = requireSession();
+        if (s.role !== 'employee') throw new ServiceError('FORBIDDEN', 'Only the employee changes their report');
+        const r = employeeReports.find((x) => x.attachments.some((a) => a.id === fileId));
+        if (!r || r.employeeId !== s.profileId) throw new ServiceError('NOT_FOUND', 'File not found');
+        if (r.reportDate !== istDate(new Date(now()))) throw new ServiceError('CONFLICT', 'Only today\'s report can be changed');
+        r.attachments = r.attachments.filter((a) => a.id !== fileId);
+      },
+      async fileUrl(path) {
+        const s = requireSession();
+        const r = employeeReports.find((x) => x.attachments.some((a) => a.path === path));
+        if (!r || (s.role === 'employee' && r.employeeId !== s.profileId)) throw new ServiceError('NOT_FOUND', 'File not found');
+        return `memory://report-files/${path}`;
       },
     },
 
