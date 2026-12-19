@@ -1,18 +1,20 @@
 {
   "expo": {
-    "name": "Arna",
+    "name": "Arna One",
     "slug": "arna",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
+    "backgroundColor": "#0B0B0B",
+    "splash": { "image": "./assets/splash-icon.png", "resizeMode": "contain", "backgroundColor": "#0B0B0B" },
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "app.arna.workforce"
     },
     "android": {
       "adaptiveIcon": {
-        "backgroundColor": "#E6F4FE",
+        "backgroundColor": "#0B0B0B",
         "foregroundImage": "./assets/android-icon-foreground.png",
         "backgroundImage": "./assets/android-icon-background.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"
@@ -42,7 +44,7 @@
       [
         "expo-notifications",
         {
-          "color": "#3949AB",
+          "color": "#D4AF7A",
           "defaultChannel": "attendance"
         }
       ],

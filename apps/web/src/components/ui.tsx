@@ -7,7 +7,7 @@ export function Button({
   ...p
 }: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: 'primary' | 'secondary' | 'danger' }) {
   const styles = {
-    primary: 'bg-brand text-white hover:bg-brand-hover',
+    primary: 'bg-brand text-brand-on hover:bg-brand-hover',
     secondary: 'bg-surface text-slate-900 ring-1 ring-slate-300 hover:bg-slate-50',
     danger: 'bg-red-600 text-white hover:bg-red-500',
   }[variant]

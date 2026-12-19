@@ -1,4 +1,4 @@
--- 0036 SOW 5.5 and 5.6: follow-ups on one-time tasks, and linked follow-up tasks.
+-- 0037 SOW 5.5 and 5.6: follow-ups on one-time tasks, and linked follow-up tasks.
 --  * Every task with a deadline is chased, inside the assignee's own shift hours only: a heads-up the day before, "due
 --    today", then up to N overdue reminders (0 to 7, default 3, set per task), at most 5 follow-up messages a person a
 --    day. Admin and Super User get one flagged message when a task goes overdue. Per-task switch to turn it all off.

@@ -104,10 +104,11 @@ export default function History() {
                   <Text style={{ color: colors.ink, fontWeight: '600' }}>
                     {e.eventType === 'check_in' ? 'In' : 'Out'} <Text style={{ fontFamily: mono }}>{formatTimeIst(e.occurredAt)}</Text>
                   </Text>
-                  <Text style={{ color: e.verification === 'verified' ? colors.ok : e.verification === 'manual_correction' ? colors.primary : colors.warn, fontSize: 12, fontWeight: '600' }}>
+                  <Text style={{ color: e.verification === 'verified' ? colors.ok : e.verification === 'manual_correction' ? colors.accent : colors.warn, fontSize: 12, fontWeight: '600' }}>
                     {VERIFICATION_LABEL[e.verification]}
                   </Text>
                 </View>
+                {e.recordedOffline ? <Text style={{ color: colors.muted, marginTop: 2 }}>Saved on your phone without signal, sent at {formatTimeIst(e.receivedAt)}</Text> : null}
                 {e.reason ? <Text style={{ color: colors.muted, marginTop: 2 }}>Your reason: {e.reason}</Text> : null}
                 {e.note ? <Text style={{ color: colors.muted, marginTop: 2 }}>Your note: {e.note}</Text> : null}
                 {e.reviewNote ? <Text style={{ color: colors.muted, marginTop: 2 }}>Manager: “{e.reviewNote}”</Text> : null}

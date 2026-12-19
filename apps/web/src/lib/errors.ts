@@ -10,6 +10,7 @@ const MESSAGES: Record<ServiceErrorCode, string> = {
   VALIDATION: 'Please check the details and try again.',
   CONFLICT: 'That already exists.',
   UNAVAILABLE: 'Something went wrong. Please try again.',
+  OFFLINE: 'No internet connection. Try again when you are back online.',
 }
 
 export function errorMessage(e: unknown): string {

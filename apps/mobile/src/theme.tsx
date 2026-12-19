@@ -38,7 +38,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     <Modal visible={asking} transparent animationType="fade" onRequestClose={() => choose('system')}>
       <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.55)', justifyContent: 'center', padding: 24 }}>
         <View accessibilityViewIsModal style={{ backgroundColor: paletteFor(mode).card, borderRadius: 20, padding: 20, gap: 10 }}>
-          <Text style={{ fontSize: 20, fontWeight: '700', color: paletteFor(mode).ink }}>Choose how Arna looks</Text>
+          <Text style={{ fontSize: 20, fontWeight: '700', color: paletteFor(mode).ink }}>Choose how Arna One looks</Text>
           <Text style={{ color: paletteFor(mode).muted, marginBottom: 6 }}>You can change this any time in Profile → Appearance.</Text>
           {THEME_PREFERENCES.map((p) => (
             <Pressable key={p} accessibilityRole="button" onPress={() => choose(p)}

@@ -167,10 +167,10 @@ describe('SOW 5.6 linked follow-up tasks', () => {
   });
 });
 
-describe('database row mapping (0036)', () => {
+describe('database row mapping (0037)', () => {
   const row = { id: 'i1', kind: 'task' as const, title: 'T', details: null, assignee_id: 'a', assigned_by: 'm', due_date: null, is_required: true,
     status: 'open' as const, completed_at: null, completed_note: null, created_at: '2026-12-16T00:00:00Z' };
-  it('maps the new columns and falls back to the defaults for rows from before 0036', () => {
+  it('maps the new columns and falls back to the defaults for rows from before 0037', () => {
     expect(toAssignedItem({ ...row, parent_item_id: 'p1', follow_up_enabled: false, max_overdue_reminders: 5 }))
       .toMatchObject({ parentItemId: 'p1', followUpEnabled: false, maxOverdueReminders: 5 });
     expect(toAssignedItem(row)).toMatchObject({ parentItemId: null, followUpEnabled: true, maxOverdueReminders: 3 });

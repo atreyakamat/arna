@@ -1060,6 +1060,19 @@ set local role service_role;
 select test.check('...the 6th request in the month is refused', not public.create_password_reset_request('+919000000021'));
 reset role;
 
+-- A Super User can ask for a reset too; only the Admin sees and approves it
+update public.password_reset_requests set status = 'done' where status = 'pending';
+set local role service_role;
+select test.check('a Super User request is created too', public.create_password_reset_request('+919000000098'));
+reset role;
+select test.login('00000000-0000-0000-0000-0000000000a2', 'aal2');
+select test.check('another Super User cannot see a Super User request', (select count(*) from public.password_reset_requests) = 0);
+select test.fails('a Super User cannot dismiss it', $$select public.dismiss_password_reset((select id from public.password_reset_requests limit 1))$$, '42501');
+select test.logout();
+select test.login('00000000-0000-0000-0000-0000000000a1', 'aal2');
+select test.check('the Admin sees the Super User request', (select count(*) from public.password_reset_requests where status = 'pending' and employee_id = (select id from public.profiles where phone_e164 = '+919000000098')) = 1);
+select test.logout();
+
 -- ---------- 0030 chat on one-time tasks ----------
 select test.login('00000000-0000-0000-0000-0000000000a2', 'aal2');
 create temp table chat_item as select id from public.create_assigned_items('task', 'Chat about the stock count', null, array['00000000-0000-0000-0000-0000000000bb']::uuid[], null, false);
@@ -1548,7 +1561,86 @@ reset role;
 select test.check('0035 one photo is singular and gives the day',
   (select bool_and(body like '1 photo will be deleted on %') from public.notifications where kind = 'photo_backup'));
 
--- ---------- 0036 task follow-ups and linked follow-up tasks (SOW 5.5, 5.6) ----------
+-- ---------- 0036 offline check-in: saved on the phone, sent later ----------
+reset role;
+insert into auth.users(id, email, raw_app_meta_data) values ('00000000-0000-0000-0000-0000000000af', 'p5@t', '{"arna_provisioned":true}');
+insert into public.profiles(id, auth_user_id, phone_e164, full_name, role, must_change_password, is_active) values
+  ('00000000-0000-0000-0000-0000000000bf', '00000000-0000-0000-0000-0000000000af', '+919000000025', 'Offline Person', 'employee', false, true);
+insert into public.employee_workplaces(employee_id, workplace_id) values ('00000000-0000-0000-0000-0000000000bf', '00000000-0000-0000-0000-0000000000c1');
+insert into public.employee_schedules(employee_id, weekday, shift_id, valid_from)
+  select '00000000-0000-0000-0000-0000000000bf', d, '00000000-0000-0000-0000-0000000000d1', '2026-01-01' from generate_series(0, 6) d;
+-- a required task due yesterday, still open: an offline check-out cannot be stopped by it, it becomes an exception
+insert into public.assigned_items(kind, title, assignee_id, assigned_by, due_date, status, is_required, created_at)
+  values ('task', 'Offline task', '00000000-0000-0000-0000-0000000000bf', '00000000-0000-0000-0000-0000000000b2', (select today from rd) - 1, 'open', true, now() - interval '3 days');
+create temp table od as select (select today from rd) as today;
+grant select on od to public;
+
+select test.login('00000000-0000-0000-0000-0000000000af');
+select test.check('0036 an offline check-in keeps the time it was taken on the phone, not the time it arrived',
+  (select occurred_at = ((select today from od) - 2 + time '08:55') at time zone 'Asia/Kolkata'
+          and ist_date = (select today from od) - 2 and recorded_offline and clock_offset_seconds = 0
+          and device_captured_at = ((select today from od) - 2 + time '08:55') at time zone 'Asia/Kolkata'
+          and received_at = now() and verification = 'verified' and not is_late and not review_required
+     from public.record_attendance('00000000-0000-0000-0000-0000000000c1', 'check_in', 'ok', 15.5, 73.8, 5, null, 'key-off-0001',
+            p_captured_at => ((select today from od) - 2 + time '08:55') at time zone 'Asia/Kolkata', p_device_now => now())));
+select test.check('0036 sending it again (the reply was lost) gives back the same record, no copy',
+  (select occurred_at = ((select today from od) - 2 + time '08:55') at time zone 'Asia/Kolkata'
+     from public.record_attendance('00000000-0000-0000-0000-0000000000c1', 'check_in', 'ok', 15.5, 73.8, 5, null, 'key-off-0001',
+            p_captured_at => ((select today from od) - 2 + time '08:55') at time zone 'Asia/Kolkata', p_device_now => now()))
+  and (select count(*) from public.attendance_events where employee_id = '00000000-0000-0000-0000-0000000000bf') = 1);
+select test.check('0036 a phone clock 20 minutes slow is corrected with the server time and flagged for review',
+  (select occurred_at = ((select today from od) - 2 + time '17:30') at time zone 'Asia/Kolkata'
+          and clock_offset_seconds = 1200 and review_required and exception_reason like '%Phone clock was 20 min off%'
+          and device_captured_at = ((select today from od) - 2 + time '17:10') at time zone 'Asia/Kolkata'
+     from public.record_attendance('00000000-0000-0000-0000-0000000000c1', 'check_out', 'ok', 15.5, 73.8, 5, null, 'key-off-0002',
+            p_captured_at => ((select today from od) - 2 + time '17:10') at time zone 'Asia/Kolkata', p_device_now => now() - interval '20 minutes')));
+select test.fails('0036 an offline entry older than the newest one on record is refused (ask the manager for a correction)',
+  $$select public.record_attendance('00000000-0000-0000-0000-0000000000c1', 'check_in', 'ok', 15.5, 73.8, 5, null, 'key-off-0003',
+      p_captured_at => ((select today from od) - 2 + time '12:00') at time zone 'Asia/Kolkata', p_device_now => now())$$, '55000');
+select test.fails('0036 an offline entry more than 3 days old is refused',
+  $$select public.record_attendance('00000000-0000-0000-0000-0000000000c1', 'check_in', 'ok', 15.5, 73.8, 5, null, 'key-off-0004',
+      p_captured_at => now() - interval '4 days', p_device_now => now())$$, '55000');
+select test.fails('0036 a phone time without the phone''s current clock is refused',
+  $$select public.record_attendance('00000000-0000-0000-0000-0000000000c1', 'check_in', 'ok', 15.5, 73.8, 5, null, 'key-off-0005',
+      p_captured_at => now() - interval '1 hour')$$, '22023');
+select test.check('0036 late is worked out from the time on the phone',
+  (select is_late and ist_date = (select today from od) - 1 and recorded_offline
+     from public.record_attendance('00000000-0000-0000-0000-0000000000c1', 'check_in', 'ok', 15.5, 73.8, 5, null, 'key-off-0006',
+            p_captured_at => ((select today from od) - 1 + time '09:40') at time zone 'Asia/Kolkata', p_device_now => now())));
+select test.check('0036 an offline check-out with required work left is saved as an exception, not stopped',
+  (select event_type = 'check_out' and review_required and exception_reason like '%Phone clock was changed%'
+     from public.record_attendance('00000000-0000-0000-0000-0000000000c1', 'check_out', 'ok', 15.5, 73.8, 5, null, 'key-off-0007',
+            p_captured_at => ((select today from od) - 1 + time '18:05') at time zone 'Asia/Kolkata', p_device_now => now(),
+            p_clock_changed => true)));
+select test.check('0036 a phone time ahead of the phone''s own clock now (clock set back) is recorded at the server time and flagged',
+  (select occurred_at = now() and review_required and exception_reason like '%Phone clock was changed%'
+     from public.record_attendance('00000000-0000-0000-0000-0000000000c1', 'check_in', 'ok', 15.5, 73.8, 5, null, 'key-off-0008',
+            p_captured_at => now() + interval '10 minutes', p_device_now => now())));
+select test.logout();
+select test.login('00000000-0000-0000-0000-0000000000a2', 'aal2');
+select test.check('0036 a check-in made online is not marked as sent later',
+  (select count(*) > 0 and bool_and(not recorded_offline and device_captured_at is null and clock_offset_seconds is null)
+     from public.attendance_events where idempotency_key like 'key-b7-%'));
+select test.check('0036 the daily report marks a day whose check-in was sent later',
+  (select sent_later from public.daily_work_report((select today from od) - 2) where employee_id = '00000000-0000-0000-0000-0000000000bf')
+  and not (select sent_later from public.daily_work_report((select today from od) - 2) where employee_id = '00000000-0000-0000-0000-0000000000be'));
+select test.check('0036 the monthly report still works after the report change',
+  exists (select 1 from public.monthly_work_report((select today from od)) where employee_id = '00000000-0000-0000-0000-0000000000bf')
+  or date_trunc('month', now() - interval '2 days') <> date_trunc('month', now()));
+select test.check('0036 management sees which entries were sent later',
+  (select count(*) from public.attendance_events where employee_id = '00000000-0000-0000-0000-0000000000bf' and recorded_offline) = 5);
+select test.check('0036 the manager sees the offline check-out as an exception with what was left',
+  exists (select 1 from public.checkout_exceptions x join public.attendance_events a on a.id = x.attendance_event_id
+           where a.idempotency_key = 'key-off-0007' and x.reason = 'Checked out while offline (automatic)'
+             and x.blocked_items @> '[{"type":"task","title":"Offline task"}]'));
+select test.logout();
+reset role;
+select test.fails('0036 the phone time cannot be changed later', $$update public.attendance_events set device_captured_at = now() where idempotency_key = 'key-off-0001'$$, '42501');
+select test.fails('0036 the sent-later mark cannot be removed', $$update public.attendance_events set recorded_offline = false where idempotency_key = 'key-off-0001'$$, '42501');
+select test.fails('0036 the clock gap cannot be changed', $$update public.attendance_events set clock_offset_seconds = 0 where idempotency_key = 'key-off-0002'$$, '42501');
+select test.fails('0036 the arrival time cannot be changed', $$update public.attendance_events set received_at = now() - interval '1 day' where idempotency_key = 'key-off-0002'$$, '42501');
+
+-- ---------- 0037 task follow-ups and linked follow-up tasks (SOW 5.5, 5.6) ----------
 -- Missing One (e2) works Saturdays 10:00-18:00. Sat 26 Dec 2026.
 insert into public.assigned_items(id, kind, title, assignee_id, assigned_by, due_date, is_required) values
   ('00000000-0000-0000-0000-00000000f101', 'task', 'FU soon', '00000000-0000-0000-0000-0000000000e2', '00000000-0000-0000-0000-0000000000b1', '2026-12-27', true),
@@ -1562,62 +1654,62 @@ create function pg_temp.fu_count(p_item uuid, p_stage text default null) returns
   $f$ select count(*) from public.notifications where kind = 'task_followup' and entity_id = p_item and (p_stage is null or payload ->> 'stage' = p_stage) $f$;
 set local role service_role;
 select public.notify_task_followups('2026-12-26 08:00+05:30');
-select test.check('0036 nothing before the person''s work hours', (select count(*) from public.notifications where kind in ('task_followup', 'task_overdue') and entity_id::text like '00000000-0000-0000-0000-00000000f10%') = 0);
+select test.check('0037 nothing before the person''s work hours', (select count(*) from public.notifications where kind in ('task_followup', 'task_overdue') and entity_id::text like '00000000-0000-0000-0000-00000000f10%') = 0);
 select public.notify_task_followups('2026-12-26 10:30+05:30');
-select test.check('0036 heads-up the day before the deadline', pg_temp.fu_count('00000000-0000-0000-0000-00000000f101', 'soon') = 1);
-select test.check('0036 "due today" on the day', pg_temp.fu_count('00000000-0000-0000-0000-00000000f102', 'today') = 1);
-select test.check('0036 first overdue reminder', pg_temp.fu_count('00000000-0000-0000-0000-00000000f103', 'overdue') = 1);
-select test.check('0036 follow-ups switched off, information and undated items are never chased',
+select test.check('0037 heads-up the day before the deadline', pg_temp.fu_count('00000000-0000-0000-0000-00000000f101', 'soon') = 1);
+select test.check('0037 "due today" on the day', pg_temp.fu_count('00000000-0000-0000-0000-00000000f102', 'today') = 1);
+select test.check('0037 first overdue reminder', pg_temp.fu_count('00000000-0000-0000-0000-00000000f103', 'overdue') = 1);
+select test.check('0037 follow-ups switched off, information and undated items are never chased',
   pg_temp.fu_count('00000000-0000-0000-0000-00000000f104') = 0 and pg_temp.fu_count('00000000-0000-0000-0000-00000000f105') = 0 and pg_temp.fu_count('00000000-0000-0000-0000-00000000f106') = 0);
 select public.notify_task_followups('2026-12-26 11:00+05:30');
-select test.check('0036 running again the same day creates nothing more', pg_temp.fu_count('00000000-0000-0000-0000-00000000f101') = 1 and pg_temp.fu_count('00000000-0000-0000-0000-00000000f103') = 1);
+select test.check('0037 running again the same day creates nothing more', pg_temp.fu_count('00000000-0000-0000-0000-00000000f101') = 1 and pg_temp.fu_count('00000000-0000-0000-0000-00000000f103') = 1);
 select public.notify_task_followups('2026-12-26 20:00+05:30');
 select public.notify_task_followups('2027-01-02 10:30+05:30'); -- a holiday: nobody is at work
 select public.notify_task_followups('2026-12-26 20:00+05:30');
-select test.check('0036 nothing after the shift, and nothing on a holiday', pg_temp.fu_count('00000000-0000-0000-0000-00000000f103') = 1);
+select test.check('0037 nothing after the shift, and nothing on a holiday', pg_temp.fu_count('00000000-0000-0000-0000-00000000f103') = 1);
 select public.notify_task_followups('2027-01-09 10:30+05:30');
 select public.notify_task_followups('2027-01-16 10:30+05:30');
-select test.check('0036 three overdue reminders', pg_temp.fu_count('00000000-0000-0000-0000-00000000f103', 'overdue') = 3);
+select test.check('0037 three overdue reminders', pg_temp.fu_count('00000000-0000-0000-0000-00000000f103', 'overdue') = 3);
 select public.notify_task_followups('2027-01-23 10:30+05:30');
-select test.check('0036 then it stops (default limit 3)', pg_temp.fu_count('00000000-0000-0000-0000-00000000f103', 'overdue') = 3);
+select test.check('0037 then it stops (default limit 3)', pg_temp.fu_count('00000000-0000-0000-0000-00000000f103', 'overdue') = 3);
 reset role;
-select test.check('0036 Admin and every Super User are told once when it goes overdue, flagged',
+select test.check('0037 Admin and every Super User are told once when it goes overdue, flagged',
   (select count(*) from public.notifications where kind = 'task_overdue' and entity_id = '00000000-0000-0000-0000-00000000f103') = (select count(*) from public.profiles where role in ('admin','super_user') and is_active)
   and (select bool_and(flagged) from public.notifications where kind = 'task_overdue' and entity_id = '00000000-0000-0000-0000-00000000f103'));
-select test.check('0036 the overdue message goes to management, not to the employee as an escalation',
+select test.check('0037 the overdue message goes to management, not to the employee as an escalation',
   not exists (select 1 from public.notifications n join public.profiles p on p.id = n.recipient_id where n.kind = 'task_overdue' and p.role = 'employee'));
 -- finished and closed items are not chased
 update public.assigned_items set status = 'cancelled' where id = '00000000-0000-0000-0000-00000000f102';
 delete from public.notifications where kind = 'task_followup' and entity_id = '00000000-0000-0000-0000-00000000f102';
 set local role service_role;
 select public.notify_task_followups('2027-01-30 10:30+05:30');
-select test.check('0036 a closed task is not chased', pg_temp.fu_count('00000000-0000-0000-0000-00000000f102') = 0);
+select test.check('0037 a closed task is not chased', pg_temp.fu_count('00000000-0000-0000-0000-00000000f102') = 0);
 reset role;
 select test.login('00000000-0000-0000-0000-0000000000d2');
-select test.fails('0036 clients cannot call the follow-up job', $$select public.notify_task_followups()$$, '42501');
-select test.fails('0036 an employee cannot change follow-up settings', $$select public.set_item_followup('00000000-0000-0000-0000-00000000f101', false, 0)$$, '42501');
-select test.fails('0036 an employee cannot create a linked follow-up', $$select public.create_follow_up_item('00000000-0000-0000-0000-00000000f101', 'x', null, null, true)$$, '42501');
+select test.fails('0037 clients cannot call the follow-up job', $$select public.notify_task_followups()$$, '42501');
+select test.fails('0037 an employee cannot change follow-up settings', $$select public.set_item_followup('00000000-0000-0000-0000-00000000f101', false, 0)$$, '42501');
+select test.fails('0037 an employee cannot create a linked follow-up', $$select public.create_follow_up_item('00000000-0000-0000-0000-00000000f101', 'x', null, null, true)$$, '42501');
 select test.logout();
 select test.login('00000000-0000-0000-0000-0000000000a2', 'aal2');
-select test.check('0036 a Super User sets the switch and the limit', (select not follow_up_enabled and max_overdue_reminders = 5 from public.set_item_followup('00000000-0000-0000-0000-00000000f101', false, 5)));
-select test.fails('0036 8 overdue reminders is refused', $$select public.set_item_followup('00000000-0000-0000-0000-00000000f101', true, 8)$$, '22023');
-select test.fails('0036 -1 overdue reminders is refused', $$select public.set_item_followup('00000000-0000-0000-0000-00000000f101', true, -1)$$, '22023');
-select test.fails('0036 an unknown task is refused', $$select public.set_item_followup('00000000-0000-0000-0000-00000000ffff', true, 1)$$, 'P0002');
+select test.check('0037 a Super User sets the switch and the limit', (select not follow_up_enabled and max_overdue_reminders = 5 from public.set_item_followup('00000000-0000-0000-0000-00000000f101', false, 5)));
+select test.fails('0037 8 overdue reminders is refused', $$select public.set_item_followup('00000000-0000-0000-0000-00000000f101', true, 8)$$, '22023');
+select test.fails('0037 -1 overdue reminders is refused', $$select public.set_item_followup('00000000-0000-0000-0000-00000000f101', true, -1)$$, '22023');
+select test.fails('0037 an unknown task is refused', $$select public.set_item_followup('00000000-0000-0000-0000-00000000ffff', true, 1)$$, 'P0002');
 create temp table fu_child as select * from public.create_follow_up_item('00000000-0000-0000-0000-00000000f101', '  Check it arrived ', 'Call them', '2026-12-30', true);
 grant select on fu_child to authenticated;
-select test.check('0036 the follow-up is for the same person and linked to the original',
+select test.check('0037 the follow-up is for the same person and linked to the original',
   (select kind = 'follow_up' and assignee_id = '00000000-0000-0000-0000-0000000000e2' and parent_item_id = '00000000-0000-0000-0000-00000000f101' and title = 'Check it arrived' from fu_child));
-select test.fails('0036 a blank title is refused', $$select public.create_follow_up_item('00000000-0000-0000-0000-00000000f101', '   ', null, null, true)$$, '22023');
-select test.fails('0036 a past date is refused', $$select public.create_follow_up_item('00000000-0000-0000-0000-00000000f101', 'x', null, '2020-01-01', true)$$, '22023');
-select test.fails('0036 an unknown parent is refused', $$select public.create_follow_up_item('00000000-0000-0000-0000-00000000ffff', 'x', null, null, true)$$, 'P0002');
-select test.check('0036 management sees both ends of the link', (select count(*) from public.assigned_items where parent_item_id = '00000000-0000-0000-0000-00000000f101') = 1);
+select test.fails('0037 a blank title is refused', $$select public.create_follow_up_item('00000000-0000-0000-0000-00000000f101', '   ', null, null, true)$$, '22023');
+select test.fails('0037 a past date is refused', $$select public.create_follow_up_item('00000000-0000-0000-0000-00000000f101', 'x', null, '2020-01-01', true)$$, '22023');
+select test.fails('0037 an unknown parent is refused', $$select public.create_follow_up_item('00000000-0000-0000-0000-00000000ffff', 'x', null, null, true)$$, 'P0002');
+select test.check('0037 management sees both ends of the link', (select count(*) from public.assigned_items where parent_item_id = '00000000-0000-0000-0000-00000000f101') = 1);
 select test.logout();
 select test.login('00000000-0000-0000-0000-0000000000d2');
-select test.check('0036 the person sees the follow-up and the original', (select count(*) from public.assigned_items where id in ('00000000-0000-0000-0000-00000000f101', (select id from fu_child))) = 2);
-select test.check('0036 the person was told about the follow-up', (select count(*) from public.notifications where kind = 'assigned_item' and entity_id = (select id from fu_child)) = 1);
+select test.check('0037 the person sees the follow-up and the original', (select count(*) from public.assigned_items where id in ('00000000-0000-0000-0000-00000000f101', (select id from fu_child))) = 2);
+select test.check('0037 the person was told about the follow-up', (select count(*) from public.notifications where kind = 'assigned_item' and entity_id = (select id from fu_child)) = 1);
 select test.logout();
 select test.login('00000000-0000-0000-0000-0000000000d3');
-select test.check('0036 another employee sees neither', (select count(*) from public.assigned_items where id in ('00000000-0000-0000-0000-00000000f101', (select id from fu_child))) = 0);
+select test.check('0037 another employee sees neither', (select count(*) from public.assigned_items where id in ('00000000-0000-0000-0000-00000000f101', (select id from fu_child))) = 0);
 select test.logout();
 
 do $$ begin raise notice 'ALL RLS TESTS PASSED'; end $$;

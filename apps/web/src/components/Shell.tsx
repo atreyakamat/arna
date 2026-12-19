@@ -3,6 +3,7 @@ import { NavLink, Outlet, useLocation } from 'react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { loadReviewQueue } from '@arna/services'
 import { useServices } from '../lib/services'
+import Logo from './Logo'
 import { WEB_AREAS, canAccessWebArea, type WebArea } from '@arna/shared'
 import { Button } from './ui'
 import { useSession } from '../lib/session'
@@ -63,7 +64,7 @@ export default function Shell() {
       <header className="sticky top-0 z-20 border-b border-slate-200 bg-surface/80 backdrop-blur">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-4 py-3">
           <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
-            <span className="font-semibold text-brand">Arna</span>
+            <Logo size={30} />
             <nav aria-label="Main" className="flex flex-wrap gap-1">
               {WEB_AREAS.filter((a) => canAccessWebArea(role, a)).map((a) => (
                 <NavLink key={a} to={`/${a}`}

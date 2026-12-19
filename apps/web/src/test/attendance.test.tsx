@@ -49,6 +49,26 @@ describe('Attendance page', () => {
     expect(screen.queryByRole('button', { name: /Accept|Approve/ })).toBeNull()
   })
 
+  it('a record sent later from the phone is marked, with the phone time and when it arrived', async () => {
+    const { services } = renderApp({ requireMfa: false, now: () => NOW })
+    await services.auth.signIn(DEMO_ACCOUNTS.employee.phone, DEMO_ACCOUNTS.employee.password)
+    const me = services.auth.getSession()!.profileId
+    const [shop] = await services.workplaces.listForEmployee(me)
+    // tapped at 08:58 IST with no signal; the phone clock was 2 minutes slow; sent at 09:05
+    await services.attendance.record({
+      workplaceId: shop!.id, eventType: 'check_in', gpsState: 'ok', ...NEAR, idempotencyKey: 'web-off-key-1',
+      capturedAt: new Date(NOW - 9 * 60_000).toISOString(), deviceNow: new Date(NOW - 2 * 60_000).toISOString(),
+    } as never)
+    await services.auth.signOut()
+    const user = userEvent.setup()
+    await signInManager(user)
+    await user.click(await screen.findByRole('link', { name: /Attendance/ }))
+    await user.click(await screen.findByRole('tab', { name: 'Records' }))
+    const table = await screen.findByRole('table')
+    const row = within(table).getByText('Sent later').closest('tr')!
+    expect(within(row).getByText(/Arrived .*9:05/)).toBeTruthy()
+  })
+
   it('approves a correction request from Requests and the corrected record appears', async () => {
     const { services } = renderApp({ requireMfa: false, now: () => NOW })
     await seed(services)
