@@ -20,6 +20,7 @@ const LABELS: Record<WebArea, string> = {
   checklists: 'Checklists',
   tasks: 'Tasks',
   leave: 'Leave',
+  pay: 'Pay',
   audit: 'Audit log',
 }
 

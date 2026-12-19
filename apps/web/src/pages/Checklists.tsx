@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { istDate } from '@arna/business-logic'
-import { type ChecklistAssignment, type ChecklistItem, type ChecklistItemInput, type ChecklistRecurrence } from '@arna/validation'
+import { TASK_TYPE_LABEL, taskTypeOfRule, type ChecklistAssignment, type ChecklistItem, type ChecklistItemInput, type ChecklistRecurrence, type Profile } from '@arna/validation'
 import { Badge, Button, Card, Empty, ErrorBanner, Field, Loading, PageHeader } from '../components/ui'
 import { errorMessage } from '../lib/errors'
 import { useServices } from '../lib/services'
@@ -32,15 +32,18 @@ function ItemForm({ initial, onDone }: { initial: ChecklistItemInput; onDone: ()
       <Field label="Title" value={v.title} maxLength={120} onChange={(e) => setV({ ...v, title: e.target.value })} />
       <Field label="Instructions (optional)" value={v.instructions ?? ''} maxLength={500} onChange={(e) => setV({ ...v, instructions: e.target.value || null })} />
       <div className="grid gap-3 sm:grid-cols-3">
-        <label className="text-sm font-medium text-slate-700">Repeats
+        <label className="text-sm font-medium text-slate-700">Type and repeat
           <select className={selectClass} value={r.kind} onChange={(e) => {
             const k = e.target.value as ChecklistRecurrence['kind']
-            setV({ ...v, recurrence: k === 'daily' ? { kind: 'daily' } : k === 'weekdays' ? { kind: 'weekdays', days: [1, 2, 3, 4, 5] } : k === 'weekly' ? { kind: 'weekly', day: 1 } : { kind: 'monthly', day: 1 } })
+            setV({ ...v, recurrence: k === 'daily' ? { kind: 'daily' } : k === 'weekdays' ? { kind: 'weekdays', days: [1, 2, 3, 4, 5] } : k === 'weekly' ? { kind: 'weekly', day: 1 } : k === 'as_required' ? { kind: 'as_required' } : { kind: 'monthly', day: 1 } })
           }}>
-            <option value="daily">Every working day</option>
-            <option value="weekdays">Chosen weekdays</option>
-            <option value="weekly">Once a week</option>
-            <option value="monthly">Once a month</option>
+            <optgroup label="Daily">
+              <option value="daily">Every working day</option>
+              <option value="weekdays">Chosen weekdays</option>
+              <option value="weekly">Once a week</option>
+            </optgroup>
+            <option value="monthly">Monthly, with a deadline day</option>
+            <option value="as_required">As required (send when needed)</option>
           </select>
         </label>
         {r.kind === 'weekly' && (
@@ -51,7 +54,7 @@ function ItemForm({ initial, onDone }: { initial: ChecklistItemInput; onDone: ()
           </label>
         )}
         {r.kind === 'monthly' && (
-          <Field label="Day of month" type="number" min={1} max={31} value={r.day} hint="29-31 fall on the last day of shorter months" onChange={(e) => setV({ ...v, recurrence: { kind: 'monthly', day: Number(e.target.value) } })} />
+          <Field label="Deadline: day of month" type="number" min={1} max={31} value={r.day} hint="29-31 fall on the last day of shorter months" onChange={(e) => setV({ ...v, recurrence: { kind: 'monthly', day: Number(e.target.value) } })} />
         )}
         <Field label="Target time (optional)" type="time" value={v.targetTime ?? ''} onChange={(e) => setV({ ...v, targetTime: e.target.value || null })} />
       </div>
@@ -70,6 +73,12 @@ function ItemForm({ initial, onDone }: { initial: ChecklistItemInput; onDone: ()
           </select>
         </label>
       </div>
+      {r.kind === 'monthly' && (
+        <p className="text-sm text-slate-600">Reminders go out once a day from 7 days before the deadline, and people can tick it early. On the deadline day it is on their list. If that day is off for someone, it goes on their last working day before it.</p>
+      )}
+      {r.kind === 'as_required' && (
+        <p className="text-sm text-slate-600">It never appears by itself. When it is needed, press “Send for today” on the item and choose who does it.</p>
+      )}
       <p className="text-xs text-slate-500">Changes apply from the next day generated. Past days keep what they showed.</p>
       <div className="flex gap-2">
         <Button disabled={save.isPending || v.title.trim().length === 0} onClick={() => save.mutate()}>{v.id ? 'Save changes' : 'Create item'}</Button>
@@ -189,6 +198,44 @@ function CopyDuties() {
   )
 }
 
+/** "As required": put the item on the chosen people's list for today. */
+function SendNow({ item, staff }: { item: ChecklistItem; staff: Profile[] }) {
+  const { checklists } = useServices()
+  const qc = useQueryClient()
+  const [chosen, setChosen] = useState<string[]>([])
+  const send = useMutation({
+    mutationFn: () => checklists.sendAsRequired({ itemId: item.id, employeeIds: chosen }),
+    onSuccess: () => { setChosen([]); void qc.invalidateQueries({ queryKey: ['checklist-day'] }) },
+  })
+  const r = send.data
+  return (
+    <fieldset className="mt-3 text-sm">
+      <legend className="mb-1 text-xs font-medium uppercase text-slate-500">Send for today to</legend>
+      <div className="flex flex-wrap gap-x-4 gap-y-2">
+        {staff.length === 0 && <span className="text-slate-500">No active employees</span>}
+        {staff.map((p) => (
+          <label key={p.id} className="flex items-center gap-2">
+            <input type="checkbox" checked={chosen.includes(p.id)} onChange={(e) => { send.reset(); setChosen(e.target.checked ? [...chosen, p.id] : chosen.filter((x) => x !== p.id)) }} />
+            {p.fullName}
+          </label>
+        ))}
+      </div>
+      <div className="mt-2 flex flex-wrap items-center gap-3">
+        <Button disabled={chosen.length === 0 || send.isPending || item.status !== 'active'} onClick={() => send.mutate()}>Send for today</Button>
+        {item.status !== 'active' && <span className="text-slate-500">Set it to Active to send it.</span>}
+        {r && (
+          <span role="status" className="text-slate-600">
+            {[r.sent ? `Sent to ${r.sent} ${r.sent === 1 ? 'person' : 'people'}` : null,
+              r.notWorking ? `${r.notWorking} not working today` : null,
+              r.already ? `${r.already} already had it today` : null].filter(Boolean).join(' · ') || 'Nothing sent'}
+          </span>
+        )}
+        {send.isError && <span role="alert" className="text-red-600">{errorMessage(send.error)}</span>}
+      </div>
+    </fieldset>
+  )
+}
+
 function Items() {
   const { checklists, employees } = useServices()
   const qc = useQueryClient()
@@ -217,6 +264,7 @@ function Items() {
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <span className="font-medium">{i.title}</span>{' '}
+                <Badge tone="blue">{TASK_TYPE_LABEL[taskTypeOfRule(i.recurrence)]}</Badge>{' '}
                 {i.isRequired ? <Badge tone="red">Required</Badge> : <Badge>Optional</Badge>}{' '}
                 {i.status !== 'active' && <Badge tone="amber">{i.status}</Badge>}
                 <p className="text-sm text-slate-600">{describeRecurrence(i.recurrence)}{i.targetTime ? ` · by ${i.targetTime}` : ''}</p>
@@ -224,6 +272,7 @@ function Items() {
               </div>
               <Button variant="secondary" onClick={() => setEditing({ ...i })}>Edit</Button>
             </div>
+            {i.recurrence.kind === 'as_required' ? <SendNow item={i} staff={staff} /> : (
             <fieldset className="mt-3 flex flex-wrap gap-x-4 gap-y-2 text-sm">
               <legend className="mb-1 text-xs font-medium uppercase text-slate-500">Assigned to</legend>
               {staff.length === 0 && <span className="text-slate-500">No active employees</span>}
@@ -246,6 +295,7 @@ function Items() {
                 )
               })}
             </fieldset>
+            )}
           </Card>
         ))}
       </div>
@@ -283,7 +333,8 @@ function Day() {
               {rows.data.map((o) => (
                 <tr key={o.id} className="border-b border-slate-100 last:border-0">
                   <td className="px-4 py-2">{o.employeeName ?? nameOf(o.employeeId)}</td>
-                  <td className="px-4 py-2">{o.title} {!o.isRequired && <span className="text-xs text-slate-500">(optional)</span>}</td>
+                  <td className="px-4 py-2">{o.title} {!o.isRequired && <span className="text-xs text-slate-500">(optional)</span>}{' '}
+                    {o.source !== 'schedule' && <Badge tone="blue">{o.source === 'monthly' ? 'Monthly' : 'As required'}</Badge>}</td>
                   <td className="px-4 py-2"><Badge tone={tone[o.status]}>{o.status}</Badge></td>
                   <td className="px-4 py-2 text-xs text-slate-600">{o.completedAt ? fmt.format(new Date(o.completedAt)) : '—'}</td>
                 </tr>
@@ -326,6 +377,7 @@ export default function Checklists() {
   return (
     <>
       <PageHeader title="Checklists" />
+      <p className="mb-4 max-w-3xl text-sm text-slate-600">Daily, Monthly and As required duties are set up here. One-time tasks and follow-ups are under Tasks.</p>
       <div role="tablist" aria-label="Checklist sections" className="mb-4 flex flex-wrap gap-2">
         {tabs.map(([k, label]) => (
           <Button key={k} role="tab" aria-selected={tab === k} variant={tab === k ? 'primary' : 'secondary'} onClick={() => setTab(k)}>{label}</Button>

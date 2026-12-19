@@ -1863,5 +1863,211 @@ select test.check('0040 employees get no report backup reminder',
 select test.check('0040 the nightly job also runs the report reminder',
   position('notify_report_file_backup' in pg_get_functiondef('public.run_photo_purge()'::regprocedure)) > 0);
 
+-- ---------- 0041: task types (as required, monthly with early tick and reminders) ----------
+insert into auth.users(id, email, raw_app_meta_data) values
+  ('00000000-0000-0000-0000-000000000a41', 'pay1@t', '{"arna_provisioned":true}'), ('00000000-0000-0000-0000-000000000a42', 'pay2@t', '{"arna_provisioned":true}');
+insert into public.profiles(id, auth_user_id, phone_e164, full_name, role, must_change_password, is_active) values
+  ('00000000-0000-0000-0000-000000000b41', '00000000-0000-0000-0000-000000000a41', '+919000000941', 'Pay Person', 'employee', false, true),
+  ('00000000-0000-0000-0000-000000000b42', '00000000-0000-0000-0000-000000000a42', '+919000000942', 'Pay Two', 'employee', false, true);
+insert into public.employee_workplaces(employee_id, workplace_id) values
+  ('00000000-0000-0000-0000-000000000b41', '00000000-0000-0000-0000-0000000000c1'), ('00000000-0000-0000-0000-000000000b42', '00000000-0000-0000-0000-0000000000c1');
+-- both work every day of the period (explicit day changes, so holidays and the day of the week do not matter)
+insert into public.schedule_overrides(employee_id, override_date, is_off, shift_id)
+  select e, g::date, false, '00000000-0000-0000-0000-0000000000d7'
+    from unnest(array['00000000-0000-0000-0000-000000000b41', '00000000-0000-0000-0000-000000000b42']::uuid[]) e,
+         generate_series(date_trunc('month', (now() at time zone 'Asia/Kolkata')::date) - interval '1 month',
+                         (now() at time zone 'Asia/Kolkata')::date + 40, interval '1 day') g;
+-- Pay Two is off today
+update public.schedule_overrides set is_off = true, shift_id = null
+ where employee_id = '00000000-0000-0000-0000-000000000b42' and override_date = (now() at time zone 'Asia/Kolkata')::date;
+
+select test.check('0041 "as required" is a valid rule and is never due by itself',
+  public.checklist_recurrence_valid('{"kind":"as_required"}') and not public.checklist_due('{"kind":"as_required"}', current_date)
+  and not public.checklist_recurrence_valid('{"kind":"as_required","day":1}'));
+select test.check('0041 monthly due date: day 31 is the last day of a shorter month, a passed day goes to next month',
+  public.monthly_nominal_on_or_after(31, date '2027-02-10') = date '2027-02-28'
+  and public.monthly_nominal_on_or_after(24, date '2026-12-25') = date '2027-01-24'
+  and public.monthly_nominal_on_or_after(24, date '2026-12-24') = date '2026-12-24');
+
+select test.login('00000000-0000-0000-0000-0000000000a2', 'aal2');
+create temp table t41(k text primary key, id uuid);
+insert into t41 select 'asreq', id from public.save_checklist_item(null, 'Clean the spill', 'Mop and dry sign', '{"kind":"as_required"}', null, true, 'active');
+select test.check('0041 sending "as required" puts it on today''s list of those who work today',
+  public.send_as_required((select id from t41 where k = 'asreq'), array['00000000-0000-0000-0000-000000000b41', '00000000-0000-0000-0000-000000000b42']::uuid[])
+    = '{"sent": 1, "already": 0, "notWorking": 1}'::jsonb);
+select test.check('0041 sending again the same day changes nothing',
+  public.send_as_required((select id from t41 where k = 'asreq'), array['00000000-0000-0000-0000-000000000b41']::uuid[])
+    = '{"sent": 0, "already": 1, "notWorking": 0}'::jsonb);
+insert into t41 select 'daily', id from public.save_checklist_item(null, 'Count stock', null, '{"kind":"daily"}', null, true, 'active');
+select test.fails('0041 a scheduled item cannot be sent as required',
+  $$select public.send_as_required((select id from t41 where k = 'daily'), array['00000000-0000-0000-0000-000000000b41']::uuid[])$$, '22023');
+select test.fails('0041 nobody chosen is refused',
+  $$select public.send_as_required((select id from t41 where k = 'asreq'), array[]::uuid[])$$, '22023');
+-- a monthly duty due 3 days from today (whatever the date)
+insert into t41 select 'monthly', id from public.save_checklist_item(null, 'Pay the electricity bill', null,
+  jsonb_build_object('kind', 'monthly', 'day', extract(day from (now() at time zone 'Asia/Kolkata')::date + 3)::int), null, true, 'active');
+select public.set_checklist_assignment((select id from t41 where k = 'monthly'), '00000000-0000-0000-0000-000000000b41', true);
+select public.set_checklist_assignment((select id from t41 where k = 'monthly'), '00000000-0000-0000-0000-000000000b42', true);
+select test.logout();
+select test.login('00000000-0000-0000-0000-0000000000a4');
+select test.fails('0041 an employee cannot send', $$select public.send_as_required((select id from t41 where k = 'asreq'), array['00000000-0000-0000-0000-000000000b41']::uuid[])$$, '42501');
+select test.logout();
+
+select test.login('00000000-0000-0000-0000-000000000a41');
+select test.check('0041 the sent item is on the person''s list today, tagged "as required"',
+  (select count(*) = 1 and bool_and(source = 'as_required' and required_snapshot) from public.my_checklist() where title_snapshot = 'Clean the spill'));
+select test.check('0041 ...and they were told', exists (select 1 from public.notifications where kind = 'as_required' and title = 'Added to your list today: Clean the spill'));
+select test.check('0041 the monthly duty shows as coming up in 3 days',
+  (select due_date = (now() at time zone 'Asia/Kolkata')::date + 3 and status = 'pending' from public.my_upcoming_monthly() where title = 'Pay the electricity bill'));
+select test.check('0041 it can be ticked early: it is stored on the due day as done',
+  (select status = 'completed' and scheduled_date = (now() at time zone 'Asia/Kolkata')::date + 3 and source = 'monthly'
+     from public.complete_monthly_early((select id from t41 where k = 'monthly'), true)));
+select test.check('0041 ...and unticked again', (select status = 'pending' from public.complete_monthly_early((select id from t41 where k = 'monthly'), false)));
+select test.fails('0041 a duty not coming up cannot be ticked early', $$select public.complete_monthly_early((select id from t41 where k = 'daily'), true)$$, '55000');
+select test.logout();
+
+set local role service_role;
+select test.check('0041 a reminder goes to the person at work today with the monthly duty coming up (not to the one off today)', public.notify_monthly_due() = 1
+  and not exists (select 1 from public.notifications where kind = 'monthly_due' and recipient_id = '00000000-0000-0000-0000-000000000b42'));
+select test.check('0041 only once a day', public.notify_monthly_due() = 0);
+reset role;
+select test.check('0041 the reminder names the task and the day',
+  (select bool_and(title = 'Monthly task due ' || to_char((now() at time zone 'Asia/Kolkata')::date + 3, 'DD Mon') || ': Pay the electricity bill'
+                   and body like '%in 3 days%') from public.notifications where kind = 'monthly_due'));
+select test.login('00000000-0000-0000-0000-000000000a41');
+select public.complete_monthly_early((select id from t41 where k = 'monthly'), true);
+select test.logout();
+delete from public.notifications where kind = 'monthly_due';
+set local role service_role;
+select test.check('0041 no reminder once it is ticked early', public.notify_monthly_due() = 0);
+reset role;
+select test.check('0041 on the due day the early tick stands (generation does not add a second line)',
+  public.generate_checklist_occurrences('00000000-0000-0000-0000-000000000b41', (now() at time zone 'Asia/Kolkata')::date + 3) = 0
+  and (select status = 'completed' from public.checklist_occurrences o join t41 on t41.k = 'monthly' and o.item_id = t41.id
+        where o.employee_id = '00000000-0000-0000-0000-000000000b41' and o.scheduled_date = (now() at time zone 'Asia/Kolkata')::date + 3));
+-- Pay Two is off on the due day: it moves to their last working day before it
+update public.schedule_overrides set is_off = true, shift_id = null
+ where employee_id = '00000000-0000-0000-0000-000000000b42' and override_date = (now() at time zone 'Asia/Kolkata')::date + 3;
+select test.check('0041 a monthly duty due on a day off lands on the last working day before it',
+  public.generate_checklist_occurrences('00000000-0000-0000-0000-000000000b42', (now() at time zone 'Asia/Kolkata')::date + 3) = 0
+  and public.generate_checklist_occurrences('00000000-0000-0000-0000-000000000b42', (now() at time zone 'Asia/Kolkata')::date + 2) = 1);
+select test.check('0041 ...and it is labelled monthly', (select source = 'monthly' from public.checklist_occurrences
+        where employee_id = '00000000-0000-0000-0000-000000000b42' and scheduled_date = (now() at time zone 'Asia/Kolkata')::date + 2));
+
+-- ---------- 0042: pay ----------
+create temp table t42 as select date_trunc('month', (now() at time zone 'Asia/Kolkata')::date - interval '1 month')::date as m0;
+grant select on t42 to authenticated, anon;
+-- three days last month: two sessions (4 h + 4 h), a day never checked out, and a day whose check-out was corrected later
+insert into public.attendance_events(employee_id, workplace_id, event_type, verification, occurred_at, ist_date)
+select '00000000-0000-0000-0000-000000000b41', '00000000-0000-0000-0000-0000000000c1', e.t::public.attendance_event_type, e.v::public.attendance_verification,
+       ((select m0 from t42) + e.dd + e.at) at time zone 'Asia/Kolkata', (select m0 from t42) + e.dd
+  from (values (4, time '09:00', 'check_in', 'verified'), (4, time '13:00', 'check_out', 'verified'),
+               (4, time '14:00', 'check_in', 'verified'), (4, time '18:00', 'check_out', 'verified'),
+               (5, time '09:00', 'check_in', 'verified'),
+               (6, time '09:00', 'check_in', 'verified'), (6, time '17:00', 'check_out', 'verified'),
+               (6, time '18:00', 'check_out', 'manual_correction')) e(dd, at, t, v);
+select test.check('0042 paid minutes: sessions add up, an open day counts 0 and is reported, a corrected check-out wins',
+  (select array_agg(minutes || '/' || open_sessions order by work_date)
+     from public.attendance_day_minutes('00000000-0000-0000-0000-000000000b41', (select m0 from t42), (select m0 from t42) + 27))
+  = array['480/0', '0/1', '540/0']);
+insert into public.attendance_events(employee_id, workplace_id, event_type, verification, occurred_at, ist_date)
+select '00000000-0000-0000-0000-000000000b42', '00000000-0000-0000-0000-0000000000c1', e.t::public.attendance_event_type, e.v::public.attendance_verification,
+       ((select m0 from t42) + 4 + e.at) at time zone 'Asia/Kolkata', (select m0 from t42) + 4
+  from (values (time '09:30', 'check_in', 'verified'), (time '18:00', 'check_out', 'verified'),
+               (time '09:00', 'check_in', 'manual_correction'), (time '17:00', 'check_out', 'manual_correction')) e(at, t, v);
+select test.check('0042 corrections win both ways: an earlier check-in and an earlier check-out (09:00-17:00 = 8 h)',
+  (select minutes = 480 and open_sessions = 0 from public.attendance_day_minutes('00000000-0000-0000-0000-000000000b42', (select m0 from t42) + 4, (select m0 from t42) + 4)));
+
+select test.login('00000000-0000-0000-0000-000000000a41');
+select test.fails('0042 an employee cannot set a rate', $$select public.set_pay_rate('00000000-0000-0000-0000-000000000b41', 10000, current_date)$$, '42501');
+select test.fails('0042 an employee cannot see the salary draft', $$select * from public.salary_draft(current_date)$$, '42501');
+select test.logout();
+select test.login('00000000-0000-0000-0000-0000000000a2', 'aal2');
+select test.check('0042 a Super User sets an hourly rate (Rs 100) from the start of last month',
+  (select rate_paise = 10000 from public.set_pay_rate('00000000-0000-0000-0000-000000000b41', 10000, (select m0 from t42))));
+select test.check('0042 setting the same start date again replaces it', (select rate_paise = 10000 from public.set_pay_rate('00000000-0000-0000-0000-000000000b41', 10000, (select m0 from t42)))
+  and (select count(*) = 1 from public.pay_rates where employee_id = '00000000-0000-0000-0000-000000000b41'));
+select test.fails('0042 a rate below Rs 1 is refused', $$select public.set_pay_rate('00000000-0000-0000-0000-000000000b41', 50, current_date)$$, '22023');
+select test.check('0042 the draft: 3 days, 17 h, 1 open session, Rs 1,700',
+  (select days_present = 3 and worked_minutes = 1020 and open_sessions = 1 and base_paise = 170000 and total_paise = 170000 and rate_changes = 0
+     from public.salary_draft((select m0 from t42)) where employee_id = '00000000-0000-0000-0000-000000000b41'));
+select test.check('0042 someone with no rate shows as missing a rate, not as paid',
+  (select base_paise = 0 from public.salary_draft((select m0 from t42)) where employee_id = '00000000-0000-0000-0000-000000000b42'));
+select public.set_pay_rate('00000000-0000-0000-0000-000000000b41', 12000, (select m0 from t42) + 6);
+select test.check('0042 a raise mid-month splits the month at its start date',
+  (select base_paise = 80000 + 108000 and rate_paise = 12000 and rate_changes = 1
+     from public.salary_draft((select m0 from t42)) where employee_id = '00000000-0000-0000-0000-000000000b41'));
+insert into t41 select 'pen1', id from public.raise_pay_adjustment('00000000-0000-0000-0000-000000000b41', 'penalty', (select m0 from t42) + 4, 'Shop opened late', null, null);
+insert into t41 select 'pen2', id from public.raise_pay_adjustment('00000000-0000-0000-0000-000000000b41', 'penalty', (select m0 from t42) + 5, 'Did not check out', null, null);
+select test.check('0042 a penalty is Rs 200 and waits for the employee',
+  (select amount_paise = 20000 and status = 'pending' from public.pay_adjustments where id = (select id from t41 where k = 'pen1')));
+select test.fails('0042 a reason is needed', $$select public.raise_pay_adjustment('00000000-0000-0000-0000-000000000b41', 'penalty', current_date, ' ', null, null)$$, '22023');
+select test.fails('0042 not for a future date', $$select public.raise_pay_adjustment('00000000-0000-0000-0000-000000000b41', 'penalty', current_date + 30, 'Late', null, null)$$, '22023');
+select test.fails('0042 not for a task of someone else',
+  $$select public.raise_pay_adjustment('00000000-0000-0000-0000-000000000b41', 'penalty', current_date - 1, 'Late', null, (select id from public.assigned_items where assignee_id <> '00000000-0000-0000-0000-000000000b41' limit 1))$$, '22023');
+select test.fails('0042 a Super User cannot change the amount (Admin only)', $$select public.set_pay_adjustment_amount(25000)$$, '42501');
+select test.fails('0042 nobody writes pay tables directly', $$update public.pay_adjustments set status = 'cancelled'$$, '42501');
+select test.logout();
+
+select test.login('00000000-0000-0000-0000-000000000a42');
+select test.check('0042 another employee sees none of it', (select count(*) from public.pay_adjustments) = 0 and (select count(*) from public.pay_rates) = 0);
+select test.fails('0042 another employee cannot answer it', $$select public.respond_penalty((select id from t41 where k = 'pen1'), true, null)$$, 'P0002');
+select test.logout();
+select test.login('00000000-0000-0000-0000-000000000a41');
+select test.check('0042 the employee sees their own penalties and rate', (select count(*) from public.pay_adjustments) = 2 and (select count(*) from public.pay_rates) = 2);
+select test.check('0042 ...and was told', exists (select 1 from public.notifications where kind = 'pay_penalty' and title = 'Penalty of ₹200.00: please accept or dispute'));
+select test.fails('0042 disputing needs a reason', $$select public.respond_penalty((select id from t41 where k = 'pen1'), false, null)$$, '22023');
+select test.check('0042 the employee disputes', (select status = 'disputed' from public.respond_penalty((select id from t41 where k = 'pen1'), false, 'The shop key was with the manager')));
+select test.fails('0042 answering twice is refused', $$select public.respond_penalty((select id from t41 where k = 'pen1'), true, null)$$, '55000');
+select test.logout();
+select test.check('0042 the dispute goes to managers other than the one who raised it',
+  exists (select 1 from public.notifications where kind = 'pay_dispute' and recipient_id = '00000000-0000-0000-0000-0000000000b1' and flagged)
+  and not exists (select 1 from public.notifications where kind = 'pay_dispute' and recipient_id = '00000000-0000-0000-0000-0000000000b2'));
+select test.login('00000000-0000-0000-0000-0000000000a2', 'aal2');
+select test.fails('0042 the manager who raised it does not decide the dispute', $$select public.decide_penalty_dispute((select id from t41 where k = 'pen1'), true, 'Rules are rules')$$, '42501');
+select test.logout();
+select test.login('00000000-0000-0000-0000-0000000000a1', 'aal2');
+select test.fails('0042 deciding needs a note', $$select public.decide_penalty_dispute((select id from t41 where k = 'pen1'), true, null)$$, '22023');
+select test.check('0042 another manager upholds it', (select status = 'upheld' from public.decide_penalty_dispute((select id from t41 where k = 'pen1'), true, 'Opening on time is the rule')));
+insert into t41 select 'inc1', id from public.raise_pay_adjustment('00000000-0000-0000-0000-000000000b41', 'incentive', (select m0 from t42) + 6, 'Stayed late for stock count', null, null);
+select test.check('0042 an incentive counts at once', (select status = 'given' and amount_paise = 20000 from public.pay_adjustments where id = (select id from t41 where k = 'inc1')));
+select test.check('0042 the draft counts the upheld penalty and the incentive; the pending penalty waits',
+  (select penalty_paise = 20000 and penalties = 1 and incentive_paise = 20000 and incentives = 1 and pending_penalties = 1 and total_paise = 188000
+     from public.salary_draft((select m0 from t42)) where employee_id = '00000000-0000-0000-0000-000000000b41'));
+select test.fails('0042 cancelling needs a note', $$select public.cancel_pay_adjustment((select id from t41 where k = 'inc1'), '')$$, '22023');
+select test.check('0042 the Admin changes the amount for new entries', (select adjustment_paise = 25000 from public.set_pay_adjustment_amount(25000))
+  and (select amount_paise = 20000 from public.pay_adjustments where id = (select id from t41 where k = 'inc1')));
+select test.fails('0042 the current month cannot be finalised yet', $$select public.finalise_salary_month((now() at time zone 'Asia/Kolkata')::date)$$, '22023');
+select test.check('0042 last month is finalised with a snapshot line per person',
+  (select status = 'final' from public.finalise_salary_month((select m0 from t42))));
+select test.check('0042 ...the snapshot keeps the numbers', (select total_paise = 188000 from public.salary_lines where employee_id = '00000000-0000-0000-0000-000000000b41'));
+select test.fails('0042 finalising twice is refused', $$select public.finalise_salary_month((select m0 from t42))$$, '55000');
+select test.fails('0042 a finalised month is locked for new penalties', $$select public.raise_pay_adjustment('00000000-0000-0000-0000-000000000b41', 'penalty', (select m0 from t42) + 4, 'Late again', null, null)$$, '55000');
+select test.fails('0042 ...and for rates starting in it', $$select public.set_pay_rate('00000000-0000-0000-0000-000000000b41', 15000, (select m0 from t42) + 10)$$, '55000');
+select test.fails('0042 ...and for cancelling', $$select public.cancel_pay_adjustment((select id from t41 where k = 'inc1'), 'Mistake')$$, '55000');
+select test.fails('0042 snapshot lines cannot be changed', $$update public.salary_lines set total_paise = 1$$, '42501');
+select test.logout();
+select test.login('00000000-0000-0000-0000-000000000a41');
+select test.fails('0042 the employee cannot answer a penalty in a finalised month', $$select public.respond_penalty((select id from t41 where k = 'pen2'), true, null)$$, '55000');
+select test.check('0042 the employee sees their own finalised line only', (select count(*) = 1 and bool_and(total_paise = 188000) from public.salary_lines));
+select test.logout();
+select test.login('00000000-0000-0000-0000-0000000000a2', 'aal2');
+select test.fails('0042 reopening needs a reason', $$select public.reopen_salary_month((select m0 from t42), null)$$, '22023');
+select test.check('0042 a manager reopens it', (select status = 'reopened' from public.reopen_salary_month((select m0 from t42), 'Penalty answer was missing')));
+select test.logout();
+select test.login('00000000-0000-0000-0000-000000000a41');
+select test.check('0042 a reopened month is hidden from the employee', (select count(*) from public.salary_lines) = 0);
+select test.check('0042 ...and the pending penalty can be answered again', (select status = 'accepted' from public.respond_penalty((select id from t41 where k = 'pen2'), true, null)));
+select test.logout();
+select test.login('00000000-0000-0000-0000-0000000000a2', 'aal2');
+select test.check('0042 finalised again with the new numbers',
+  (select status = 'final' from public.finalise_salary_month((select m0 from t42))));
+select test.check('0042 ...the accepted penalty now counts', (select l.total_paise = 168000 and l.pending_penalties = 0 from public.salary_lines l join public.salary_runs r on r.id = l.run_id and r.status = 'final'
+        where l.employee_id = '00000000-0000-0000-0000-000000000b41'));
+select test.logout();
+select test.anon();
+select test.fails('0042 anon cannot read the draft', $$select * from public.salary_draft(current_date)$$, '42501');
+select test.logout();
+
 do $$ begin raise notice 'ALL RLS TESTS PASSED'; end $$;
 rollback;

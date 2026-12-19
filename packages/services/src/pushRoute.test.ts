@@ -42,4 +42,10 @@ describe('where a tapped notification opens', () => {
     expect(routeForNotification('admin', 'task_overdue', 'it-9')).toEqual({ path: '/more/tasks', params: { item: 'it-9' } });
     expect(routeForNotification('admin', 'task_overdue', null)).toEqual({ path: '/more/tasks' });
   });
+  it('pay (0042): penalties, incentives and decisions open the employee\'s Pay screen; a dispute opens Activity for management', () => {
+    expect(routeForNotification('employee', 'pay_penalty', 'p-1')).toEqual({ path: '/pay' });
+    expect(routeForNotification('employee', 'pay_decision', 'p-1')).toEqual({ path: '/pay' });
+    expect(routeForNotification('employee', 'monthly_due', 'i-1')).toEqual({ path: '/today' });
+    expect(routeForNotification('admin', 'pay_dispute', 'p-1')).toEqual({ path: '/activity' });
+  });
 });

@@ -45,6 +45,19 @@ import type {
   MonthlyReportRow,
   ChecklistBreakdownRow,
   MonthlyTaskRow,
+  UpcomingMonthly,
+  SendAsRequiredResult,
+  PaySettings,
+  PayRate,
+  SetPayRateInput,
+  PayAdjustment,
+  PayAdjustmentStatus,
+  RaiseAdjustmentInput,
+  RespondPenaltyInput,
+  DecideDisputeInput,
+  CancelAdjustmentInput,
+  SalaryMonth,
+  MySalary,
 } from '@arna/validation';
 import type { AppRole } from '@arna/shared';
 import type { ResolvedDay } from '@arna/business-logic';
@@ -274,6 +287,13 @@ export interface ChecklistService {
   myMissed(): Promise<ChecklistOccurrence[]>;
   /** Employee only. Ticks a missed duty from the last 7 days now; it counts as done late. */
   completeMissed(occurrenceId: string): Promise<ChecklistOccurrence>;
+  /** Management only (0041). Put an "as required" item on these people's list for today. People not working today, or who
+   *  already have it today, are skipped and counted. */
+  sendAsRequired(input: { itemId: string; employeeIds: string[] }): Promise<SendAsRequiredResult>;
+  /** Employee only (0041). Monthly duties due in the next 7 days (not today: today's are on the list). */
+  myUpcoming(): Promise<UpcomingMonthly[]>;
+  /** Employee only (0041). Tick (or untick) a monthly duty early, in the 7 days before it is due. */
+  completeEarly(itemId: string, done: boolean): Promise<UpcomingMonthly>;
   /** Management only. Check-outs made with required items still pending, newest first. */
   listExceptions(): Promise<CheckoutException[]>;
   /** Admin or Super User. Accept or reject an early check-out; rejecting needs a note. Same rules as corrections. */
@@ -335,6 +355,42 @@ export interface LeaveService {
   cancel(id: string): Promise<LeaveRequest>;
 }
 
+/**
+ * Pay (0042, change request). Admin and Super User set hourly rates and raise penalties and incentives (each the company
+ * amount, ₹200 to start). Employees accept or dispute penalties; a manager other than the one who raised it settles a
+ * dispute. Salary = paid hours x rate + incentives - penalties. Finalising freezes a finished month.
+ */
+export interface PayService {
+  /** Anyone signed in. */
+  settings(): Promise<PaySettings>;
+  /** Admin only. Changes the amount of new penalties and incentives (rupees). */
+  setAdjustmentAmount(rupees: number): Promise<PaySettings>;
+  /** Management: everyone's rates (or one person's). Employee: their own. Newest start date first. */
+  listRates(employeeId?: string): Promise<PayRate[]>;
+  /** Management only. A start date already used for that person is replaced. Refused inside a finalised month. */
+  setRate(input: SetPayRateInput): Promise<PayRate>;
+  /** Management only. Newest work date first. `month` is any day of the month. */
+  listAdjustments(filter?: { month?: string; employeeId?: string; status?: PayAdjustmentStatus }): Promise<PayAdjustment[]>;
+  /** Employee only. Their own penalties and incentives, newest first. */
+  myAdjustments(): Promise<PayAdjustment[]>;
+  /** Management only. A penalty waits for the employee; an incentive counts at once. */
+  raise(input: RaiseAdjustmentInput): Promise<PayAdjustment>;
+  /** Employee only, own pending penalty: accept, or dispute with a reason. */
+  respond(input: RespondPenaltyInput): Promise<PayAdjustment>;
+  /** Management only, not the manager who raised it (unless nobody else is active). Upholding counts it; otherwise it is cancelled. */
+  decideDispute(input: DecideDisputeInput): Promise<PayAdjustment>;
+  /** Management only. Cancels a penalty or incentive with a note (kept, never deleted). */
+  cancel(input: CancelAdjustmentInput): Promise<PayAdjustment>;
+  /** Management only. The finalised snapshot when there is one, otherwise the live draft (up to today). */
+  salaryMonth(month: string): Promise<SalaryMonth>;
+  /** Management only. Freezes a month that is over. */
+  finalise(month: string): Promise<SalaryMonth>;
+  /** Management only. Unfreezes a finalised month (reason needed); it is a live draft again. */
+  reopen(month: string, reason: string): Promise<SalaryMonth>;
+  /** Employee only. Their own finalised months, newest first. */
+  mySalary(): Promise<MySalary[]>;
+}
+
 export interface NotificationService {
   /** Own notifications, newest first (management receive one per employee check-in/out). */
   listMine(filter?: { flaggedOnly?: boolean; limit?: number }): Promise<AppNotification[]>;
@@ -386,6 +442,7 @@ export interface Services {
   checklists: ChecklistService;
   assigned: AssignedItemService;
   leave: LeaveService;
+  pay: PayService;
   audit: AuditService;
   notifications: NotificationService;
   passwordResets: PasswordResetService;

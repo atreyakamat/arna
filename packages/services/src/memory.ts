@@ -66,10 +66,25 @@ import {
   type ChecklistBreakdownRow,
   type MonthlyTaskRow,
   monthStart,
+  type UpcomingMonthly,
+  type PayRate,
+  type PayAdjustment,
+  type SalaryLine,
+  type SalaryMonth,
+  type MySalary,
+  DEFAULT_ADJUSTMENT_PAISE,
+  setPayRateSchema,
+  adjustmentAmountSchema,
+  raiseAdjustmentSchema,
+  respondPenaltySchema,
+  decideDisputeSchema,
+  cancelAdjustmentSchema,
+  adjustmentCounts,
 } from '@arna/validation';
 import { canManageAccount, isManagement, type AppRole } from '@arna/shared';
 import {
   addDays, attendanceNotificationText, NEW_HIRE_NOTE, decideGps, earlyCheckoutNotificationText, istDate, isLate, isChecklistDue, resolveDay, shiftStartInstant,
+  monthlyEffectiveDue, monthlyNominalOnOrAfter, paidMinutesByDay, basePayPaise, formatRupees,
 } from '@arna/business-logic';
 import {
   ServiceError,
@@ -182,6 +197,12 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
   const taskPhotos: TaskPhoto[] = [];
   const employeeReports: EmployeeReport[] = [];
   const leaves: LeaveRequest[] = [];
+  // pay (0042)
+  let adjustmentPaise = DEFAULT_ADJUSTMENT_PAISE;
+  const payRates: (PayRate & { setById: string })[] = [];
+  const payAdjustments: PayAdjustment[] = [];
+  type SalaryRun = { id: string; month: string; status: 'final' | 'reopened'; finalisedById: string; finalisedAt: string; reopenedAt: string | null; reopenReason: string | null; lines: SalaryLine[] };
+  const salaryRuns: SalaryRun[] = [];
   const leaveDays = new Map<string, string[]>(); // leave id -> the day-off overrides it created (`${employeeId}|${date}`)
   const remindersSent = new Set<string>(); // `${check-in id}:${2-hour slot}`
   const checklistAssignments: StoredAssignment[] = [];
@@ -233,6 +254,13 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
   };
 
 
+  const isWorkingDay = (employeeId: string, date: string) =>
+    resolveDay(date, { employeeId, weekly, holidays: [...holidays.values()], overrides }).kind === 'working';
+  /** Mirrors checklist_due_for() (0041): a monthly duty on a day off lands on the person's last working day before it. */
+  const dueFor = (employeeId: string, rule: ChecklistItem['recurrence'], date: string): boolean =>
+    rule.kind === 'monthly'
+      ? monthlyEffectiveDue(monthlyNominalOnOrAfter(rule.day, date), (d) => isWorkingDay(employeeId, d)) === date
+      : isChecklistDue(rule, date);
   /** Mirrors generate_checklist_occurrences(): only on a scheduled working day, idempotent per assignment and date. */
   const generateChecklist = (employeeId: string, date: string): number => {
     const day = resolveDay(date, { employeeId, weekly, holidays: [...holidays.values()], overrides });
@@ -242,11 +270,13 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
       if (a.employeeId !== employeeId || a.startsOn > date || (a.endsOn !== null && a.endsOn < date)) continue;
       if (!a.active && a.endsOn === null) continue;
       const item = checklistItems.get(a.itemId);
-      if (!item || item.status !== 'active' || !isChecklistDue(a.recurrence ?? item.recurrence, date)) continue;
+      const rule = a.recurrence ?? item?.recurrence;
+      if (!item || !rule || item.status !== 'active' || !dueFor(employeeId, rule, date)) continue;
       if (occurrences.some((o) => occurrenceAssignment.get(o.id) === a.id && o.date === date)) continue;
       const o: ChecklistOccurrence = {
         id: newId(), itemId: item.id, employeeId, employeeName: profiles.get(employeeId)?.fullName ?? null, date,
         title: item.title, isRequired: a.isRequired ?? item.isRequired, targetTime: a.targetTime ?? item.targetTime, status: 'pending', completedAt: null,
+        source: rule.kind === 'monthly' ? 'monthly' : 'schedule',
       };
       occurrences.push(o);
       occurrenceAssignment.set(o.id, a.id);
@@ -255,6 +285,45 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
     return made;
   };
 
+
+  /** Mirrors upcoming_monthly_for() (0041): monthly duties due after today and within 7 days. */
+  const upcomingMonthlyFor = (employeeId: string, today: string) => {
+    const out: { a: StoredAssignment; item: ChecklistItem; due: string; occ: ChecklistOccurrence | undefined }[] = [];
+    for (const a of checklistAssignments) {
+      if (a.employeeId !== employeeId || !a.active) continue;
+      const item = checklistItems.get(a.itemId);
+      const rule = a.recurrence ?? item?.recurrence;
+      if (!item || item.status !== 'active' || !rule || rule.kind !== 'monthly') continue;
+      const due = monthlyEffectiveDue(monthlyNominalOnOrAfter(rule.day, addDays(today, 1)), (d) => isWorkingDay(employeeId, d));
+      if (!due || due <= today || due > addDays(today, 7) || a.startsOn > due || (a.endsOn !== null && a.endsOn < due)) continue;
+      const occ = occurrences.find((o) => occurrenceAssignment.get(o.id) === a.id && o.date === due);
+      out.push({ a, item, due, occ });
+    }
+    return out.sort((x, y) => x.due.localeCompare(y.due) || x.item.title.localeCompare(y.item.title));
+  };
+  const toUpcoming = (u: ReturnType<typeof upcomingMonthlyFor>[number]): UpcomingMonthly => ({
+    itemId: u.item.id, title: u.item.title, dueDate: u.due, isRequired: u.a.isRequired ?? u.item.isRequired,
+    targetTime: u.a.targetTime ?? u.item.targetTime, status: u.occ?.status ?? 'pending',
+  });
+  /** Mirrors notify_monthly_due() (0041, pg_cron): once a day inside work hours, from 7 days before, until ticked. */
+  const monthlySent = new Set<string>();
+  const createMonthlyReminders = () => {
+    const nowMs = now();
+    const today = istDate(new Date(nowMs));
+    for (const p of profiles.values()) {
+      if (p.role !== 'employee' || !p.isActive || !inWorkWindow(p.id, nowMs)) continue;
+      for (const u of upcomingMonthlyFor(p.id, today)) {
+        if ((u.occ?.status ?? 'pending') !== 'pending') continue;
+        const key = `${u.a.id}:${u.due}:${today}`;
+        if (monthlySent.has(key)) continue;
+        monthlySent.add(key);
+        const left = Math.round((Date.parse(`${u.due}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`)) / 86_400_000);
+        notifications.push({ id: newId(), recipientId: p.id, kind: 'monthly_due', entityId: u.item.id, flagged: false, readAt: null, createdAt: new Date(nowMs).toISOString(),
+          title: `Monthly task due ${u.due}: ${u.item.title}`,
+          body: `"${u.item.title}" is due on ${u.due} (${left === 1 ? 'tomorrow' : `in ${left} days`}). You can tick it done early from your list.` });
+      }
+    }
+  };
 
   /** What a person still has to do today: pending checklist items, open tasks/follow-ups due today or earlier, unread information. */
   const pendingThings = (employeeId: string, today: string): string[] => [
@@ -432,6 +501,62 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
     return { fullName: profiles.get(id)?.fullName ?? '', employeeCode: det?.employeeCode ?? null, department: det?.department ?? null };
   };
   const STATUS_ORDER = ['absent', 'not_in_yet', 'not_done', 'partial', 'complete', 'no_duties'];
+
+  // ---------- pay helpers (mirror 0042) ----------
+  const monthEndOf = (m0: string) => { const d = new Date(`${monthStart(m0)}T00:00:00Z`); d.setUTCMonth(d.getUTCMonth() + 1); d.setUTCDate(0); return d.toISOString().slice(0, 10); };
+  const monthName = (m0: string) => new Date(`${monthStart(m0)}T00:00:00Z`).toLocaleDateString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+  const payLock = (date: string) => {
+    if (salaryRuns.some((r) => r.status === 'final' && r.month === monthStart(date))) {
+      throw new ServiceError('CONFLICT', `Salary for ${monthName(date)} is finalised. Reopen it first.`);
+    }
+  };
+  const checkSalaryMonth = (month: string): string => {
+    if (typeof month !== 'string' || !/^\d{4}-\d{2}/.test(month)) throw new ServiceError('VALIDATION', 'Choose a month in the last two years');
+    const m0 = monthStart(month);
+    const thisMonth = monthStart(istDate(new Date(now())));
+    const earliest = new Date(Date.UTC(Number(thisMonth.slice(0, 4)), Number(thisMonth.slice(5, 7)) - 25, 1)).toISOString().slice(0, 10);
+    if (Number.isNaN(Date.parse(m0)) || m0 > thisMonth || m0 < earliest) throw new ServiceError('VALIDATION', 'Choose a month in the last two years');
+    return m0;
+  };
+  /** Mirrors salary_lines_for(): live lines for a month, up to today. */
+  const salaryLinesFor = (m0: string): SalaryLine[] => {
+    const today = istDate(new Date(now()));
+    const m1 = monthEndOf(m0) < today ? monthEndOf(m0) : today;
+    const lines: SalaryLine[] = [];
+    for (const p of profiles.values()) {
+      if (p.role !== 'employee') continue;
+      const events = attendance.filter((e) => e.employeeId === p.id && e.istDate >= m0 && e.istDate <= m1);
+      const adj = payAdjustments.filter((x) => x.employeeId === p.id && x.workDate >= m0 && x.workDate <= m1);
+      if (!p.isActive && events.length === 0 && adj.length === 0) continue;
+      const days = paidMinutesByDay(events.map((e) => ({ istDate: e.istDate, eventType: e.eventType, occurredAt: e.occurredAt, isCorrection: e.verification === 'manual_correction' })));
+      const rates = payRates.filter((r) => r.employeeId === p.id);
+      const { basePaise, missingRateDays } = basePayPaise(days, rates);
+      const rateNow = [...rates].filter((r) => r.effectiveFrom <= m1).sort((a, b) => b.effectiveFrom.localeCompare(a.effectiveFrom))[0];
+      const counted = adj.filter((x) => adjustmentCounts(x.status));
+      const inc = counted.filter((x) => x.kind === 'incentive');
+      const pen = counted.filter((x) => x.kind === 'penalty');
+      const incentivePaise = inc.reduce((t, x) => t + x.amountPaise, 0);
+      const penaltyPaise = pen.reduce((t, x) => t + x.amountPaise, 0);
+      lines.push({
+        employeeId: p.id, fullName: p.fullName, employeeCode: details.get(p.id)?.employeeCode ?? null,
+        daysPresent: days.filter((d) => d.minutes > 0 || d.openSessions > 0).length,
+        workedMinutes: days.reduce((t, d) => t + d.minutes, 0), openSessions: days.reduce((t, d) => t + d.openSessions, 0),
+        missingRateDays, ratePaise: rateNow?.ratePaise ?? null, rateChanges: rates.filter((r) => r.effectiveFrom > m0 && r.effectiveFrom <= m1).length,
+        basePaise, incentivePaise, incentives: inc.length, penaltyPaise, penalties: pen.length,
+        pendingPenalties: adj.filter((x) => x.kind === 'penalty' && (x.status === 'pending' || x.status === 'disputed')).length,
+        totalPaise: basePaise + incentivePaise - penaltyPaise,
+      });
+    }
+    return lines.sort((a, b) => a.fullName.localeCompare(b.fullName) || a.employeeId.localeCompare(b.employeeId));
+  };
+  const salaryMonthOf = (m0: string): SalaryMonth => {
+    const runs = salaryRuns.filter((r) => r.month === m0);
+    const final = runs.find((r) => r.status === 'final');
+    const reopened = [...runs].reverse().find((r) => r.status === 'reopened');
+    const base = { month: m0, reopenedAt: reopened?.reopenedAt ?? null, reopenReason: reopened?.reopenReason ?? null };
+    if (final) return clone({ ...base, status: 'final', finalisedAt: final.finalisedAt, finalisedByName: profiles.get(final.finalisedById)?.fullName ?? null, lines: final.lines });
+    return { ...base, status: 'draft', finalisedAt: null, finalisedByName: null, lines: salaryLinesFor(m0) };
+  };
 
   // ---- guards ----
   const requireSession = (): Session => {
@@ -1140,6 +1265,68 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
         if (o.status !== 'completed') { o.status = 'completed'; o.completedAt = new Date(now()).toISOString(); }
         return clone(o);
       },
+      async sendAsRequired({ itemId, employeeIds }) {
+        const s = requireManagement();
+        const ids = [...new Set(employeeIds)];
+        if (ids.length === 0 || ids.length > 200) throw new ServiceError('VALIDATION', 'Choose 1-200 people');
+        const item = mustFind(checklistItems.get(itemId), 'Item');
+        if (item.recurrence.kind !== 'as_required') throw new ServiceError('VALIDATION', 'Only "as required" items can be sent');
+        if (item.status !== 'active') throw new ServiceError('CONFLICT', 'This item is paused or stopped');
+        const today = istDate(new Date(now()));
+        const r = { sent: 0, notWorking: 0, already: 0 };
+        for (const e of ids) {
+          const emp = profiles.get(e);
+          if (!emp || emp.role !== 'employee' || !emp.isActive) throw new ServiceError('NOT_FOUND', 'Employee not found or inactive');
+          if (!isWorkingDay(e, today)) { r.notWorking++; continue; }
+          let a = checklistAssignments.find((x) => x.itemId === itemId && x.employeeId === e && x.active);
+          if (!a) {
+            a = { id: newId(), itemId, employeeId: e, startsOn: today, endsOn: null, active: true, recurrence: null, targetTime: null, isRequired: null };
+            checklistAssignments.push(a);
+          }
+          const assignment = a;
+          if (occurrences.some((o) => occurrenceAssignment.get(o.id) === assignment.id && o.date === today)) { r.already++; continue; }
+          const o: ChecklistOccurrence = {
+            id: newId(), itemId, employeeId: e, employeeName: emp.fullName, date: today, title: item.title,
+            isRequired: a.isRequired ?? item.isRequired, targetTime: a.targetTime ?? item.targetTime, status: 'pending', completedAt: null, source: 'as_required',
+          };
+          occurrences.push(o);
+          occurrenceAssignment.set(o.id, a.id);
+          addNotice(e, 'as_required', o.id, `Added to your list today: ${item.title}`, item.instructions?.slice(0, 200) ?? 'Open your list and tick it when it is done.');
+          r.sent++;
+        }
+        audit(s.profileId, 'checklist.send_as_required', 'checklist_item', itemId,
+          `Sent "${item.title}" to ${r.sent} people for today (${r.notWorking} not working, ${r.already} already had it)`);
+        return r;
+      },
+      async myUpcoming() {
+        const s = requireSession();
+        if (s.role !== 'employee') throw new ServiceError('FORBIDDEN', 'Only employees have a checklist');
+        return upcomingMonthlyFor(s.profileId, istDate(new Date(now()))).map(toUpcoming);
+      },
+      async completeEarly(itemId, done) {
+        const s = requireSession();
+        if (s.role !== 'employee') throw new ServiceError('FORBIDDEN', 'Only employees complete checklist items');
+        const u = upcomingMonthlyFor(s.profileId, istDate(new Date(now()))).find((x) => x.item.id === itemId);
+        if (!u) throw new ServiceError('CONFLICT', 'Only monthly tasks due in the next 7 days can be ticked early');
+        let o = u.occ;
+        if (!o) {
+          if (!done) throw new ServiceError('CONFLICT', 'It is not ticked');
+          o = {
+            id: newId(), itemId, employeeId: s.profileId, employeeName: profiles.get(s.profileId)?.fullName ?? null, date: u.due, title: u.item.title,
+            isRequired: u.a.isRequired ?? u.item.isRequired, targetTime: u.a.targetTime ?? u.item.targetTime, status: 'completed',
+            completedAt: new Date(now()).toISOString(), source: 'monthly',
+          };
+          occurrences.push(o);
+          occurrenceAssignment.set(o.id, u.a.id);
+        } else if (o.status === 'waived') {
+          throw new ServiceError('CONFLICT', 'This item was waived by management');
+        } else if (done && o.status === 'pending') {
+          o.status = 'completed'; o.completedAt = new Date(now()).toISOString();
+        } else if (!done && o.status === 'completed') {
+          o.status = 'pending'; o.completedAt = null;
+        }
+        return toUpcoming({ ...u, occ: o });
+      },
       async listExceptions() {
         requireManagement();
         return clone([...exceptions].reverse());
@@ -1404,6 +1591,168 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
           audit(s.profileId, 'assigned_item.cancel', 'assigned_item', x.id, `Cancelled "${x.title}" for ${x.assigneeName ?? 'employee'}`);
         }
         return clone(x);
+      },
+    },
+
+    pay: {
+      async settings() {
+        requireSession();
+        return { adjustmentPaise };
+      },
+      async setAdjustmentAmount(rupees) {
+        const s = requireAdmin();
+        adjustmentPaise = parse(() => adjustmentAmountSchema.parse(rupees));
+        audit(s.profileId, 'pay.amount_set', 'pay_settings', null, `Penalty and incentive amount set to ${formatRupees(adjustmentPaise)} (new entries only)`);
+        return { adjustmentPaise };
+      },
+      async listRates(employeeId) {
+        const s = requireSession();
+        const who = isManagement(s.role) ? employeeId : s.profileId;
+        return clone(payRates.filter((r) => !who || r.employeeId === who)
+          .sort((a, b) => b.effectiveFrom.localeCompare(a.effectiveFrom) || a.employeeId.localeCompare(b.employeeId))
+          .map(({ setById: _x, ...r }) => r));
+      },
+      async setRate(input) {
+        const s = requireManagement();
+        const v = parse(() => setPayRateSchema.parse(input));
+        const emp = profiles.get(v.employeeId);
+        if (!emp || emp.role !== 'employee') throw new ServiceError('NOT_FOUND', 'Employee not found');
+        const today = istDate(new Date(now()));
+        if (v.effectiveFrom > addDays(today, 366) || v.effectiveFrom < addDays(today, -730)) {
+          throw new ServiceError('VALIDATION', 'Choose a start date within two years back and one year ahead');
+        }
+        const lastFinal = salaryRuns.filter((r) => r.status === 'final').map((r) => r.month).sort().at(-1);
+        if (lastFinal && v.effectiveFrom <= monthEndOf(lastFinal)) {
+          throw new ServiceError('CONFLICT', `Salary up to ${monthName(lastFinal)} is finalised. Start the new rate after it, or reopen that month.`);
+        }
+        let r = payRates.find((x) => x.employeeId === v.employeeId && x.effectiveFrom === v.effectiveFrom);
+        if (r) { r.ratePaise = v.rupeesPerHour; r.setById = s.profileId; r.setByName = profiles.get(s.profileId)?.fullName ?? null; }
+        else {
+          r = { id: newId(), employeeId: v.employeeId, ratePaise: v.rupeesPerHour, effectiveFrom: v.effectiveFrom, setById: s.profileId,
+            setByName: profiles.get(s.profileId)?.fullName ?? null, createdAt: new Date(now()).toISOString() };
+          payRates.push(r);
+        }
+        audit(s.profileId, 'pay.rate_set', 'profile', v.employeeId, `Hourly rate for ${emp.fullName} set to ${formatRupees(v.rupeesPerHour)} from ${v.effectiveFrom}`);
+        const { setById: _x, ...out } = r;
+        return clone(out);
+      },
+      async listAdjustments(filter = {}) {
+        requireManagement();
+        const m0 = filter.month ? monthStart(filter.month) : null;
+        return clone(payAdjustments
+          .filter((x) => (!m0 || (x.workDate >= m0 && x.workDate <= monthEndOf(m0))) && (!filter.employeeId || x.employeeId === filter.employeeId) && (!filter.status || x.status === filter.status))
+          .sort((a, b) => b.workDate.localeCompare(a.workDate) || b.createdAt.localeCompare(a.createdAt)));
+      },
+      async myAdjustments() {
+        const s = requireSession();
+        return clone(payAdjustments.filter((x) => x.employeeId === s.profileId)
+          .sort((a, b) => b.workDate.localeCompare(a.workDate) || b.createdAt.localeCompare(a.createdAt)));
+      },
+      async raise(input) {
+        const s = requireManagement();
+        const v = parse(() => raiseAdjustmentSchema.parse(input));
+        const today = istDate(new Date(now()));
+        if (v.workDate > today || v.workDate < addDays(today, -62)) throw new ServiceError('VALIDATION', 'The date must be within the last 62 days and not in the future');
+        const emp = profiles.get(v.employeeId);
+        if (!emp || emp.role !== 'employee' || !emp.isActive) throw new ServiceError('NOT_FOUND', 'Employee not found or inactive');
+        if (v.employeeId === s.profileId) throw new ServiceError('FORBIDDEN', 'You cannot do this for yourself');
+        payLock(v.workDate);
+        if (v.occurrenceId && !occurrences.some((o) => o.id === v.occurrenceId && o.employeeId === v.employeeId)) throw new ServiceError('VALIDATION', "That duty is not this person's");
+        if (v.itemId && !assignedItems.some((i) => i.id === v.itemId && i.assigneeId === v.employeeId)) throw new ServiceError('VALIDATION', "That task is not this person's");
+        const x: PayAdjustment = {
+          id: newId(), employeeId: v.employeeId, employeeName: emp.fullName, kind: v.kind, amountPaise: adjustmentPaise, workDate: v.workDate, reason: v.reason,
+          occurrenceId: v.occurrenceId, itemId: v.itemId, status: v.kind === 'penalty' ? 'pending' : 'given', raisedById: s.profileId,
+          raisedByName: profiles.get(s.profileId)?.fullName ?? null, createdAt: new Date(now()).toISOString(), respondedAt: null, disputeReason: null,
+          decidedByName: null, decidedAt: null, decisionNote: null,
+        };
+        payAdjustments.push(x);
+        const money = formatRupees(x.amountPaise);
+        addNotice(x.employeeId, `pay_${x.kind}`, x.id, x.kind === 'penalty' ? `Penalty of ${money}: please accept or dispute` : `Incentive of ${money}`, `${x.workDate} · ${x.reason.slice(0, 200)}`);
+        audit(s.profileId, `pay.${x.kind}`, 'pay_adjustment', x.id, `${x.kind === 'penalty' ? 'Penalty' : 'Incentive'} of ${money} for ${emp.fullName} on ${x.workDate}: ${x.reason.slice(0, 200)}`);
+        return clone(x);
+      },
+      async respond(input) {
+        const s = requireSession();
+        const v = parse(() => respondPenaltySchema.parse(input));
+        const x = payAdjustments.find((a) => a.id === v.id && a.employeeId === s.profileId && a.kind === 'penalty');
+        if (!x) throw new ServiceError('NOT_FOUND', 'Penalty not found');
+        if (x.status !== 'pending') throw new ServiceError('CONFLICT', 'You have already answered this');
+        payLock(x.workDate);
+        x.status = v.accept ? 'accepted' : 'disputed';
+        x.respondedAt = new Date(now()).toISOString();
+        x.disputeReason = v.accept ? null : v.reason;
+        if (!v.accept) {
+          const managers = [...profiles.values()].filter((m) => (m.role === 'admin' || m.role === 'super_user') && m.isActive);
+          const others = managers.filter((m) => m.id !== x.raisedById);
+          for (const m of others.length > 0 ? others : managers) {
+            notifications.push({ id: newId(), recipientId: m.id, kind: 'pay_dispute', entityId: x.id, flagged: true, readAt: null, createdAt: new Date(now()).toISOString(),
+              title: `${profiles.get(s.profileId)?.fullName ?? 'Employee'} disputes a penalty`, body: `${x.workDate} · "${(v.reason ?? '').slice(0, 200)}"` });
+          }
+        }
+        audit(s.profileId, v.accept ? 'pay.penalty_accepted' : 'pay.penalty_disputed', 'pay_adjustment', x.id, v.accept ? 'Accepted a penalty' : `Disputed a penalty: ${(v.reason ?? '').slice(0, 200)}`);
+        return clone(x);
+      },
+      async decideDispute(input) {
+        const s = requireManagement();
+        const v = parse(() => decideDisputeSchema.parse(input));
+        const x = mustFind(payAdjustments.find((a) => a.id === v.id && a.kind === 'penalty'), 'Penalty');
+        if (x.status !== 'disputed') throw new ServiceError('CONFLICT', 'Only a disputed penalty can be decided');
+        const otherManagers = [...profiles.values()].some((m) => (m.role === 'admin' || m.role === 'super_user') && m.isActive && m.id !== s.profileId);
+        if (x.raisedById === s.profileId && otherManagers) throw new ServiceError('FORBIDDEN', 'Another manager decides, because you raised this penalty');
+        payLock(x.workDate);
+        x.status = v.uphold ? 'upheld' : 'cancelled';
+        x.decidedByName = profiles.get(s.profileId)?.fullName ?? null;
+        x.decidedAt = new Date(now()).toISOString();
+        x.decisionNote = v.note;
+        addNotice(x.employeeId, 'pay_decision', x.id, v.uphold ? 'Your penalty dispute was not accepted' : 'Your penalty was cancelled', `${x.workDate} · ${v.note.slice(0, 200)}`);
+        audit(s.profileId, v.uphold ? 'pay.dispute_upheld' : 'pay.dispute_cancelled', 'pay_adjustment', x.id, `${v.uphold ? 'Upheld' : 'Cancelled'} a disputed penalty: ${v.note.slice(0, 200)}`);
+        return clone(x);
+      },
+      async cancel(input) {
+        const s = requireManagement();
+        const v = parse(() => cancelAdjustmentSchema.parse(input));
+        const x = mustFind(payAdjustments.find((a) => a.id === v.id), 'Entry');
+        if (x.status === 'cancelled') throw new ServiceError('CONFLICT', 'Already cancelled');
+        payLock(x.workDate);
+        x.status = 'cancelled';
+        x.decidedByName = profiles.get(s.profileId)?.fullName ?? null;
+        x.decidedAt = new Date(now()).toISOString();
+        x.decisionNote = v.note;
+        addNotice(x.employeeId, 'pay_decision', x.id, `Your ${x.kind} was cancelled`, `${x.workDate} · ${v.note.slice(0, 200)}`);
+        audit(s.profileId, 'pay.cancelled', 'pay_adjustment', x.id, `Cancelled a ${x.kind}: ${v.note.slice(0, 200)}`);
+        return clone(x);
+      },
+      async salaryMonth(month) {
+        requireManagement();
+        return salaryMonthOf(checkSalaryMonth(month));
+      },
+      async finalise(month) {
+        const s = requireManagement();
+        const m0 = checkSalaryMonth(month);
+        if (m0 >= monthStart(istDate(new Date(now())))) throw new ServiceError('VALIDATION', 'A month can be finalised once it is over');
+        if (salaryRuns.some((r) => r.month === m0 && r.status === 'final')) throw new ServiceError('CONFLICT', 'This month is already finalised');
+        const run: SalaryRun = { id: newId(), month: m0, status: 'final', finalisedById: s.profileId, finalisedAt: new Date(now()).toISOString(),
+          reopenedAt: null, reopenReason: null, lines: salaryLinesFor(m0) };
+        salaryRuns.push(run);
+        audit(s.profileId, 'pay.finalised', 'salary_run', run.id, `Finalised salary for ${monthName(m0)}`);
+        return salaryMonthOf(m0);
+      },
+      async reopen(month, reason) {
+        const s = requireManagement();
+        const m0 = monthStart(month);
+        const why = (reason ?? '').trim();
+        if (why.length < 3 || why.length > 500) throw new ServiceError('VALIDATION', 'Write a reason (3-500 characters)');
+        const run = salaryRuns.find((r) => r.month === m0 && r.status === 'final');
+        if (!run) throw new ServiceError('CONFLICT', 'This month is not finalised');
+        run.status = 'reopened'; run.reopenedAt = new Date(now()).toISOString(); run.reopenReason = why;
+        audit(s.profileId, 'pay.reopened', 'salary_run', run.id, `Reopened salary for ${monthName(m0)}: ${why.slice(0, 200)}`);
+        return salaryMonthOf(m0);
+      },
+      async mySalary() {
+        const s = requireSession();
+        return clone(salaryRuns.filter((r) => r.status === 'final')
+          .flatMap((r) => r.lines.filter((l) => l.employeeId === s.profileId).map((l): MySalary => ({ ...l, month: r.month })))
+          .sort((a, b) => b.month.localeCompare(a.month)));
       },
     },
 
@@ -1676,6 +2025,7 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
         const s = requireSession();
         createDueReminders(); // the database does this on a 5-minute schedule
         createTaskFollowups();
+        createMonthlyReminders();
         const limit = Math.min(Math.max(filter.limit ?? 100, 1), 500);
         return clone(
           notifications

@@ -350,8 +350,19 @@ export const checklistRecurrenceSchema = z.discriminatedUnion('kind', [
     .refine((v) => new Set(v.days).size === v.days.length, { message: 'Each weekday can appear only once' }),
   z.object({ kind: z.literal('weekly'), day: z.number().int().min(0).max(6) }).strict(),
   z.object({ kind: z.literal('monthly'), day: z.number().int().min(1).max(31) }).strict(),
+  /** Never on the list by itself: a manager sends it to people's list for today when it is needed (0041). */
+  z.object({ kind: z.literal('as_required') }).strict(),
 ]);
 export type ChecklistRecurrence = z.infer<typeof checklistRecurrenceSchema>;
+
+/** The four task types people see (0041). Daily and Monthly and As required are checklist rules; One-time is an assigned item. */
+export const TASK_TYPES = ['daily', 'as_required', 'one_time', 'monthly'] as const;
+export type TaskType = (typeof TASK_TYPES)[number];
+export const TASK_TYPE_LABEL: Record<TaskType, string> = { daily: 'Daily', as_required: 'As required', one_time: 'One-time', monthly: 'Monthly' };
+/** Which type a checklist rule is: daily, weekdays and weekly rules are all "Daily" (they repeat on set days). */
+export function taskTypeOfRule(r: ChecklistRecurrence): Exclude<TaskType, 'one_time'> {
+  return r.kind === 'monthly' ? 'monthly' : r.kind === 'as_required' ? 'as_required' : 'daily';
+}
 
 export const CHECKLIST_ITEM_STATUSES = ['active', 'paused', 'inactive'] as const;
 export type ChecklistItemStatus = (typeof CHECKLIST_ITEM_STATUSES)[number];
@@ -395,6 +406,28 @@ export interface ChecklistOccurrence {
   targetTime: string | null;
   status: ChecklistOccurrenceStatus;
   completedAt: string | null;
+  /** Where the line came from (0041): the item's schedule, a monthly duty, or sent "as required" by a manager. */
+  source: ChecklistOccurrenceSource;
+}
+export const CHECKLIST_OCCURRENCE_SOURCES = ['schedule', 'monthly', 'as_required'] as const;
+export type ChecklistOccurrenceSource = (typeof CHECKLIST_OCCURRENCE_SOURCES)[number];
+
+/** A monthly duty due in the next 7 days (0041). It can be ticked early; it then shows as done on its due day. */
+export interface UpcomingMonthly {
+  itemId: string;
+  title: string;
+  /** The day it lands on the list: the due date, or the person's last working day before it. */
+  dueDate: string;
+  isRequired: boolean;
+  targetTime: string | null;
+  status: ChecklistOccurrenceStatus;
+}
+
+/** Result of sending an "as required" item: sent, skipped because the person does not work today, or already had it. */
+export interface SendAsRequiredResult {
+  sent: number;
+  notWorking: number;
+  already: number;
 }
 
 export interface BlockedItem {
@@ -808,5 +841,132 @@ export function describeRecurrence(r: ChecklistRecurrence | null): string {
   const names = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
   if (r.kind === 'weekdays') return r.days.length === 7 ? 'Daily' : [...r.days].sort((a, b) => a - b).map((d) => names[d]).join(', ');
   if (r.kind === 'weekly') return `Weekly, ${names[r.day]}`;
+  if (r.kind === 'as_required') return 'As required';
   return `Monthly, day ${r.day}`;
+}
+
+// ---------- pay (0042; a change request: the SOW lists payroll as out of scope unless separately agreed) ----------
+/** Money is whole paise everywhere (₹1 = 100 paise). */
+export const PAY_MIN_PAISE = 100;
+export const PAY_MAX_PAISE = 10_000_000;
+export const DEFAULT_ADJUSTMENT_PAISE = 20_000;
+
+export interface PaySettings {
+  /** The amount of every new penalty and incentive (₹200 to start). Only the Admin changes it. */
+  adjustmentPaise: number;
+}
+
+export interface PayRate {
+  id: string;
+  employeeId: string;
+  ratePaise: number;
+  /** IST date the rate applies from (inclusive). */
+  effectiveFrom: string;
+  setByName: string | null;
+  createdAt: string;
+}
+const rupeesToPaise = z.number().refine(Number.isFinite, 'Enter an amount')
+  .transform((r) => Math.round(r * 100))
+  .refine((p) => p >= PAY_MIN_PAISE && p <= PAY_MAX_PAISE, 'Enter an amount between ₹1 and ₹1,00,000');
+export const setPayRateSchema = z.object({
+  employeeId: z.string().min(1),
+  /** Rupees per hour, up to 2 decimals (stored as paise). */
+  rupeesPerHour: rupeesToPaise,
+  effectiveFrom: isoDateSchema,
+});
+export type SetPayRateInput = z.input<typeof setPayRateSchema>;
+export const adjustmentAmountSchema = rupeesToPaise;
+
+export const PAY_ADJUSTMENT_KINDS = ['penalty', 'incentive'] as const;
+export type PayAdjustmentKind = (typeof PAY_ADJUSTMENT_KINDS)[number];
+export const PAY_ADJUSTMENT_STATUSES = ['pending', 'accepted', 'disputed', 'upheld', 'given', 'cancelled'] as const;
+export type PayAdjustmentStatus = (typeof PAY_ADJUSTMENT_STATUSES)[number];
+export const PAY_ADJUSTMENT_STATUS_LABEL: Record<PayAdjustmentStatus, string> = {
+  pending: 'Waiting for the employee',
+  accepted: 'Accepted',
+  disputed: 'Disputed',
+  upheld: 'Upheld after dispute',
+  given: 'Given',
+  cancelled: 'Cancelled',
+};
+/** Counts in salary. Pending and disputed penalties do not count until accepted or upheld. */
+export const adjustmentCounts = (s: PayAdjustmentStatus): boolean => s === 'accepted' || s === 'upheld' || s === 'given';
+
+export interface PayAdjustment {
+  id: string;
+  employeeId: string;
+  employeeName: string | null;
+  kind: PayAdjustmentKind;
+  amountPaise: number;
+  /** IST date it is about. Decides which month's salary it is in. */
+  workDate: string;
+  reason: string;
+  occurrenceId: string | null;
+  itemId: string | null;
+  status: PayAdjustmentStatus;
+  raisedById: string;
+  raisedByName: string | null;
+  createdAt: string;
+  respondedAt: string | null;
+  disputeReason: string | null;
+  decidedByName: string | null;
+  decidedAt: string | null;
+  decisionNote: string | null;
+}
+const reasonText = z.string().trim().min(3, 'Write a reason (at least 3 characters)').max(500, 'Keep it under 500 characters');
+export const raiseAdjustmentSchema = z.object({
+  employeeId: z.string().min(1),
+  kind: z.enum(PAY_ADJUSTMENT_KINDS),
+  workDate: isoDateSchema,
+  reason: reasonText,
+  occurrenceId: z.string().min(1).nullable().default(null),
+  itemId: z.string().min(1).nullable().default(null),
+});
+export type RaiseAdjustmentInput = z.input<typeof raiseAdjustmentSchema>;
+export const respondPenaltySchema = z.object({ id: z.string().min(1), accept: z.boolean(), reason: z.string().trim().max(500).nullable().default(null) })
+  .refine((v) => v.accept || (v.reason ?? '').length >= 3, { message: 'Say why you dispute it (at least 3 characters)', path: ['reason'] });
+export type RespondPenaltyInput = z.input<typeof respondPenaltySchema>;
+export const decideDisputeSchema = z.object({ id: z.string().min(1), uphold: z.boolean(), note: reasonText });
+export type DecideDisputeInput = z.input<typeof decideDisputeSchema>;
+export const cancelAdjustmentSchema = z.object({ id: z.string().min(1), note: reasonText });
+export type CancelAdjustmentInput = z.input<typeof cancelAdjustmentSchema>;
+
+/** One person's salary for a month. Same shape for the live draft and a finalised snapshot. */
+export interface SalaryLine {
+  employeeId: string;
+  fullName: string;
+  employeeCode: string | null;
+  daysPresent: number;
+  workedMinutes: number;
+  /** Check-ins never checked out: those sessions count 0 until a manager fixes them with a correction. */
+  openSessions: number;
+  /** Days worked with no hourly rate set: those days count 0. */
+  missingRateDays: number;
+  /** The rate on the last day of the month (or today, for the current month). Null when no rate is set. */
+  ratePaise: number | null;
+  /** How many times the rate changed inside the month. */
+  rateChanges: number;
+  basePaise: number;
+  incentivePaise: number;
+  incentives: number;
+  penaltyPaise: number;
+  penalties: number;
+  /** Penalties still pending or disputed: not counted. */
+  pendingPenalties: number;
+  totalPaise: number;
+}
+export interface SalaryMonth {
+  /** First day of the month, YYYY-MM-01. */
+  month: string;
+  status: 'draft' | 'final';
+  finalisedAt: string | null;
+  finalisedByName: string | null;
+  /** Set when the month was finalised before and reopened (the latest reopening). */
+  reopenedAt: string | null;
+  reopenReason: string | null;
+  lines: SalaryLine[];
+}
+/** An employee's own finalised salary line, with its month. */
+export interface MySalary extends SalaryLine {
+  month: string;
 }

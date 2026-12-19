@@ -34,6 +34,7 @@ export function Checklist({ version = 0 }: { version?: number }) {
         <Text style={{ color: colors.muted, marginTop: 4 }}>
           Nothing to do today. New duties your manager adds start from the next day, so a new joiner sees them tomorrow.
         </Text>
+        <ComingUp version={version} />
       </Card>
     );
   }
@@ -68,12 +69,53 @@ export function Checklist({ version = 0 }: { version?: number }) {
             <View style={{ flex: 1 }}>
               <Text style={{ color: colors.ink, textDecorationLine: done || waived ? 'line-through' : 'none' }}>{o.title}</Text>
               <Text style={{ color: colors.muted, fontSize: 12 }}>
-                {waived ? 'Removed by your manager' : `${o.isRequired ? 'Required' : 'Optional'}${o.targetTime ? ` · by ${o.targetTime}` : ''}`}
+                {waived ? 'Removed by your manager' : `${o.source === 'as_required' ? 'As required · ' : o.source === 'monthly' ? 'Monthly · ' : ''}${o.isRequired ? 'Required' : 'Optional'}${o.targetTime ? ` · by ${o.targetTime}` : ''}`}
               </Text>
             </View>
           </Pressable>
         );
       })}
+      <ComingUp version={version} />
     </Card>
+  );
+}
+
+const shortDay = new Intl.DateTimeFormat('en-IN', { timeZone: 'UTC', weekday: 'short', day: 'numeric', month: 'short' });
+
+/** Monthly duties due in the next 7 days (0041). They can be ticked early; then they show as done on the day. */
+function ComingUp({ version }: { version: number }) {
+  const { checklists } = useServices();
+  const { data, reload } = useAsync(() => checklists.myUpcoming(), [version]);
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [fail, setFail] = useState<string | null>(null);
+  if (!data || data.length === 0) return null;
+  async function toggle(itemId: string, done: boolean) {
+    setBusyId(itemId); setFail(null);
+    try { await checklists.completeEarly(itemId, done); await reload({ silent: true }); }
+    catch (e) { setFail(errorMessage(e)); } finally { setBusyId(null); }
+  }
+  return (
+    <View style={{ marginTop: 10, borderTopWidth: 1, borderTopColor: colors.outline, paddingTop: 10 }}>
+      <Text style={{ fontWeight: '700', color: colors.ink }}>Monthly, coming up</Text>
+      <Text style={{ color: colors.muted, fontSize: 12, marginBottom: 4 }}>You can tick these early. They then show as done on the day.</Text>
+      <ErrorBanner message={fail} />
+      {data.map((u) => {
+        const done = u.status === 'completed';
+        return (
+          <Pressable key={u.itemId} accessibilityRole="checkbox" accessibilityState={{ checked: done, disabled: busyId === u.itemId }}
+            accessibilityLabel={`${u.title}, due ${shortDay.format(new Date(`${u.dueDate}T00:00:00Z`))}`}
+            disabled={busyId === u.itemId || u.status === 'waived'} onPress={() => void toggle(u.itemId, !done)}
+            style={{ flexDirection: 'row', alignItems: 'center', paddingVertical: 10, gap: 12, minHeight: 48 }}>
+            <View style={{ width: 28, height: 28, borderRadius: 8, borderWidth: 2, borderColor: done ? colors.ok : colors.outline, backgroundColor: done ? colors.ok : 'transparent', alignItems: 'center', justifyContent: 'center' }}>
+              {done ? <Icon name="checkmark" color={colors.onSolid} size={18} /> : null}
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={{ color: colors.ink, textDecorationLine: done ? 'line-through' : 'none' }}>{u.title}</Text>
+              <Text style={{ color: colors.muted, fontSize: 12 }}>Due {shortDay.format(new Date(`${u.dueDate}T00:00:00Z`))}{done ? ' · done early' : ''}</Text>
+            </View>
+          </Pressable>
+        );
+      })}
+    </View>
   );
 }

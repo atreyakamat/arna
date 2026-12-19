@@ -61,6 +61,18 @@ import {
   type ChecklistBreakdownRow,
   type MonthlyTaskRow,
   monthStart,
+  setPayRateSchema,
+  adjustmentAmountSchema,
+  raiseAdjustmentSchema,
+  respondPenaltySchema,
+  decideDisputeSchema,
+  cancelAdjustmentSchema,
+  type UpcomingMonthly,
+  type PayAdjustment,
+  type PayRate,
+  type SalaryLine,
+  type SalaryMonth,
+  type MySalary,
 } from '@arna/validation';
 import { canManageAccount, isManagement, type AppRole } from '@arna/shared';
 import { istDate, resolveDay } from '@arna/business-logic';
@@ -180,12 +192,50 @@ export const toChecklistItem = (r: ChecklistItemRow): ChecklistItem => ({
 type OccurrenceRow = {
   id: string; item_id: string; employee_id: string; scheduled_date: string; title_snapshot: string;
   required_snapshot: boolean; target_time_snapshot: string | null; status: ChecklistOccurrence['status'];
-  completed_at: string | null; employee?: { full_name: string } | null;
+  completed_at: string | null; employee?: { full_name: string } | null; source?: ChecklistOccurrence['source'];
 };
-const OCCURRENCE_COLS = 'id, item_id, employee_id, scheduled_date, title_snapshot, required_snapshot, target_time_snapshot, status, completed_at';
+const OCCURRENCE_COLS = 'id, item_id, employee_id, scheduled_date, title_snapshot, required_snapshot, target_time_snapshot, status, completed_at, source';
 export const toOccurrence = (r: OccurrenceRow): ChecklistOccurrence => ({
   id: r.id, itemId: r.item_id, employeeId: r.employee_id, employeeName: r.employee?.full_name ?? null, date: r.scheduled_date,
   title: r.title_snapshot, isRequired: r.required_snapshot, targetTime: hhmm(r.target_time_snapshot), status: r.status, completedAt: r.completed_at,
+  source: r.source ?? 'schedule',
+});
+type UpcomingRow = { item_id: string; title: string; due_date: string; is_required: boolean; target_time: string | null; status: UpcomingMonthly['status'] | null };
+export const toUpcoming = (r: UpcomingRow): UpcomingMonthly => ({
+  itemId: r.item_id, title: r.title, dueDate: r.due_date, isRequired: r.is_required, targetTime: hhmm(r.target_time), status: r.status ?? 'pending',
+});
+
+// ---------- pay (0042) ----------
+type PayRateRow = { id: string; employee_id: string; rate_paise: number; effective_from: string; created_at: string; setter?: { full_name: string } | null };
+const PAY_RATE_COLS = 'id, employee_id, rate_paise, effective_from, created_at';
+export const toPayRate = (r: PayRateRow): PayRate => ({
+  id: r.id, employeeId: r.employee_id, ratePaise: Number(r.rate_paise), effectiveFrom: r.effective_from, setByName: r.setter?.full_name ?? null, createdAt: r.created_at,
+});
+type PayAdjustmentRow = {
+  id: string; employee_id: string; kind: PayAdjustment['kind']; amount_paise: number; work_date: string; reason: string;
+  occurrence_id: string | null; item_id: string | null; status: PayAdjustment['status']; raised_by: string; created_at: string;
+  responded_at: string | null; dispute_reason: string | null; decided_at: string | null; decision_note: string | null;
+  employee?: { full_name: string } | null; raiser?: { full_name: string } | null; decider?: { full_name: string } | null;
+};
+const PAY_ADJ_COLS = 'id, employee_id, kind, amount_paise, work_date, reason, occurrence_id, item_id, status, raised_by, created_at, responded_at, dispute_reason, decided_at, decision_note';
+const PAY_ADJ_NAMES = 'employee:profiles!pay_adjustments_employee_id_fkey(full_name), raiser:profiles!pay_adjustments_raised_by_fkey(full_name), decider:profiles!pay_adjustments_decided_by_fkey(full_name)';
+export const toPayAdjustment = (r: PayAdjustmentRow): PayAdjustment => ({
+  id: r.id, employeeId: r.employee_id, employeeName: r.employee?.full_name ?? null, kind: r.kind, amountPaise: Number(r.amount_paise),
+  workDate: r.work_date, reason: r.reason, occurrenceId: r.occurrence_id, itemId: r.item_id, status: r.status,
+  raisedById: r.raised_by, raisedByName: r.raiser?.full_name ?? null, createdAt: r.created_at, respondedAt: r.responded_at,
+  disputeReason: r.dispute_reason, decidedByName: r.decider?.full_name ?? null, decidedAt: r.decided_at, decisionNote: r.decision_note,
+});
+type SalaryLineRow = {
+  employee_id: string; full_name: string; employee_code: string | null; days_present: number; worked_minutes: number; open_sessions: number;
+  missing_rate_days: number; rate_paise: number | null; rate_changes: number; base_paise: number | string; incentive_paise: number | string;
+  incentives: number; penalty_paise: number | string; penalties: number; pending_penalties: number; total_paise: number | string; month?: string;
+};
+const SALARY_LINE_COLS = 'employee_id, full_name, employee_code, days_present, worked_minutes, open_sessions, missing_rate_days, rate_paise, rate_changes, base_paise, incentive_paise, incentives, penalty_paise, penalties, pending_penalties, total_paise';
+export const toSalaryLine = (r: SalaryLineRow): SalaryLine => ({
+  employeeId: r.employee_id, fullName: r.full_name, employeeCode: r.employee_code, daysPresent: r.days_present, workedMinutes: r.worked_minutes,
+  openSessions: r.open_sessions, missingRateDays: r.missing_rate_days, ratePaise: r.rate_paise === null ? null : Number(r.rate_paise),
+  rateChanges: r.rate_changes, basePaise: Number(r.base_paise), incentivePaise: Number(r.incentive_paise), incentives: r.incentives,
+  penaltyPaise: Number(r.penalty_paise), penalties: r.penalties, pendingPenalties: r.pending_penalties, totalPaise: Number(r.total_paise),
 });
 type ExceptionRow = {
   id: string; attendance_event_id: string; employee_id: string; reason: string; blocked_items: BlockedItem[];
@@ -376,7 +426,7 @@ export async function allPages<T>(page: (from: number, to: number) => PromiseLik
 }
 
 export const LIVE_TABLES = [
-  'attendance_events', 'attendance_corrections', 'password_reset_requests', 'assigned_item_messages', 'checkout_exceptions', 'notifications', 'checklist_occurrences', 'assigned_items', 'leave_requests',
+  'attendance_events', 'attendance_corrections', 'password_reset_requests', 'assigned_item_messages', 'checkout_exceptions', 'notifications', 'checklist_occurrences', 'assigned_items', 'leave_requests', 'pay_adjustments',
   'profiles', 'employee_details', 'departments', 'workplaces', 'employee_workplaces', 'employee_schedules', 'schedule_overrides',
 ] as const;
 
@@ -475,6 +525,27 @@ export function createSupabaseServices(client: SupabaseClient, opts: SupabaseSer
     channel = ch.subscribe();
   };
   const stopLive = () => { if (channel) { void client.removeChannel(channel); channel = null; } };
+
+  /** The finalised snapshot of a month when there is one, otherwise the live draft. m0 = YYYY-MM-01. */
+  const loadSalaryMonth = async (m0: string): Promise<SalaryMonth> => {
+    const runs = check<{ id: string; status: 'final' | 'reopened'; finalised_at: string; reopened_at: string | null; reopen_reason: string | null; finaliser?: { full_name: string } | null }[]>(
+      (await client.from('salary_runs')
+        .select('id, status, finalised_at, reopened_at, reopen_reason, finaliser:profiles!salary_runs_finalised_by_fkey(full_name)')
+        .eq('month', m0).order('finalised_at', { ascending: false }).limit(20)) as never,
+    );
+    const final = runs.find((r) => r.status === 'final');
+    const reopened = runs.find((r) => r.status === 'reopened' && r.reopened_at);
+    const base = { month: m0, reopenedAt: reopened?.reopened_at ?? null, reopenReason: reopened?.reopen_reason ?? null };
+    if (final) {
+      const lines = check<SalaryLineRow[]>(
+        (await client.from('salary_lines').select(SALARY_LINE_COLS).eq('run_id', final.id).order('full_name').limit(1000)) as never,
+      ).map(toSalaryLine);
+      return { ...base, status: 'final', finalisedAt: final.finalised_at, finalisedByName: final.finaliser?.full_name ?? null, lines } satisfies SalaryMonth;
+    }
+    const res = await client.rpc('salary_draft', { p_month: m0 });
+    if (res.error) throw mapAttendanceError(res.error);
+    return { ...base, status: 'draft', finalisedAt: null, finalisedByName: null, lines: (res.data as SalaryLineRow[]).map(toSalaryLine) } satisfies SalaryMonth;
+  };
 
   return {
     live: {
@@ -871,6 +942,26 @@ export function createSupabaseServices(client: SupabaseClient, opts: SupabaseSer
         if (res.error) throw mapAttendanceError(res.error);
         return toOccurrence(res.data as OccurrenceRow);
       },
+      async sendAsRequired({ itemId, employeeIds }) {
+        requireManagement();
+        const res = await client.rpc('send_as_required', { p_item: itemId, p_employees: [...new Set(employeeIds)] });
+        if (res.error) throw mapAttendanceError(res.error);
+        const v = res.data as { sent: number; notWorking: number; already: number };
+        return { sent: Number(v.sent), notWorking: Number(v.notWorking), already: Number(v.already) };
+      },
+      async myUpcoming() {
+        requireReady();
+        const res = await client.rpc('my_upcoming_monthly');
+        if (res.error) throw mapAttendanceError(res.error);
+        return (res.data as UpcomingRow[]).map(toUpcoming);
+      },
+      async completeEarly(itemId, done) {
+        requireReady();
+        const res = await client.rpc('complete_monthly_early', { p_item: itemId, p_done: done });
+        if (res.error) throw mapAttendanceError(res.error);
+        const o = toOccurrence(res.data as OccurrenceRow);
+        return { itemId: o.itemId, title: o.title, dueDate: o.date, isRequired: o.isRequired, targetTime: o.targetTime, status: o.status };
+      },
       async listExceptions() {
         requireManagement();
         return check<ExceptionRow[]>(
@@ -1039,6 +1130,108 @@ export function createSupabaseServices(client: SupabaseClient, opts: SupabaseSer
         const res = await client.rpc('post_item_message', { p_item_id: v.itemId, p_body: v.body });
         if (res.error) throw mapAttendanceError(res.error);
         return toItemMessage(res.data as ItemMessageRow);
+      },
+    },
+
+    pay: {
+      async settings() {
+        requireReady();
+        const r = check<{ adjustment_paise: number }>((await client.from('pay_settings').select('adjustment_paise').maybeSingle()) as never);
+        return { adjustmentPaise: Number(r?.adjustment_paise ?? 20_000) };
+      },
+      async setAdjustmentAmount(rupees) {
+        requireAdmin();
+        const paise = parse(() => adjustmentAmountSchema.parse(rupees));
+        const res = await client.rpc('set_pay_adjustment_amount', { p_paise: paise });
+        if (res.error) throw mapAttendanceError(res.error);
+        return { adjustmentPaise: Number((res.data as { adjustment_paise: number }).adjustment_paise) };
+      },
+      async listRates(employeeId) {
+        requireReady();
+        let q = client.from('pay_rates').select(`${PAY_RATE_COLS}, setter:profiles!pay_rates_set_by_fkey(full_name)`);
+        if (employeeId) q = q.eq('employee_id', employeeId);
+        return check<PayRateRow[]>((await q.order('effective_from', { ascending: false }).limit(1000)) as never).map(toPayRate);
+      },
+      async setRate(input) {
+        requireManagement();
+        const v = parse(() => setPayRateSchema.parse(input));
+        const res = await client.rpc('set_pay_rate', { p_employee: v.employeeId, p_rate_paise: v.rupeesPerHour, p_from: v.effectiveFrom });
+        if (res.error) throw mapAttendanceError(res.error);
+        return toPayRate(res.data as PayRateRow);
+      },
+      async listAdjustments(filter = {}) {
+        requireManagement();
+        let q = client.from('pay_adjustments').select(`${PAY_ADJ_COLS}, ${PAY_ADJ_NAMES}`);
+        if (filter.month) {
+          const m0 = monthStart(filter.month);
+          const d = new Date(`${m0}T00:00:00Z`); d.setUTCMonth(d.getUTCMonth() + 1); d.setUTCDate(0);
+          q = q.gte('work_date', m0).lte('work_date', d.toISOString().slice(0, 10));
+        }
+        if (filter.employeeId) q = q.eq('employee_id', filter.employeeId);
+        if (filter.status) q = q.eq('status', filter.status);
+        return check<PayAdjustmentRow[]>((await q.order('work_date', { ascending: false }).order('created_at', { ascending: false }).limit(1000)) as never).map(toPayAdjustment);
+      },
+      async myAdjustments() {
+        const s = requireReady();
+        return check<PayAdjustmentRow[]>(
+          (await client.from('pay_adjustments').select(PAY_ADJ_COLS).eq('employee_id', s.profileId)
+            .order('work_date', { ascending: false }).order('created_at', { ascending: false }).limit(200)) as never,
+        ).map(toPayAdjustment);
+      },
+      async raise(input) {
+        requireManagement();
+        const v = parse(() => raiseAdjustmentSchema.parse(input));
+        const res = await client.rpc('raise_pay_adjustment', {
+          p_employee: v.employeeId, p_kind: v.kind, p_date: v.workDate, p_reason: v.reason, p_occurrence: v.occurrenceId, p_item: v.itemId,
+        });
+        if (res.error) throw mapAttendanceError(res.error);
+        return toPayAdjustment(res.data as PayAdjustmentRow);
+      },
+      async respond(input) {
+        requireReady();
+        const v = parse(() => respondPenaltySchema.parse(input));
+        const res = await client.rpc('respond_penalty', { p_id: v.id, p_accept: v.accept, p_reason: v.reason });
+        if (res.error) throw mapAttendanceError(res.error);
+        return toPayAdjustment(res.data as PayAdjustmentRow);
+      },
+      async decideDispute(input) {
+        requireManagement();
+        const v = parse(() => decideDisputeSchema.parse(input));
+        const res = await client.rpc('decide_penalty_dispute', { p_id: v.id, p_uphold: v.uphold, p_note: v.note });
+        if (res.error) throw mapAttendanceError(res.error);
+        return toPayAdjustment(res.data as PayAdjustmentRow);
+      },
+      async cancel(input) {
+        requireManagement();
+        const v = parse(() => cancelAdjustmentSchema.parse(input));
+        const res = await client.rpc('cancel_pay_adjustment', { p_id: v.id, p_note: v.note });
+        if (res.error) throw mapAttendanceError(res.error);
+        return toPayAdjustment(res.data as PayAdjustmentRow);
+      },
+      async salaryMonth(month) {
+        requireManagement();
+        return loadSalaryMonth(parse(() => isoDateSchema.parse(monthStart(month))));
+      },
+      async finalise(month) {
+        requireManagement();
+        const m0 = parse(() => isoDateSchema.parse(monthStart(month)));
+        const res = await client.rpc('finalise_salary_month', { p_month: m0 });
+        if (res.error) throw mapAttendanceError(res.error);
+        return loadSalaryMonth(m0);
+      },
+      async reopen(month, reason) {
+        requireManagement();
+        const m0 = parse(() => isoDateSchema.parse(monthStart(month)));
+        const res = await client.rpc('reopen_salary_month', { p_month: m0, p_reason: reason });
+        if (res.error) throw mapAttendanceError(res.error);
+        return loadSalaryMonth(m0);
+      },
+      async mySalary() {
+        const s = requireReady();
+        return check<(SalaryLineRow & { month: string })[]>(
+          (await client.from('salary_lines').select(`month, ${SALARY_LINE_COLS}`).eq('employee_id', s.profileId)
+            .order('month', { ascending: false }).limit(36)) as never,
+        ).map((r): MySalary => ({ ...toSalaryLine(r), month: r.month }));
       },
     },
 

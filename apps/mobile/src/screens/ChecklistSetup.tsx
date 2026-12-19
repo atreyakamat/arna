@@ -11,7 +11,7 @@ const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
 const describeRule = (r: ChecklistRecurrence) =>
   r.kind === 'daily' ? 'Every working day' : r.kind === 'weekdays' ? r.days.map((d) => DAYS[d]).join(', ')
-    : r.kind === 'weekly' ? `Every ${DAYS[r.day]}` : `Monthly, day ${r.day}`;
+    : r.kind === 'weekly' ? `Every ${DAYS[r.day]}` : r.kind === 'as_required' ? 'As required (sent from the web)' : `Monthly, day ${r.day}`;
 
 /** One person's own repeat days, time and "required" for an item. "As item" = the item's own setting. Starts tomorrow. */
 function PersonSettings({ item, employeeId, name, current, onSaved, onClose }: {

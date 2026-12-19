@@ -1,0 +1,113 @@
+import { useState } from 'react';
+import { Text, View } from 'react-native';
+import { useRouter } from 'expo-router';
+import { formatHours, formatRupees, istDate } from '@arna/business-logic';
+import { PAY_ADJUSTMENT_STATUS_LABEL, type PayAdjustment, type PayAdjustmentStatus } from '@arna/validation';
+import { prettyDate } from '../components/DateField';
+import { Badge, Button, Card, Empty, ErrorBanner, Field, Loading, Page, SectionTitle, Title, colors } from '../components/ui';
+import { errorMessage } from '../errors';
+import { useServices } from '../services';
+import { useAsync } from '../useAsync';
+
+const TONE: Record<PayAdjustmentStatus, 'warn' | 'ok' | 'bad' | 'neutral'> = {
+  pending: 'warn', accepted: 'bad', disputed: 'warn', upheld: 'bad', given: 'ok', cancelled: 'neutral',
+};
+const longMonth = new Intl.DateTimeFormat('en-IN', { timeZone: 'UTC', month: 'long', year: 'numeric' });
+const monthTitle = (m: string) => longMonth.format(new Date(`${m.slice(0, 7)}-01T00:00:00Z`));
+
+/** A penalty waiting for the employee: accept it, or dispute it with a reason. */
+function Waiting({ a, onDone }: { a: PayAdjustment; onDone: () => Promise<void> }) {
+  const { pay } = useServices();
+  const [disputing, setDisputing] = useState(false);
+  const [why, setWhy] = useState('');
+  const [busy, setBusy] = useState<'accept' | 'dispute' | null>(null);
+  const [fail, setFail] = useState<string | null>(null);
+  async function answer(accept: boolean) {
+    setBusy(accept ? 'accept' : 'dispute'); setFail(null);
+    try { await pay.respond({ id: a.id, accept, reason: accept ? null : why }); await onDone(); }
+    catch (e) { setFail(errorMessage(e)); } finally { setBusy(null); }
+  }
+  return (
+    <Card tone="primary">
+      <Text style={{ color: colors.ink, fontWeight: '700' }}>Penalty of {formatRupees(a.amountPaise)}</Text>
+      <Text style={{ color: colors.muted, marginTop: 2 }}>{prettyDate(a.workDate)} · {a.reason}</Text>
+      <Text style={{ color: colors.muted, fontSize: 12, marginTop: 2, marginBottom: 8 }}>From {a.raisedByName ?? 'your manager'}. It counts in your salary only once you accept it, or a manager decides a dispute.</Text>
+      <ErrorBanner message={fail} />
+      {disputing ? (
+        <>
+          <Field label="Why do you dispute it?" value={why} onChangeText={setWhy} maxLength={500} multiline />
+          <Button title="Send dispute" busy={busy === 'dispute'} disabled={why.trim().length < 3} onPress={() => void answer(false)} />
+          <Button title="Back" variant="secondary" onPress={() => setDisputing(false)} />
+        </>
+      ) : (
+        <>
+          <Button title="Accept" busy={busy === 'accept'} onPress={() => void answer(true)} />
+          <Button title="Dispute" variant="secondary" onPress={() => setDisputing(true)} />
+        </>
+      )}
+    </Card>
+  );
+}
+
+/** Employee: my hourly rate, penalties to answer, penalties and incentives, and finalised salary statements (0042). */
+export default function Pay() {
+  const { pay } = useServices();
+  const router = useRouter();
+  const today = istDate();
+  const { data, error, loading, reload } = useAsync(() => Promise.all([pay.listRates(), pay.myAdjustments(), pay.mySalary(), pay.settings()]));
+  const [rates, adjustments, salary, settings] = data ?? [[], [], [], null];
+  const rateNow = rates.find((r) => r.effectiveFrom <= today) ?? null;
+  const next = [...rates].reverse().find((r) => r.effectiveFrom > today) ?? null;
+  const waiting = adjustments.filter((a) => a.kind === 'penalty' && a.status === 'pending');
+  const others = adjustments.filter((a) => !(a.kind === 'penalty' && a.status === 'pending'));
+  const refresh = () => reload({ silent: true });
+  return (
+    <Page>
+      <Title overline="Salary">My pay</Title>
+      <ErrorBanner message={error ? errorMessage(error) : null} />
+      {loading && !data ? <Loading /> : null}
+      {data ? (
+        <>
+          <Card>
+            <Text style={{ color: colors.muted }}>Hourly rate</Text>
+            <Text style={{ color: colors.ink, fontSize: 22, fontWeight: '700' }}>{rateNow ? `${formatRupees(rateNow.ratePaise)} / hour` : 'Not set yet'}</Text>
+            {next ? <Text style={{ color: colors.muted, marginTop: 2 }}>{formatRupees(next.ratePaise)} / hour from {prettyDate(next.effectiveFrom)}</Text> : null}
+            <Text style={{ color: colors.muted, fontSize: 12, marginTop: 6 }}>
+              Salary = hours checked in × your rate + incentives − penalties. A day you forget to check out counts 0 hours until your manager fixes it.
+              {settings ? ` Each penalty or incentive is ${formatRupees(settings.adjustmentPaise)}.` : ''}
+            </Text>
+          </Card>
+          {waiting.length > 0 ? <SectionTitle>To answer</SectionTitle> : null}
+          {waiting.map((a) => <Waiting key={a.id} a={a} onDone={refresh} />)}
+          <SectionTitle>Penalties and incentives</SectionTitle>
+          {others.length === 0 ? <Empty title="None yet" icon="wallet-outline" /> : null}
+          {others.map((a) => (
+            <Card key={a.id}>
+              <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                <Text style={{ color: colors.ink, fontWeight: '700', flex: 1 }}>{a.kind === 'penalty' ? 'Penalty' : 'Incentive'} {formatRupees(a.amountPaise)}</Text>
+                <Badge text={PAY_ADJUSTMENT_STATUS_LABEL[a.status]} tone={TONE[a.status]} icon={null} />
+              </View>
+              <Text style={{ color: colors.muted, marginTop: 2 }}>{prettyDate(a.workDate)} · {a.reason}</Text>
+              {a.disputeReason ? <Text style={{ color: colors.ink, marginTop: 4 }}>You said: “{a.disputeReason}”</Text> : null}
+              {a.decisionNote ? <Text style={{ color: colors.ink, marginTop: 4 }}>{a.decidedByName ?? 'Manager'}: “{a.decisionNote}”</Text> : null}
+            </Card>
+          ))}
+          <SectionTitle>Salary statements</SectionTitle>
+          {salary.length === 0 ? <Empty title="No finalised months yet" hint="A month shows here once your manager finalises it." icon="document-text-outline" /> : null}
+          {salary.map((l) => (
+            <Card key={l.month}>
+              <Text style={{ color: colors.ink, fontWeight: '700' }}>{monthTitle(l.month)}</Text>
+              <Text style={{ color: colors.ink, fontSize: 20, fontWeight: '700', marginTop: 2 }}>{formatRupees(l.totalPaise)}</Text>
+              <Text style={{ color: colors.muted, marginTop: 2 }}>
+                {l.daysPresent} days · {formatHours(l.workedMinutes)} · base {formatRupees(l.basePaise)}
+                {l.incentives > 0 ? ` · +${formatRupees(l.incentivePaise)} incentives` : ''}
+                {l.penalties > 0 ? ` · −${formatRupees(l.penaltyPaise)} penalties` : ''}
+              </Text>
+            </Card>
+          ))}
+        </>
+      ) : null}
+      <Button title="Back" variant="secondary" onPress={() => router.back()} />
+    </Page>
+  );
+}
