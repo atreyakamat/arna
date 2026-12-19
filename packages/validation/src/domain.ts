@@ -695,10 +695,10 @@ export interface LeaveRequest {
 }
 
 // ---------- work reports (0033): Admin and Super User only ----------
-export const WORK_DAY_STATUSES = ['complete', 'partial', 'not_done', 'absent', 'no_duties', 'off', 'leave', 'holiday'] as const;
+export const WORK_DAY_STATUSES = ['complete', 'partial', 'not_done', 'absent', 'not_in_yet', 'no_duties', 'off', 'leave', 'holiday'] as const;
 export type WorkDayStatus = (typeof WORK_DAY_STATUSES)[number];
 export const WORK_DAY_STATUS_LABEL: Record<WorkDayStatus, string> = {
-  complete: 'All done', partial: 'Some done', not_done: 'Nothing done', absent: 'Absent',
+  complete: 'All done', partial: 'Some done', not_done: 'Nothing done', absent: 'Absent', not_in_yet: 'Not in yet',
   no_duties: 'No duties', off: 'Day off', leave: 'On leave', holiday: 'Holiday',
 };
 

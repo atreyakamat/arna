@@ -18,7 +18,7 @@ const monthTitle = (m: string) => longMonth.format(new Date(`${m}-01T00:00:00Z`)
 const pct = (n: number, d: number) => (d === 0 ? '–' : `${Math.round((n / d) * 100)}%`)
 
 const TONE: Record<WorkDayStatus, 'green' | 'amber' | 'red' | 'slate' | 'blue'> = {
-  complete: 'green', partial: 'amber', not_done: 'red', absent: 'red', no_duties: 'slate', off: 'slate', leave: 'blue', holiday: 'blue',
+  complete: 'green', partial: 'amber', not_done: 'red', absent: 'red', not_in_yet: 'amber', no_duties: 'slate', off: 'slate', leave: 'blue', holiday: 'blue',
 }
 
 export default function Reports() {
