@@ -367,7 +367,7 @@ export interface EmployeeReportService {
   mine(): Promise<EmployeeReport[]>;
   /** Management only. Every report sent for one day (IST date, YYYY-MM-DD), by name. */
   listForDate(date: string): Promise<EmployeeReport[]>;
-  /** Employee only, on today's own report: at most 5 files, 10 MB each, JPG, PNG or PDF. */
+  /** Employee only, on today's own report: at most 5 files, 6 MB each, JPG, PNG or PDF. Files are deleted after 30 days. */
   addFile(input: { reportId: string; name: string; data: ArrayBuffer | Blob; contentType: string }): Promise<ReportFile>;
   /** Employee only, on today's own report. */
   removeFile(fileId: string): Promise<void>;

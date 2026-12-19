@@ -22,6 +22,8 @@ export function applyTheme(pref: ThemePreference): void {
   const dark = resolveTheme(pref, systemIsDark()) === 'dark'
   document.documentElement.classList.toggle('dark', dark)
   document.documentElement.style.colorScheme = dark ? 'dark' : 'light'
+  // Phone browsers paint their top bar with theme-color: Onyx in dark mode, Ivory in light mode.
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', dark ? '#0B0B0B' : '#F8F6F2')
 }
 
 /** Call once before the first render so there is no white flash; follows the device while set to "system". */

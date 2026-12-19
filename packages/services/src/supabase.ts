@@ -39,6 +39,7 @@ import {
   type TaskPhoto,
   checkPhoto,
   checkReportFile,
+  REPORT_KEEP_DAYS,
   cleanReportFileName,
   dailyReportInputSchema,
   reportFileExtension,
@@ -223,20 +224,21 @@ type PhotoRow = { id: string; item_id: string; uploader_id: string; path: string
 export const toTaskPhoto = (r: PhotoRow): TaskPhoto => ({
   id: r.id, itemId: r.item_id, uploaderId: r.uploader_id, path: r.path, sizeBytes: r.size_bytes, contentType: r.content_type, createdAt: r.created_at, expiresAt: r.expires_at,
 });
-type ReportFileRow = { id: string; report_id: string; storage_path: string; original_filename: string; mime_type: string; size_bytes: number; created_at: string };
+type ReportFileRow = { id: string; report_id: string; storage_path: string; original_filename: string; mime_type: string; size_bytes: number; created_at: string; expires_at?: string | null };
 type ReportRow = {
   id: string; employee_id: string; report_date: string; work_summary: string; issues_blockers: string | null; remarks: string | null;
   submitted_at: string; updated_at: string; employee?: { full_name: string } | null; report_attachments?: ReportFileRow[] | null;
 };
 export const toReportFile = (r: ReportFileRow): ReportFile => ({
   id: r.id, reportId: r.report_id, path: r.storage_path, name: r.original_filename, sizeBytes: Number(r.size_bytes), contentType: r.mime_type, createdAt: r.created_at,
+  expiresAt: r.expires_at ?? new Date(Date.parse(r.created_at) + REPORT_KEEP_DAYS * 86_400_000).toISOString(),
 });
 export const toEmployeeReport = (r: ReportRow): EmployeeReport => ({
   id: r.id, employeeId: r.employee_id, employeeName: r.employee?.full_name ?? null, reportDate: r.report_date, workDone: r.work_summary,
   issues: r.issues_blockers, remarks: r.remarks, submittedAt: r.submitted_at, updatedAt: r.updated_at,
   attachments: (r.report_attachments ?? []).map(toReportFile).sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id)),
 });
-const REPORT_COLS = 'id, employee_id, report_date, work_summary, issues_blockers, remarks, submitted_at, updated_at, report_attachments(id, report_id, storage_path, original_filename, mime_type, size_bytes, created_at)';
+const REPORT_COLS = 'id, employee_id, report_date, work_summary, issues_blockers, remarks, submitted_at, updated_at, report_attachments(id, report_id, storage_path, original_filename, mime_type, size_bytes, created_at, expires_at)';
 const PHOTO_COLS = 'id, item_id, uploader_id, path, size_bytes, content_type, created_at, expires_at';
 const hex = (n: number) => Array.from({ length: n }, () => Math.floor(Math.random() * 16).toString(16)).join('');
 /** Random lowercase UUID v4 (works where crypto.randomUUID does not exist, e.g. older phones). */

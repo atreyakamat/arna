@@ -35,6 +35,7 @@ import {
   cleanReportFileName,
   dailyReportInputSchema,
   reportFileExtension,
+  REPORT_KEEP_DAYS,
   REPORT_MAX_FILES,
   type EmployeeReport,
   type ReportFile,
@@ -461,6 +462,9 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
     if (!isManagement(s.role) && s.profileId !== employeeId) throw new ServiceError('FORBIDDEN');
     return s;
   };
+  /** Reports as people see them: files past their 30 days are gone (the written report stays), like the database policy. */
+  const liveFiles = (list: EmployeeReport[]): EmployeeReport[] =>
+    clone(list).map((r) => ({ ...r, attachments: r.attachments.filter((a) => Date.parse(a.expiresAt) > now()) }));
   const mustFind = <T>(v: T | undefined, what: string): T => {
     if (v === undefined) throw new ServiceError('NOT_FOUND', `${what} not found`);
     return v;
@@ -1519,12 +1523,12 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
       async mine() {
         const s = requireSession();
         if (s.role !== 'employee') throw new ServiceError('FORBIDDEN', 'Only employees write a daily report');
-        return clone(employeeReports.filter((r) => r.employeeId === s.profileId).sort((a, b) => b.reportDate.localeCompare(a.reportDate)).slice(0, 31));
+        return liveFiles(employeeReports.filter((r) => r.employeeId === s.profileId).sort((a, b) => b.reportDate.localeCompare(a.reportDate)).slice(0, 31));
       },
       async listForDate(date) {
         requireManagement();
         if (typeof date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new ServiceError('VALIDATION', 'Choose a date');
-        return clone(employeeReports.filter((r) => r.reportDate === date).sort((a, b) => (a.employeeName ?? '').localeCompare(b.employeeName ?? '')));
+        return liveFiles(employeeReports.filter((r) => r.reportDate === date).sort((a, b) => (a.employeeName ?? '').localeCompare(b.employeeName ?? '')));
       },
       async addFile(input) {
         const s = requireSession();
@@ -1536,11 +1540,12 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
         const size = input.data instanceof Blob ? input.data.size : input.data.byteLength;
         const bad = checkReportFile({ size, contentType: input.contentType });
         if (bad) throw new ServiceError('VALIDATION', bad);
-        if (r.attachments.length >= REPORT_MAX_FILES) throw new ServiceError('CONFLICT', `At most ${REPORT_MAX_FILES} files per report`);
+        if (r.attachments.filter((a) => Date.parse(a.expiresAt) > now()).length >= REPORT_MAX_FILES) throw new ServiceError('CONFLICT', `At most ${REPORT_MAX_FILES} files per report`);
         const id = newId();
         const f: ReportFile = {
           id, reportId: r.id, path: `${r.id}/${id}.${reportFileExtension(input.contentType)}`, name: cleanReportFileName(input.name, input.contentType),
           sizeBytes: size, contentType: input.contentType.toLowerCase(), createdAt: new Date(now()).toISOString(),
+          expiresAt: new Date(now() + REPORT_KEEP_DAYS * 86_400_000).toISOString(),
         };
         r.attachments.push(f);
         return clone(f);
@@ -1555,7 +1560,7 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
       },
       async fileUrl(path) {
         const s = requireSession();
-        const r = employeeReports.find((x) => x.attachments.some((a) => a.path === path));
+        const r = employeeReports.find((x) => x.attachments.some((a) => a.path === path && Date.parse(a.expiresAt) > now()));
         if (!r || (s.role === 'employee' && r.employeeId !== s.profileId)) throw new ServiceError('NOT_FOUND', 'File not found');
         return `memory://report-files/${path}`;
       },

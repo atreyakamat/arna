@@ -1742,9 +1742,11 @@ select test.check('0038 the owner may use the report folder for today', public.c
 select test.check('0038 odd folders and extensions are refused', not public.can_use_report_folder('../etc/passwd') and not public.can_use_report_folder('x/y.pdf') and not public.can_use_report_folder(pg_temp.rp('gif')) and not public.can_use_report_folder(pg_temp.rp('exe')) and not public.can_use_report_folder(''));
 select test.check('0038 an unknown report folder is refused', not public.can_use_report_folder('00000000-0000-0000-0000-00000000dead/11111111-aaaa-bbbb-cccc-000000000001.pdf'));
 select test.check('0038 a PDF is registered', (select original_filename = 'bill.pdf' and mime_type = 'application/pdf' and size_bytes = 5000 from public.register_report_file((select id from dr1), pg_temp.rp('pdf', '11111111-aaaa-bbbb-cccc-000000000001'), 'bill.pdf', 5000, 'application/pdf')));
-select test.check('0038 exactly 10 MB is fine; the name is cleaned',
-  (select original_filename = 'passwd.png' from public.register_report_file((select id from dr1), pg_temp.rp('png', '11111111-aaaa-bbbb-cccc-000000000002'), '../etc/passwd.png', 10485760, 'image/png')));
-select test.fails('0038 10 MB and one byte is refused', $$select public.register_report_file((select id from dr1), (select id from dr1)::text || '/11111111-aaaa-bbbb-cccc-000000000003.pdf', 'big.pdf', 10485761, 'application/pdf')$$, '22023');
+select test.check('0040 exactly 6 MB is fine (0038 allowed 10 MB); the name is cleaned',
+  (select original_filename = 'passwd.png' and expires_at between now() + interval '30 days' - interval '1 minute' and now() + interval '30 days'
+     from public.register_report_file((select id from dr1), pg_temp.rp('png', '11111111-aaaa-bbbb-cccc-000000000002'), '../etc/passwd.png', 6291456, 'image/png')));
+select test.fails('0040 6 MB and one byte is refused', $$select public.register_report_file((select id from dr1), (select id from dr1)::text || '/11111111-aaaa-bbbb-cccc-000000000003.pdf', 'big.pdf', 6291457, 'application/pdf')$$, '22023');
+select test.fails('0040 the old 10 MB limit no longer applies', $$select public.register_report_file((select id from dr1), (select id from dr1)::text || '/11111111-aaaa-bbbb-cccc-000000000003.pdf', 'big.pdf', 10485760, 'application/pdf')$$, '22023');
 select test.fails('0038 an empty file is refused', $$select public.register_report_file((select id from dr1), (select id from dr1)::text || '/11111111-aaaa-bbbb-cccc-000000000003.pdf', 'e.pdf', 0, 'application/pdf')$$, '22023');
 select test.fails('0038 a GIF is refused', $$select public.register_report_file((select id from dr1), (select id from dr1)::text || '/11111111-aaaa-bbbb-cccc-000000000003.gif', 'a.gif', 100, 'image/gif')$$, '22023');
 select test.fails('0038 a type that does not match the extension is refused', $$select public.register_report_file((select id from dr1), (select id from dr1)::text || '/11111111-aaaa-bbbb-cccc-000000000003.pdf', 'a.pdf', 100, 'image/png')$$, '22023');
@@ -1805,6 +1807,61 @@ select test.check('0039 nobody who has not checked in is ever "Absent" while the
   not exists (select 1 from public.daily_work_report((select today from rd)) w
                where w.status = 'absent' and w.shift_end is not null and (now() at time zone 'Asia/Kolkata')::time <= w.shift_end and w.shift_end >= w.shift_start));
 select test.logout();
+
+-- ---------- 0040 report pictures follow the task-photo rule: 6 MB, deleted after 30 days, backup reminder from day 24 ----------
+reset role;
+create temp table rf40 as select a.id, a.storage_path from public.report_attachments a where a.report_id = (select id from dr1) order by a.created_at, a.id limit 2;
+grant select on rf40 to authenticated, service_role;
+select test.check('0040 every report file has a deletion date 30 days after it was added',
+  not exists (select 1 from public.report_attachments where expires_at is distinct from created_at + interval '30 days'));
+update public.report_attachments set expires_at = now() - interval '1 minute' where id = (select id from rf40 order by id limit 1);
+select test.login('00000000-0000-0000-0000-0000000000ab');
+select test.check('0040 an expired picture is gone for the employee; the report and the other files stay',
+  not exists (select 1 from public.report_attachments where id = (select id from rf40 order by id limit 1))
+  and exists (select 1 from public.report_attachments where id = (select id from rf40 order by id desc limit 1))
+  and exists (select 1 from public.daily_reports where id = (select id from dr1)));
+select test.check('0040 an expired picture cannot be opened by the employee', not public.can_open_report_file((select storage_path from rf40 order by id limit 1)));
+select test.logout();
+select test.login('00000000-0000-0000-0000-0000000000a2', 'aal2');
+select test.check('0040 an expired picture is gone for management too',
+  not exists (select 1 from public.report_attachments where id = (select id from rf40 order by id limit 1))
+  and not public.can_open_report_file((select storage_path from rf40 order by id limit 1))
+  and public.can_open_report_file((select storage_path from rf40 order by id desc limit 1)));
+select test.fails('0040 management cannot list files to purge', $$select * from public.expired_report_files()$$, '42501');
+select test.fails('0040 management cannot forget files', $$select public.forget_report_files(array['x'])$$, '42501');
+select test.fails('0040 management cannot run the report backup reminder', $$select public.notify_report_file_backup()$$, '42501');
+select test.logout();
+set local role service_role;
+select test.check('0040 the purge lists only expired report files',
+  (select array_agg(path) from public.expired_report_files()) = array[(select storage_path from rf40 order by id limit 1)]);
+select test.check('0040 forgetting a file that has not expired does nothing',
+  public.forget_report_files(array[(select storage_path from rf40 order by id desc limit 1)]) = 0);
+select test.check('0040 forgetting the expired file removes its row', public.forget_report_files(array[(select storage_path from rf40 order by id limit 1)]) = 1);
+reset role;
+select test.check('0040 the purged row is gone and the live one stays',
+  not exists (select 1 from public.report_attachments where id = (select id from rf40 order by id limit 1))
+  and exists (select 1 from public.report_attachments where id = (select id from rf40 order by id desc limit 1)));
+-- backup reminder: from day 24 (6 days before deletion), one a day to each active Admin and Super User
+delete from public.notifications where idempotency_key like 'reportbackup:%';
+update public.report_attachments set expires_at = now() + interval '20 days';
+set local role service_role;
+select test.check('0040 nothing to back up before day 24', public.notify_report_file_backup() = 0);
+reset role;
+update public.report_attachments set expires_at = now() + interval '5 days' where id = (select id from rf40 order by id desc limit 1);
+set local role service_role;
+select test.check('0040 from day 24 each active Admin and Super User gets one reminder',
+  public.notify_report_file_backup() = (select count(*) from public.profiles where role in ('admin', 'super_user') and is_active));
+select test.check('0040 asking again the same day sends nothing more', public.notify_report_file_backup() = 0);
+reset role;
+select test.check('0040 the reminder names the pictures and the day, and is flagged',
+  (select bool_and(flagged and title = 'Back up report pictures before ' || to_char((now() + interval '5 days') at time zone 'Asia/Kolkata', 'DD Mon')
+                   and body like '1 report picture will be deleted on %')
+     from public.notifications where idempotency_key like 'reportbackup:%'));
+select test.check('0040 employees get no report backup reminder',
+  not exists (select 1 from public.notifications n join public.profiles p on p.id = n.recipient_id
+               where n.idempotency_key like 'reportbackup:%' and p.role not in ('admin', 'super_user')));
+select test.check('0040 the nightly job also runs the report reminder',
+  position('notify_report_file_backup' in pg_get_functiondef('public.run_photo_purge()'::regprocedure)) > 0);
 
 do $$ begin raise notice 'ALL RLS TESTS PASSED'; end $$;
 rollback;
