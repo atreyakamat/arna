@@ -1,4 +1,4 @@
-import { istDate, summarizeDay, type DaySummary } from '@arna/business-logic';
+import { istDate, resolveDay, summarizeDay, type DaySummary } from '@arna/business-logic';
 import type { Profile } from '@arna/validation';
 import type { Services } from './types';
 
@@ -28,7 +28,9 @@ export async function loadTeamToday(services: Services, nowMs: number = Date.now
   ]);
   const onLeave = new Set(approved.filter((l) => l.startDate <= date && date <= l.endDate).map((l) => l.employeeId));
   const staff = people.filter((p) => p.role === 'employee' && p.isActive);
-  const days = await Promise.all(staff.map((p) => services.schedules.resolve(p.id, date)));
+  // one lookup for everyone (not three requests per person); resolveDay is exactly what schedules.resolve runs
+  const inputs = await services.schedules.listInputsFor(staff.map((p) => p.id));
+  const days = staff.map((p) => resolveDay(date, { employeeId: p.id, ...inputs }));
   const rows = staff
     .map<TeamTodayRow>((employee, i) => {
       const summary = summarizeDay(events.filter((e) => e.employeeId === employee.id), nowMs);

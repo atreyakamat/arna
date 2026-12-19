@@ -13,7 +13,8 @@ function Thumb({ photo }: { photo: TaskPhoto }) {
   return (
     <Pressable accessibilityRole="imagebutton" accessibilityLabel="Open photo" disabled={!url} onPress={() => url && void Linking.openURL(url)}
       style={{ width: 72, height: 72, borderRadius: 10, backgroundColor: colors.subtle, overflow: 'hidden', alignItems: 'center', justifyContent: 'center' }}>
-      {url ? <Image source={{ uri: url }} style={{ width: 72, height: 72 }} /> : <Text style={{ color: colors.muted, fontSize: 11 }}>{error ? 'Unavailable' : '…'}</Text>}
+      {/* resizeMethod: Android decodes the photo at thumbnail size, not the full camera resolution (far less memory on cheap phones) */}
+      {url ? <Image source={{ uri: url }} style={{ width: 72, height: 72 }} resizeMethod="resize" /> : <Text style={{ color: colors.muted, fontSize: 11 }}>{error ? 'Unavailable' : '…'}</Text>}
     </Pressable>
   );
 }

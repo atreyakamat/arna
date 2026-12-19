@@ -200,6 +200,11 @@ export interface ScheduleService {
   removeOverride(employeeId: string, date: string): Promise<void>;
   /** Management: anyone. Employee: self only. */
   resolve(employeeId: string, date: string): Promise<ResolvedDay>;
+  /**
+   * Weekly patterns and one-off changes for many people at once, plus every holiday: what `resolve` reads, in a few
+   * requests instead of three per person. For screens that show everyone. Management: anyone. Employee: self only.
+   */
+  listInputsFor(employeeIds: readonly string[]): Promise<{ weekly: EmployeeScheduleRow[]; overrides: ScheduleOverride[]; holidays: Holiday[] }>;
 }
 
 export interface AuditEntry {
