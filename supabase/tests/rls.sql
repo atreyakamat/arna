@@ -735,15 +735,15 @@ insert into public.shifts(id, name, start_time, end_time) values ('00000000-0000
 insert into public.employee_schedules(employee_id, weekday, shift_id, valid_from)
   values ('00000000-0000-0000-0000-0000000000b4', 6, '00000000-0000-0000-0000-0000000000f8', '2020-01-01'); -- Saturdays
 set local role service_role;
-select test.check('0028 inside the shift is a work window (Sat 11:00 IST)', public.in_work_window('00000000-0000-0000-0000-0000000000b4', '2026-12-19 11:00+05:30'));
-select test.check('0028 15 minutes before the start counts (Sat 09:45 IST)', public.in_work_window('00000000-0000-0000-0000-0000000000b4', '2026-12-19 09:45+05:30'));
-select test.check('0028 too early is outside (Sat 09:00 IST)', not public.in_work_window('00000000-0000-0000-0000-0000000000b4', '2026-12-19 09:00+05:30'));
-select test.check('0028 after the shift is outside (Sat 19:00 IST)', not public.in_work_window('00000000-0000-0000-0000-0000000000b4', '2026-12-19 19:00+05:30'));
+select test.check('0028 inside the shift is a work window (Sat 11:00 IST)', public.in_work_window('00000000-0000-0000-0000-0000000000b4', '2027-03-06 11:00+05:30'));
+select test.check('0028 15 minutes before the start counts (Sat 09:45 IST)', public.in_work_window('00000000-0000-0000-0000-0000000000b4', '2027-03-06 09:45+05:30'));
+select test.check('0028 too early is outside (Sat 09:00 IST)', not public.in_work_window('00000000-0000-0000-0000-0000000000b4', '2027-03-06 09:00+05:30'));
+select test.check('0028 after the shift is outside (Sat 19:00 IST)', not public.in_work_window('00000000-0000-0000-0000-0000000000b4', '2027-03-06 19:00+05:30'));
 select test.check('0028 a day without a shift is outside (Mon 11:00 IST)', not public.in_work_window('00000000-0000-0000-0000-0000000000b4', '2026-12-21 11:00+05:30'));
 reset role;
-insert into public.schedule_overrides(employee_id, override_date, is_off) values ('00000000-0000-0000-0000-0000000000b4', '2026-12-19', true);
+insert into public.schedule_overrides(employee_id, override_date, is_off) values ('00000000-0000-0000-0000-0000000000b4', '2027-03-06', true);
 set local role service_role;
-select test.check('0028 a day off is outside even on a scheduled weekday', not public.in_work_window('00000000-0000-0000-0000-0000000000b4', '2026-12-19 11:00+05:30'));
+select test.check('0028 a day off is outside even on a scheduled weekday', not public.in_work_window('00000000-0000-0000-0000-0000000000b4', '2027-03-06 11:00+05:30'));
 reset role;
 select test.login('00000000-0000-0000-0000-0000000000b4');
 select test.fails('0028 employees cannot call the work-window check', $$select public.in_work_window('00000000-0000-0000-0000-0000000000b4')$$, '42501');
@@ -989,7 +989,8 @@ select test.check('the approved days became day-off overrides (3 days, every wee
 select test.logout();
 select test.check('the day is off for the person',
   public.shift_for('00000000-0000-0000-0000-0000000000bb', (now() at time zone 'Asia/Kolkata')::date + 4) is null
-  and public.shift_for('00000000-0000-0000-0000-0000000000bb', (now() at time zone 'Asia/Kolkata')::date + 6) is not null);
+  -- after the leave the person works again (holidays such as 25 Dec can fall on a single day, so look at four days)
+  and (select count(*) from generate_series(6, 9) g where public.shift_for('00000000-0000-0000-0000-0000000000bb', (now() at time zone 'Asia/Kolkata')::date + g) is not null) >= 2);
 select test.check('the employee heard the decision',
   (select title = 'Your leave was approved' from public.notifications where kind = 'leave_decision' and recipient_id = '00000000-0000-0000-0000-0000000000bb'));
 select test.login('00000000-0000-0000-0000-0000000000ab');
@@ -1639,6 +1640,78 @@ select test.fails('0036 the phone time cannot be changed later', $$update public
 select test.fails('0036 the sent-later mark cannot be removed', $$update public.attendance_events set recorded_offline = false where idempotency_key = 'key-off-0001'$$, '42501');
 select test.fails('0036 the clock gap cannot be changed', $$update public.attendance_events set clock_offset_seconds = 0 where idempotency_key = 'key-off-0002'$$, '42501');
 select test.fails('0036 the arrival time cannot be changed', $$update public.attendance_events set received_at = now() - interval '1 day' where idempotency_key = 'key-off-0002'$$, '42501');
+
+-- ---------- 0037 task follow-ups and linked follow-up tasks (SOW 5.5, 5.6) ----------
+-- Missing One (e2) works Saturdays 10:00-18:00. Sat 26 Dec 2026.
+insert into public.assigned_items(id, kind, title, assignee_id, assigned_by, due_date, is_required) values
+  ('00000000-0000-0000-0000-00000000f101', 'task', 'FU soon', '00000000-0000-0000-0000-0000000000e2', '00000000-0000-0000-0000-0000000000b1', '2026-12-27', true),
+  ('00000000-0000-0000-0000-00000000f102', 'task', 'FU today', '00000000-0000-0000-0000-0000000000e2', '00000000-0000-0000-0000-0000000000b1', '2026-12-26', true),
+  ('00000000-0000-0000-0000-00000000f103', 'task', 'FU overdue', '00000000-0000-0000-0000-0000000000e2', '00000000-0000-0000-0000-0000000000b1', '2026-12-20', true),
+  ('00000000-0000-0000-0000-00000000f104', 'task', 'FU switched off', '00000000-0000-0000-0000-0000000000e2', '00000000-0000-0000-0000-0000000000b1', '2026-12-26', true),
+  ('00000000-0000-0000-0000-00000000f105', 'info', 'FU info', '00000000-0000-0000-0000-0000000000e2', '00000000-0000-0000-0000-0000000000b1', '2026-12-26', false),
+  ('00000000-0000-0000-0000-00000000f106', 'task', 'FU no date', '00000000-0000-0000-0000-0000000000e2', '00000000-0000-0000-0000-0000000000b1', null, true);
+update public.assigned_items set follow_up_enabled = false where id = '00000000-0000-0000-0000-00000000f104';
+create function pg_temp.fu_count(p_item uuid, p_stage text default null) returns bigint language sql as
+  $f$ select count(*) from public.notifications where kind = 'task_followup' and entity_id = p_item and (p_stage is null or payload ->> 'stage' = p_stage) $f$;
+set local role service_role;
+select public.notify_task_followups('2026-12-26 08:00+05:30');
+select test.check('0037 nothing before the person''s work hours', (select count(*) from public.notifications where kind in ('task_followup', 'task_overdue') and entity_id::text like '00000000-0000-0000-0000-00000000f10%') = 0);
+select public.notify_task_followups('2026-12-26 10:30+05:30');
+select test.check('0037 heads-up the day before the deadline', pg_temp.fu_count('00000000-0000-0000-0000-00000000f101', 'soon') = 1);
+select test.check('0037 "due today" on the day', pg_temp.fu_count('00000000-0000-0000-0000-00000000f102', 'today') = 1);
+select test.check('0037 first overdue reminder', pg_temp.fu_count('00000000-0000-0000-0000-00000000f103', 'overdue') = 1);
+select test.check('0037 follow-ups switched off, information and undated items are never chased',
+  pg_temp.fu_count('00000000-0000-0000-0000-00000000f104') = 0 and pg_temp.fu_count('00000000-0000-0000-0000-00000000f105') = 0 and pg_temp.fu_count('00000000-0000-0000-0000-00000000f106') = 0);
+select public.notify_task_followups('2026-12-26 11:00+05:30');
+select test.check('0037 running again the same day creates nothing more', pg_temp.fu_count('00000000-0000-0000-0000-00000000f101') = 1 and pg_temp.fu_count('00000000-0000-0000-0000-00000000f103') = 1);
+select public.notify_task_followups('2026-12-26 20:00+05:30');
+select public.notify_task_followups('2027-01-02 10:30+05:30'); -- a holiday: nobody is at work
+select public.notify_task_followups('2026-12-26 20:00+05:30');
+select test.check('0037 nothing after the shift, and nothing on a holiday', pg_temp.fu_count('00000000-0000-0000-0000-00000000f103') = 1);
+select public.notify_task_followups('2027-01-09 10:30+05:30');
+select public.notify_task_followups('2027-01-16 10:30+05:30');
+select test.check('0037 three overdue reminders', pg_temp.fu_count('00000000-0000-0000-0000-00000000f103', 'overdue') = 3);
+select public.notify_task_followups('2027-01-23 10:30+05:30');
+select test.check('0037 then it stops (default limit 3)', pg_temp.fu_count('00000000-0000-0000-0000-00000000f103', 'overdue') = 3);
+reset role;
+select test.check('0037 Admin and every Super User are told once when it goes overdue, flagged',
+  (select count(*) from public.notifications where kind = 'task_overdue' and entity_id = '00000000-0000-0000-0000-00000000f103') = (select count(*) from public.profiles where role in ('admin','super_user') and is_active)
+  and (select bool_and(flagged) from public.notifications where kind = 'task_overdue' and entity_id = '00000000-0000-0000-0000-00000000f103'));
+select test.check('0037 the overdue message goes to management, not to the employee as an escalation',
+  not exists (select 1 from public.notifications n join public.profiles p on p.id = n.recipient_id where n.kind = 'task_overdue' and p.role = 'employee'));
+-- finished and closed items are not chased
+update public.assigned_items set status = 'cancelled' where id = '00000000-0000-0000-0000-00000000f102';
+delete from public.notifications where kind = 'task_followup' and entity_id = '00000000-0000-0000-0000-00000000f102';
+set local role service_role;
+select public.notify_task_followups('2027-01-30 10:30+05:30');
+select test.check('0037 a closed task is not chased', pg_temp.fu_count('00000000-0000-0000-0000-00000000f102') = 0);
+reset role;
+select test.login('00000000-0000-0000-0000-0000000000d2');
+select test.fails('0037 clients cannot call the follow-up job', $$select public.notify_task_followups()$$, '42501');
+select test.fails('0037 an employee cannot change follow-up settings', $$select public.set_item_followup('00000000-0000-0000-0000-00000000f101', false, 0)$$, '42501');
+select test.fails('0037 an employee cannot create a linked follow-up', $$select public.create_follow_up_item('00000000-0000-0000-0000-00000000f101', 'x', null, null, true)$$, '42501');
+select test.logout();
+select test.login('00000000-0000-0000-0000-0000000000a2', 'aal2');
+select test.check('0037 a Super User sets the switch and the limit', (select not follow_up_enabled and max_overdue_reminders = 5 from public.set_item_followup('00000000-0000-0000-0000-00000000f101', false, 5)));
+select test.fails('0037 8 overdue reminders is refused', $$select public.set_item_followup('00000000-0000-0000-0000-00000000f101', true, 8)$$, '22023');
+select test.fails('0037 -1 overdue reminders is refused', $$select public.set_item_followup('00000000-0000-0000-0000-00000000f101', true, -1)$$, '22023');
+select test.fails('0037 an unknown task is refused', $$select public.set_item_followup('00000000-0000-0000-0000-00000000ffff', true, 1)$$, 'P0002');
+create temp table fu_child as select * from public.create_follow_up_item('00000000-0000-0000-0000-00000000f101', '  Check it arrived ', 'Call them', '2026-12-30', true);
+grant select on fu_child to authenticated;
+select test.check('0037 the follow-up is for the same person and linked to the original',
+  (select kind = 'follow_up' and assignee_id = '00000000-0000-0000-0000-0000000000e2' and parent_item_id = '00000000-0000-0000-0000-00000000f101' and title = 'Check it arrived' from fu_child));
+select test.fails('0037 a blank title is refused', $$select public.create_follow_up_item('00000000-0000-0000-0000-00000000f101', '   ', null, null, true)$$, '22023');
+select test.fails('0037 a past date is refused', $$select public.create_follow_up_item('00000000-0000-0000-0000-00000000f101', 'x', null, '2020-01-01', true)$$, '22023');
+select test.fails('0037 an unknown parent is refused', $$select public.create_follow_up_item('00000000-0000-0000-0000-00000000ffff', 'x', null, null, true)$$, 'P0002');
+select test.check('0037 management sees both ends of the link', (select count(*) from public.assigned_items where parent_item_id = '00000000-0000-0000-0000-00000000f101') = 1);
+select test.logout();
+select test.login('00000000-0000-0000-0000-0000000000d2');
+select test.check('0037 the person sees the follow-up and the original', (select count(*) from public.assigned_items where id in ('00000000-0000-0000-0000-00000000f101', (select id from fu_child))) = 2);
+select test.check('0037 the person was told about the follow-up', (select count(*) from public.notifications where kind = 'assigned_item' and entity_id = (select id from fu_child)) = 1);
+select test.logout();
+select test.login('00000000-0000-0000-0000-0000000000d3');
+select test.check('0037 another employee sees neither', (select count(*) from public.assigned_items where id in ('00000000-0000-0000-0000-00000000f101', (select id from fu_child))) = 0);
+select test.logout();
 
 do $$ begin raise notice 'ALL RLS TESTS PASSED'; end $$;
 rollback;

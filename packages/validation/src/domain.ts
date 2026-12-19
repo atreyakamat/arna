@@ -512,6 +512,12 @@ export interface AssignedItem {
   submittedAt: string | null;
   decidedAt: string | null;
   decisionNote: string | null;
+  /** SOW 5.6: the task this follow-up belongs to (null for a task on its own). */
+  parentItemId: string | null;
+  /** SOW 5.5: reminders and overdue chasing for this task (on by default). */
+  followUpEnabled: boolean;
+  /** How many days after the deadline the person is still chased, 0 to 7 (default 3). */
+  maxOverdueReminders: number;
 }
 
 /** One change of state on a task (who, when, from, to, note). */
@@ -534,6 +540,27 @@ export const decideItemSchema = z
   })
   .refine((v) => v.approve || (v.note !== null && v.note.length > 0), { message: 'Say what needs to change', path: ['note'] });
 export type DecideItemInput = z.input<typeof decideItemSchema>;
+
+export const MAX_OVERDUE_REMINDERS = 7;
+export const setFollowUpSchema = z.object({
+  id: z.string().min(1),
+  enabled: z.boolean(),
+  maxOverdueReminders: z.number().int('Use a whole number').min(0, 'Use 0 to 7').max(MAX_OVERDUE_REMINDERS, 'Use 0 to 7'),
+});
+export type SetFollowUpInput = z.input<typeof setFollowUpSchema>;
+
+/** A linked follow-up task: same person as the original task. */
+export const followUpTaskSchema = z.object({
+  parentId: z.string().min(1),
+  title: z.string().trim().min(1, 'Please enter a title').max(120, 'Keep the title under 120 characters'),
+  details: z.string().trim().max(1000, 'Keep the details under 1000 characters').nullable().default(null),
+  dueDate: isoDateSchema.nullable().default(null),
+  isRequired: z.boolean().default(true),
+});
+export type FollowUpTaskInput = z.input<typeof followUpTaskSchema>;
+
+/** The two sides of a link: the task this one follows up, and the follow-ups created from it. */
+export interface AssignedItemLinks { parent: AssignedItem | null; followUps: AssignedItem[] }
 
 export interface ItemMessage {
   id: string;

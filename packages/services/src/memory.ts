@@ -18,6 +18,8 @@ import {
   decideCorrectionSchema,
   checklistItemInputSchema,
   assignedItemInputSchema,
+  setFollowUpSchema,
+  followUpTaskSchema,
   assignmentOptionsSchema,
   completeAssignedItemSchema,
   decideItemSchema,
@@ -292,6 +294,50 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
         body: ('Open your list and tick what you have done. Left: ' + things.slice(0, 5).join(', ')
           + (things.length > 5 ? ` and ${things.length - 5} more` : '')).slice(0, 300),
       });
+    }
+  };
+  /** Mirrors notify_task_followups() (0037, pg_cron every 5 minutes): a heads-up the day before a deadline, "due today",
+   *  and up to N overdue reminders, only inside the person's own work hours, at most 5 a day per person. Management is told
+   *  once when a task goes overdue. */
+  const followupsSent = new Set<string>();
+  const followupDayCount = new Map<string, number>();
+  const overdueCount = new Map<string, number>(); // overdue reminders already sent per task
+  const MAX_FOLLOWUPS_PER_DAY = 5;
+  const createTaskFollowups = () => {
+    const nowMs = now();
+    const today = istDate(new Date(nowMs));
+    const dayNumber = (d: string) => Math.round(Date.parse(`${d}T00:00:00Z`) / 86_400_000);
+    const ordered = [...assignedItems].sort((a, b) => Number(b.priority === 'high') - Number(a.priority === 'high') || a.createdAt.localeCompare(b.createdAt));
+    for (const x of ordered) {
+      if (x.kind === 'info' || !x.dueDate || !x.followUpEnabled || !isItemActive(x.status)) continue;
+      const p = profiles.get(x.assigneeId);
+      if (!p || p.role !== 'employee' || !p.isActive || !inWorkWindow(p.id, nowMs)) continue;
+      const left = dayNumber(x.dueDate) - dayNumber(today);
+      const late = -left;
+      const overdueSent = overdueCount.get(x.id) ?? 0;
+      const stage = left === 1 ? 'soon' : left === 0 ? 'today' : late >= 1 && overdueSent < x.maxOverdueReminders ? 'overdue' : null;
+      if (stage) {
+        const key = `${x.id}:${stage}:${today}`;
+        const dayKey = `${p.id}:${today}`;
+        if (!followupsSent.has(key) && (followupDayCount.get(dayKey) ?? 0) < MAX_FOLLOWUPS_PER_DAY) {
+          followupsSent.add(key);
+          if (stage === 'overdue') overdueCount.set(x.id, overdueSent + 1);
+          followupDayCount.set(dayKey, (followupDayCount.get(dayKey) ?? 0) + 1);
+          const title = stage === 'soon' ? `Due tomorrow: ${x.title}` : stage === 'today' ? `Due today: ${x.title}` : `Overdue: ${x.title}`;
+          const body = stage === 'overdue' ? `"${x.title}" was due ${x.dueDate}. Open it and finish it, or write why not.`
+            : `"${x.title}" is due ${x.dueDate}.`;
+          notifications.push({ id: newId(), recipientId: p.id, kind: 'task_followup', entityId: x.id, flagged: false, readAt: null, createdAt: new Date(nowMs).toISOString(), title, body });
+        }
+      }
+      if (late >= 1 && !followupsSent.has(`${x.id}:esc`)) {
+        followupsSent.add(`${x.id}:esc`);
+        for (const m of profiles.values()) {
+          if ((m.role === 'admin' || m.role === 'super_user') && m.isActive) {
+            notifications.push({ id: newId(), recipientId: m.id, kind: 'task_overdue', entityId: x.id, flagged: true, readAt: null, createdAt: new Date(nowMs).toISOString(),
+              title: `Overdue: ${x.title}`, body: `${p.fullName} has not finished "${x.title}" (due ${x.dueDate}).` });
+          }
+        }
+      }
     }
   };
   type StoredResetRequest = { id: string; employeeId: string; status: 'pending' | 'done' | 'dismissed'; requestedAt: string; decidedAt: string | null };
@@ -1133,6 +1179,7 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
             isRequired: v.kind === 'info' ? false : v.isRequired, priority: v.priority, status: 'open', completedAt: null, completedNote: null,
             createdAt: new Date(now()).toISOString(),
             requiresApproval: v.kind === 'info' ? false : v.requiresApproval, submittedAt: null, decidedAt: null, decisionNote: null,
+            parentItemId: null, followUpEnabled: true, maxOverdueReminders: 3,
           };
           assignedItems.push(item);
           logItem(item, null, s.profileId, null);
@@ -1155,6 +1202,7 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
         const s = requireSession();
         if (s.role !== 'employee') throw new ServiceError('FORBIDDEN', 'Only employees have tasks');
         createDueReminders();
+        createTaskFollowups();
         const mine = assignedItems.filter((x) => x.assigneeId === s.profileId && x.status !== 'cancelled');
         const open = mine.filter((x) => isItemUnfinished(x.status))
           .sort((a, b) => Number(b.priority === 'high') - Number(a.priority === 'high') || (a.dueDate ?? '9999').localeCompare(b.dueDate ?? '9999') || a.createdAt.localeCompare(b.createdAt));
@@ -1218,6 +1266,45 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
         logItem(x, from, s.profileId, x.decisionNote);
         audit(s.profileId, v.approve ? 'assigned_item.approve' : 'assigned_item.changes', 'assigned_item', x.id, `${v.approve ? 'Approved' : 'Asked for changes on'} "${x.title}"`);
         return clone(x);
+      },
+      async setFollowUp(input) {
+        const s = requireManagement();
+        const v = parse(() => setFollowUpSchema.parse(input));
+        const x = mustFind(assignedItems.find((i) => i.id === v.id), 'Task');
+        x.followUpEnabled = v.enabled;
+        x.maxOverdueReminders = v.maxOverdueReminders;
+        audit(s.profileId, 'assigned_item.followup', 'assigned_item', x.id, `Follow-ups ${v.enabled ? 'on' : 'off'} for "${x.title}" (overdue reminders: ${v.maxOverdueReminders})`);
+        return clone(x);
+      },
+      async createFollowUp(input) {
+        const s = requireManagement();
+        const v = parse(() => followUpTaskSchema.parse(input));
+        const parent = mustFind(assignedItems.find((i) => i.id === v.parentId), 'Task');
+        const today = istDate(new Date(now()));
+        if (v.dueDate !== null && v.dueDate < today) throw new ServiceError('VALIDATION', 'The due date cannot be in the past');
+        const p = profiles.get(parent.assigneeId);
+        if (!p || p.role !== 'employee' || !p.isActive) throw new ServiceError('NOT_FOUND', 'The person is no longer active');
+        const item: AssignedItem = {
+          id: newId(), kind: 'follow_up', title: v.title, details: v.details && v.details.length > 0 ? v.details : null,
+          assigneeId: parent.assigneeId, assigneeName: p.fullName, assignedById: s.profileId,
+          assignedByName: profiles.get(s.profileId)?.fullName ?? null, dueDate: v.dueDate, isRequired: v.isRequired, priority: parent.priority,
+          status: 'open', completedAt: null, completedNote: null, createdAt: new Date(now()).toISOString(),
+          requiresApproval: false, submittedAt: null, decidedAt: null, decisionNote: null,
+          parentItemId: parent.id, followUpEnabled: true, maxOverdueReminders: 3,
+        };
+        assignedItems.push(item);
+        logItem(item, null, s.profileId, null);
+        addNotice(item.assigneeId, 'assigned_item', item.id, `Follow-up: ${item.title}`,
+          [`Follows up "${parent.title}"`, item.dueDate ? `Due ${item.dueDate}` : null].filter(Boolean).join(' · '));
+        audit(s.profileId, 'assigned_item.follow_up', 'assigned_item', item.id, `Follow-up "${item.title}" linked to "${parent.title}"`);
+        return clone(item);
+      },
+      async links(itemId) {
+        const s = requireSession();
+        const x = assignedItems.find((i) => i.id === itemId);
+        if (!x || (s.role === 'employee' && x.assigneeId !== s.profileId)) throw new ServiceError('NOT_FOUND', 'Task not found');
+        const parent = x.parentItemId ? assignedItems.find((i) => i.id === x.parentItemId) ?? null : null;
+        return clone({ parent, followUps: assignedItems.filter((i) => i.parentItemId === x.id) });
       },
       async history(itemId) {
         const s = requireSession();
@@ -1503,6 +1590,7 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
       async listMine(filter = {}) {
         const s = requireSession();
         createDueReminders(); // the database does this on a 5-minute schedule
+        createTaskFollowups();
         const limit = Math.min(Math.max(filter.limit ?? 100, 1), 500);
         return clone(
           notifications
