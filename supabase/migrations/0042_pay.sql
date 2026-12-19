@@ -1,18 +1,24 @@
--- 0042 Pay (change request of 19 Dec 2026; the SOW lists payroll as out of scope unless separately agreed).
--- Arna prepares the numbers; it never pays anyone. Money is whole paise.
---  * pay_rates: an hourly rate per employee with a start date. History is kept; a change mid-month splits the month.
---  * pay_adjustments: penalties and incentives, each the company amount (pay_settings, ₹200 to start).
+-- 0042 Penalties, incentives and pay settings (change request of 19 Dec 2026; the SOW lists payroll as out of scope
+-- unless separately agreed). Arna prepares the numbers; it never pays anyone. Money is whole paise.
+--  * pay_settings: one row. The default penalty amount (Rs 200), how a day's pay is worked out (salary / 30 days, 26
+--    days, or the days in the month) and the leave allowance (15 days a year, one shared pool unless split).
+--  * pay_rates: per employee, with a start date: a monthly salary (the default) or an hourly rate. History is kept.
+--  * pay_adjustments: penalties and incentives. A manager types the amount or takes a quick amount; a penalty starts at
+--    the setting (Rs 200).
 --      penalty: pending -> accepted | disputed -> upheld | cancelled (by a manager other than the one who raised it).
 --      incentive: given (counts at once, no approval). Any of them can be cancelled with a note. Nothing is deleted.
---  * Salary for a month = paid hours x rate + incentives - penalties. Paid hours: each check-in to check-out session to
---    the minute (attendance_day_minutes). A session never closed counts 0 and is reported, so a manager fixes it with an
---    attendance correction. Leave is unpaid (no attendance), overtime is the same rate, lateness is just time not worked.
---  * salary_runs / salary_lines: Finalise freezes a finished month as a snapshot. Rates and adjustments inside a
---    finalised month are locked until someone reopens it with a reason. Employees see only their own finalised lines.
+--  * salary_runs / salary_lines: Finalise freezes a finished month as a snapshot (the calculation is in 0043). Rates and
+--    adjustments inside a finalised month are locked until someone reopens it with a reason.
 
 create table public.pay_settings (
   id boolean primary key default true check (id),
   adjustment_paise integer not null default 20000 check (adjustment_paise between 100 and 10000000),
+  -- a day's pay = monthly salary / this many days; 0 = the number of days in that month
+  salary_day_basis smallint not null default 30 check (salary_day_basis in (0, 26, 30)),
+  -- paid leave a calendar year; split into casual and sick only when both of those are set
+  annual_leave_days smallint not null default 15 check (annual_leave_days between 0 and 60),
+  casual_leave_days smallint check (casual_leave_days between 0 and 60),
+  sick_leave_days smallint check (sick_leave_days between 0 and 60),
   updated_by uuid references public.profiles(id),
   updated_at timestamptz not null default now()
 );
@@ -23,7 +29,9 @@ create policy pay_settings_select on public.pay_settings for select to authentic
 create table public.pay_rates (
   id uuid primary key default gen_random_uuid(),
   employee_id uuid not null references public.profiles(id),
-  rate_paise integer not null check (rate_paise between 100 and 10000000),
+  basis text not null default 'monthly' check (basis in ('monthly', 'hourly')),
+  -- the monthly salary, or the rate for one hour
+  amount_paise integer not null check (amount_paise between 100 and 100000000),
   effective_from date not null,
   set_by uuid not null references public.profiles(id),
   created_at timestamptz not null default now(),
@@ -85,12 +93,21 @@ create table public.salary_lines (
   employee_id uuid not null references public.profiles(id),
   full_name text not null,
   employee_code text,
+  basis text,
+  amount_paise integer,
+  day_basis integer not null,
   days_present integer not null,
+  absent_days integer not null,
+  paid_leave_days integer not null,
+  unpaid_leave_days integer not null,
+  unpaid_days integer not null,
+  late_days integer not null,
   worked_minutes integer not null,
+  overtime_minutes integer not null,
   open_sessions integer not null,
   missing_rate_days integer not null,
-  rate_paise integer,
   rate_changes integer not null,
+  deduction_paise bigint not null,
   base_paise bigint not null,
   incentive_paise bigint not null,
   incentives integer not null,
@@ -127,131 +144,9 @@ begin
 end $$;
 revoke all on function public.pay_lock_check(date) from public, anon, authenticated;
 
--- Paid minutes per day from attendance. Sessions are rebuilt in time order: a check-in opens one, a check-out closes it.
--- An approved correction (verification = manual_correction) wins over the original time it corrects: a second check-in
--- while open, or a second check-out right after a close, replaces the time only when it is a correction (or the one
--- standing is not). A session still open at the end of the day counts 0 and is reported in open_sessions.
-create or replace function public.attendance_day_minutes(p_employee uuid, p_from date, p_to date)
-returns table(work_date date, minutes integer, open_sessions integer)
-language plpgsql stable security definer set search_path = '' as
-$$
-declare
-  ev record;
-  cur date := null;
-  is_open boolean := false;
-  s_at timestamptz; s_corr boolean := false;
-  e_at timestamptz; e_corr boolean := false;
-  have_closed boolean := false;
-  total numeric := 0;
-begin
-  for ev in
-    select a.ist_date, a.event_type, a.occurred_at, a.verification = 'manual_correction' as corr
-      from public.attendance_events a
-     where a.employee_id = p_employee and a.ist_date between p_from and p_to
-     order by a.ist_date, a.occurred_at, a.seq
-  loop
-    if cur is distinct from ev.ist_date then
-      if cur is not null then
-        if have_closed then total := total + extract(epoch from (e_at - s_at)) / 60; end if;
-        work_date := cur; minutes := floor(total)::int; open_sessions := case when is_open then 1 else 0 end;
-        return next;
-      end if;
-      cur := ev.ist_date; is_open := false; have_closed := false; total := 0; s_corr := false; e_corr := false;
-    end if;
-    if ev.event_type = 'check_in' then
-      if is_open then
-        if ev.corr or not s_corr then s_at := ev.occurred_at; s_corr := ev.corr; end if;
-      else
-        if have_closed then total := total + extract(epoch from (e_at - s_at)) / 60; end if;
-        is_open := true; have_closed := false; s_at := ev.occurred_at; s_corr := ev.corr;
-      end if;
-    else
-      if is_open then
-        is_open := false; have_closed := true; e_at := ev.occurred_at; e_corr := ev.corr;
-      elsif have_closed and (ev.corr or not e_corr) then
-        e_at := ev.occurred_at; e_corr := ev.corr;
-      end if;
-    end if;
-  end loop;
-  if cur is not null then
-    if have_closed then total := total + extract(epoch from (e_at - s_at)) / 60; end if;
-    work_date := cur; minutes := floor(total)::int; open_sessions := case when is_open then 1 else 0 end;
-    return next;
-  end if;
-end $$;
-revoke all on function public.attendance_day_minutes(uuid, date, date) from public, anon, authenticated;
-
--- Live salary lines for a month (up to today for the current month). Everyone with the employee role who is active,
--- or who has attendance or penalties/incentives in the month.
-create or replace function public.salary_lines_for(p_month date)
-returns table(employee_id uuid, full_name text, employee_code text, days_present integer, worked_minutes integer,
-              open_sessions integer, missing_rate_days integer, rate_paise integer, rate_changes integer, base_paise bigint,
-              incentive_paise bigint, incentives integer, penalty_paise bigint, penalties integer, pending_penalties integer,
-              total_paise bigint)
-language plpgsql stable security definer set search_path = '' as
-$$
-declare
-  m0 date := date_trunc('month', p_month)::date;
-  m1 date := least((date_trunc('month', p_month) + interval '1 month - 1 day')::date, (now() at time zone 'Asia/Kolkata')::date);
-  p record;
-begin
-  for p in
-    select pr.id, pr.full_name, d.employee_code
-      from public.profiles pr left join public.employee_details d on d.employee_id = pr.id
-     where pr.role = 'employee'
-       and (pr.is_active
-            or exists (select 1 from public.attendance_events a where a.employee_id = pr.id and a.ist_date between m0 and m1)
-            or exists (select 1 from public.pay_adjustments x where x.employee_id = pr.id and x.work_date between m0 and m1))
-     order by pr.full_name, pr.id
-  loop
-    employee_id := p.id; full_name := p.full_name; employee_code := p.employee_code;
-    select count(*) filter (where dm.minutes > 0 or dm.open_sessions > 0)::int,
-           coalesce(sum(dm.minutes), 0)::int,
-           coalesce(sum(dm.open_sessions), 0)::int,
-           (count(*) filter (where dm.minutes > 0 and r.rate_paise is null))::int,
-           coalesce(round(sum(dm.minutes * r.rate_paise) / 60.0), 0)::bigint
-      into days_present, worked_minutes, open_sessions, missing_rate_days, base_paise
-      from public.attendance_day_minutes(p.id, m0, m1) dm
-      left join lateral (select pr2.rate_paise from public.pay_rates pr2
-                          where pr2.employee_id = p.id and pr2.effective_from <= dm.work_date
-                          order by pr2.effective_from desc limit 1) r on true;
-    select pr3.rate_paise into rate_paise from public.pay_rates pr3
-     where pr3.employee_id = p.id and pr3.effective_from <= m1 order by pr3.effective_from desc limit 1;
-    if not found then rate_paise := null; end if;
-    select count(*)::int into rate_changes from public.pay_rates pr4
-     where pr4.employee_id = p.id and pr4.effective_from > m0 and pr4.effective_from <= m1;
-    select coalesce(sum(x.amount_paise) filter (where x.kind = 'incentive' and x.status = 'given'), 0)::bigint,
-           (count(*) filter (where x.kind = 'incentive' and x.status = 'given'))::int,
-           coalesce(sum(x.amount_paise) filter (where x.kind = 'penalty' and x.status in ('accepted', 'upheld')), 0)::bigint,
-           (count(*) filter (where x.kind = 'penalty' and x.status in ('accepted', 'upheld')))::int,
-           (count(*) filter (where x.kind = 'penalty' and x.status in ('pending', 'disputed')))::int
-      into incentive_paise, incentives, penalty_paise, penalties, pending_penalties
-      from public.pay_adjustments x where x.employee_id = p.id and x.work_date between m0 and m1;
-    total_paise := base_paise + incentive_paise - penalty_paise;
-    return next;
-  end loop;
-end $$;
-revoke all on function public.salary_lines_for(date) from public, anon, authenticated;
-
 -- ---------- management API ----------
-create or replace function public.salary_draft(p_month date)
-returns table(employee_id uuid, full_name text, employee_code text, days_present integer, worked_minutes integer,
-              open_sessions integer, missing_rate_days integer, rate_paise integer, rate_changes integer, base_paise bigint,
-              incentive_paise bigint, incentives integer, penalty_paise bigint, penalties integer, pending_penalties integer,
-              total_paise bigint)
-language plpgsql stable security definer set search_path = '' as
-$$
-declare today date := (now() at time zone 'Asia/Kolkata')::date;
-begin
-  if not public.can_manage() then raise exception 'Management only' using errcode = '42501'; end if;
-  if p_month is null or date_trunc('month', p_month) > date_trunc('month', today)
-     or date_trunc('month', p_month) < date_trunc('month', today) - interval '24 months' then
-    raise exception 'Choose a month in the last two years' using errcode = '22023';
-  end if;
-  return query select * from public.salary_lines_for(p_month);
-end $$;
-
-create or replace function public.set_pay_rate(p_employee uuid, p_rate_paise integer, p_from date)
+-- Management: a monthly salary or an hourly rate from a date. The same start date again replaces it.
+create or replace function public.set_pay_rate(p_employee uuid, p_basis text, p_amount_paise integer, p_from date)
 returns public.pay_rates
 language plpgsql security definer set search_path = '' as
 $$
@@ -263,8 +158,9 @@ declare
   r public.pay_rates;
 begin
   if not public.can_manage() then raise exception 'Management only' using errcode = '42501'; end if;
-  if p_rate_paise is null or p_rate_paise not between 100 and 10000000 then
-    raise exception 'Enter an hourly rate between ₹1 and ₹1,00,000' using errcode = '22023';
+  if p_basis is null or p_basis not in ('monthly', 'hourly') then raise exception 'Choose monthly or hourly' using errcode = '22023'; end if;
+  if p_amount_paise is null or p_amount_paise not between 100 and 100000000 then
+    raise exception 'Enter an amount between ₹1 and ₹10,00,000' using errcode = '22023';
   end if;
   if p_from is null or p_from > today + 366 or p_from < today - 730 then
     raise exception 'Choose a start date within two years back and one year ahead' using errcode = '22023';
@@ -273,38 +169,65 @@ begin
   if not found then raise exception 'Employee not found' using errcode = 'P0002'; end if;
   select max(month) into last_final from public.salary_runs where status = 'final';
   if last_final is not null and p_from <= (last_final + interval '1 month - 1 day')::date then
-    raise exception 'Salary up to % is finalised. Start the new rate after it, or reopen that month.', to_char(last_final, 'FMMonth YYYY')
+    raise exception 'Salary up to % is finalised. Start the new pay after it, or reopen that month.', to_char(last_final, 'FMMonth YYYY')
       using errcode = '55000';
   end if;
-  insert into public.pay_rates(employee_id, rate_paise, effective_from, set_by)
-  values (p_employee, p_rate_paise, p_from, me)
-  on conflict (employee_id, effective_from) do update set rate_paise = excluded.rate_paise, set_by = excluded.set_by, updated_at = now()
+  insert into public.pay_rates(employee_id, basis, amount_paise, effective_from, set_by)
+  values (p_employee, p_basis, p_amount_paise, p_from, me)
+  on conflict (employee_id, effective_from) do update
+    set basis = excluded.basis, amount_paise = excluded.amount_paise, set_by = excluded.set_by, updated_at = now()
   returning * into r;
   insert into public.audit_logs(actor_id, action, entity_type, entity_id, summary)
   values (me, 'pay.rate_set', 'profile', p_employee,
-          format('Hourly rate for %s set to ₹%s from %s', emp.full_name, to_char(p_rate_paise / 100.0, 'FM9999990.00'), to_char(p_from, 'DD Mon YYYY')));
+          format('%s for %s set to ₹%s from %s', case when p_basis = 'monthly' then 'Monthly salary' else 'Hourly rate' end,
+                 emp.full_name, to_char(p_amount_paise / 100.0, 'FM99999990.00'), to_char(p_from, 'DD Mon YYYY')));
   return r;
 end $$;
 
-create or replace function public.set_pay_adjustment_amount(p_paise integer) returns public.pay_settings
+-- Management: the pay and leave settings. Each argument left null keeps what is there.
+create or replace function public.set_pay_settings(p_penalty_paise integer default null, p_day_basis integer default null,
+                                                   p_annual_leave integer default null, p_casual_leave integer default null,
+                                                   p_sick_leave integer default null, p_split_leave boolean default null)
+returns public.pay_settings
 language plpgsql security definer set search_path = '' as
 $$
 declare s public.pay_settings;
 begin
-  if not (public.can_manage() and public.is_admin()) then raise exception 'Only the Admin can change this' using errcode = '42501'; end if;
-  if p_paise is null or p_paise not between 100 and 10000000 then
-    raise exception 'Enter an amount between ₹1 and ₹1,00,000' using errcode = '22023';
+  if not public.can_manage() then raise exception 'Management only' using errcode = '42501'; end if;
+  if p_penalty_paise is not null and p_penalty_paise not between 100 and 10000000 then
+    raise exception 'Enter a penalty between ₹1 and ₹1,00,000' using errcode = '22023';
   end if;
-  update public.pay_settings set adjustment_paise = p_paise, updated_by = public.current_profile_id(), updated_at = now()
+  if p_day_basis is not null and p_day_basis not in (0, 26, 30) then
+    raise exception 'A day''s pay is the salary divided by 30, 26 or the days in the month' using errcode = '22023';
+  end if;
+  if coalesce(p_annual_leave, 0) not between 0 and 60 or coalesce(p_casual_leave, 0) not between 0 and 60
+     or coalesce(p_sick_leave, 0) not between 0 and 60 then
+    raise exception 'Leave days must be between 0 and 60' using errcode = '22023';
+  end if;
+  if p_split_leave and (p_casual_leave is null or p_sick_leave is null) then
+    raise exception 'Give the casual and the sick days' using errcode = '22023';
+  end if;
+  update public.pay_settings
+     set adjustment_paise = coalesce(p_penalty_paise, adjustment_paise),
+         salary_day_basis = coalesce(p_day_basis, salary_day_basis),
+         annual_leave_days = case when p_split_leave then p_casual_leave + p_sick_leave else coalesce(p_annual_leave, annual_leave_days) end,
+         casual_leave_days = case when p_split_leave then p_casual_leave when p_split_leave = false then null else casual_leave_days end,
+         sick_leave_days = case when p_split_leave then p_sick_leave when p_split_leave = false then null else sick_leave_days end,
+         updated_by = public.current_profile_id(), updated_at = now()
    where id returning * into s;
   insert into public.audit_logs(actor_id, action, entity_type, entity_id, summary)
-  values (public.current_profile_id(), 'pay.amount_set', 'pay_settings', null,
-          format('Penalty and incentive amount set to ₹%s (new entries only)', to_char(p_paise / 100.0, 'FM9999990.00')));
+  values (public.current_profile_id(), 'pay.settings', 'pay_settings', null,
+          format('Pay settings: penalty ₹%s, day''s pay = salary / %s, leave %s', to_char(s.adjustment_paise / 100.0, 'FM9999990.00'),
+                 case when s.salary_day_basis = 0 then 'days in the month' else s.salary_day_basis::text end,
+                 case when s.casual_leave_days is not null and s.sick_leave_days is not null
+                      then s.casual_leave_days || ' casual + ' || s.sick_leave_days || ' sick'
+                      else s.annual_leave_days || ' days (casual or sick)' end));
   return s;
 end $$;
 
 create or replace function public.raise_pay_adjustment(p_employee uuid, p_kind text, p_date date, p_reason text,
-                                                       p_occurrence uuid default null, p_item uuid default null)
+                                                       p_occurrence uuid default null, p_item uuid default null,
+                                                       p_amount_paise integer default null)
 returns public.pay_adjustments
 language plpgsql security definer set search_path = '' as
 $$
@@ -333,7 +256,12 @@ begin
   if p_item is not null and not exists (select 1 from public.assigned_items where id = p_item and assignee_id = p_employee) then
     raise exception 'That task is not this person''s' using errcode = '22023';
   end if;
-  select adjustment_paise into amount from public.pay_settings where id;
+  if p_amount_paise is not null and p_amount_paise not between 100 and 10000000 then
+    raise exception 'Enter an amount between ₹1 and ₹1,00,000' using errcode = '22023';
+  end if;
+  -- an incentive needs an amount (typed or a quick amount); a penalty starts at the setting
+  if p_kind = 'incentive' and p_amount_paise is null then raise exception 'Choose or type the amount' using errcode = '22023'; end if;
+  select coalesce(p_amount_paise, adjustment_paise) into amount from public.pay_settings where id;
   insert into public.pay_adjustments(employee_id, kind, amount_paise, work_date, reason, occurrence_id, item_id, status, raised_by)
   values (p_employee, p_kind, amount, p_date, why, p_occurrence, p_item, case when p_kind = 'penalty' then 'pending' else 'given' end, me)
   returning * into x;
@@ -451,38 +379,6 @@ begin
   return x;
 end $$;
 
--- Management: freeze a finished month. Returns the run; its lines are the snapshot.
-create or replace function public.finalise_salary_month(p_month date) returns public.salary_runs
-language plpgsql security definer set search_path = '' as
-$$
-declare
-  me uuid := public.current_profile_id();
-  today date := (now() at time zone 'Asia/Kolkata')::date;
-  m0 date := date_trunc('month', p_month)::date;
-  r public.salary_runs;
-begin
-  if not public.can_manage() then raise exception 'Management only' using errcode = '42501'; end if;
-  if p_month is null or m0 >= date_trunc('month', today)::date then
-    raise exception 'A month can be finalised once it is over' using errcode = '22023';
-  end if;
-  if m0 < date_trunc('month', today)::date - interval '24 months' then
-    raise exception 'Choose a month in the last two years' using errcode = '22023';
-  end if;
-  perform pg_advisory_xact_lock(hashtextextended('salary:' || m0, 1));
-  if public.salary_month_is_final(m0) then raise exception 'This month is already finalised' using errcode = '55000'; end if;
-  insert into public.salary_runs(month, finalised_by) values (m0, me) returning * into r;
-  insert into public.salary_lines(run_id, month, employee_id, full_name, employee_code, days_present, worked_minutes, open_sessions,
-                                  missing_rate_days, rate_paise, rate_changes, base_paise, incentive_paise, incentives,
-                                  penalty_paise, penalties, pending_penalties, total_paise)
-  select r.id, m0, l.employee_id, l.full_name, l.employee_code, l.days_present, l.worked_minutes, l.open_sessions,
-         l.missing_rate_days, l.rate_paise, l.rate_changes, l.base_paise, l.incentive_paise, l.incentives,
-         l.penalty_paise, l.penalties, l.pending_penalties, l.total_paise
-    from public.salary_lines_for(m0) l;
-  insert into public.audit_logs(actor_id, action, entity_type, entity_id, summary)
-  values (me, 'pay.finalised', 'salary_run', r.id, format('Finalised salary for %s', to_char(m0, 'FMMonth YYYY')));
-  return r;
-end $$;
-
 create or replace function public.reopen_salary_month(p_month date, p_reason text) returns public.salary_runs
 language plpgsql security definer set search_path = '' as
 $$
@@ -501,14 +397,16 @@ begin
   return r;
 end $$;
 
-revoke all on function public.salary_draft(date), public.set_pay_rate(uuid, integer, date), public.set_pay_adjustment_amount(integer),
-  public.raise_pay_adjustment(uuid, text, date, text, uuid, uuid), public.respond_penalty(uuid, boolean, text),
+revoke all on function public.set_pay_rate(uuid, text, integer, date),
+  public.set_pay_settings(integer, integer, integer, integer, integer, boolean),
+  public.raise_pay_adjustment(uuid, text, date, text, uuid, uuid, integer), public.respond_penalty(uuid, boolean, text),
   public.decide_penalty_dispute(uuid, boolean, text), public.cancel_pay_adjustment(uuid, text),
-  public.finalise_salary_month(date), public.reopen_salary_month(date, text) from public, anon;
-grant execute on function public.salary_draft(date), public.set_pay_rate(uuid, integer, date), public.set_pay_adjustment_amount(integer),
-  public.raise_pay_adjustment(uuid, text, date, text, uuid, uuid), public.respond_penalty(uuid, boolean, text),
+  public.reopen_salary_month(date, text) from public, anon;
+grant execute on function public.set_pay_rate(uuid, text, integer, date),
+  public.set_pay_settings(integer, integer, integer, integer, integer, boolean),
+  public.raise_pay_adjustment(uuid, text, date, text, uuid, uuid, integer), public.respond_penalty(uuid, boolean, text),
   public.decide_penalty_dispute(uuid, boolean, text), public.cancel_pay_adjustment(uuid, text),
-  public.finalise_salary_month(date), public.reopen_salary_month(date, text) to authenticated;
+  public.reopen_salary_month(date, text) to authenticated;
 
 do $$
 begin
