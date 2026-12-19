@@ -27,6 +27,8 @@ import {
   type EmployeeDetails,
   checklistItemInputSchema,
   assignedItemInputSchema,
+  setFollowUpSchema,
+  followUpTaskSchema,
   assignmentOptionsSchema,
   completeAssignedItemSchema,
   decideItemSchema,
@@ -36,6 +38,12 @@ import {
   type ItemMessage,
   type TaskPhoto,
   checkPhoto,
+  checkReportFile,
+  cleanReportFileName,
+  dailyReportInputSchema,
+  reportFileExtension,
+  type EmployeeReport,
+  type ReportFile,
   photoExtension,
   postItemMessageSchema,
   type LeaveRequest,
@@ -91,14 +99,14 @@ const isRawPostgres = (message?: string) => !message || /violates .*constraint|d
 type DailyRow = {
   employee_id: string; full_name: string; employee_code: string | null; department: string | null;
   shift_name: string | null; shift_start: string | null; shift_end: string | null; day_kind: DailyReportRow['dayKind'];
-  first_in: string | null; last_out: string | null; is_late: boolean; checkout_note: string | null;
+  first_in: string | null; last_out: string | null; is_late: boolean; checkout_note: string | null; sent_later?: boolean;
   checklist_due: number; checklist_done: number; checklist_done_late: number; checklist_on_time: number;
   tasks_due: number; tasks_done: number; missed: string[] | null; status: DailyReportRow['status'];
 };
 export const toDailyRow = (r: DailyRow): DailyReportRow => ({
   employeeId: r.employee_id, fullName: r.full_name, employeeCode: r.employee_code, department: r.department,
   shiftName: r.shift_name, shiftStart: hhmm(r.shift_start), shiftEnd: hhmm(r.shift_end), dayKind: r.day_kind,
-  firstIn: r.first_in, lastOut: r.last_out, isLate: r.is_late, checkoutNote: r.checkout_note,
+  firstIn: r.first_in, lastOut: r.last_out, isLate: r.is_late, checkoutNote: r.checkout_note, sentLater: r.sent_later ?? false,
   checklistDue: r.checklist_due, checklistDone: r.checklist_done, checklistDoneLate: r.checklist_done_late, checklistOnTime: r.checklist_on_time,
   tasksDue: r.tasks_due, tasksDone: r.tasks_done, missed: r.missed ?? [], status: r.status,
 });
@@ -133,8 +141,9 @@ interface AttendanceRow {
   distance_from_workplace_m: number | null; verification: AttendanceEvent['verification']; exception_reason: string | null;
   review_required: boolean; is_late: boolean; shift_id: string | null; shift_start: string | null; shift_end: string | null;
   shift_grace_minutes: number | null; reviewed_at?: string | null; review_note?: string | null; checkout_note?: string | null;
+  recorded_offline?: boolean; device_captured_at?: string | null; clock_offset_seconds?: number | null; received_at?: string | null;
 }
-const ATTENDANCE_COLS = 'id, employee_id, workplace_id, event_type, occurred_at, ist_date, latitude, longitude, location_accuracy_m, distance_from_workplace_m, verification, exception_reason, review_required, is_late, shift_id, shift_start, shift_end, shift_grace_minutes, reviewed_at, review_note, checkout_note, seq';
+const ATTENDANCE_COLS = 'id, employee_id, workplace_id, event_type, occurred_at, ist_date, latitude, longitude, location_accuracy_m, distance_from_workplace_m, verification, exception_reason, review_required, is_late, shift_id, shift_start, shift_end, shift_grace_minutes, reviewed_at, review_note, checkout_note, recorded_offline, device_captured_at, clock_offset_seconds, received_at, seq';
 const hhmm = (t: string | null) => (t ? t.slice(0, 5) : null);
 export const toAttendance = (r: AttendanceRow): AttendanceEvent => ({
   id: r.id, employeeId: r.employee_id, workplaceId: r.workplace_id, eventType: r.event_type, occurredAt: r.occurred_at,
@@ -143,6 +152,8 @@ export const toAttendance = (r: AttendanceRow): AttendanceEvent => ({
   reviewRequired: r.review_required, isLate: r.is_late, shiftId: r.shift_id, shiftStart: hhmm(r.shift_start),
   shiftEnd: hhmm(r.shift_end), graceMinutes: r.shift_grace_minutes,
   reviewedAt: r.reviewed_at ?? null, reviewNote: r.review_note ?? null, note: r.checkout_note ?? null,
+  recordedOffline: r.recorded_offline ?? false, deviceCapturedAt: r.device_captured_at ?? null,
+  clockOffsetSeconds: r.clock_offset_seconds ?? null, receivedAt: r.received_at ?? r.occurred_at,
 });
 interface CorrectionRow {
   id: string; employee_id: string; attendance_event_id: string | null; requested_event_type: AttendanceCorrection['requestedEventType'];
@@ -191,14 +202,16 @@ type AssignedRow = {
   due_date: string | null; is_required: boolean; priority?: 'normal' | 'high'; status: AssignedItem['status']; completed_at: string | null;
   completed_note: string | null; created_at: string;
   requires_approval?: boolean; submitted_at?: string | null; decided_at?: string | null; decision_note?: string | null;
+  parent_item_id?: string | null; follow_up_enabled?: boolean; max_overdue_reminders?: number;
   assignee?: { full_name: string } | null; giver?: { full_name: string } | null;
 };
-const ASSIGNED_COLS = 'id, kind, title, details, assignee_id, assigned_by, due_date, is_required, priority, status, completed_at, completed_note, created_at, requires_approval, submitted_at, decided_at, decision_note';
+const ASSIGNED_COLS = 'id, kind, title, details, assignee_id, assigned_by, due_date, is_required, priority, status, completed_at, completed_note, created_at, requires_approval, submitted_at, decided_at, decision_note, parent_item_id, follow_up_enabled, max_overdue_reminders';
 export const toAssignedItem = (r: AssignedRow): AssignedItem => ({
   id: r.id, kind: r.kind, title: r.title, details: r.details, assigneeId: r.assignee_id, assigneeName: r.assignee?.full_name ?? null,
   assignedById: r.assigned_by, assignedByName: r.giver?.full_name ?? null, dueDate: r.due_date, isRequired: r.is_required, priority: r.priority ?? 'normal',
   status: r.status, completedAt: r.completed_at, completedNote: r.completed_note, createdAt: r.created_at,
   requiresApproval: r.requires_approval ?? false, submittedAt: r.submitted_at ?? null, decidedAt: r.decided_at ?? null, decisionNote: r.decision_note ?? null,
+  parentItemId: r.parent_item_id ?? null, followUpEnabled: r.follow_up_enabled ?? true, maxOverdueReminders: r.max_overdue_reminders ?? 3,
 });
 
 type ItemEventRow = { id: number; item_id: string; actor_id: string | null; from_status: AssignedItem['status'] | null; to_status: AssignedItem['status']; note: string | null; at: string; actor?: { full_name: string } | null };
@@ -210,6 +223,20 @@ type PhotoRow = { id: string; item_id: string; uploader_id: string; path: string
 export const toTaskPhoto = (r: PhotoRow): TaskPhoto => ({
   id: r.id, itemId: r.item_id, uploaderId: r.uploader_id, path: r.path, sizeBytes: r.size_bytes, contentType: r.content_type, createdAt: r.created_at, expiresAt: r.expires_at,
 });
+type ReportFileRow = { id: string; report_id: string; storage_path: string; original_filename: string; mime_type: string; size_bytes: number; created_at: string };
+type ReportRow = {
+  id: string; employee_id: string; report_date: string; work_summary: string; issues_blockers: string | null; remarks: string | null;
+  submitted_at: string; updated_at: string; employee?: { full_name: string } | null; report_attachments?: ReportFileRow[] | null;
+};
+export const toReportFile = (r: ReportFileRow): ReportFile => ({
+  id: r.id, reportId: r.report_id, path: r.storage_path, name: r.original_filename, sizeBytes: Number(r.size_bytes), contentType: r.mime_type, createdAt: r.created_at,
+});
+export const toEmployeeReport = (r: ReportRow): EmployeeReport => ({
+  id: r.id, employeeId: r.employee_id, employeeName: r.employee?.full_name ?? null, reportDate: r.report_date, workDone: r.work_summary,
+  issues: r.issues_blockers, remarks: r.remarks, submittedAt: r.submitted_at, updatedAt: r.updated_at,
+  attachments: (r.report_attachments ?? []).map(toReportFile).sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id)),
+});
+const REPORT_COLS = 'id, employee_id, report_date, work_summary, issues_blockers, remarks, submitted_at, updated_at, report_attachments(id, report_id, storage_path, original_filename, mime_type, size_bytes, created_at)';
 const PHOTO_COLS = 'id, item_id, uploader_id, path, size_bytes, content_type, created_at, expires_at';
 const hex = (n: number) => Array.from({ length: n }, () => Math.floor(Math.random() * 16).toString(16)).join('');
 /** Random lowercase UUID v4 (works where crypto.randomUUID does not exist, e.g. older phones). */
@@ -270,6 +297,15 @@ export function mapAttendanceError(error: NonNullable<DbError>): ServiceError {
     default:
       return mapDbError(error);
   }
+}
+
+/**
+ * A request that never got an answer (no network, or the connection dropped) comes back with status 0. That is OFFLINE,
+ * which the phone treats as "keep it and send later"; anything the server answered keeps its own meaning.
+ */
+export function rpcError(res: { status: number; error: NonNullable<DbError> }): ServiceError {
+  if (res.status === 0) return new ServiceError('OFFLINE', 'No connection');
+  return mapAttendanceError(res.error);
 }
 
 const check = <T>(res: { data: T | null; error: DbError }): T => {
@@ -684,8 +720,9 @@ export function createSupabaseServices(client: SupabaseClient, opts: SupabaseSer
           p_workplace_id: v.workplaceId, p_event_type: v.eventType, p_gps_state: v.gpsState,
           p_latitude: v.latitude, p_longitude: v.longitude, p_accuracy_m: v.accuracyM,
           p_reason: v.reason, p_idempotency_key: v.idempotencyKey, p_exception_reason: v.exceptionReason, p_note: v.note,
+          p_captured_at: v.capturedAt, p_device_now: v.deviceNow, p_clock_changed: v.clockChanged,
         });
-        if (res.error) throw mapAttendanceError(res.error);
+        if (res.error) throw rpcError(res);
         return toAttendance(res.data as AttendanceRow);
       },
       async listMine(range) {
@@ -949,6 +986,35 @@ export function createSupabaseServices(client: SupabaseClient, opts: SupabaseSer
         const r = (Array.isArray(res.data) ? res.data[0] : res.data) as { used_bytes: number; limit_bytes: number; photos: number };
         return { usedBytes: Number(r.used_bytes), limitBytes: Number(r.limit_bytes), photos: Number(r.photos) };
       },
+      async setFollowUp(input) {
+        requireManagement();
+        const v = parse(() => setFollowUpSchema.parse(input));
+        const res = await client.rpc('set_item_followup', { p_id: v.id, p_enabled: v.enabled, p_max_overdue: v.maxOverdueReminders });
+        if (res.error) throw mapAttendanceError(res.error);
+        return toAssignedItem(res.data as AssignedRow);
+      },
+      async createFollowUp(input) {
+        requireManagement();
+        const v = parse(() => followUpTaskSchema.parse(input));
+        const res = await client.rpc('create_follow_up_item', {
+          p_parent: v.parentId, p_title: v.title, p_details: v.details, p_due: v.dueDate, p_required: v.isRequired,
+        });
+        if (res.error) throw mapAttendanceError(res.error);
+        return toAssignedItem(res.data as AssignedRow);
+      },
+      async links(itemId) {
+        requireReady();
+        const sel = `${ASSIGNED_COLS}, assignee:profiles!assigned_items_assignee_id_fkey(full_name), giver:profiles!assigned_items_assigned_by_fkey(full_name)`;
+        const { data: item, error } = await client.from('assigned_items').select(ASSIGNED_COLS).eq('id', itemId).maybeSingle();
+        if (error) throw mapAttendanceError(error);
+        if (!item) throw new ServiceError('NOT_FOUND', 'Task not found');
+        const x = item as unknown as AssignedRow;
+        const parent = x.parent_item_id
+          ? check<AssignedRow | null>((await client.from('assigned_items').select(sel).eq('id', x.parent_item_id).maybeSingle()) as never)
+          : null;
+        const kids = check<AssignedRow[]>((await client.from('assigned_items').select(sel).eq('parent_item_id', itemId).order('created_at', { ascending: true })) as never);
+        return { parent: parent ? toAssignedItem(parent) : null, followUps: kids.map(toAssignedItem) };
+      },
       async cancel(id) {
         requireManagement();
         const res = await client.rpc('cancel_assigned_item', { p_id: id });
@@ -1024,6 +1090,63 @@ export function createSupabaseServices(client: SupabaseClient, opts: SupabaseSer
           id: r.id, at: r.created_at, actorId: r.actor_id ?? '', actorName: r.actor?.full_name ?? 'System',
           action: r.action, entityType: r.entity_type, entityId: r.entity_id, summary: r.summary ?? r.action,
         }));
+      },
+    },
+
+    employeeReports: {
+      async submit(input) {
+        const s = requireReady();
+        if (s.role !== 'employee') throw new ServiceError('FORBIDDEN', 'Only employees write a daily report');
+        const v = parse(() => dailyReportInputSchema.parse(input));
+        const res = await client.rpc('submit_daily_report', { p_work: v.workDone, p_issues: v.issues, p_remarks: v.remarks });
+        if (res.error) throw mapAttendanceError(res.error);
+        const row = res.data as { id: string };
+        const full = check<ReportRow>((await client.from('daily_reports').select(REPORT_COLS).eq('id', row.id).single()) as never);
+        return toEmployeeReport(full);
+      },
+      async mine() {
+        const s = requireReady();
+        if (s.role !== 'employee') throw new ServiceError('FORBIDDEN', 'Only employees write a daily report');
+        const rows = check<ReportRow[]>((await client.from('daily_reports').select(REPORT_COLS).order('report_date', { ascending: false }).limit(31)) as never);
+        return rows.map(toEmployeeReport);
+      },
+      async listForDate(date) {
+        requireManagement();
+        if (typeof date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new ServiceError('VALIDATION', 'Choose a date');
+        const rows = check<ReportRow[]>((await client.from('daily_reports')
+          .select(`${REPORT_COLS}, employee:profiles!daily_reports_employee_id_fkey(full_name)`).eq('report_date', date).limit(1000)) as never);
+        return rows.map(toEmployeeReport).sort((a, b) => (a.employeeName ?? '').localeCompare(b.employeeName ?? ''));
+      },
+      async addFile(input) {
+        const s = requireReady();
+        if (s.role !== 'employee') throw new ServiceError('FORBIDDEN', 'Only the employee adds files to their report');
+        const size = input.data instanceof Blob ? input.data.size : input.data.byteLength;
+        const bad = checkReportFile({ size, contentType: input.contentType });
+        if (bad) throw new ServiceError('VALIDATION', bad);
+        const type = input.contentType.toLowerCase();
+        const path = `${input.reportId}/${photoId()}.${reportFileExtension(type)}`;
+        const up = await client.storage.from('report-files').upload(path, input.data, { contentType: type === 'image/jpg' ? 'image/jpeg' : type, upsert: false });
+        if (up.error) throw new ServiceError('FORBIDDEN', 'The file could not be uploaded. Check the connection, that it is today\'s report and that there are fewer than 5 files.');
+        const res = await client.rpc('register_report_file', {
+          p_report: input.reportId, p_path: path, p_name: cleanReportFileName(input.name, type), p_size: size, p_type: type,
+        });
+        if (res.error) {
+          await client.storage.from('report-files').remove([path]); // never leave an unregistered file behind
+          throw mapAttendanceError(res.error);
+        }
+        return toReportFile(res.data as ReportFileRow);
+      },
+      async removeFile(fileId) {
+        requireReady();
+        const res = await client.rpc('remove_report_file', { p_file: fileId });
+        if (res.error) throw mapAttendanceError(res.error);
+        await client.storage.from('report-files').remove([res.data as string]);
+      },
+      async fileUrl(path) {
+        requireReady();
+        const res = await client.storage.from('report-files').createSignedUrl(path, 600);
+        if (res.error || !res.data?.signedUrl) throw new ServiceError('NOT_FOUND', 'File not found');
+        return res.data.signedUrl;
       },
     },
 

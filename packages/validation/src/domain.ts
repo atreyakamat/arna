@@ -224,10 +224,20 @@ export const recordAttendanceSchema = z
     note: z.string().trim().max(1000).nullable().default(null),
     /** Generated once per tap and re-sent on retries, so a retry can never create a second record. */
     idempotencyKey: z.string().min(8).max(100),
+    /** Offline (0036): when the phone saved the tap, by the phone's clock. Null for a tap sent straight away. */
+    capturedAt: z.string().datetime({ offset: true }).nullable().default(null),
+    /** Offline: the phone's clock at the moment of sending, so the server can measure how far off it is. */
+    deviceNow: z.string().datetime({ offset: true }).nullable().default(null),
+    /** Offline: the phone saw its clock being set back while the app was open. */
+    clockChanged: z.boolean().default(false),
   })
   .refine((v) => v.gpsState !== 'ok' || (v.latitude !== null && v.longitude !== null), {
     message: 'Coordinates are required when GPS is available',
     path: ['latitude'],
+  })
+  .refine((v) => v.capturedAt === null || v.deviceNow !== null, {
+    message: "The phone's current time is needed with a saved check-in",
+    path: ['deviceNow'],
   });
 export type RecordAttendanceInput = z.input<typeof recordAttendanceSchema>;
 
@@ -258,6 +268,14 @@ export interface AttendanceEvent {
   reviewNote: string | null;
   /** What the employee typed at check-out (check-outs only). */
   note: string | null;
+  /** Saved on the phone with no network and sent later (0036). occurredAt is then the phone time moved onto the server clock. */
+  recordedOffline: boolean;
+  /** Offline only: the phone's own clock when the tap was saved. */
+  deviceCapturedAt: string | null;
+  /** Offline only: server clock minus phone clock at sending, in seconds (positive = phone was slow). */
+  clockOffsetSeconds: number | null;
+  /** When the server received it. Equals occurredAt for a tap sent straight away. */
+  receivedAt: string;
 }
 
 export interface AttendanceFilter {
@@ -494,6 +512,12 @@ export interface AssignedItem {
   submittedAt: string | null;
   decidedAt: string | null;
   decisionNote: string | null;
+  /** SOW 5.6: the task this follow-up belongs to (null for a task on its own). */
+  parentItemId: string | null;
+  /** SOW 5.5: reminders and overdue chasing for this task (on by default). */
+  followUpEnabled: boolean;
+  /** How many days after the deadline the person is still chased, 0 to 7 (default 3). */
+  maxOverdueReminders: number;
 }
 
 /** One change of state on a task (who, when, from, to, note). */
@@ -516,6 +540,27 @@ export const decideItemSchema = z
   })
   .refine((v) => v.approve || (v.note !== null && v.note.length > 0), { message: 'Say what needs to change', path: ['note'] });
 export type DecideItemInput = z.input<typeof decideItemSchema>;
+
+export const MAX_OVERDUE_REMINDERS = 7;
+export const setFollowUpSchema = z.object({
+  id: z.string().min(1),
+  enabled: z.boolean(),
+  maxOverdueReminders: z.number().int('Use a whole number').min(0, 'Use 0 to 7').max(MAX_OVERDUE_REMINDERS, 'Use 0 to 7'),
+});
+export type SetFollowUpInput = z.input<typeof setFollowUpSchema>;
+
+/** A linked follow-up task: same person as the original task. */
+export const followUpTaskSchema = z.object({
+  parentId: z.string().min(1),
+  title: z.string().trim().min(1, 'Please enter a title').max(120, 'Keep the title under 120 characters'),
+  details: z.string().trim().max(1000, 'Keep the details under 1000 characters').nullable().default(null),
+  dueDate: isoDateSchema.nullable().default(null),
+  isRequired: z.boolean().default(true),
+});
+export type FollowUpTaskInput = z.input<typeof followUpTaskSchema>;
+
+/** The two sides of a link: the task this one follows up, and the follow-ups created from it. */
+export interface AssignedItemLinks { parent: AssignedItem | null; followUps: AssignedItem[] }
 
 export interface ItemMessage {
   id: string;
@@ -548,6 +593,63 @@ export function checkPhoto(p: { size: number; contentType: string }): string | n
   if (p.size > PHOTO_MAX_BYTES) return 'Photos can be at most 6 MB';
   if (!photoExtension(p.contentType)) return 'Only JPEG, PNG or WebP photos';
   return null;
+}
+
+// ---------- SOW 6.1 employee daily work report ----------
+export const REPORT_MAX_FILES = 5;
+export const REPORT_MAX_BYTES = 10 * 1024 * 1024;
+const REPORT_TYPES = { 'image/jpeg': 'jpg', 'image/jpg': 'jpg', 'image/png': 'png', 'application/pdf': 'pdf' } as const;
+
+/** Storage extension for an allowed report file type, or null. */
+export const reportFileExtension = (contentType: string): 'jpg' | 'png' | 'pdf' | null =>
+  REPORT_TYPES[contentType.toLowerCase() as keyof typeof REPORT_TYPES] ?? null;
+
+/** Plain-language reason a report file cannot be used, or null when it is fine. */
+export function checkReportFile(p: { size: number; contentType: string }): string | null {
+  if (!Number.isInteger(p.size) || p.size < 1) return 'This file is empty';
+  if (p.size > REPORT_MAX_BYTES) return 'Files can be at most 10 MB';
+  if (!reportFileExtension(p.contentType)) return 'Only JPG, PNG or PDF files';
+  return null;
+}
+
+/** A file name that is safe to store and show: no folders, no control characters, at most 100 characters. */
+export function cleanReportFileName(name: string, contentType: string): string {
+  const base = name.replace(/[\u0000-\u001f\u007f]/g, '').split(/[\\/]/).pop()!.replace(/^\.+/, '').trim();
+  const ext = reportFileExtension(contentType) ?? 'pdf';
+  if (!base) return `attachment.${ext}`;
+  if (base.length <= 100) return base;
+  const dot = base.lastIndexOf('.');
+  const tail = dot > 0 && base.length - dot <= 8 ? base.slice(dot) : '';
+  return base.slice(0, 100 - tail.length) + tail;
+}
+
+export const dailyReportInputSchema = z.object({
+  workDone: z.string().trim().min(1, 'Say what you got done today').max(2000, 'Keep it under 2000 characters'),
+  issues: z.string().trim().max(1000, 'Keep it under 1000 characters').nullish().transform((v) => (v ? v : null)),
+  remarks: z.string().trim().max(1000, 'Keep it under 1000 characters').nullish().transform((v) => (v ? v : null)),
+});
+export type DailyReportInput = z.input<typeof dailyReportInputSchema>;
+
+export interface ReportFile {
+  id: string;
+  reportId: string;
+  path: string;
+  name: string;
+  sizeBytes: number;
+  contentType: string;
+  createdAt: string;
+}
+export interface EmployeeReport {
+  id: string;
+  employeeId: string;
+  employeeName: string | null;
+  reportDate: string;
+  workDone: string;
+  issues: string | null;
+  remarks: string | null;
+  submittedAt: string;
+  updatedAt: string;
+  attachments: ReportFile[];
 }
 
 export interface TaskPhoto {
@@ -614,6 +716,8 @@ export interface DailyReportRow {
   lastOut: string | null;
   isLate: boolean;
   checkoutNote: string | null;
+  /** A check-in or check-out that day was saved on the phone and sent later (0036). */
+  sentLater: boolean;
   checklistDue: number;
   /** Ticked on the day. */
   checklistDone: number;

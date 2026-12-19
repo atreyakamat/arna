@@ -4,11 +4,15 @@ import type { DailyReportRow, MonthlyReportRow } from './domain';
 
 const day = (over: Partial<DailyReportRow>): DailyReportRow => ({
   employeeId: 'e', fullName: 'Asha', employeeCode: null, department: null, shiftName: 'Day', shiftStart: '09:00', shiftEnd: '18:00',
-  dayKind: 'working', firstIn: '2026-12-16T03:40:00Z', lastOut: null, isLate: true, checkoutNote: null, checklistDue: 2, checklistDone: 1,
+  dayKind: 'working', firstIn: '2026-12-16T03:40:00Z', lastOut: null, isLate: true, checkoutNote: null, sentLater: false, checklistDue: 2, checklistDone: 1,
   checklistDoneLate: 0, checklistOnTime: 1, tasksDue: 0, tasksDone: 0, missed: ['Count the cash'], status: 'partial', ...over,
 });
 
 describe('report text for sharing', () => {
+  it('daily: says when the times were sent later from the phone', () => {
+    expect(dailyReportText('2026-12-16', [day({ sentLater: true })])).toContain('(late), out - (sent later from the phone, no signal)');
+    expect(dailyReportText('2026-12-16', [day({})])).not.toContain('sent later');
+  });
   it('daily: status, times, duties and what was not done', () => {
     const txt = dailyReportText('2026-12-16', [day({}), day({ fullName: 'Ravi', status: 'absent', firstIn: null, missed: [] })]);
     expect(txt).toMatch(/^Arna daily work report, Wed, 16 Dec,? 2026/);

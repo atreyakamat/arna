@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { useLocalSearchParams } from 'expo-router';
 import { Switch, Text, View } from 'react-native';
 import { istDate } from '@arna/business-logic';
+import { FollowUpPanel } from '../../components/FollowUpPanel';
 import { TaskChat } from '../../components/TaskChat';
 import { ASSIGNED_ITEM_KIND_LABEL, ASSIGNED_ITEM_STATUS_LABEL, isItemActive, isItemUnfinished, type AssignedItem, type AssignedItemKind } from '@arna/validation';
 import { Avatar, Badge, Button, Card, Chip, ChipRow, Empty, ErrorBanner, Field, Loading, Page, Segmented, Title, colors } from '../../components/ui';
@@ -47,6 +48,7 @@ export default function Tasks() {
   const [sent, setSent] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<string | null>(null);
   const params = useLocalSearchParams<{ item?: string }>();
+  const [followId, setFollowId] = useState<string | null>(null);
   const [chatId, setChatId] = useState<string | null>(params.item ?? null);
   useEffect(() => { if (params.item) setChatId(params.item); }, [params.item]);
 
@@ -170,6 +172,10 @@ export default function Tasks() {
             <View style={{ marginTop: 8 }}>
               <Button title={chatId === x.id ? 'Hide chat and photos' : 'Chat and photos'} icon="chatbubble-outline" variant="ghost" onPress={() => setChatId(chatId === x.id ? null : x.id)} />
             </View>
+            <View style={{ marginTop: 4 }}>
+              <Button title={followId === x.id ? 'Hide follow-up' : 'Follow-up and reminders'} icon="alarm-outline" variant="ghost" onPress={() => setFollowId(followId === x.id ? null : x.id)} />
+            </View>
+            {followId === x.id ? <FollowUpPanel item={x} onChanged={() => void reload({ silent: true })} /> : null}
             {chatId === x.id ? <TaskChat itemId={x.id} open={unfinished} /> : null}
             {unfinished ? (
               confirm === x.id ? (
