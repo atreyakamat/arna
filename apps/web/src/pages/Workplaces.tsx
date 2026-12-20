@@ -2,7 +2,7 @@ import { lazy, Suspense, useState, type FormEvent } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { DEFAULT_GEOFENCE_RADIUS_M } from '@arna/shared'
 import { parseCoordinates } from '@arna/business-logic'
-import { type Workplace } from '@arna/validation'
+import { DEFAULT_WORKPLACE_GRACE_MINUTES, type Workplace } from '@arna/validation'
 import { Badge, Button, Card, Empty, ErrorBanner, Field, Loading, PageHeader } from '../components/ui'
 import { errorMessage } from '../lib/errors'
 import { useServices } from '../lib/services'
@@ -54,7 +54,7 @@ export default function Workplaces() {
                 <h2 className="font-medium">{w.name} {w.isActive ? <Badge tone="green">Active</Badge> : <Badge tone="red">Inactive</Badge>}</h2>
                 {w.address && <p className="text-sm text-slate-600">{w.address}</p>}
                 <p className="mt-1 text-xs text-slate-500">
-                  {w.latitude}, {w.longitude} · geofence {w.geofenceRadiusM} m ·{' '}
+                  {w.latitude}, {w.longitude} · geofence {w.geofenceRadiusM} m · {w.graceMinutes === null || w.graceMinutes === undefined ? "late after each shift's grace" : `late after ${w.graceMinutes} min`} ·{' '}
                   <a className="underline" target="_blank" rel="noreferrer" href={`https://www.google.com/maps?q=${w.latitude},${w.longitude}`}>Open in Maps</a>
                 </p>
                 <p className="mt-1 text-xs text-slate-500">{countFor(w.id)} employee(s) assigned</p>
@@ -100,6 +100,7 @@ function WorkplaceForm({ workplace, onCancel, onSaved }: { workplace: Workplace 
   const [address, setAddress] = useState(workplace?.address ?? '')
   const [coords, setCoords] = useState(workplace ? `${workplace.latitude}, ${workplace.longitude}` : '')
   const [radius, setRadius] = useState(String(workplace?.geofenceRadiusM ?? DEFAULT_GEOFENCE_RADIUS_M))
+  const [grace, setGrace] = useState(workplace ? (workplace.graceMinutes ?? '').toString() : String(DEFAULT_WORKPLACE_GRACE_MINUTES))
   const [error, setError] = useState<string | null>(null)
   const [coordError, setCoordError] = useState<string | undefined>()
   const [busy, setBusy] = useState(false)
@@ -121,7 +122,7 @@ function WorkplaceForm({ workplace, onCancel, onSaved }: { workplace: Workplace 
     setCoordError(undefined)
     setBusy(true)
     try {
-      const input = { name, address: address || undefined, ...parsed, geofenceRadiusM: Number(radius) }
+      const input = { name, address: address || undefined, ...parsed, geofenceRadiusM: Number(radius), graceMinutes: grace.trim() === '' ? null : Number(grace) }
       if (workplace) await workplaces.update(workplace.id, input)
       else await workplaces.create(input)
       onSaved()
@@ -142,6 +143,8 @@ function WorkplaceForm({ workplace, onCancel, onSaved }: { workplace: Workplace 
         <Field label="Coordinates" placeholder="15.5937, 73.8081" hint="Click the map below, use your current location, or paste coordinates." error={coordError}
           value={coords} onChange={(e) => setCoords(e.target.value)} required />
         <Field label="Geofence radius (metres)" type="number" min={1} step={1} hint={`Default ${DEFAULT_GEOFENCE_RADIUS_M} m`} value={radius} onChange={(e) => setRadius(e.target.value)} required />
+        <Field label="Late after (minutes of grace)" type="number" min={0} max={60} step={1} hint="A check-in here this many minutes after the shift starts is late. Leave empty to use each shift's own grace."
+          value={grace} onChange={(e) => setGrace(e.target.value)} />
         <div className="sm:col-span-2">
           <div className="mb-2 flex flex-wrap items-center gap-2">
             <span className="text-sm font-medium">Pick on the map</span>

@@ -11,6 +11,7 @@ import { DepartmentPicker } from '../../components/DepartmentPicker';
 import { errorMessage } from '../../errors';
 import { useServices } from '../../services';
 import { useAsync } from '../../useAsync';
+import { useSession } from '../../session';
 
 /** One flow: account, work details, department and workplaces. The temporary password is shown once at the end. */
 export default function AddPerson() {
@@ -23,6 +24,7 @@ export default function AddPerson() {
   const [fullName, setFullName] = useState('');
   const [phone, setPhone] = useState('');
   const [role, setRole] = useState<'employee' | 'super_user'>('employee');
+  const isAdmin = useSession().session?.role === 'admin';
   const [jobTitle, setJobTitle] = useState('');
   const [department, setDepartment] = useState('');
   const [joinedOn, setJoinedOn] = useState('');
@@ -82,7 +84,7 @@ export default function AddPerson() {
       <ErrorBanner message={error} />
       <Field label="Full name" value={fullName} onChangeText={setFullName} autoCapitalize="words" />
       <PhoneField value={phone} onChange={setPhone} hint="10-digit Indian mobile number; +91 is added for you" />
-      {(
+      {isAdmin && (
         <View style={{ marginBottom: 12 }}>
           <Text style={{ fontWeight: '600', color: colors.ink, marginBottom: 6 }}>Role</Text>
           <ChipRow>

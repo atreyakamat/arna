@@ -33,6 +33,13 @@ import type {
   DecideItemInput,
   FollowUpTaskInput,
   SetFollowUpInput,
+  LeaveBalance,
+  Ticket,
+  TicketMessage,
+  TicketStatus,
+  RaiseTicketInput,
+  TicketMessageInput,
+  CloseTicketInput,
   LeaveRequest,
   LeaveRequestInput,
   LeaveStatus,
@@ -45,9 +52,23 @@ import type {
   MonthlyReportRow,
   ChecklistBreakdownRow,
   MonthlyTaskRow,
+  UpcomingMonthly,
+  SendAsRequiredResult,
+  PaySettings,
+  PaySettingsInput,
+  PayRate,
+  SetPayRateInput,
+  PayAdjustment,
+  PayAdjustmentStatus,
+  RaiseAdjustmentInput,
+  RespondPenaltyInput,
+  DecideDisputeInput,
+  CancelAdjustmentInput,
+  SalaryMonth,
+  MySalary,
 } from '@arna/validation';
 import type { AppRole } from '@arna/shared';
-import type { ResolvedDay } from '@arna/business-logic';
+import type { DayHours, ResolvedDay } from '@arna/business-logic';
 
 export type ServiceErrorCode =
   | 'UNAUTHENTICATED'
@@ -242,8 +263,11 @@ export interface AttendanceService {
   listCorrections(filter?: { status?: CorrectionStatus }): Promise<AttendanceCorrection[]>;
   /** Admin or Super User. Approving appends a manual_correction record; rejecting needs a note. */
   decideCorrection(input: DecideCorrectionInput): Promise<AttendanceCorrection>;
-  /** Management only: marks a flagged exception as reviewed. */
-  reviewEvent(eventId: string, note?: string | null): Promise<AttendanceEvent>;
+  /**
+   * Management only. accept (default): marks a flagged record as looked at; it counts. accept = false ("Don't count", 0045):
+   * the record is left out of hours, pay, lateness and reports; a note of 3+ characters is needed and the employee sees it.
+   */
+  reviewEvent(eventId: string, note?: string | null, accept?: boolean): Promise<AttendanceEvent>;
 }
 
 export interface ChecklistService {
@@ -274,6 +298,13 @@ export interface ChecklistService {
   myMissed(): Promise<ChecklistOccurrence[]>;
   /** Employee only. Ticks a missed duty from the last 7 days now; it counts as done late. */
   completeMissed(occurrenceId: string): Promise<ChecklistOccurrence>;
+  /** Management only (0041). Put an "as required" item on these people's list for today. People not working today, or who
+   *  already have it today, are skipped and counted. */
+  sendAsRequired(input: { itemId: string; employeeIds: string[] }): Promise<SendAsRequiredResult>;
+  /** Employee only (0041). Monthly duties due in the next 7 days (not today: today's are on the list). */
+  myUpcoming(): Promise<UpcomingMonthly[]>;
+  /** Employee only (0041). Tick (or untick) a monthly duty early, in the 7 days before it is due. */
+  completeEarly(itemId: string, done: boolean): Promise<UpcomingMonthly>;
   /** Management only. Check-outs made with required items still pending, newest first. */
   listExceptions(): Promise<CheckoutException[]>;
   /** Admin or Super User. Accept or reject an early check-out; rejecting needs a note. Same rules as corrections. */
@@ -321,7 +352,7 @@ export interface AssignedItemService {
   photoStorage(): Promise<{ usedBytes: number; limitBytes: number; photos: number }>;
 }
 
-/** Leave: employees ask at least 3 days ahead; any Admin or Super User decides. Approved leave becomes a day off. */
+/** Leave (0023, types and allowance 0043): casual leave at least 3 days ahead, sick leave from today; any Admin or Super User decides. Approved leave becomes a day off. */
 export interface LeaveService {
   /** Employee only. */
   request(input: LeaveRequestInput): Promise<LeaveRequest>;
@@ -333,6 +364,63 @@ export interface LeaveService {
   decide(input: { id: string; approve: boolean; note?: string | null }): Promise<LeaveRequest>;
   /** An employee withdraws their own pending (or not yet started) request; management can take back any. */
   cancel(id: string): Promise<LeaveRequest>;
+  /** Employee only. Leave left this year (one row, or casual and sick when split). */
+  balance(): Promise<LeaveBalance[]>;
+  /** Management only. Every active employee's leave left in a year. */
+  balances(year: number): Promise<LeaveBalance[]>;
+}
+
+/**
+ * Pay (0042/0043, change request). Admin and Super User set each person's monthly salary (or an hourly rate), raise
+ * penalties (₹200 to start) and give incentives of any amount. Employees accept or dispute penalties; a manager other
+ * than the one who raised it settles a dispute. Monthly salary loses a day's pay for each unpaid day; hourly pay is
+ * hours worked x rate; both add incentives and take off penalties. Finalising freezes a finished month.
+ */
+export interface PayService {
+  /** Anyone signed in. */
+  settings(): Promise<PaySettings>;
+  /** Management only. Penalty amount, how a day's pay is worked out, and the leave allowance. Fields left out stay. */
+  setSettings(input: PaySettingsInput): Promise<PaySettings>;
+  /** Management: everyone's rates (or one person's). Employee: their own. Newest start date first. */
+  listRates(employeeId?: string): Promise<PayRate[]>;
+  /** Management only. A start date already used for that person is replaced. Refused inside a finalised month. */
+  setRate(input: SetPayRateInput): Promise<PayRate>;
+  /** Management only. Newest work date first. `month` is any day of the month. */
+  listAdjustments(filter?: { month?: string; employeeId?: string; status?: PayAdjustmentStatus }): Promise<PayAdjustment[]>;
+  /** Employee only. Their own penalties and incentives, newest first. */
+  myAdjustments(): Promise<PayAdjustment[]>;
+  /** Management only. A penalty waits for the employee; an incentive counts at once. */
+  raise(input: RaiseAdjustmentInput): Promise<PayAdjustment>;
+  /** Employee only, own pending penalty: accept, or dispute with a reason. */
+  respond(input: RespondPenaltyInput): Promise<PayAdjustment>;
+  /** Management only, not the manager who raised it (unless nobody else is active). Upholding counts it; otherwise it is cancelled. */
+  decideDispute(input: DecideDisputeInput): Promise<PayAdjustment>;
+  /** Management only. Cancels a penalty or incentive with a note (kept, never deleted). */
+  cancel(input: CancelAdjustmentInput): Promise<PayAdjustment>;
+  /** Management only. The finalised snapshot when there is one, otherwise the live draft (up to today). */
+  salaryMonth(month: string): Promise<SalaryMonth>;
+  /** Management only. Freezes a month that is over. */
+  finalise(month: string): Promise<SalaryMonth>;
+  /** Management only. Unfreezes a finalised month (reason needed); it is a live draft again. */
+  reopen(month: string, reason: string): Promise<SalaryMonth>;
+  /** Employee only. Their own finalised months, newest first. */
+  mySalary(): Promise<MySalary[]>;
+}
+
+/** Tickets (0044): an employee raises something for the office; any Admin or Super User writes back and closes it. */
+export interface TicketService {
+  /** Employee only. Every active manager is told. */
+  raise(input: RaiseTicketInput): Promise<Ticket>;
+  /** Employee only. Their own tickets, newest first. */
+  listMine(): Promise<Ticket[]>;
+  /** Management only. Open first, then the latest activity first. */
+  list(filter?: { status?: TicketStatus }): Promise<Ticket[]>;
+  /** The person who raised it or management. Oldest first. */
+  messages(ticketId: string): Promise<TicketMessage[]>;
+  /** The person who raised it or management, while it is open. The other side is told. */
+  post(input: TicketMessageInput): Promise<TicketMessage>;
+  /** Management only. Closes it with an optional note the person sees. */
+  close(input: CloseTicketInput): Promise<Ticket>;
 }
 
 export interface NotificationService {
@@ -357,6 +445,8 @@ export interface ReportService {
   checklistBreakdown(month: string): Promise<ChecklistBreakdownRow[]>;
   /** One-time tasks and follow-ups given in the month. */
   tasks(month: string): Promise<MonthlyTaskRow[]>;
+  /** One person's days (0043): kind of day, hours worked, late in/out, short, overtime. At most 92 days. */
+  employeeDays(employeeId: string, from: string, to: string): Promise<DayHours[]>;
 }
 
 /** SOW 6.1: the employee's own end-of-day report, with private attachments. */
@@ -386,6 +476,8 @@ export interface Services {
   checklists: ChecklistService;
   assigned: AssignedItemService;
   leave: LeaveService;
+  pay: PayService;
+  tickets: TicketService;
   audit: AuditService;
   notifications: NotificationService;
   passwordResets: PasswordResetService;

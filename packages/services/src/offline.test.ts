@@ -11,9 +11,9 @@ const iso = (ms: number) => new Date(ms).toISOString();
 const NEAR = { latitude: 15.5940, longitude: 73.8081 };
 const MIN = 60_000;
 
-async function world(start = at('2026-12-16', '11:00')) {
+async function world(start = at('2026-12-16', '11:00'), offlineMaxHours?: number) {
   let t = start;
-  const s = createInMemoryServices({ seed: 'full', now: () => t });
+  const s = createInMemoryServices({ seed: 'full', now: () => t, offlineMaxHours });
   const admin = DEMO_ACCOUNTS.admin;
   const emp = DEMO_ACCOUNTS.employee;
   await s.auth.signIn(admin.phone, admin.password);
@@ -23,7 +23,7 @@ async function world(start = at('2026-12-16', '11:00')) {
   const asAdmin = async () => { await s.auth.signOut(); await s.auth.signIn(admin.phone, admin.password); };
   let n = 0;
   const punch = (eventType: 'check_in' | 'check_out', extra: Record<string, unknown> = {}) =>
-    s.attendance.record({ workplaceId: shop!.id, eventType, gpsState: 'ok', ...NEAR, idempotencyKey: `off-key-${++n}-pad`, ...extra } as never);
+    s.attendance.record({ workplaceId: shop!.id, eventType, gpsState: 'ok', ...NEAR, accuracyM: 10, idempotencyKey: `off-key-${++n}-pad`, ...extra } as never);
   /** A tap saved on the phone at `captured` (phone clock), sent now with the phone clock reading `deviceNow`. */
   const offline = (eventType: 'check_in' | 'check_out', captured: number, deviceNow = t, extra: Record<string, unknown> = {}) =>
     punch(eventType, { capturedAt: iso(captured), deviceNow: iso(deviceNow), ...extra });
@@ -52,7 +52,7 @@ describe('offline check-in (in-memory adapter mirrors 0036)', () => {
     const w = await world();
     const ok = await w.offline('check_in', w.now() - 10 * MIN);
     expect(ok.reviewRequired).toBe(false);
-    const w2 = await world();
+    const w2 = await world(undefined, 72); // a 1-day wait needs the limit raised above the default 24 hours (0046)
     w2.setTime(at('2026-12-17', '09:05'));
     const e2 = await w2.offline('check_in', at('2026-12-16', '09:00'));
     expect(e2.reason).toMatch(/Sent 1 day after it was taken/);
@@ -94,9 +94,11 @@ describe('offline check-in (in-memory adapter mirrors 0036)', () => {
     expect(e.occurredAt).toBe(iso(w.now()));
     expect(e.reason).toContain('Phone clock was changed');
   });
-  it('refuses an entry more than 3 days old, and one older than the newest on record', async () => {
+  it('refuses an entry more than 24 hours old (0046), and one older than the newest on record', async () => {
     const w = await world();
-    await expect(w.offline('check_in', w.now() - 4 * 24 * 60 * MIN)).rejects.toMatchObject({ code: 'CONFLICT', message: expect.stringContaining('more than 3 days') });
+    await expect(w.offline('check_in', w.now() - 25 * 60 * MIN)).rejects.toMatchObject({ code: 'CONFLICT', message: expect.stringContaining('more than 24 hours') });
+    const longer = await world(undefined, 72);
+    expect((await longer.offline('check_in', longer.now() - 25 * 60 * MIN)).recordedOffline).toBe(true);
     await w.punch('check_in');
     w.setTime(w.now() + 60 * MIN);
     await expect(w.offline('check_out', w.now() - 90 * MIN)).rejects.toMatchObject({ code: 'CONFLICT', message: expect.stringContaining('newer check-in') });

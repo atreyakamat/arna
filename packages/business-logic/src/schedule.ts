@@ -61,7 +61,8 @@ export type RecurrenceRule =
   | { kind: 'daily' }
   | { kind: 'weekdays'; days: readonly number[] }
   | { kind: 'weekly'; day: number }
-  | { kind: 'monthly'; day: number };
+  | { kind: 'monthly'; day: number }
+  | { kind: 'as_required' };
 
 /**
  * Is a recurring item due on an IST calendar date? Mirrors checklist_due() in migration 0011.
@@ -72,6 +73,8 @@ export function isChecklistDue(rule: RecurrenceRule, date: string): boolean {
   switch (rule.kind) {
     case 'daily':
       return true;
+    case 'as_required':
+      return false;
     case 'weekdays':
       return rule.days.includes(weekday);
     case 'weekly':
@@ -88,4 +91,25 @@ export function isChecklistDue(rule: RecurrenceRule, date: string): boolean {
 export function lastDayOfMonth(date: string): number {
   const [y, m] = [Number(date.slice(0, 4)), Number(date.slice(5, 7))];
   return new Date(Date.UTC(y, m, 0)).getUTCDate();
+}
+
+/** The month's due date on or after `date` for a monthly duty on `day` (29-31 = last day of shorter months).
+ *  Mirrors monthly_nominal_on_or_after() in migration 0041. */
+export function monthlyNominalOnOrAfter(day: number, date: string): string {
+  const inMonth = (m0: string) => `${m0.slice(0, 8)}${String(Math.min(day, lastDayOfMonth(m0))).padStart(2, '0')}`;
+  const thisMonth = inMonth(`${date.slice(0, 8)}01`);
+  if (thisMonth >= date) return thisMonth;
+  const [y, m] = [Number(date.slice(0, 4)), Number(date.slice(5, 7))];
+  const next = new Date(Date.UTC(y, m, 1)).toISOString().slice(0, 10);
+  return inMonth(next);
+}
+
+/** When the person really does a monthly duty: the due date if they work that day, otherwise their last working day
+ *  before it, up to 7 days back. Null when none of those 8 days is a working day. Mirrors monthly_effective_due(). */
+export function monthlyEffectiveDue(nominal: string, isWorking: (date: string) => boolean): string | null {
+  for (let i = 0; i <= 7; i++) {
+    const d = addDays(nominal, -i);
+    if (isWorking(d)) return d;
+  }
+  return null;
 }

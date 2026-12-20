@@ -9,9 +9,15 @@ import { useAsync } from '../useAsync';
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
 
-const describeRule = (r: ChecklistRecurrence) =>
-  r.kind === 'daily' ? 'Every working day' : r.kind === 'weekdays' ? r.days.map((d) => DAYS[d]).join(', ')
-    : r.kind === 'weekly' ? `Every ${DAYS[r.day]}` : `Monthly, day ${r.day}`;
+function describeRule(r: ChecklistRecurrence): string {
+  switch (r.kind) {
+    case 'daily': return 'Every working day';
+    case 'weekdays': return r.days.map((d) => DAYS[d]).join(', ');
+    case 'weekly': return `Every ${DAYS[r.day]}`;
+    case 'as_required': return 'As required (sent from the web)';
+    case 'monthly': return `Monthly, day ${r.day}`;
+  }
+}
 
 /** One person's own repeat days, time and "required" for an item. "As item" = the item's own setting. Starts tomorrow. */
 function PersonSettings({ item, employeeId, name, current, onSaved, onClose }: {

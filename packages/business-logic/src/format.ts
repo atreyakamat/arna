@@ -100,3 +100,22 @@ export function attendanceNotificationText(e: {
 export function earlyCheckoutNotificationText(n: { body: string }, employeeName: string, notDone: string[], reason: string) {
   return { title: `${employeeName} left early`, body: `${n.body} · Not done: ${notDone.join(', ') || '-'} · “${reason.slice(0, 200)}”`, flagged: true };
 }
+
+/**
+ * A task typed or spoken in one go (for example with the keyboard's microphone or Wispr Flow). The first sentence,
+ * up to 120 characters, becomes the title; when the text says more, all of it is kept as the details.
+ */
+export function splitTaskText(text: string): { title: string; details: string | null } {
+  const whole = text.trim();
+  if (whole === '') return { title: '', details: null };
+  const firstLine = whole.split(/\r?\n/)[0]!.trim();
+  const sentence = (/^.*?[.!?](?=\s|$)/.exec(firstLine)?.[0] ?? firstLine).trim();
+  let title = sentence.replace(/[.\s]+$/, '');
+  if (title.length > 120) {
+    const cut = title.slice(0, 119);
+    const space = cut.lastIndexOf(' ');
+    title = `${(space > 60 ? cut.slice(0, space) : cut).trimEnd()}…`;
+  }
+  const said = whole.replace(/[.\s]+$/, '');
+  return { title, details: said === title ? null : whole };
+}

@@ -47,7 +47,7 @@ describe('leave (in-memory adapter mirrors 0023)', () => {
     await as('superUser');
     await expect(s.leave.decide({ id: l.id, approve: true })).rejects.toMatchObject({ code: 'CONFLICT' });
     await as('employee');
-    expect((await s.notifications.listMine()).find((n) => n.kind === 'leave_decision')).toMatchObject({ title: 'Your leave was not approved' });
+    expect((await s.notifications.listMine()).find((n) => n.kind === 'leave_decision')).toMatchObject({ title: 'Your casual leave was not approved' });
     const l2 = await s.leave.request({ startDate: '2026-12-25', endDate: '2026-12-26', reason: 'Trip again' });
     await as('superUser');
     expect(await s.leave.list({ status: 'pending' })).toHaveLength(1);
@@ -90,7 +90,7 @@ describe('leave (in-memory adapter mirrors 0023)', () => {
   });
 
   it('maps a database row', () => {
-    expect(toLeave({ id: 'l', employee_id: 'e', start_date: '2026-12-25', end_date: '2026-12-26', reason: 'r', status: 'approved', decided_at: null, decision_note: null, created_at: 'x', decider: { full_name: 'Boss' } }))
-      .toMatchObject({ decidedByName: 'Boss', employeeName: null, status: 'approved' });
+    expect(toLeave({ id: 'l', employee_id: 'e', start_date: '2026-12-25', end_date: '2026-12-26', reason: 'r', status: 'approved', decided_at: null, decision_note: null, created_at: 'x', leave_type: 'sick', paid_days: 1, unpaid_days: 0, decider: { full_name: 'Boss' } }))
+      .toMatchObject({ decidedByName: 'Boss', employeeName: null, status: 'approved', leaveType: 'sick', paidDays: 1 });
   });
 });

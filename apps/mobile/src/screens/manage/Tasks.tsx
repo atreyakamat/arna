@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react';
 import { useLocalSearchParams } from 'expo-router';
 import { Switch, Text, View } from 'react-native';
-import { istDate } from '@arna/business-logic';
+import { istDate, splitTaskText } from '@arna/business-logic';
 import { FollowUpPanel } from '../../components/FollowUpPanel';
 import { TaskChat } from '../../components/TaskChat';
 import { ASSIGNED_ITEM_KIND_LABEL, ASSIGNED_ITEM_STATUS_LABEL, isItemActive, isItemUnfinished, type AssignedItem, type AssignedItemKind } from '@arna/validation';
-import { Avatar, Badge, Button, Card, Chip, ChipRow, Empty, ErrorBanner, Field, Loading, Page, Segmented, Title, colors } from '../../components/ui';
+import { Badge, Button, Card, Chip, ChipRow, Empty, ErrorBanner, Field, Loading, Page, Segmented, Title, colors } from '../../components/ui';
 import { DateField } from '../../components/DateField';
 import { errorMessage } from '../../errors';
 import { useServices } from '../../services';
@@ -26,7 +26,10 @@ const STATUS_TONE = { open: 'warn', accepted: 'info', in_progress: 'info', submi
 /** Management on the phone: give a task, follow-up or information to people, and see who has what. */
 export default function Tasks() {
   const { assigned, employees } = useServices();
-  const [tab, setTab] = useState<'give' | 'approve' | 'open' | 'done'>('give');
+  const params = useLocalSearchParams<{ item?: string; tab?: string }>();
+  const startTab = (['give', 'approve', 'open', 'done'] as const).find((t) => t === params.tab) ?? 'give';
+  const [tab, setTab] = useState<'give' | 'approve' | 'open' | 'done'>(startTab);
+  useEffect(() => { if (params.tab === 'give' || params.tab === 'approve' || params.tab === 'open' || params.tab === 'done') setTab(params.tab); }, [params.tab]);
   const { data, error, loading, reload } = useAsync(async () => {
     const [items, people] = await Promise.all([assigned.list(), employees.list()]);
     return { items, staff: people.filter((p) => p.role === 'employee' && p.isActive) };
@@ -34,8 +37,9 @@ export default function Tasks() {
   useReloadOnFocus(reload);
 
   const [kind, setKind] = useState<AssignedItemKind>('task');
-  const [title, setTitle] = useState('');
-  const [details, setDetails] = useState('');
+  // one box: typed, or spoken with the keyboard's microphone (Wispr Flow works the same way); the first sentence is the title
+  const [text, setText] = useState('');
+  const { title, details } = splitTaskText(text);
   const [due, setDue] = useState('');
   const [required, setRequired] = useState(true);
   const [priority, setPriority] = useState<'normal' | 'high'>('normal');
@@ -47,7 +51,6 @@ export default function Tasks() {
   const [fail, setFail] = useState<string | null>(null);
   const [sent, setSent] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<string | null>(null);
-  const params = useLocalSearchParams<{ item?: string }>();
   const [followId, setFollowId] = useState<string | null>(null);
   const [chatId, setChatId] = useState<string | null>(params.item ?? null);
   useEffect(() => { if (params.item) setChatId(params.item); }, [params.item]);
@@ -56,9 +59,9 @@ export default function Tasks() {
   async function send() {
     setBusy(true); setFail(null); setSent(null);
     try {
-      const made = await assigned.create({ kind, title, details: details.trim() || null, assigneeIds: chosen, dueDate: due || null, isRequired: kind === 'info' ? false : required, priority, requiresApproval: kind !== 'info' && approval });
+      const made = await assigned.create({ kind, title, details, assigneeIds: chosen, dueDate: due || null, isRequired: kind === 'info' ? false : required, priority, requiresApproval: kind !== 'info' && approval });
       setSent(`${ASSIGNED_ITEM_KIND_LABEL[kind]} sent to ${made.length} ${made.length === 1 ? 'person' : 'people'}. They have been notified.`);
-      setTitle(''); setDetails(''); setDue(''); setChosen([]); setPriority('normal'); setApproval(false);
+      setText(''); setDue(''); setChosen([]); setPriority('normal'); setApproval(false);
       await reload({ silent: true });
     } catch (e) { setFail(errorMessage(e)); } finally { setBusy(false); }
   }
@@ -91,8 +94,21 @@ export default function Tasks() {
         <Card>
           <Segmented value={kind} onChange={(k) => { setKind(k); setSent(null); }} options={[{ value: 'task', label: 'Task' }, { value: 'follow_up', label: 'Follow-up' }, { value: 'info', label: 'Information' }]} />
           <Text style={{ color: colors.muted, marginBottom: 10 }}>{HELP[kind]}</Text>
-          <Field label="Title" value={title} onChangeText={(t) => { setTitle(t); setSent(null); }} maxLength={120} />
-          <Field label="Details (optional)" value={details} onChangeText={setDetails} maxLength={1000} multiline />
+          <Text style={{ fontWeight: '700', color: colors.ink, marginBottom: 6 }}>Who? ({chosen.length} chosen)</Text>
+          <ChipRow>
+            <Chip label="Everyone" selected={chosen.length === data.staff.length && data.staff.length > 0} onPress={() => setChosen(data.staff.map((p) => p.id))} />
+            <Chip label="Nobody" selected={chosen.length === 0} onPress={() => setChosen([])} />
+          </ChipRow>
+          {data.staff.length === 0 ? <Text style={{ color: colors.muted }}>No active employees yet.</Text> : null}
+          {/* one tap per person: quicker than a long list of switches */}
+          <ChipRow>
+            {data.staff.map((p) => (
+              <Chip key={p.id} label={p.fullName} selected={chosen.includes(p.id)} onPress={() => toggle(p.id)} />
+            ))}
+          </ChipRow>
+          <Field label="What needs doing?" value={text} onChangeText={(t) => { setText(t); setSent(null); }} maxLength={1000} multiline
+            hint="Type it, or tap the microphone on your keyboard (or use Wispr Flow) and say it. The first sentence becomes the title." />
+          {title ? <Text style={{ color: colors.muted, marginTop: -6, marginBottom: 10 }}>Title: {title}</Text> : null}
           <Text style={{ fontWeight: '700', color: colors.ink, marginBottom: 6 }}>Deadline (optional)</Text>
           <ChipRow>
             {([['Today', 0], ['Tomorrow', 1], ['In 3 days', 3], ['In a week', 7]] as const).map(([label, n]) => {
@@ -115,19 +131,6 @@ export default function Tasks() {
               <Switch value={approval} onValueChange={setApproval} accessibilityLabel="Needs approval when done" />
             </View>
           ) : null}
-          <Text style={{ fontWeight: '700', color: colors.ink, marginBottom: 6 }}>Who? ({chosen.length} chosen)</Text>
-          <ChipRow>
-            <Chip label="Everyone" selected={chosen.length === data.staff.length && data.staff.length > 0} onPress={() => setChosen(data.staff.map((p) => p.id))} />
-            <Chip label="Nobody" selected={chosen.length === 0} onPress={() => setChosen([])} />
-          </ChipRow>
-          {data.staff.length === 0 ? <Text style={{ color: colors.muted }}>No active employees yet.</Text> : null}
-          {data.staff.map((p) => (
-            <View key={p.id} style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', minHeight: 56, gap: 12 }}>
-              <Avatar name={p.fullName} seed={p.id} size={36} />
-              <Text style={{ color: colors.ink, flex: 1, fontSize: 16 }}>{p.fullName}</Text>
-              <Switch value={chosen.includes(p.id)} onValueChange={() => toggle(p.id)} accessibilityLabel={`Give to ${p.fullName}`} />
-            </View>
-          ))}
           {sent ? <Text accessibilityLiveRegion="polite" style={{ color: colors.onOkBg, backgroundColor: colors.okBg, padding: 10, borderRadius: 10, marginTop: 8 }}>{sent}</Text> : null}
           <View style={{ height: 8 }} />
           <Button title={chosen.length > 1 ? `Send to ${chosen.length} people` : 'Send'} busy={busy} disabled={title.trim().length === 0 || chosen.length === 0} onPress={() => void send()} />

@@ -293,6 +293,33 @@ describe('corrections and review', () => {
     await expect(s.attendance.reviewEvent(flagged.id)).rejects.toMatchObject({ code: 'CONFLICT' });
     await expect(s.attendance.reviewEvent(ok.id)).rejects.toMatchObject({ code: 'CONFLICT' });
   });
+  it('"Don\'t count" (0045): needs a note, drops the hours, tells the employee, and cannot be done twice', async () => {
+    const { s, go, at: setAt } = await setup('09:05');
+    const inn = await go(s, { ...SHOP }); // exactly the workplace pin: flagged by the server, still counts
+    expect(inn).toMatchObject({ verification: 'verified', reviewRequired: true });
+    expect(inn.reason).toContain('Position is exactly the workplace pin (automatic)');
+    setAt('17:00');
+    await go(s, { eventType: 'check_out' });
+    const me = s.auth.getSession()!.profileId;
+    await asManager(s);
+    expect((await s.reports.employeeDays(me, '2026-12-16', '2026-12-16'))[0]!.workedMinutes).toBeGreaterThan(0);
+    await expect(s.attendance.reviewEvent(inn.id, '  ', false)).rejects.toMatchObject({ code: 'VALIDATION' });
+    const r = await s.attendance.reviewEvent(inn.id, 'Was not at the shop', false);
+    expect(r).toMatchObject({ reviewOutcome: 'rejected', reviewNote: 'Was not at the shop' });
+    expect((await s.reports.employeeDays(me, '2026-12-16', '2026-12-16'))[0]).toMatchObject({ workedMinutes: 0, firstIn: null });
+    await expect(s.attendance.reviewEvent(inn.id, 'Again', false)).rejects.toMatchObject({ code: 'CONFLICT' });
+  });
+  it('flags signs of a faked position (0045): fake-location app, no accuracy; a normal fix is not flagged', async () => {
+    const { s, go, at: setAt } = await setup('09:05');
+    const a = await go(s, { mocked: true });
+    expect(a.reason).toContain('Phone reported a fake-location app (automatic)');
+    setAt('12:00');
+    const b = await go(s, { eventType: 'check_out', accuracyM: null });
+    expect(b.reason).toContain('No GPS accuracy sent (automatic)');
+    setAt('13:00');
+    const c = await go(s, { latitude: 15.59401, longitude: 73.80812 });
+    expect(c).toMatchObject({ verification: 'verified', reviewRequired: false, reason: null });
+  });
 });
 
 describe('a new employee\'s very first check-in (M2)', () => {

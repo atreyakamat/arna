@@ -29,3 +29,14 @@ oversight (ADR-008). Employee picks the workplace at check-in, nearest in range 
 ## Commercial
 Retainer and fast-track fee per SOW 11.4 are confirmed separately; "successfully delivered" for the fast-track fee
 still needs a written definition.
+
+## Decided by Atreya on 19 Dec 2026 (pay and task types change request)
+
+Defaults Claude picked and Atreya approved ("build it with these picks"): rate per employee with a start date; paid hours from
+actual check-in/check-out times; a missing check-out counts 0 until corrected; overtime at the same rate; approved leave unpaid;
+₹200 for every penalty and incentive, one setting the Admin can change; a disputed penalty is decided by a manager other than the
+one who raised it; incentives need no employee approval; "As required" = a saved duty a manager sends to someone's list for
+today; monthly duties repeat every month and can be ticked early; a monthly due day off moves to the last working day before;
+salary as CSV plus a PDF statement, and employees see their own finalised months; missed tasks never cut pay by themselves.
+
+Open: Arpan's written OK on this change request (payroll is outside SOW v1.1).

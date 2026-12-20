@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import { Text, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { WEEKDAY_DISPLAY_ORDER, WEEKDAY_NAMES, addDays, istDate } from '@arna/business-logic';
-import { canManageAccount, isManagement } from '@arna/shared';
+import { canManageAccount, canManageLogin, isManagement } from '@arna/shared';
 import { EMPLOYMENT_STATUSES, EMPLOYMENT_STATUS_LABEL, type EmployeeDetails } from '@arna/validation';
 import { Badge, Button, Card, Chip, ChipRow, ErrorBanner, Field, Loading, Page, SectionTitle, Title, colors, mono } from '../../components/ui';
 import { DepartmentPicker } from '../../components/DepartmentPicker';
@@ -141,8 +141,8 @@ export default function Person() {
             </Card>
           ) : null}
           {p.isActive && session?.role === 'admin' ? <Button title="Reset password" variant="secondary" icon="key-outline" busy={busy === 'pw'} onPress={() => void run('pw', async () => { setTemp((await services.employees.resetPassword(id)).temporaryPassword); }, 'New password created')} /> : null}
-          {isManagement(p.role) ? <Button title="Reset two-step sign-in" variant="secondary" icon="phone-portrait-outline" busy={busy === 'mfa'} onPress={() => void run('mfa', () => services.employees.resetMfa(id), 'They will set up two-step sign-in again')} /> : null}
-          <Button title={p.isActive ? 'Deactivate' : 'Reactivate'} variant={p.isActive ? 'dangerOutline' : 'primary'} busy={busy === 'active'} onPress={() => void run('active', () => services.employees.setActive(id, !p.isActive), p.isActive ? 'Deactivated' : 'Reactivated')} />
+          {isManagement(p.role) && session?.role === 'admin' ? <Button title="Reset two-step sign-in" variant="secondary" icon="phone-portrait-outline" busy={busy === 'mfa'} onPress={() => void run('mfa', () => services.employees.resetMfa(id), 'They will set up two-step sign-in again')} /> : null}
+          {session && canManageLogin(session.role, p.role) && p.id !== session.profileId ? <Button title={p.isActive ? 'Deactivate' : 'Reactivate'} variant={p.isActive ? 'dangerOutline' : 'primary'} busy={busy === 'active'} onPress={() => void run('active', () => services.employees.setActive(id, !p.isActive), p.isActive ? 'Deactivated' : 'Reactivated')} /> : null}
         </>
       ) : null}
     </Page>

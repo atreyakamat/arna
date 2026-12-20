@@ -32,7 +32,7 @@ select test.check('A4 callable SECURITY DEFINER surface is exactly the reviewed 
   (select array_agg(p.proname::text order by p.proname) from pg_proc p join pg_namespace n on n.oid = p.pronamespace
     where n.nspname = 'public' and p.prosecdef and has_function_privilege('authenticated', p.oid, 'execute')
       and p.proname not in ('can_manage','can_manage_profile','current_app_role','current_profile_id','is_admin','is_management','is_ready','password_ok','shift_for'))
-  = array['accept_assigned_item','can_open_photo','can_open_report_file','can_use_item_folder','can_use_report_folder','cancel_assigned_item','cancel_leave','complete_assigned_item','complete_checklist_item','complete_missed_checklist_item','copy_checklist_assignments','create_assigned_items','create_follow_up_item','daily_work_report','decide_assigned_item','decide_checkout_exception','decide_correction','decide_leave','dismiss_password_reset','ensure_checklist_day','mark_notifications_read','monthly_checklist_breakdown','monthly_task_list','monthly_work_report','my_checklist','my_missed_checklist','photo_storage_usage','post_item_message','record_attendance','register_push_token','register_report_file','register_task_photo','remove_report_file','request_correction','request_leave','review_attendance','save_checklist_item','set_checklist_assignment','set_checklist_assignment_options','set_item_followup','set_my_contact_email','start_assigned_item','submit_daily_report','unregister_push_token']);
+  = array['accept_assigned_item','can_open_photo','can_open_report_file','can_use_item_folder','can_use_report_folder','cancel_assigned_item','cancel_leave','cancel_pay_adjustment','close_ticket','complete_assigned_item','complete_checklist_item','complete_missed_checklist_item','complete_monthly_early','copy_checklist_assignments','create_assigned_items','create_follow_up_item','daily_work_report','decide_assigned_item','decide_checkout_exception','decide_correction','decide_leave','decide_penalty_dispute','dismiss_password_reset','employee_days','ensure_checklist_day','finalise_salary_month','leave_balances','mark_notifications_read','monthly_checklist_breakdown','monthly_task_list','monthly_work_report','my_checklist','my_leave_balance','my_missed_checklist','my_upcoming_monthly','photo_storage_usage','post_item_message','post_ticket_message','raise_pay_adjustment','raise_ticket','record_attendance','register_push_token','register_report_file','register_task_photo','remove_report_file','reopen_salary_month','request_correction','request_leave','respond_penalty','review_attendance','salary_draft','save_checklist_item','send_as_required','set_checklist_assignment','set_checklist_assignment_options','set_item_followup','set_my_contact_email','set_pay_rate','set_pay_settings','start_assigned_item','submit_daily_report','unregister_push_token']);
 
 select test.check('A5b push dispatch functions and notification triggers are not callable by API roles',
   not has_function_privilege('authenticated', 'public.claim_push_batch()', 'execute')
@@ -112,29 +112,29 @@ select test.logout();
 select test.login('00000000-0000-0000-0000-0000000000ff');
 select test.check('D6 a valid JWT with no profile sees nothing', (select count(*) from public.profiles) = 0 and (select count(*) from public.workplaces) = 0);
 select test.fails('D7 a JWT with no profile cannot check in',
-  $$select public.record_attendance('00000000-0000-0000-0000-0000000000c1', 'check_in', 'ok', 15.5, 73.8, 5, null, 'key-ghost-0001')$$, '42501');
+  $$select public.record_attendance('00000000-0000-0000-0000-0000000000c1', 'check_in', 'ok', 15.50002, 73.80002, 5, null, 'key-ghost-0001')$$, '42501');
 select test.logout();
 
 select test.login('00000000-0000-0000-0000-0000000000a5');
 select test.fails('D8 deactivated employee cannot check in',
-  $$select public.record_attendance('00000000-0000-0000-0000-0000000000c1', 'check_in', 'ok', 15.5, 73.8, 5, null, 'key-gone-0001')$$, '42501');
+  $$select public.record_attendance('00000000-0000-0000-0000-0000000000c1', 'check_in', 'ok', 15.50002, 73.80002, 5, null, 'key-gone-0001')$$, '42501');
 select test.check('D9 deactivated employee sees no attendance', (select count(*) from public.attendance_events) = 0);
 select test.logout();
 
 select test.login('00000000-0000-0000-0000-0000000000a6');
 select test.fails('D10 employee who must change password cannot check in',
-  $$select public.record_attendance('00000000-0000-0000-0000-0000000000c1', 'check_in', 'ok', 15.5, 73.8, 5, null, 'key-new-0001')$$, '42501');
+  $$select public.record_attendance('00000000-0000-0000-0000-0000000000c1', 'check_in', 'ok', 15.50002, 73.80002, 5, null, 'key-new-0001')$$, '42501');
 select test.logout();
 
 -- ================= E. cross-employee abuse =================
 select test.login('00000000-0000-0000-0000-0000000000a4');
 select test.check('E1 employee two check-in works (baseline)',
-  (select (public.record_attendance('00000000-0000-0000-0000-0000000000c2', 'check_in', 'ok', 15.6, 73.9, 5, null, 'key-shared-0001')).event_type = 'check_in'));
+  (select (public.record_attendance('00000000-0000-0000-0000-0000000000c2', 'check_in', 'ok', 15.60002, 73.90002, 5, null, 'key-shared-0001')).event_type = 'check_in'));
 select test.logout();
 select test.login('00000000-0000-0000-0000-0000000000a3');
 do $$ declare r public.attendance_events; begin
   begin
-    r := public.record_attendance('00000000-0000-0000-0000-0000000000c1', 'check_out', 'ok', 15.5, 73.8, 5, null, 'key-shared-0001');
+    r := public.record_attendance('00000000-0000-0000-0000-0000000000c1', 'check_out', 'ok', 15.50002, 73.80002, 5, null, 'key-shared-0001');
   exception when others then raise notice 'ok - E2 reusing another employee''s idempotency key is refused (%)', sqlstate; return;
   end;
   if r.employee_id <> '00000000-0000-0000-0000-0000000000b3' then raise exception 'FAILED - E2 leaked or hijacked another employee''s event'; end if;
@@ -143,7 +143,7 @@ end $$;
 select test.check('E3 employee one sees none of employee two''s events',
   (select count(*) from public.attendance_events where employee_id <> '00000000-0000-0000-0000-0000000000b3') = 0);
 select test.fails('E4 employee cannot check in at a workplace they are not assigned to',
-  $$select public.record_attendance('00000000-0000-0000-0000-0000000000c2', 'check_in', 'ok', 15.6, 73.9, 5, null, 'key-cross-0001')$$);
+  $$select public.record_attendance('00000000-0000-0000-0000-0000000000c2', 'check_in', 'ok', 15.60002, 73.90002, 5, null, 'key-cross-0001')$$);
 select test.fails('E5 employee cannot call management RPCs: decide_correction',
   $$select public.decide_correction(gen_random_uuid(), true, null)$$, '42501');
 select test.fails('E6 ...review_attendance',
@@ -185,9 +185,9 @@ select test.fails('F9 attendance note over the limit rejected',
 select test.fails('F10 NaN coordinates rejected',
   $$select public.record_attendance('00000000-0000-0000-0000-0000000000c2', 'check_in', 'ok', 'NaN'::float8, 73.9, 5, null, 'key-nan-0001')$$);
 select test.fails('F11 Infinity accuracy rejected',
-  $$select public.record_attendance('00000000-0000-0000-0000-0000000000c2', 'check_in', 'ok', 15.6, 73.9, 'Infinity'::float8, null, 'key-inf-0001')$$);
+  $$select public.record_attendance('00000000-0000-0000-0000-0000000000c2', 'check_in', 'ok', 15.60002, 73.90002, 'Infinity'::float8, null, 'key-inf-0001')$$);
 select test.fails('F12 negative accuracy rejected',
-  $$select public.record_attendance('00000000-0000-0000-0000-0000000000c2', 'check_in', 'ok', 15.6, 73.9, -5, null, 'key-neg-0001')$$);
+  $$select public.record_attendance('00000000-0000-0000-0000-0000000000c2', 'check_in', 'ok', 15.60002, 73.90002, -5, null, 'key-neg-0001')$$);
 select test.logout();
 
 select test.logout();

@@ -41,9 +41,12 @@ describe('onboardEmployee', () => {
     await expect(onboardEmployee(s, { fullName: 'Dup', phone: DEMO_ACCOUNTS.employee.phone }, TODAY)).rejects.toBeTruthy();
   });
 
-  it('a Super User can create another Super User, never an Admin', async () => {
+  it('a Super User adds employees only; the Admin adds Super Users (20 Dec 2026); nobody adds an Admin', async () => {
+    await expect(onboardEmployee(s, { fullName: 'Second SU', phone: '+919833333333', role: 'super_user' }, TODAY)).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    await expect(onboardEmployee(s, { fullName: 'Second Admin', phone: '+919844444444', role: 'admin' }, TODAY)).rejects.toBeTruthy();
+    await s.auth.signOut();
+    await s.auth.signIn(DEMO_ACCOUNTS.admin.phone, DEMO_ACCOUNTS.admin.password);
     const ok = await onboardEmployee(s, { fullName: 'Second SU', phone: '+919833333333', role: 'super_user' }, TODAY);
     expect(ok.profile.role).toBe('super_user');
-    await expect(onboardEmployee(s, { fullName: 'Second Admin', phone: '+919844444444', role: 'admin' }, TODAY)).rejects.toBeTruthy();
   });
 });

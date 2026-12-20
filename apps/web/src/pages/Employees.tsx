@@ -2,7 +2,7 @@ import { Avatar } from '../components/Avatar'
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { canManageAccount, isManagement, type AppRole } from '@arna/shared'
+import { canManageAccount, canManageLogin, isManagement, type AppRole } from '@arna/shared'
 import { type Profile } from '@arna/validation'
 import { AddEmployeeDialog, type Issued } from '../components/AddEmployeeDialog'
 import { ImportEmployeesDialog } from '../components/ImportEmployeesDialog'
@@ -61,7 +61,8 @@ export default function Employees() {
 
   // Admin and Super Users have the same powers; only the Admin account is protected (service layer enforces too).
   const canAct = (p: Profile) => !!session && canManageAccount(session.role, p.role)
-  const canToggle = (p: Profile) => canAct(p) && p.id !== session?.profileId
+  // Deactivating and resetting two-step sign-in for a Super User are the Admin's (20 Dec 2026).
+  const canToggle = (p: Profile) => !!session && canManageLogin(session.role, p.role) && p.id !== session.profileId
 
   return (
     <>
@@ -132,7 +133,7 @@ export default function Employees() {
                         <Button variant="secondary" disabled={resetPassword.isPending}
                           onClick={() => { setActionError(null); setIssued(null); resetPassword.mutate(p) }}>Reset password</Button>
                       )}
-                      {canAct(p) && isManagement(p.role) && (
+                      {isAdmin && isManagement(p.role) && (
                         <Button variant="secondary" disabled={resetMfa.isPending} onClick={() => { setActionError(null); resetMfa.mutate(p) }}>Reset MFA</Button>
                       )}
                     </div>

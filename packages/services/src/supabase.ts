@@ -61,9 +61,28 @@ import {
   type ChecklistBreakdownRow,
   type MonthlyTaskRow,
   monthStart,
+  setPayRateSchema,
+  paySettingsInputSchema,
+  raiseTicketSchema,
+  ticketMessageSchema,
+  closeTicketSchema,
+  type Ticket,
+  type TicketMessage,
+  type PaySettings,
+  type LeaveBalance,
+  raiseAdjustmentSchema,
+  respondPenaltySchema,
+  decideDisputeSchema,
+  cancelAdjustmentSchema,
+  type UpcomingMonthly,
+  type PayAdjustment,
+  type PayRate,
+  type SalaryLine,
+  type SalaryMonth,
+  type MySalary,
 } from '@arna/validation';
-import { canManageAccount, isManagement, type AppRole } from '@arna/shared';
-import { istDate, resolveDay } from '@arna/business-logic';
+import { ADMIN_ONLY_LOGIN, canManageLogin, isManagement, type AppRole } from '@arna/shared';
+import { istDate, resolveDay, type DayHours } from '@arna/business-logic';
 import { ServiceError, type AuditEntry, type ProvisionEmployeeInput, type Services, type Session } from './types';
 
 /**
@@ -141,10 +160,10 @@ interface AttendanceRow {
   ist_date: string; latitude: number | null; longitude: number | null; location_accuracy_m: number | null;
   distance_from_workplace_m: number | null; verification: AttendanceEvent['verification']; exception_reason: string | null;
   review_required: boolean; is_late: boolean; shift_id: string | null; shift_start: string | null; shift_end: string | null;
-  shift_grace_minutes: number | null; reviewed_at?: string | null; review_note?: string | null; checkout_note?: string | null;
+  shift_grace_minutes: number | null; reviewed_at?: string | null; review_note?: string | null; review_outcome?: 'accepted' | 'rejected' | null; checkout_note?: string | null;
   recorded_offline?: boolean; device_captured_at?: string | null; clock_offset_seconds?: number | null; received_at?: string | null;
 }
-const ATTENDANCE_COLS = 'id, employee_id, workplace_id, event_type, occurred_at, ist_date, latitude, longitude, location_accuracy_m, distance_from_workplace_m, verification, exception_reason, review_required, is_late, shift_id, shift_start, shift_end, shift_grace_minutes, reviewed_at, review_note, checkout_note, recorded_offline, device_captured_at, clock_offset_seconds, received_at, seq';
+const ATTENDANCE_COLS = 'id, employee_id, workplace_id, event_type, occurred_at, ist_date, latitude, longitude, location_accuracy_m, distance_from_workplace_m, verification, exception_reason, review_required, is_late, shift_id, shift_start, shift_end, shift_grace_minutes, reviewed_at, review_note, review_outcome, checkout_note, recorded_offline, device_captured_at, clock_offset_seconds, received_at, seq';
 const hhmm = (t: string | null) => (t ? t.slice(0, 5) : null);
 export const toAttendance = (r: AttendanceRow): AttendanceEvent => ({
   id: r.id, employeeId: r.employee_id, workplaceId: r.workplace_id, eventType: r.event_type, occurredAt: r.occurred_at,
@@ -152,7 +171,7 @@ export const toAttendance = (r: AttendanceRow): AttendanceEvent => ({
   distanceM: r.distance_from_workplace_m, verification: r.verification, reason: r.exception_reason,
   reviewRequired: r.review_required, isLate: r.is_late, shiftId: r.shift_id, shiftStart: hhmm(r.shift_start),
   shiftEnd: hhmm(r.shift_end), graceMinutes: r.shift_grace_minutes,
-  reviewedAt: r.reviewed_at ?? null, reviewNote: r.review_note ?? null, note: r.checkout_note ?? null,
+  reviewedAt: r.reviewed_at ?? null, reviewNote: r.review_note ?? null, reviewOutcome: r.review_outcome ?? null, note: r.checkout_note ?? null,
   recordedOffline: r.recorded_offline ?? false, deviceCapturedAt: r.device_captured_at ?? null,
   clockOffsetSeconds: r.clock_offset_seconds ?? null, receivedAt: r.received_at ?? r.occurred_at,
 });
@@ -180,12 +199,72 @@ export const toChecklistItem = (r: ChecklistItemRow): ChecklistItem => ({
 type OccurrenceRow = {
   id: string; item_id: string; employee_id: string; scheduled_date: string; title_snapshot: string;
   required_snapshot: boolean; target_time_snapshot: string | null; status: ChecklistOccurrence['status'];
-  completed_at: string | null; employee?: { full_name: string } | null;
+  completed_at: string | null; employee?: { full_name: string } | null; source?: ChecklistOccurrence['source'];
 };
-const OCCURRENCE_COLS = 'id, item_id, employee_id, scheduled_date, title_snapshot, required_snapshot, target_time_snapshot, status, completed_at';
+const OCCURRENCE_COLS = 'id, item_id, employee_id, scheduled_date, title_snapshot, required_snapshot, target_time_snapshot, status, completed_at, source';
 export const toOccurrence = (r: OccurrenceRow): ChecklistOccurrence => ({
   id: r.id, itemId: r.item_id, employeeId: r.employee_id, employeeName: r.employee?.full_name ?? null, date: r.scheduled_date,
   title: r.title_snapshot, isRequired: r.required_snapshot, targetTime: hhmm(r.target_time_snapshot), status: r.status, completedAt: r.completed_at,
+  source: r.source ?? 'schedule',
+});
+type UpcomingRow = { item_id: string; title: string; due_date: string; is_required: boolean; target_time: string | null; status: UpcomingMonthly['status'] | null };
+export const toUpcoming = (r: UpcomingRow): UpcomingMonthly => ({
+  itemId: r.item_id, title: r.title, dueDate: r.due_date, isRequired: r.is_required, targetTime: hhmm(r.target_time), status: r.status ?? 'pending',
+});
+
+// ---------- pay (0042) ----------
+type PayRateRow = { id: string; employee_id: string; basis: PayRate['basis']; amount_paise: number; effective_from: string; created_at: string; setter?: { full_name: string } | null };
+const PAY_RATE_COLS = 'id, employee_id, basis, amount_paise, effective_from, created_at';
+export const toPayRate = (r: PayRateRow): PayRate => ({
+  id: r.id, employeeId: r.employee_id, basis: r.basis, amountPaise: Number(r.amount_paise), effectiveFrom: r.effective_from,
+  setByName: r.setter?.full_name ?? null, createdAt: r.created_at,
+});
+type PaySettingsRow = { adjustment_paise: number; salary_day_basis: number; annual_leave_days: number; casual_leave_days: number | null; sick_leave_days: number | null };
+const PAY_SETTINGS_COLS = 'adjustment_paise, salary_day_basis, annual_leave_days, casual_leave_days, sick_leave_days';
+export const toPaySettings = (r: PaySettingsRow | null): PaySettings => ({
+  adjustmentPaise: Number(r?.adjustment_paise ?? 20_000), dayBasis: (r?.salary_day_basis ?? 30) as PaySettings['dayBasis'],
+  annualLeaveDays: r?.annual_leave_days ?? 15, casualLeaveDays: r?.casual_leave_days ?? null, sickLeaveDays: r?.sick_leave_days ?? null,
+});
+type DayRow = {
+  work_date: string; day_kind: DayHours['kind']; leave_type: DayHours['leaveType']; leave_paid: boolean | null; paid_minutes: number;
+  worked_minutes: number; first_in: string | null; last_out: string | null; late_in: boolean; late_out: boolean;
+  short_minutes: number; overtime_minutes: number; open_session: boolean;
+};
+export const toDayHours = (r: DayRow): DayHours => ({
+  date: r.work_date, kind: r.day_kind, leaveType: r.leave_type, leavePaid: r.leave_paid, paidMinutes: r.paid_minutes,
+  workedMinutes: r.worked_minutes, firstIn: r.first_in, lastOut: r.last_out, lateIn: r.late_in, lateOut: r.late_out,
+  shortMinutes: r.short_minutes, overtimeMinutes: r.overtime_minutes, openSession: r.open_session,
+});
+type PayAdjustmentRow = {
+  id: string; employee_id: string; kind: PayAdjustment['kind']; amount_paise: number; work_date: string; reason: string;
+  occurrence_id: string | null; item_id: string | null; status: PayAdjustment['status']; raised_by: string; created_at: string;
+  responded_at: string | null; dispute_reason: string | null; decided_at: string | null; decision_note: string | null;
+  employee?: { full_name: string } | null; raiser?: { full_name: string } | null; decider?: { full_name: string } | null;
+};
+const PAY_ADJ_COLS = 'id, employee_id, kind, amount_paise, work_date, reason, occurrence_id, item_id, status, raised_by, created_at, responded_at, dispute_reason, decided_at, decision_note';
+const PAY_ADJ_NAMES = 'employee:profiles!pay_adjustments_employee_id_fkey(full_name), raiser:profiles!pay_adjustments_raised_by_fkey(full_name), decider:profiles!pay_adjustments_decided_by_fkey(full_name)';
+export const toPayAdjustment = (r: PayAdjustmentRow): PayAdjustment => ({
+  id: r.id, employeeId: r.employee_id, employeeName: r.employee?.full_name ?? null, kind: r.kind, amountPaise: Number(r.amount_paise),
+  workDate: r.work_date, reason: r.reason, occurrenceId: r.occurrence_id, itemId: r.item_id, status: r.status,
+  raisedById: r.raised_by, raisedByName: r.raiser?.full_name ?? null, createdAt: r.created_at, respondedAt: r.responded_at,
+  disputeReason: r.dispute_reason, decidedByName: r.decider?.full_name ?? null, decidedAt: r.decided_at, decisionNote: r.decision_note,
+});
+type SalaryLineRow = {
+  employee_id: string; full_name: string; employee_code: string | null; basis: SalaryLine['basis']; amount_paise: number | null; day_basis: number;
+  days_present: number; absent_days: number; paid_leave_days: number; unpaid_leave_days: number; unpaid_days: number; late_days: number;
+  worked_minutes: number; overtime_minutes: number; open_sessions: number; missing_rate_days: number; rate_changes: number;
+  deduction_paise: number | string; base_paise: number | string; incentive_paise: number | string; incentives: number;
+  penalty_paise: number | string; penalties: number; pending_penalties: number; total_paise: number | string; month?: string;
+};
+const SALARY_LINE_COLS = 'employee_id, full_name, employee_code, basis, amount_paise, day_basis, days_present, absent_days, paid_leave_days, unpaid_leave_days, unpaid_days, late_days, worked_minutes, overtime_minutes, open_sessions, missing_rate_days, rate_changes, deduction_paise, base_paise, incentive_paise, incentives, penalty_paise, penalties, pending_penalties, total_paise';
+export const toSalaryLine = (r: SalaryLineRow): SalaryLine => ({
+  employeeId: r.employee_id, fullName: r.full_name, employeeCode: r.employee_code, basis: r.basis,
+  amountPaise: r.amount_paise === null ? null : Number(r.amount_paise), dayBasis: r.day_basis, daysPresent: r.days_present,
+  absentDays: r.absent_days, paidLeaveDays: r.paid_leave_days, unpaidLeaveDays: r.unpaid_leave_days, unpaidDays: r.unpaid_days,
+  lateDays: r.late_days, workedMinutes: r.worked_minutes, overtimeMinutes: r.overtime_minutes, openSessions: r.open_sessions,
+  missingRateDays: r.missing_rate_days, rateChanges: r.rate_changes, deductionPaise: Number(r.deduction_paise), basePaise: Number(r.base_paise),
+  incentivePaise: Number(r.incentive_paise), incentives: r.incentives, penaltyPaise: Number(r.penalty_paise), penalties: r.penalties,
+  pendingPenalties: r.pending_penalties, totalPaise: Number(r.total_paise),
 });
 type ExceptionRow = {
   id: string; attendance_event_id: string; employee_id: string; reason: string; blocked_items: BlockedItem[];
@@ -244,6 +323,20 @@ const hex = (n: number) => Array.from({ length: n }, () => Math.floor(Math.rando
 /** Random lowercase UUID v4 (works where crypto.randomUUID does not exist, e.g. older phones). */
 const photoId = () => (globalThis.crypto?.randomUUID?.() ?? `${hex(8)}-${hex(4)}-4${hex(3)}-${'89ab'[Math.floor(Math.random() * 4)]}${hex(3)}-${hex(12)}`).toLowerCase();
 
+type TicketRow = {
+  id: string; employee_id: string; title: string; details: string | null; status: Ticket['status']; created_at: string; updated_at: string;
+  closed_at: string | null; closing_note: string | null; employee?: { full_name: string } | null; closer?: { full_name: string } | null;
+};
+const TICKET_COLS = 'id, employee_id, title, details, status, created_at, updated_at, closed_at, closing_note';
+const TICKET_NAMES = 'employee:profiles!tickets_employee_id_fkey(full_name), closer:profiles!tickets_closed_by_fkey(full_name)';
+export const toTicket = (r: TicketRow): Ticket => ({
+  id: r.id, employeeId: r.employee_id, employeeName: r.employee?.full_name ?? null, title: r.title, details: r.details, status: r.status,
+  createdAt: r.created_at, updatedAt: r.updated_at, closedByName: r.closer?.full_name ?? null, closedAt: r.closed_at, closingNote: r.closing_note,
+});
+type TicketMessageRow = { id: string; ticket_id: string; author_id: string; body: string; created_at: string; author?: { full_name: string } | null };
+export const toTicketMessage = (r: TicketMessageRow): TicketMessage => ({
+  id: r.id, ticketId: r.ticket_id, authorId: r.author_id, authorName: r.author?.full_name ?? null, body: r.body, createdAt: r.created_at,
+});
 type ItemMessageRow = { id: string; item_id: string; author_id: string; body: string; created_at: string; author?: { full_name: string } | null };
 export const toItemMessage = (r: ItemMessageRow): ItemMessage => ({
   id: r.id, itemId: r.item_id, authorId: r.author_id, authorName: r.author?.full_name ?? null, body: r.body, createdAt: r.created_at,
@@ -252,12 +345,18 @@ export const toItemMessage = (r: ItemMessageRow): ItemMessage => ({
 type LeaveRow = {
   id: string; employee_id: string; start_date: string; end_date: string; reason: string; status: LeaveRequest['status'];
   decided_at: string | null; decision_note: string | null; created_at: string;
+  leave_type: LeaveRequest['leaveType']; paid_days: number; unpaid_days: number;
   employee?: { full_name: string } | null; decider?: { full_name: string } | null;
 };
-const LEAVE_COLS = 'id, employee_id, start_date, end_date, reason, status, decided_at, decision_note, created_at';
+const LEAVE_COLS = 'id, employee_id, start_date, end_date, reason, status, decided_at, decision_note, created_at, leave_type, paid_days, unpaid_days';
 export const toLeave = (r: LeaveRow): LeaveRequest => ({
   id: r.id, employeeId: r.employee_id, employeeName: r.employee?.full_name ?? null, startDate: r.start_date, endDate: r.end_date,
   reason: r.reason, status: r.status, decidedByName: r.decider?.full_name ?? null, decidedAt: r.decided_at, decisionNote: r.decision_note, createdAt: r.created_at,
+  leaveType: r.leave_type ?? 'casual', paidDays: r.paid_days ?? 0, unpaidDays: r.unpaid_days ?? 0,
+});
+type BalanceRow = { employee_id?: string; leave_type: LeaveBalance['leaveType']; allowance: number; used: number; remaining: number };
+const toBalance = (r: BalanceRow): LeaveBalance => ({
+  ...(r.employee_id ? { employeeId: r.employee_id } : {}), leaveType: r.leave_type, allowance: r.allowance, used: r.used, remaining: r.remaining,
 });
 
 type NotificationRow = {
@@ -335,14 +434,15 @@ interface DetailsRow { employee_code: string | null; job_title: string | null; d
 export const toDetails = (r: DetailsRow): EmployeeDetails => ({
   employeeCode: r.employee_code, jobTitle: r.job_title, department: r.department, joinedOn: r.joined_on, employmentStatus: r.employment_status, contactEmail: r.contact_email ?? null,
 });
-interface WorkplaceRow { id: string; name: string; address: string | null; latitude: number; longitude: number; geofence_radius_m: number; is_active: boolean }
+interface WorkplaceRow { id: string; name: string; address: string | null; latitude: number; longitude: number; geofence_radius_m: number; is_active: boolean; grace_minutes: number | null }
 export const toWorkplace = (r: WorkplaceRow): Workplace => ({
   id: r.id, name: r.name, ...(r.address ? { address: r.address } : {}),
-  latitude: r.latitude, longitude: r.longitude, geofenceRadiusM: r.geofence_radius_m, isActive: r.is_active,
+  latitude: r.latitude, longitude: r.longitude, geofenceRadiusM: r.geofence_radius_m, isActive: r.is_active, graceMinutes: r.grace_minutes ?? null,
 });
-interface ShiftRow { id: string; name: string; start_time: string; end_time: string; grace_minutes: number }
+interface ShiftRow { id: string; name: string; start_time: string; end_time: string; grace_minutes: number; break_minutes: number }
 export const toShift = (r: ShiftRow): Shift => ({
   id: r.id, name: r.name, startTime: r.start_time.slice(0, 5), endTime: r.end_time.slice(0, 5), graceMinutes: r.grace_minutes,
+  breakMinutes: r.break_minutes ?? 0,
 });
 interface WeeklyRow { employee_id: string; weekday: number; shift_id: string; valid_from: string; valid_to: string | null }
 export const toWeekly = (r: WeeklyRow): EmployeeScheduleRow => ({
@@ -354,8 +454,8 @@ export const toOverride = (r: OverrideRow): ScheduleOverride => ({
 });
 
 const PROFILE_COLS = 'id, phone_e164, full_name, role, must_change_password, is_active, created_at';
-const WORKPLACE_COLS = 'id, name, address, latitude, longitude, geofence_radius_m, is_active';
-const SHIFT_COLS = 'id, name, start_time, end_time, grace_minutes';
+const WORKPLACE_COLS = 'id, name, address, latitude, longitude, geofence_radius_m, is_active, grace_minutes';
+const SHIFT_COLS = 'id, name, start_time, end_time, grace_minutes, break_minutes';
 
 /** Tables whose changes should refresh screens. Must match the 0018 publication. */
 /** Splits ids into groups, so a filter on many people stays well inside the request size limit. */
@@ -376,7 +476,7 @@ export async function allPages<T>(page: (from: number, to: number) => PromiseLik
 }
 
 export const LIVE_TABLES = [
-  'attendance_events', 'attendance_corrections', 'password_reset_requests', 'assigned_item_messages', 'checkout_exceptions', 'notifications', 'checklist_occurrences', 'assigned_items', 'leave_requests',
+  'attendance_events', 'attendance_corrections', 'password_reset_requests', 'assigned_item_messages', 'checkout_exceptions', 'notifications', 'checklist_occurrences', 'assigned_items', 'leave_requests', 'pay_adjustments', 'tickets', 'ticket_messages',
   'profiles', 'employee_details', 'departments', 'workplaces', 'employee_workplaces', 'employee_schedules', 'schedule_overrides',
 ] as const;
 
@@ -475,6 +575,27 @@ export function createSupabaseServices(client: SupabaseClient, opts: SupabaseSer
     channel = ch.subscribe();
   };
   const stopLive = () => { if (channel) { void client.removeChannel(channel); channel = null; } };
+
+  /** The finalised snapshot of a month when there is one, otherwise the live draft. m0 = YYYY-MM-01. */
+  const loadSalaryMonth = async (m0: string): Promise<SalaryMonth> => {
+    const runs = check<{ id: string; status: 'final' | 'reopened'; finalised_at: string; reopened_at: string | null; reopen_reason: string | null; finaliser?: { full_name: string } | null }[]>(
+      (await client.from('salary_runs')
+        .select('id, status, finalised_at, reopened_at, reopen_reason, finaliser:profiles!salary_runs_finalised_by_fkey(full_name)')
+        .eq('month', m0).order('finalised_at', { ascending: false }).limit(20)) as never,
+    );
+    const final = runs.find((r) => r.status === 'final');
+    const reopened = runs.find((r) => r.status === 'reopened' && r.reopened_at);
+    const base = { month: m0, reopenedAt: reopened?.reopened_at ?? null, reopenReason: reopened?.reopen_reason ?? null };
+    if (final) {
+      const lines = check<SalaryLineRow[]>(
+        (await client.from('salary_lines').select(SALARY_LINE_COLS).eq('run_id', final.id).order('full_name').limit(1000)) as never,
+      ).map(toSalaryLine);
+      return { ...base, status: 'final', finalisedAt: final.finalised_at, finalisedByName: final.finaliser?.full_name ?? null, lines } satisfies SalaryMonth;
+    }
+    const res = await client.rpc('salary_draft', { p_month: m0 });
+    if (res.error) throw mapAttendanceError(res.error);
+    return { ...base, status: 'draft', finalisedAt: null, finalisedByName: null, lines: (res.data as SalaryLineRow[]).map(toSalaryLine) } satisfies SalaryMonth;
+  };
 
   return {
     live: {
@@ -575,6 +696,7 @@ export function createSupabaseServices(client: SupabaseClient, opts: SupabaseSer
         requireManagement();
         const parsed = parse(() => createEmployeeSchema.parse(input));
         if (parsed.role === 'admin') throw new ServiceError('VALIDATION', 'There is only one Admin account');
+        if (!canManageLogin(requireManagement().role, parsed.role as AppRole)) throw new ServiceError('FORBIDDEN', 'Only the Admin can add a Super User');
         const out = await callFunction<{ profile: Profile; temporaryPassword: string }>('provision-user', {
           fullName: parsed.fullName, phone: parsed.phone, role: parsed.role,
         });
@@ -634,7 +756,7 @@ export function createSupabaseServices(client: SupabaseClient, opts: SupabaseSer
       async resetMfa(id) {
         const s = requireManagement();
         const target = toProfile(check<ProfileRow>(await client.from('profiles').select(PROFILE_COLS).eq('id', id).single()));
-        if (!canManageAccount(s.role, target.role)) throw new ServiceError('FORBIDDEN', 'Only the Admin can change the Admin account');
+        if (!canManageLogin(s.role, target.role)) throw new ServiceError('FORBIDDEN', ADMIN_ONLY_LOGIN);
         return (await callFunction<{ profile: Profile }>('admin-user-ops', { action: 'reset_mfa', id })).profile;
       },
     },
@@ -665,7 +787,7 @@ export function createSupabaseServices(client: SupabaseClient, opts: SupabaseSer
         const p = parse(() => workplaceInputSchema.parse(input));
         const row = check<WorkplaceRow>(
           await client.from('workplaces')
-            .insert({ name: p.name, address: p.address ?? null, latitude: p.latitude, longitude: p.longitude, geofence_radius_m: p.geofenceRadiusM })
+            .insert({ name: p.name, address: p.address ?? null, latitude: p.latitude, longitude: p.longitude, geofence_radius_m: p.geofenceRadiusM, grace_minutes: p.graceMinutes ?? null })
             .select(WORKPLACE_COLS).single(),
         );
         return toWorkplace(row);
@@ -679,7 +801,7 @@ export function createSupabaseServices(client: SupabaseClient, opts: SupabaseSer
           await client.from('workplaces')
             .update({
               name: merged.name, address: merged.address ?? null, latitude: merged.latitude, longitude: merged.longitude,
-              geofence_radius_m: merged.geofenceRadiusM, is_active: isActive ?? cur.is_active,
+              geofence_radius_m: merged.geofenceRadiusM, is_active: isActive ?? cur.is_active, grace_minutes: merged.graceMinutes ?? null,
             })
             .eq('id', id).select(WORKPLACE_COLS).single(),
         );
@@ -722,7 +844,7 @@ export function createSupabaseServices(client: SupabaseClient, opts: SupabaseSer
           p_workplace_id: v.workplaceId, p_event_type: v.eventType, p_gps_state: v.gpsState,
           p_latitude: v.latitude, p_longitude: v.longitude, p_accuracy_m: v.accuracyM,
           p_reason: v.reason, p_idempotency_key: v.idempotencyKey, p_exception_reason: v.exceptionReason, p_note: v.note,
-          p_captured_at: v.capturedAt, p_device_now: v.deviceNow, p_clock_changed: v.clockChanged,
+          p_captured_at: v.capturedAt, p_device_now: v.deviceNow, p_clock_changed: v.clockChanged, p_mocked: v.mocked,
         });
         if (res.error) throw rpcError(res);
         return toAttendance(res.data as AttendanceRow);
@@ -776,9 +898,9 @@ export function createSupabaseServices(client: SupabaseClient, opts: SupabaseSer
         if (res.error) throw mapAttendanceError(res.error);
         return toCorrection(res.data as CorrectionRow);
       },
-      async reviewEvent(eventId, note) {
+      async reviewEvent(eventId, note, accept = true) {
         requireManagement();
-        const res = await client.rpc('review_attendance', { p_event_id: eventId, p_note: note ?? null });
+        const res = await client.rpc('review_attendance', { p_event_id: eventId, p_note: note ?? null, p_accept: accept });
         if (res.error) throw mapAttendanceError(res.error);
         return toAttendance(res.data as AttendanceRow);
       },
@@ -870,6 +992,26 @@ export function createSupabaseServices(client: SupabaseClient, opts: SupabaseSer
         const res = await client.rpc('complete_missed_checklist_item', { p_occurrence: occurrenceId });
         if (res.error) throw mapAttendanceError(res.error);
         return toOccurrence(res.data as OccurrenceRow);
+      },
+      async sendAsRequired({ itemId, employeeIds }) {
+        requireManagement();
+        const res = await client.rpc('send_as_required', { p_item: itemId, p_employees: [...new Set(employeeIds)] });
+        if (res.error) throw mapAttendanceError(res.error);
+        const v = res.data as { sent: number; notWorking: number; already: number };
+        return { sent: Number(v.sent), notWorking: Number(v.notWorking), already: Number(v.already) };
+      },
+      async myUpcoming() {
+        requireReady();
+        const res = await client.rpc('my_upcoming_monthly');
+        if (res.error) throw mapAttendanceError(res.error);
+        return (res.data as UpcomingRow[]).map(toUpcoming);
+      },
+      async completeEarly(itemId, done) {
+        requireReady();
+        const res = await client.rpc('complete_monthly_early', { p_item: itemId, p_done: done });
+        if (res.error) throw mapAttendanceError(res.error);
+        const o = toOccurrence(res.data as OccurrenceRow);
+        return { itemId: o.itemId, title: o.title, dueDate: o.date, isRequired: o.isRequired, targetTime: o.targetTime, status: o.status };
       },
       async listExceptions() {
         requireManagement();
@@ -1042,11 +1184,162 @@ export function createSupabaseServices(client: SupabaseClient, opts: SupabaseSer
       },
     },
 
+    pay: {
+      async settings() {
+        requireReady();
+        return toPaySettings(check<PaySettingsRow | null>((await client.from('pay_settings').select(PAY_SETTINGS_COLS).maybeSingle()) as never));
+      },
+      async setSettings(input) {
+        requireManagement();
+        const v = parse(() => paySettingsInputSchema.parse(input));
+        const res = await client.rpc('set_pay_settings', {
+          p_penalty_paise: v.penaltyRupees ?? null, p_day_basis: v.dayBasis ?? null, p_annual_leave: v.annualLeaveDays ?? null,
+          p_casual_leave: v.casualLeaveDays ?? null, p_sick_leave: v.sickLeaveDays ?? null, p_split_leave: v.splitLeave ?? null,
+        });
+        if (res.error) throw mapAttendanceError(res.error);
+        return toPaySettings(res.data as PaySettingsRow);
+      },
+      async listRates(employeeId) {
+        requireReady();
+        let q = client.from('pay_rates').select(`${PAY_RATE_COLS}, setter:profiles!pay_rates_set_by_fkey(full_name)`);
+        if (employeeId) q = q.eq('employee_id', employeeId);
+        return check<PayRateRow[]>((await q.order('effective_from', { ascending: false }).limit(1000)) as never).map(toPayRate);
+      },
+      async setRate(input) {
+        requireManagement();
+        const v = parse(() => setPayRateSchema.parse(input));
+        const res = await client.rpc('set_pay_rate', { p_employee: v.employeeId, p_basis: v.basis, p_amount_paise: v.rupees, p_from: v.effectiveFrom });
+        if (res.error) throw mapAttendanceError(res.error);
+        return toPayRate(res.data as PayRateRow);
+      },
+      async listAdjustments(filter = {}) {
+        requireManagement();
+        let q = client.from('pay_adjustments').select(`${PAY_ADJ_COLS}, ${PAY_ADJ_NAMES}`);
+        if (filter.month) {
+          const m0 = monthStart(filter.month);
+          const d = new Date(`${m0}T00:00:00Z`); d.setUTCMonth(d.getUTCMonth() + 1); d.setUTCDate(0);
+          q = q.gte('work_date', m0).lte('work_date', d.toISOString().slice(0, 10));
+        }
+        if (filter.employeeId) q = q.eq('employee_id', filter.employeeId);
+        if (filter.status) q = q.eq('status', filter.status);
+        return check<PayAdjustmentRow[]>((await q.order('work_date', { ascending: false }).order('created_at', { ascending: false }).limit(1000)) as never).map(toPayAdjustment);
+      },
+      async myAdjustments() {
+        const s = requireReady();
+        if (s.role !== 'employee') throw new ServiceError('FORBIDDEN', 'Only employees have a salary');
+        return check<PayAdjustmentRow[]>(
+          (await client.from('pay_adjustments').select(PAY_ADJ_COLS).eq('employee_id', s.profileId)
+            .order('work_date', { ascending: false }).order('created_at', { ascending: false }).limit(200)) as never,
+        ).map(toPayAdjustment);
+      },
+      async raise(input) {
+        requireManagement();
+        const v = parse(() => raiseAdjustmentSchema.parse(input));
+        const res = await client.rpc('raise_pay_adjustment', {
+          p_employee: v.employeeId, p_kind: v.kind, p_date: v.workDate, p_reason: v.reason, p_occurrence: v.occurrenceId, p_item: v.itemId,
+          p_amount_paise: v.rupees,
+        });
+        if (res.error) throw mapAttendanceError(res.error);
+        return toPayAdjustment(res.data as PayAdjustmentRow);
+      },
+      async respond(input) {
+        requireReady();
+        const v = parse(() => respondPenaltySchema.parse(input));
+        const res = await client.rpc('respond_penalty', { p_id: v.id, p_accept: v.accept, p_reason: v.reason });
+        if (res.error) throw mapAttendanceError(res.error);
+        return toPayAdjustment(res.data as PayAdjustmentRow);
+      },
+      async decideDispute(input) {
+        requireManagement();
+        const v = parse(() => decideDisputeSchema.parse(input));
+        const res = await client.rpc('decide_penalty_dispute', { p_id: v.id, p_uphold: v.uphold, p_note: v.note });
+        if (res.error) throw mapAttendanceError(res.error);
+        return toPayAdjustment(res.data as PayAdjustmentRow);
+      },
+      async cancel(input) {
+        requireManagement();
+        const v = parse(() => cancelAdjustmentSchema.parse(input));
+        const res = await client.rpc('cancel_pay_adjustment', { p_id: v.id, p_note: v.note });
+        if (res.error) throw mapAttendanceError(res.error);
+        return toPayAdjustment(res.data as PayAdjustmentRow);
+      },
+      async salaryMonth(month) {
+        requireManagement();
+        return loadSalaryMonth(parse(() => isoDateSchema.parse(monthStart(month))));
+      },
+      async finalise(month) {
+        requireManagement();
+        const m0 = parse(() => isoDateSchema.parse(monthStart(month)));
+        const res = await client.rpc('finalise_salary_month', { p_month: m0 });
+        if (res.error) throw mapAttendanceError(res.error);
+        return loadSalaryMonth(m0);
+      },
+      async reopen(month, reason) {
+        requireManagement();
+        const m0 = parse(() => isoDateSchema.parse(monthStart(month)));
+        const res = await client.rpc('reopen_salary_month', { p_month: m0, p_reason: reason });
+        if (res.error) throw mapAttendanceError(res.error);
+        return loadSalaryMonth(m0);
+      },
+      async mySalary() {
+        const s = requireReady();
+        if (s.role !== 'employee') throw new ServiceError('FORBIDDEN', 'Only employees have a salary');
+        return check<(SalaryLineRow & { month: string })[]>(
+          (await client.from('salary_lines').select(`month, ${SALARY_LINE_COLS}`).eq('employee_id', s.profileId)
+            .order('month', { ascending: false }).limit(36)) as never,
+        ).map((r): MySalary => ({ ...toSalaryLine(r), month: r.month }));
+      },
+    },
+
+    tickets: {
+      async raise(input) {
+        requireReady();
+        const v = parse(() => raiseTicketSchema.parse(input));
+        const res = await client.rpc('raise_ticket', { p_title: v.title, p_details: v.details || null });
+        if (res.error) throw mapAttendanceError(res.error);
+        return toTicket(res.data as TicketRow);
+      },
+      async listMine() {
+        const s = requireReady();
+        return check<TicketRow[]>(
+          (await client.from('tickets').select(`${TICKET_COLS}, ${TICKET_NAMES}`).eq('employee_id', s.profileId).order('created_at', { ascending: false }).limit(100)) as never,
+        ).map(toTicket);
+      },
+      async list(filter = {}) {
+        requireManagement();
+        let q = client.from('tickets').select(`${TICKET_COLS}, ${TICKET_NAMES}`);
+        if (filter.status) q = q.eq('status', filter.status);
+        const rows = check<TicketRow[]>((await q.order('updated_at', { ascending: false }).limit(300)) as never).map(toTicket);
+        return rows.sort((a, b) => Number(a.status === 'closed') - Number(b.status === 'closed') || b.updatedAt.localeCompare(a.updatedAt));
+      },
+      async messages(ticketId) {
+        requireReady();
+        return check<TicketMessageRow[]>(
+          (await client.from('ticket_messages').select('id, ticket_id, author_id, body, created_at, author:profiles!ticket_messages_author_id_fkey(full_name)')
+            .eq('ticket_id', ticketId).order('created_at', { ascending: true }).limit(500)) as never,
+        ).map(toTicketMessage);
+      },
+      async post(input) {
+        requireReady();
+        const v = parse(() => ticketMessageSchema.parse(input));
+        const res = await client.rpc('post_ticket_message', { p_ticket: v.ticketId, p_body: v.body });
+        if (res.error) throw mapAttendanceError(res.error);
+        return toTicketMessage(res.data as TicketMessageRow);
+      },
+      async close(input) {
+        requireManagement();
+        const v = parse(() => closeTicketSchema.parse(input));
+        const res = await client.rpc('close_ticket', { p_ticket: v.id, p_note: v.note || null });
+        if (res.error) throw mapAttendanceError(res.error);
+        return toTicket(res.data as TicketRow);
+      },
+    },
+
     leave: {
       async request(input) {
         requireReady();
         const v = parse(() => leaveRequestSchema.parse(input));
-        const res = await client.rpc('request_leave', { p_start: v.startDate, p_end: v.endDate, p_reason: v.reason });
+        const res = await client.rpc('request_leave', { p_start: v.startDate, p_end: v.endDate, p_reason: v.reason, p_type: v.leaveType });
         if (res.error) throw mapAttendanceError(res.error);
         return toLeave(res.data as LeaveRow);
       },
@@ -1075,6 +1368,18 @@ export function createSupabaseServices(client: SupabaseClient, opts: SupabaseSer
         const res = await client.rpc('cancel_leave', { p_id: id });
         if (res.error) throw mapAttendanceError(res.error);
         return toLeave(res.data as LeaveRow);
+      },
+      async balance() {
+        requireReady();
+        const res = await client.rpc('my_leave_balance');
+        if (res.error) throw mapAttendanceError(res.error);
+        return (res.data as BalanceRow[]).map(toBalance);
+      },
+      async balances(year) {
+        requireManagement();
+        const res = await client.rpc('leave_balances', { p_year: year });
+        if (res.error) throw mapAttendanceError(res.error);
+        return (res.data as BalanceRow[]).map(toBalance);
       },
     },
 
@@ -1177,6 +1482,12 @@ export function createSupabaseServices(client: SupabaseClient, opts: SupabaseSer
         if (res.error) throw mapDbError(res.error);
         return (res.data as Record<string, unknown>[]).map((r) => camelRow<MonthlyTaskRow>(r));
       },
+      async employeeDays(employeeId, from, to) {
+        requireReady();
+        const res = await client.rpc('employee_days', { p_employee: employeeId, p_from: from, p_to: to });
+        if (res.error) throw mapDbError(res.error);
+        return (res.data as DayRow[]).map(toDayHours);
+      },
     },
     passwordResets: {
       async list() {
@@ -1240,7 +1551,7 @@ export function createSupabaseServices(client: SupabaseClient, opts: SupabaseSer
         return toShift(
           check<ShiftRow>(
             await client.from('shifts')
-              .insert({ name: p.name, start_time: p.startTime, end_time: p.endTime, grace_minutes: p.graceMinutes })
+              .insert({ name: p.name, start_time: p.startTime, end_time: p.endTime, grace_minutes: p.graceMinutes, break_minutes: p.breakMinutes })
               .select(SHIFT_COLS).single(),
           ),
         );
@@ -1250,7 +1561,7 @@ export function createSupabaseServices(client: SupabaseClient, opts: SupabaseSer
         const p = parse(() => shiftInputSchema.parse(input));
         const rows = check<ShiftRow[]>(
           await client.from('shifts')
-            .update({ name: p.name, start_time: p.startTime, end_time: p.endTime, grace_minutes: p.graceMinutes })
+            .update({ name: p.name, start_time: p.startTime, end_time: p.endTime, grace_minutes: p.graceMinutes, break_minutes: p.breakMinutes })
             .eq('id', id).eq('is_active', true).select(SHIFT_COLS),
         );
         if (rows.length === 0) throw new ServiceError('NOT_FOUND', 'Shift not found');

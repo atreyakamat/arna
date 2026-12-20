@@ -6,9 +6,11 @@ export interface Fix {
   latitude: number | null;
   longitude: number | null;
   accuracyM: number | null;
+  /** Android only: the position came from a fake-location app. Sent with the check-in so management sees it flagged. */
+  mocked: boolean;
 }
 
-const NONE = { latitude: null, longitude: null, accuracyM: null };
+const NONE = { latitude: null, longitude: null, accuracyM: null, mocked: false };
 
 /**
  * One foreground fix for a check-in/out [SOW 3.2]. Permission refused -> 'denied'. A failed or empty
@@ -27,6 +29,7 @@ export async function acquireFix(): Promise<Fix> {
         latitude: p.coords.latitude,
         longitude: p.coords.longitude,
         accuracyM: p.coords.accuracy ?? null,
+        mocked: p.mocked === true,
       };
     } catch {
       // fall through to the single retry

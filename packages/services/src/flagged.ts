@@ -2,7 +2,7 @@ import { istDate } from '@arna/business-logic';
 import type { AttendanceEvent } from '@arna/validation';
 import type { Services } from './types';
 
-export type FlagKind = 'late' | 'outside' | 'no_location' | 'left_early';
+export type FlagKind = 'late' | 'outside' | 'no_location' | 'left_early' | 'check';
 
 /** One flagged check-in or check-out. It still counts as attendance; the flag says why it is worth a look. */
 export interface FlaggedItem {
@@ -14,6 +14,8 @@ export interface FlaggedItem {
   reasons: string[];
   /** Required checklist items left undone (left early only). */
   notDone: string[];
+  /** A manager chose "Don't count" (0045): left out of hours, pay, lateness and reports. */
+  notCounted: boolean;
 }
 
 export const FLAG_LABEL: Record<FlagKind, string> = {
@@ -21,7 +23,10 @@ export const FLAG_LABEL: Record<FlagKind, string> = {
   outside: 'Outside work area',
   no_location: 'Location not confirmed',
   left_early: 'Left early',
+  check: 'Needs a look',
 };
+
+const NEW_HIRE_ONLY = 'New to the job (automatic)';
 
 /** Flags of one record, in a fixed order so every screen shows them the same way. */
 export function flagsOf(e: AttendanceEvent, leftEarly: boolean): FlagKind[] {
@@ -30,12 +35,15 @@ export function flagsOf(e: AttendanceEvent, leftEarly: boolean): FlagKind[] {
   if (e.verification === 'outside_geofence') f.push('outside');
   if (e.verification === 'unverified_gps_unavailable' || e.verification === 'permission_denied') f.push('no_location');
   if (leftEarly) f.push('left_early');
+  // 0045: the server flagged it by itself (fake position signs, a time saved on the phone, sent late, clock changed)
+  if (e.verification === 'verified' && e.reviewRequired && !!e.reason && e.reason.includes('(automatic)') && e.reason !== NEW_HIRE_ONLY) f.push('check');
   return f;
 }
 
 /**
  * Flagged attendance for an inclusive IST date range, newest first: late, outside the area, no location,
- * or left with required checklist items open. Management only. Nothing here needs approval.
+ * left with required checklist items open, or flagged by the server (0045). Management only. Nothing here needs approval;
+ * a manager can choose "Don't count" on one that should not count.
  */
 export async function loadFlagged(services: Services, q: { from: string; to: string; employeeId?: string }): Promise<FlaggedItem[]> {
   const [events, people, places, exceptions] = await Promise.all([
@@ -60,6 +68,7 @@ export async function loadFlagged(services: Services, q: { from: string; to: str
         workplaceName: e.workplaceId ? place.get(e.workplaceId) ?? null : null,
         flags: flagsOf(e, !!x),
         reasons: [e.reason, x?.reason].filter((r): r is string => !!r),
+        notCounted: e.reviewOutcome === 'rejected',
         notDone: x ? x.blockedItems.map((b) => b.title) : [],
       };
     })

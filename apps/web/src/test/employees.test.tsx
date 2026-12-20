@@ -65,11 +65,12 @@ describe('Employees page', () => {
     expect((await screen.findByRole('alert')).textContent).toMatch(/\+91/)
   })
 
-  it('super user and admin can both add Super Users; nobody can add a second Admin', async () => {
+  it('only the Admin can add Super Users (20 Dec 2026); nobody can add a second Admin', async () => {
     const { unmount } = renderApp(opts)
     let user = await signInAs(DEMO_ACCOUNTS.superUser)
     await user.click(screen.getByRole('button', { name: 'Add employee' }))
-    expect(screen.getByRole('option', { name: 'Super User' })).toBeTruthy()
+    expect(screen.queryByRole('option', { name: 'Super User' })).toBeNull()
+    expect(screen.getByText('Only the Admin adds Super Users.')).toBeTruthy()
     expect(screen.queryByRole('option', { name: 'Admin' })).toBeNull()
     unmount()
 

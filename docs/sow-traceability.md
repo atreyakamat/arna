@@ -32,3 +32,16 @@ the database side exists. Not started = nothing yet. "Sprint" = SOW cycle that d
 | 9 | Agile cadence, demos, daily updates | Ongoing | Draft PRs per increment; demo script per sprint | all |
 | 10.2 | Acceptance on staging | Not started | Staging = current Supabase project | 3 |
 | 11.1 | Client inputs | Waiting | See `decisions-and-open-items.md` | 0 |
+
+## Change request, 19 Dec 2026: pay and task types (not in SOW v1.1)
+
+Asked for by Atreya on 19 Dec 2026. The SOW says monthly reports are "not automatic employee ratings, salary calculations, or
+payroll decisions" and `product-scope.md` lists payroll as out of scope unless separately agreed, so Arpan needs to OK this
+in writing before it goes live. Plan: "Arna: salary, penalties and task types plan" (Claude Doc).
+
+| Area | What | Where |
+|---|---|---|
+| Task types | Daily (recurring checklist), As required (sent by a manager for today), One-time (tasks and follow-ups), Monthly (deadline day; reminders once a day from 7 days before; can be ticked early; a due day off moves to the last working day before) | 0041, `ChecklistService.sendAsRequired/myUpcoming/completeEarly`, web Checklists, mobile Today checklist |
+| Hourly rate | Per employee, with a start date; history kept; a change mid-month splits the month | 0042 `pay_rates`, web Pay > Hourly rates |
+| Salary | Paid hours (check-in to check-out, to the minute; open check-ins count 0; approved corrections win) × rate + incentives − penalties; draft per month; Finalise freezes a finished month; Reopen needs a reason; CSV and PDF statements | 0042 `salary_draft`, `finalise_salary_month`, web Pay > Salary, mobile My pay |
+| Penalties and incentives | One company amount (₹200; Admin can change it for new ones). Penalty: employee accepts or disputes; another manager settles a dispute. Incentive counts at once. Nothing is deleted; cancel needs a note | 0042 `pay_adjustments`, web Pay > Penalties and incentives, mobile My pay |

@@ -50,6 +50,31 @@ export default function Today() {
       <PageHeader title={`Today · ${formatDateLong(istDate())}`} />
       <ErrorBanner message={q.isError ? errorMessage(q.error) : null} />
 
+      <Card className="mb-5 p-0">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 px-4 py-3">
+          <h2 className="font-medium">Needs your attention</h2>
+          <Link to="/tasks" className="rounded-md bg-brand px-3 py-1.5 text-sm font-semibold text-brand-on hover:opacity-90">Give a task</Link>
+        </div>
+        {d.attention.length === 0 ? (
+          <p className="px-4 py-3 text-sm text-slate-600">All clear: nothing is waiting for you right now.</p>
+        ) : (
+          <ul aria-label="Needs your attention" className="divide-y divide-slate-100">
+            {d.attention.map((a) => (
+              <li key={a.key}>
+                <Link to={a.web} className="flex items-center gap-3 px-4 py-3 hover:bg-slate-50">
+                  <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${a.tone === 'bad' ? 'bg-red-500' : 'bg-amber-500'}`} aria-hidden />
+                  <span className="min-w-0 flex-1">
+                    <span className="block font-medium">{a.title}</span>
+                    <span className="block text-xs text-slate-500">{a.detail}</span>
+                  </span>
+                  <span className="text-sm text-slate-400" aria-hidden>Open</span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Card>
+
       <div className="mb-5 grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-7">
         <Tile label="Checked in" value={`${c.working + c.done} / ${scheduled}`} sub={`${c.working} at work now`} tone="green" />
         <Tile label="Late" value={c.late} sub="After shift start + grace" tone={c.late ? 'amber' : 'slate'} />

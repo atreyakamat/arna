@@ -3,8 +3,8 @@ import { isManagement, type AppRole } from './enums';
 /** Web is for management only (docs/product-scope.md). Employees are mobile-only. */
 export const canUseWeb = (role: AppRole) => isManagement(role);
 
-export type WebArea = 'today' | 'insights' | 'reports' | 'employees' | 'attendance' | 'checklists' | 'tasks' | 'leave' | 'workplaces' | 'schedules' | 'audit';
-export const WEB_AREAS: readonly WebArea[] = ['today', 'insights', 'reports', 'employees', 'attendance', 'checklists', 'tasks', 'leave', 'workplaces', 'schedules', 'audit'];
+export type WebArea = 'today' | 'insights' | 'reports' | 'employees' | 'attendance' | 'checklists' | 'tasks' | 'leave' | 'tickets' | 'performance' | 'workplaces' | 'schedules' | 'audit';
+export const WEB_AREAS: readonly WebArea[] = ['today', 'insights', 'reports', 'employees', 'attendance', 'checklists', 'tasks', 'leave', 'tickets', 'performance', 'workplaces', 'schedules', 'audit'];
 
 export type MobileTab = 'today' | 'history' | 'workplaces' | 'profile' | 'overview' | 'activity' | 'requests' | 'reports' | 'more';
 /** Tabs shown on mobile per role (must match the Tabs in apps/mobile/app/(employee|management)/_layout.tsx). */
@@ -25,6 +25,17 @@ export function canAccessWebArea(role: AppRole, area: WebArea): boolean {
 export function canManageAccount(caller: AppRole, target: AppRole): boolean {
   return (caller === 'admin' || caller === 'super_user') && (caller === 'admin' || target !== 'admin');
 }
+
+/**
+ * Sign-in level changes (20 Dec 2026, abuse test): deactivating or reactivating an account, resetting a password or
+ * two-step sign-in, and adding a Super User. The Admin does these for anyone; a Super User only for employees, so one
+ * Super User cannot lock out another or quietly add more managers.
+ */
+export function canManageLogin(caller: AppRole, target: AppRole): boolean {
+  return caller === 'admin' || (caller === 'super_user' && target === 'employee');
+}
+
+export const ADMIN_ONLY_LOGIN = 'Only the Admin can do this for a Super User or the Admin';
 
 export type AppRoute = 'sign-in' | 'change-password' | 'mfa' | 'employee' | 'management';
 

@@ -20,8 +20,18 @@ const LABELS: Record<WebArea, string> = {
   checklists: 'Checklists',
   tasks: 'Tasks',
   leave: 'Leave',
+  tickets: 'Tickets',
+  performance: 'Performance',
   audit: 'Audit log',
 }
+
+/** The menu in four short groups, so 13 links read at a glance. */
+const GROUPS: { title: string; areas: WebArea[] }[] = [
+  { title: 'Overview', areas: ['today', 'insights', 'reports'] },
+  { title: 'People', areas: ['employees', 'attendance', 'leave', 'performance'] },
+  { title: 'Work', areas: ['checklists', 'tasks', 'tickets'] },
+  { title: 'Setup', areas: ['workplaces', 'schedules', 'audit'] },
+]
 
 /** Refreshes whatever is on screen the moment something changes (new check-in, decision, edit). No reloading by hand. */
 function useLive() {
@@ -59,25 +69,24 @@ export default function Shell() {
   // Correction requests waiting for a decision, shown on the Attendance link from every page.
   const queue = useQuery({ queryKey: ['review-queue'], queryFn: () => loadReviewQueue(services), refetchInterval: 60_000 })
   const waiting = queue.data?.total ?? 0
+  // Open tickets waiting on a manager, shown on the Tickets link.
+  const tickets = useQuery({ queryKey: ['tickets', 'open-count'], queryFn: () => services.tickets.list({ status: 'open' }), refetchInterval: 60_000 })
+  const openTickets = tickets.data?.length ?? 0
+  const badge = (a: WebArea) => {
+    const n = a === 'attendance' ? waiting : a === 'tickets' ? openTickets : 0
+    if (n <= 0) return null
+    const what = a === 'attendance' ? 'requests to decide' : 'open tickets'
+    return <span className="ml-auto rounded-full bg-red-600 px-1.5 py-0.5 text-xs font-semibold text-white" aria-label={`${n} ${what}`}>{n}</span>
+  }
+  const linkClass = ({ isActive }: { isActive: boolean }) =>
+    `flex items-center gap-1.5 whitespace-nowrap rounded-md px-3 py-1.5 text-sm transition-colors ${isActive ? 'bg-brand-soft font-semibold text-brand-ink' : 'text-slate-600 hover:bg-slate-100'}`
+  const groups = GROUPS.map((g) => ({ ...g, areas: g.areas.filter((a) => WEB_AREAS.includes(a) && canAccessWebArea(role, a)) }))
+    .filter((g) => g.areas.length > 0)
   return (
     <div className="min-h-screen">
       <header className="sticky top-0 z-20 border-b border-slate-200 bg-surface/80 backdrop-blur">
-        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-4 py-3">
-          <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
-            <Logo size={30} />
-            <nav aria-label="Main" className="flex flex-wrap gap-1">
-              {WEB_AREAS.filter((a) => canAccessWebArea(role, a)).map((a) => (
-                <NavLink key={a} to={`/${a}`}
-                  className={({ isActive }) =>
-                    `rounded-md px-3 py-1.5 text-sm ${isActive ? 'bg-brand-soft font-semibold text-brand-ink' : 'text-slate-600 hover:bg-slate-100'}`}>
-                  {LABELS[a]}
-                  {a === 'attendance' && waiting > 0 && (
-                    <span className="ml-1.5 rounded-full bg-red-600 px-1.5 py-0.5 text-xs font-semibold text-white" aria-label={`${waiting} requests to decide`}>{waiting}</span>
-                  )}
-                </NavLink>
-              ))}
-            </nav>
-          </div>
+        <div className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-4 py-3">
+          <Logo size={30} />
           <div className="flex items-center gap-3 text-sm text-slate-600">
             <span className="inline-flex items-center gap-1.5 text-xs text-slate-500" data-live
               title={online ? 'This page updates by itself' : 'No internet: showing the last information'}>
@@ -94,7 +103,23 @@ export default function Shell() {
           </div>
         </div>
       </header>
-      <main className="mx-auto max-w-6xl px-4 py-6"><div key={location.pathname} className="arna-page"><Suspense fallback={<p className="text-sm text-slate-500">Loading…</p>}><Outlet /></Suspense></div></main>
+      <div className="mx-auto flex max-w-7xl flex-col gap-6 px-4 py-6 lg:flex-row">
+        <nav aria-label="Main"
+          className="-mx-4 flex gap-1 overflow-x-auto px-4 pb-1 lg:sticky lg:top-20 lg:mx-0 lg:w-48 lg:shrink-0 lg:flex-col lg:self-start lg:overflow-visible lg:px-0">
+          {groups.map((g) => (
+            <div key={g.title} className="flex gap-1 lg:mb-3 lg:flex-col">
+              <p className="hidden px-3 pb-1 text-xs font-semibold uppercase tracking-wide text-slate-400 lg:block">{g.title}</p>
+              {g.areas.map((a) => (
+                <NavLink key={a} to={`/${a}`} className={linkClass}>
+                  {LABELS[a]}
+                  {badge(a)}
+                </NavLink>
+              ))}
+            </div>
+          ))}
+        </nav>
+        <main className="min-w-0 flex-1"><div key={location.pathname} className="arna-page"><Suspense fallback={<p className="text-sm text-slate-500">Loading…</p>}><Outlet /></Suspense></div></main>
+      </div>
     </div>
   )
 }

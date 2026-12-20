@@ -42,4 +42,16 @@ describe('where a tapped notification opens', () => {
     expect(routeForNotification('admin', 'task_overdue', 'it-9')).toEqual({ path: '/more/tasks', params: { item: 'it-9' } });
     expect(routeForNotification('admin', 'task_overdue', null)).toEqual({ path: '/more/tasks' });
   });
+  it('pay (0042): penalties, incentives and decisions open the employee\'s Pay screen; a dispute opens Activity for management', () => {
+    expect(routeForNotification('employee', 'pay_penalty', 'p-1')).toEqual({ path: '/pay' });
+    expect(routeForNotification('employee', 'pay_decision', 'p-1')).toEqual({ path: '/pay' });
+    expect(routeForNotification('employee', 'monthly_due', 'i-1')).toEqual({ path: '/today' });
+    expect(routeForNotification('admin', 'pay_dispute', 'p-1')).toEqual({ path: '/activity' });
+  });
+  it('tickets (0044): the employee opens their ticket; management opens it under More', () => {
+    expect(routeForNotification('employee', 'ticket_message', 't-1')).toEqual({ path: '/tickets', params: { item: 't-1' } });
+    expect(routeForNotification('employee', 'ticket_closed', null)).toEqual({ path: '/tickets' });
+    expect(routeForNotification('admin', 'ticket', 't-1')).toEqual({ path: '/more/tickets', params: { item: 't-1' } });
+    expect(routeForNotification('super_user', 'ticket_message', 't-1')).toEqual({ path: '/more/tickets', params: { item: 't-1' } });
+  });
 });

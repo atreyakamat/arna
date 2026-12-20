@@ -90,6 +90,8 @@ export const workplaceInputSchema = z.object({
   latitude: z.number().min(-90).max(90),
   longitude: z.number().min(-180).max(180),
   geofenceRadiusM: z.number().int().positive().max(MAX_GEOFENCE_RADIUS_M, 'Radius can be at most 1000 m').default(DEFAULT_GEOFENCE_RADIUS_M),
+  /** Minutes after the shift start before a check-in here is late (0043). Null = use the shift's grace. */
+  graceMinutes: z.number().int().min(0, 'Grace must be 0 to 60 minutes').max(60, 'Grace must be 0 to 60 minutes').nullable().optional(),
 });
 export type WorkplaceInput = z.input<typeof workplaceInputSchema>;
 export const workplaceSchema = workplaceInputSchema.extend({
@@ -98,6 +100,11 @@ export const workplaceSchema = workplaceInputSchema.extend({
 });
 export type Workplace = z.infer<typeof workplaceSchema>;
 
+/** Unpaid break on a shift unless set otherwise (0043). */
+export const DEFAULT_BREAK_MINUTES = 60;
+/** Lateness grace for a new workplace (0043). */
+export const DEFAULT_WORKPLACE_GRACE_MINUTES = 15;
+
 /** v1: overnight shifts are not supported, so end must be after start on the same day. */
 export const shiftInputSchema = z
   .object({
@@ -105,6 +112,8 @@ export const shiftInputSchema = z
     startTime: timeSchema,
     endTime: timeSchema,
     graceMinutes: z.number().int().min(0).max(60).default(LATE_GRACE_MINUTES),
+    /** Unpaid break in minutes (0043). A shift of 5 hours or less has none. */
+    breakMinutes: z.number().int().min(0, 'The break must be 0 to 240 minutes').max(240, 'The break must be 0 to 240 minutes').default(DEFAULT_BREAK_MINUTES),
   })
   .refine((s) => s.endTime > s.startTime, {
     message: 'Shift must end after it starts (overnight shifts are not supported in v1)',
@@ -230,6 +239,8 @@ export const recordAttendanceSchema = z
     deviceNow: z.string().datetime({ offset: true }).nullable().default(null),
     /** Offline: the phone saw its clock being set back while the app was open. */
     clockChanged: z.boolean().default(false),
+    /** 0045: Android says the position came from a fake-location app. Only flags the record; never trusted as proof either way. */
+    mocked: z.boolean().default(false),
   })
   .refine((v) => v.gpsState !== 'ok' || (v.latitude !== null && v.longitude !== null), {
     message: 'Coordinates are required when GPS is available',
@@ -266,6 +277,8 @@ export interface AttendanceEvent {
   /** Set when management has reviewed an exception. */
   reviewedAt: string | null;
   reviewNote: string | null;
+  /** 0045: accepted (looked at, counts) or rejected ("Don't count": left out of hours, pay and reports). Null: not looked at, counts. */
+  reviewOutcome: 'accepted' | 'rejected' | null;
   /** What the employee typed at check-out (check-outs only). */
   note: string | null;
   /** Saved on the phone with no network and sent later (0036). occurredAt is then the phone time moved onto the server clock. */
@@ -350,8 +363,19 @@ export const checklistRecurrenceSchema = z.discriminatedUnion('kind', [
     .refine((v) => new Set(v.days).size === v.days.length, { message: 'Each weekday can appear only once' }),
   z.object({ kind: z.literal('weekly'), day: z.number().int().min(0).max(6) }).strict(),
   z.object({ kind: z.literal('monthly'), day: z.number().int().min(1).max(31) }).strict(),
+  /** Never on the list by itself: a manager sends it to people's list for today when it is needed (0041). */
+  z.object({ kind: z.literal('as_required') }).strict(),
 ]);
 export type ChecklistRecurrence = z.infer<typeof checklistRecurrenceSchema>;
+
+/** The four task types people see (0041). Daily and Monthly and As required are checklist rules; One-time is an assigned item. */
+export const TASK_TYPES = ['daily', 'as_required', 'one_time', 'monthly'] as const;
+export type TaskType = (typeof TASK_TYPES)[number];
+export const TASK_TYPE_LABEL: Record<TaskType, string> = { daily: 'Daily', as_required: 'As required', one_time: 'One-time', monthly: 'Monthly' };
+/** Which type a checklist rule is: daily, weekdays and weekly rules are all "Daily" (they repeat on set days). */
+export function taskTypeOfRule(r: ChecklistRecurrence): Exclude<TaskType, 'one_time'> {
+  return r.kind === 'monthly' ? 'monthly' : r.kind === 'as_required' ? 'as_required' : 'daily';
+}
 
 export const CHECKLIST_ITEM_STATUSES = ['active', 'paused', 'inactive'] as const;
 export type ChecklistItemStatus = (typeof CHECKLIST_ITEM_STATUSES)[number];
@@ -395,6 +419,28 @@ export interface ChecklistOccurrence {
   targetTime: string | null;
   status: ChecklistOccurrenceStatus;
   completedAt: string | null;
+  /** Where the line came from (0041): the item's schedule, a monthly duty, or sent "as required" by a manager. */
+  source: ChecklistOccurrenceSource;
+}
+export const CHECKLIST_OCCURRENCE_SOURCES = ['schedule', 'monthly', 'as_required'] as const;
+export type ChecklistOccurrenceSource = (typeof CHECKLIST_OCCURRENCE_SOURCES)[number];
+
+/** A monthly duty due in the next 7 days (0041). It can be ticked early; it then shows as done on its due day. */
+export interface UpcomingMonthly {
+  itemId: string;
+  title: string;
+  /** The day it lands on the list: the due date, or the person's last working day before it. */
+  dueDate: string;
+  isRequired: boolean;
+  targetTime: string | null;
+  status: ChecklistOccurrenceStatus;
+}
+
+/** Result of sending an "as required" item: sent, skipped because the person does not work today, or already had it. */
+export interface SendAsRequiredResult {
+  sent: number;
+  notWorking: number;
+  already: number;
 }
 
 export interface BlockedItem {
@@ -683,10 +729,15 @@ export const completeAssignedItemSchema = z.object({
 /** Leave must start at least this many days after today (IST). */
 export const LEAVE_NOTICE_DAYS = 3;
 export const LEAVE_MAX_DAYS = 31;
+export const LEAVE_TYPES = ['casual', 'sick'] as const;
+export type LeaveType = (typeof LEAVE_TYPES)[number];
+export const LEAVE_TYPE_LABEL: Record<LeaveType, string> = { casual: 'Casual leave', sick: 'Sick leave' };
 export const leaveRequestSchema = z.object({
   startDate: isoDateSchema,
   endDate: isoDateSchema,
   reason: z.string().trim().min(3, 'Please say why').max(500, 'Keep the reason under 500 characters'),
+  /** Casual needs 3 days notice; sick can start today (0043). */
+  leaveType: z.enum(LEAVE_TYPES).default('casual'),
 });
 export type LeaveRequestInput = z.input<typeof leaveRequestSchema>;
 export const LEAVE_STATUSES = ['pending', 'approved', 'rejected', 'cancelled'] as const;
@@ -703,6 +754,18 @@ export interface LeaveRequest {
   decidedAt: string | null;
   decisionNote: string | null;
   createdAt: string;
+  leaveType: LeaveType;
+  /** Set on approval: days counted against the allowance, and days beyond it (unpaid). */
+  paidDays: number;
+  unpaidDays: number;
+}
+/** Leave left this year. leaveType 'any' = one shared pool of casual and sick. */
+export interface LeaveBalance {
+  employeeId?: string;
+  leaveType: LeaveType | 'any';
+  allowance: number;
+  used: number;
+  remaining: number;
 }
 
 // ---------- work reports (0033): Admin and Super User only ----------
@@ -808,5 +871,217 @@ export function describeRecurrence(r: ChecklistRecurrence | null): string {
   const names = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
   if (r.kind === 'weekdays') return r.days.length === 7 ? 'Daily' : [...r.days].sort((a, b) => a - b).map((d) => names[d]).join(', ');
   if (r.kind === 'weekly') return `Weekly, ${names[r.day]}`;
+  if (r.kind === 'as_required') return 'As required';
   return `Monthly, day ${r.day}`;
 }
+
+// ---------- pay (0042; a change request: the SOW lists payroll as out of scope unless separately agreed) ----------
+/** Money is whole paise everywhere (₹1 = 100 paise). */
+export const PAY_MIN_PAISE = 100;
+export const PAY_MAX_PAISE = 10_000_000;
+export const DEFAULT_ADJUSTMENT_PAISE = 20_000;
+
+/** A day's pay = monthly salary / this many days; 0 = the days in that month. */
+export const SALARY_DAY_BASES = [30, 26, 0] as const;
+export type SalaryDayBasis = (typeof SALARY_DAY_BASES)[number];
+export const SALARY_DAY_BASIS_LABEL: Record<SalaryDayBasis, string> = { 30: '30 days', 26: '26 working days', 0: 'Days in the month' };
+/** Quick amounts on the incentive buttons. */
+export const INCENTIVE_QUICK_RUPEES = [200, 500, 1000] as const;
+
+export interface PaySettings {
+  /** The amount of a new penalty (₹200 to start). Incentives are chosen each time. */
+  adjustmentPaise: number;
+  dayBasis: SalaryDayBasis;
+  /** Paid leave a year. Split into casual and sick only when both of those are set. */
+  annualLeaveDays: number;
+  casualLeaveDays: number | null;
+  sickLeaveDays: number | null;
+}
+export const paySettingsInputSchema = z.object({
+  penaltyRupees: z.number().refine(Number.isFinite, 'Enter an amount').transform((r) => Math.round(r * 100))
+    .refine((p) => p >= 100 && p <= 10_000_000, 'Enter a penalty between ₹1 and ₹1,00,000').optional(),
+  dayBasis: z.union([z.literal(30), z.literal(26), z.literal(0)]).optional(),
+  annualLeaveDays: z.number().int().min(0).max(60, 'At most 60 days').optional(),
+  splitLeave: z.boolean().optional(),
+  casualLeaveDays: z.number().int().min(0).max(60, 'At most 60 days').optional(),
+  sickLeaveDays: z.number().int().min(0).max(60, 'At most 60 days').optional(),
+}).refine((v) => !v.splitLeave || (v.casualLeaveDays !== undefined && v.sickLeaveDays !== undefined), {
+  message: 'Give the casual and the sick days', path: ['casualLeaveDays'],
+});
+export type PaySettingsInput = z.input<typeof paySettingsInputSchema>;
+
+export const PAY_BASES = ['monthly', 'hourly'] as const;
+export type PayBasis = (typeof PAY_BASES)[number];
+export interface PayRate {
+  id: string;
+  employeeId: string;
+  basis: PayBasis;
+  /** The monthly salary, or the rate for one hour. */
+  amountPaise: number;
+  /** IST date the rate applies from (inclusive). */
+  effectiveFrom: string;
+  setByName: string | null;
+  createdAt: string;
+}
+const rupeesToPaise = z.number().refine(Number.isFinite, 'Enter an amount')
+  .transform((r) => Math.round(r * 100))
+  .refine((p) => p >= PAY_MIN_PAISE && p <= PAY_MAX_PAISE, 'Enter an amount between ₹1 and ₹1,00,000');
+export const setPayRateSchema = z.object({
+  employeeId: z.string().min(1),
+  basis: z.enum(PAY_BASES).default('monthly'),
+  /** Rupees (a month's salary or an hour's rate), up to 2 decimals (stored as paise). */
+  rupees: z.number().refine(Number.isFinite, 'Enter an amount')
+    .transform((r) => Math.round(r * 100))
+    .refine((p) => p >= PAY_MIN_PAISE && p <= 100_000_000, 'Enter an amount between ₹1 and ₹10,00,000'),
+  effectiveFrom: isoDateSchema,
+});
+export type SetPayRateInput = z.input<typeof setPayRateSchema>;
+export const adjustmentAmountSchema = rupeesToPaise;
+
+export const PAY_ADJUSTMENT_KINDS = ['penalty', 'incentive'] as const;
+export type PayAdjustmentKind = (typeof PAY_ADJUSTMENT_KINDS)[number];
+export const PAY_ADJUSTMENT_STATUSES = ['pending', 'accepted', 'disputed', 'upheld', 'given', 'cancelled'] as const;
+export type PayAdjustmentStatus = (typeof PAY_ADJUSTMENT_STATUSES)[number];
+export const PAY_ADJUSTMENT_STATUS_LABEL: Record<PayAdjustmentStatus, string> = {
+  pending: 'Waiting for the employee',
+  accepted: 'Accepted',
+  disputed: 'Disputed',
+  upheld: 'Upheld after dispute',
+  given: 'Given',
+  cancelled: 'Cancelled',
+};
+/** Counts in salary. Pending and disputed penalties do not count until accepted or upheld. */
+export const adjustmentCounts = (s: PayAdjustmentStatus): boolean => s === 'accepted' || s === 'upheld' || s === 'given';
+
+export interface PayAdjustment {
+  id: string;
+  employeeId: string;
+  employeeName: string | null;
+  kind: PayAdjustmentKind;
+  amountPaise: number;
+  /** IST date it is about. Decides which month's salary it is in. */
+  workDate: string;
+  reason: string;
+  occurrenceId: string | null;
+  itemId: string | null;
+  status: PayAdjustmentStatus;
+  raisedById: string;
+  raisedByName: string | null;
+  createdAt: string;
+  respondedAt: string | null;
+  disputeReason: string | null;
+  decidedByName: string | null;
+  decidedAt: string | null;
+  decisionNote: string | null;
+}
+const reasonText = z.string().trim().min(3, 'Write a reason (at least 3 characters)').max(500, 'Keep it under 500 characters');
+export const raiseAdjustmentSchema = z.object({
+  employeeId: z.string().min(1),
+  kind: z.enum(PAY_ADJUSTMENT_KINDS),
+  workDate: isoDateSchema,
+  reason: reasonText,
+  occurrenceId: z.string().min(1).nullable().default(null),
+  itemId: z.string().min(1).nullable().default(null),
+  /** Rupees. Required for an incentive (typed or a quick amount); a penalty uses the setting when left empty. */
+  rupees: rupeesToPaise.nullable().default(null),
+}).refine((v) => v.kind !== 'incentive' || v.rupees !== null, { message: 'Choose or type the amount', path: ['rupees'] });
+export type RaiseAdjustmentInput = z.input<typeof raiseAdjustmentSchema>;
+export const respondPenaltySchema = z.object({ id: z.string().min(1), accept: z.boolean(), reason: z.string().trim().max(500).nullable().default(null) })
+  .refine((v) => v.accept || (v.reason ?? '').length >= 3, { message: 'Say why you dispute it (at least 3 characters)', path: ['reason'] });
+export type RespondPenaltyInput = z.input<typeof respondPenaltySchema>;
+export const decideDisputeSchema = z.object({ id: z.string().min(1), uphold: z.boolean(), note: reasonText });
+export type DecideDisputeInput = z.input<typeof decideDisputeSchema>;
+export const cancelAdjustmentSchema = z.object({ id: z.string().min(1), note: reasonText });
+export type CancelAdjustmentInput = z.input<typeof cancelAdjustmentSchema>;
+
+/** One person's salary for a month. Same shape for the live draft and a finalised snapshot. */
+export interface SalaryLine {
+  employeeId: string;
+  fullName: string;
+  employeeCode: string | null;
+  /** Pay in force on the last day counted (month end, or today). Null when no pay is set. */
+  basis: PayBasis | null;
+  amountPaise: number | null;
+  /** A day's pay = monthly salary / dayBasis. */
+  dayBasis: number;
+  daysPresent: number;
+  /** Working days with no check-in (past days, from the day the person started). */
+  absentDays: number;
+  paidLeaveDays: number;
+  unpaidLeaveDays: number;
+  /** absent + unpaid leave + days before the person started: each takes a day's pay off a monthly salary. */
+  unpaidDays: number;
+  lateDays: number;
+  workedMinutes: number;
+  overtimeMinutes: number;
+  /** Check-ins never checked out: those sessions count 0 until a manager fixes them with a correction. */
+  openSessions: number;
+  /** Days worked with no pay set: those days count 0. */
+  missingRateDays: number;
+  /** How many times the pay changed inside the month. */
+  rateChanges: number;
+  deductionPaise: number;
+  basePaise: number;
+  incentivePaise: number;
+  incentives: number;
+  penaltyPaise: number;
+  penalties: number;
+  /** Penalties still pending or disputed: not counted. */
+  pendingPenalties: number;
+  totalPaise: number;
+}
+export interface SalaryMonth {
+  /** First day of the month, YYYY-MM-01. */
+  month: string;
+  status: 'draft' | 'final';
+  finalisedAt: string | null;
+  finalisedByName: string | null;
+  /** Set when the month was finalised before and reopened (the latest reopening). */
+  reopenedAt: string | null;
+  reopenReason: string | null;
+  lines: SalaryLine[];
+}
+/** An employee's own finalised salary line, with its month. */
+export interface MySalary extends SalaryLine {
+  month: string;
+}
+
+// ---------- tickets (0044; a change request): an employee raises something, management answers and closes it ----------
+export const TICKET_STATUSES = ['open', 'closed'] as const;
+export type TicketStatus = (typeof TICKET_STATUSES)[number];
+export interface Ticket {
+  id: string;
+  employeeId: string;
+  employeeName: string | null;
+  title: string;
+  details: string | null;
+  status: TicketStatus;
+  createdAt: string;
+  updatedAt: string;
+  closedByName: string | null;
+  closedAt: string | null;
+  closingNote: string | null;
+}
+export interface TicketMessage {
+  id: string;
+  ticketId: string;
+  authorId: string;
+  authorName: string | null;
+  body: string;
+  createdAt: string;
+}
+export const raiseTicketSchema = z.object({
+  title: z.string().trim().min(1, 'Say what it is about').max(120, 'Keep the title under 120 characters'),
+  details: z.string().trim().max(1000, 'Keep the details under 1000 characters').nullable().default(null),
+});
+export type RaiseTicketInput = z.input<typeof raiseTicketSchema>;
+export const ticketMessageSchema = z.object({
+  ticketId: z.string().min(1),
+  body: z.string().trim().min(1, 'Write a message').max(1000, 'Keep it under 1000 characters'),
+});
+export type TicketMessageInput = z.input<typeof ticketMessageSchema>;
+export const closeTicketSchema = z.object({
+  id: z.string().min(1),
+  note: z.string().trim().max(500, 'Keep the note under 500 characters').nullable().default(null),
+});
+export type CloseTicketInput = z.input<typeof closeTicketSchema>;

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Text, View } from 'react-native';
-import { type LeaveStatus } from '@arna/validation';
+import { LEAVE_TYPE_LABEL, type LeaveStatus } from '@arna/validation';
 import { prettyDate } from '../../components/DateField';
 import { Badge, Button, Card, Chip, ChipRow, Empty, ErrorBanner, Field, Loading, Page, Title, colors } from '../../components/ui';
 import { errorMessage } from '../../errors';
@@ -40,7 +40,7 @@ export default function LeaveRequests() {
       {rows.map((l) => (
         <Card key={l.id}>
           <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-            <Text style={{ color: colors.ink, fontWeight: '700', flex: 1 }}>{l.employeeName ?? 'Employee'}</Text>
+            <Text style={{ color: colors.ink, fontWeight: '700', flex: 1 }}>{l.employeeName ?? 'Employee'}: {LEAVE_TYPE_LABEL[l.leaveType]}</Text>
             <Badge text={l.status === 'pending' ? 'Waiting' : l.status === 'rejected' ? 'Not approved' : l.status === 'cancelled' ? 'Withdrawn' : 'Approved'} tone={TONE[l.status]} icon={null} />
           </View>
           <Text style={{ color: colors.ink, marginTop: 2 }}>{prettyDate(l.startDate)}{l.endDate !== l.startDate ? ` to ${prettyDate(l.endDate)}` : ''}</Text>

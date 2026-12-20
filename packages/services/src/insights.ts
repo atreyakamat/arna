@@ -52,7 +52,7 @@ export async function loadInsights(services: Services, q: InsightQuery): Promise
   const seen = new Set<string>();
   const events: InsightEvent[] = [];
   for (const e of chunks.flat()) {
-    if (!ids.has(e.employeeId) || seen.has(e.id)) continue;
+    if (!ids.has(e.employeeId) || seen.has(e.id) || e.reviewOutcome === 'rejected') continue; // "Don't count" (0045)
     seen.add(e.id);
     events.push({ ...e, workplaceId: e.workplaceId ?? null });
   }
@@ -86,7 +86,7 @@ export async function loadMyInsights(services: Services, q: { from: string; to: 
   ]);
   return computeInsights({
     from: q.from, to: q.to, today, nowMs,
-    events: events.map((e) => ({ ...e, workplaceId: e.workplaceId ?? null })),
+    events: events.filter((e) => e.reviewOutcome !== 'rejected').map((e) => ({ ...e, workplaceId: e.workplaceId ?? null })),
     employees: [{ id: me.profileId, name: 'Me', startDate: startOf(mine.createdAt) }],
     isScheduled: (employeeId, date) => resolveDay(date, { employeeId, weekly, holidays, overrides }).kind === 'working',
   });

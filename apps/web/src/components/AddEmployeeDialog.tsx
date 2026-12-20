@@ -7,6 +7,7 @@ import { DepartmentPicker } from './DepartmentPicker'
 import { Button, ErrorBanner, Field, PhoneField } from './ui'
 import { errorMessage } from '../lib/errors'
 import { useServices } from '../lib/services'
+import { useSession } from '../lib/session'
 
 export interface Issued { name: string; phone: string; password: string; warning?: string; employeeCode?: string; effectiveFrom?: string }
 
@@ -29,6 +30,7 @@ export function AddEmployeeDialog({ onCancel, onCreated }: { onCancel(): void; o
   const [fullName, setFullName] = useState('')
   const [phone, setPhone] = useState('')
   const [role, setRole] = useState<AppRole>('employee')
+  const isAdmin = useSession().session?.role === 'admin'
   const [jobTitle, setJobTitle] = useState('')
   const [department, setDepartment] = useState('')
   const [joinedOn, setJoinedOn] = useState('')
@@ -91,9 +93,9 @@ export function AddEmployeeDialog({ onCancel, onCreated }: { onCancel(): void; o
                 <span className="font-medium text-slate-700">Role</span>
                 <select value={role} onChange={(e) => setRole(e.target.value as AppRole)} className="mt-1 block w-full rounded-md border border-slate-300 px-3 py-2">
                   <option value="employee">Employee</option>
-                  <option value="super_user">Super User</option>
+                  {isAdmin && <option value="super_user">Super User</option>}
                 </select>
-                <span className="mt-1 block text-xs text-slate-500">Super Users have the same access as the Admin. There is one Admin.</span>
+                <span className="mt-1 block text-xs text-slate-500">{isAdmin ? 'Super Users have the same access as the Admin. There is one Admin.' : 'Only the Admin adds Super Users.'}</span>
               </label>
             </div>
           </fieldset>

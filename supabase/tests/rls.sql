@@ -265,13 +265,13 @@ select test.check('a new employee''s very first check-in is allowed, not counted
   (select verification = 'verified' and not is_late and review_required and distance_from_workplace_m < 5
           and exception_reason = 'New to the job (automatic)'
           and shift_id = '00000000-0000-0000-0000-0000000000d2' and shift_start = '00:00' and shift_grace_minutes = 0
-     from public.record_attendance('00000000-0000-0000-0000-0000000000c2', 'check_in', 'ok', 15.6, 73.9, 12, null, 'key-b4-0001')));
+     from public.record_attendance('00000000-0000-0000-0000-0000000000c2', 'check_in', 'ok', 15.60002, 73.90002, 12, null, 'key-b4-0001')));
 select test.check('a retried request (same key) returns the original and adds no row',
-  (select (public.record_attendance('00000000-0000-0000-0000-0000000000c2', 'check_in', 'ok', 15.6, 73.9, 12, null, 'key-b4-0001')).id)
+  (select (public.record_attendance('00000000-0000-0000-0000-0000000000c2', 'check_in', 'ok', 15.60002, 73.90002, 12, null, 'key-b4-0001')).id)
    = (select id from public.attendance_events where idempotency_key = 'key-b4-0001')
   and (select count(*) from public.attendance_events where idempotency_key = 'key-b4-0001') = 1);
 select test.fails('cannot check in twice in a row',
-  $$select public.record_attendance('00000000-0000-0000-0000-0000000000c2', 'check_in', 'ok', 15.6, 73.9, 12, null, 'key-b4-0002')$$, '23505');
+  $$select public.record_attendance('00000000-0000-0000-0000-0000000000c2', 'check_in', 'ok', 15.60002, 73.90002, 12, null, 'key-b4-0002')$$, '23505');
 select test.fails('outside the geofence needs a reason',
   $$select public.record_attendance('00000000-0000-0000-0000-0000000000c2', 'check_out', 'ok', 15.7, 73.9, 12, null, 'key-b4-0003')$$, '23514');
 select test.check('outside the fence with a reason is recorded as an exception for review',
@@ -279,9 +279,9 @@ select test.check('outside the fence with a reason is recorded as an exception f
           and distance_from_workplace_m > 10000 and event_type = 'check_out'
      from public.record_attendance('00000000-0000-0000-0000-0000000000c2', 'check_out', 'ok', 15.7, 73.9, 12, 'Left for supplier', 'key-b4-0004')));
 select test.fails('cannot check out without an open check-in',
-  $$select public.record_attendance('00000000-0000-0000-0000-0000000000c2', 'check_out', 'ok', 15.6, 73.9, 12, null, 'key-b4-0005')$$, '55000');
+  $$select public.record_attendance('00000000-0000-0000-0000-0000000000c2', 'check_out', 'ok', 15.60002, 73.90002, 12, null, 'key-b4-0005')$$, '55000');
 select test.check('second check-in of the day is never flagged late',
-  (select not is_late and shift_id is null from public.record_attendance('00000000-0000-0000-0000-0000000000c2', 'check_in', 'ok', 15.6, 73.9, 12, null, 'key-b4-0006')));
+  (select not is_late and shift_id is null from public.record_attendance('00000000-0000-0000-0000-0000000000c2', 'check_in', 'ok', 15.60002, 73.90002, 12, null, 'key-b4-0006')));
 select test.fails('permission denied needs a reason',
   $$select public.record_attendance('00000000-0000-0000-0000-0000000000c2', 'check_out', 'denied', null, null, null, '  ', 'key-b4-0007')$$, '23514');
 select test.check('permission denied with a reason: unverified, no coordinates stored, flagged',
@@ -291,13 +291,13 @@ select test.check('GPS unavailable with a reason is recorded as unverified',
   (select verification = 'unverified_gps_unavailable' and review_required
      from public.record_attendance('00000000-0000-0000-0000-0000000000c2', 'check_in', 'unavailable', null, null, null, 'No GPS signal in the basement', 'key-b4-0009')));
 select test.fails('cannot check out at a workplace they were not checked in to / not assigned to',
-  $$select public.record_attendance('00000000-0000-0000-0000-0000000000c1', 'check_out', 'ok', 15.5, 73.8, 5, null, 'key-b4-0010')$$, '42501');
+  $$select public.record_attendance('00000000-0000-0000-0000-0000000000c1', 'check_out', 'ok', 15.50002, 73.80002, 5, null, 'key-b4-0010')$$, '42501');
 select test.fails('unassigned workplace is refused',
   $$select public.record_attendance('00000000-0000-0000-0000-0000000000c3', 'check_in', 'ok', 15.7, 74.0, 5, null, 'key-b4-0011')$$, '42501');
 select test.fails('unknown GPS state is rejected',
   $$select public.record_attendance('00000000-0000-0000-0000-0000000000c2', 'check_out', 'maybe', null, null, null, 'x', 'key-b4-0012')$$, '22023');
 select test.fails('too-short request key is rejected',
-  $$select public.record_attendance('00000000-0000-0000-0000-0000000000c2', 'check_out', 'ok', 15.6, 73.9, 1, null, 'short')$$, '22023');
+  $$select public.record_attendance('00000000-0000-0000-0000-0000000000c2', 'check_out', 'ok', 15.60002, 73.90002, 1, null, 'short')$$, '22023');
 select test.fails('impossible coordinates are rejected',
   $$select public.record_attendance('00000000-0000-0000-0000-0000000000c2', 'check_out', 'ok', 95, 73.9, 1, null, 'key-b4-0013')$$, '22023');
 select test.check('employee sees only their own attendance',
@@ -312,14 +312,14 @@ select test.logout();
 select test.login('00000000-0000-0000-0000-0000000000a7');
 select test.check('on time within the grace window; shift snapshot kept',
   (select not is_late and shift_grace_minutes = 60 and shift_start = '23:00'
-     from public.record_attendance('00000000-0000-0000-0000-0000000000c1', 'check_in', 'ok', 15.5, 73.8, 5, null, 'key-b7-0001')));
+     from public.record_attendance('00000000-0000-0000-0000-0000000000c1', 'check_in', 'ok', 15.50002, 73.80002, 5, null, 'key-b7-0001')));
 select test.fails('0024: a note over 1000 characters is refused',
-  $$select public.record_attendance('00000000-0000-0000-0000-0000000000c1', 'check_out', 'ok', 15.5, 73.8, 5, null, 'key-b7-0003', null, repeat('x', 1001))$$, '22023');
+  $$select public.record_attendance('00000000-0000-0000-0000-0000000000c1', 'check_out', 'ok', 15.50002, 73.80002, 5, null, 'key-b7-0003', null, repeat('x', 1001))$$, '22023');
 select test.logout();
 
 select test.login('00000000-0000-0000-0000-0000000000a8');
 select test.check('day off by override: attendance still recorded, never late, no shift',
-  (select not is_late and shift_id is null from public.record_attendance('00000000-0000-0000-0000-0000000000c1', 'check_in', 'ok', 15.5, 73.8, 5, null, 'key-b8-0001')));
+  (select not is_late and shift_id is null from public.record_attendance('00000000-0000-0000-0000-0000000000c1', 'check_in', 'ok', 15.50002, 73.80002, 5, null, 'key-b8-0001')));
 select test.logout();
 
 -- an employee who has checked in before is late by the normal rule (shift 00:00, no grace) and not flagged as new
@@ -337,22 +337,22 @@ insert into public.attendance_events(employee_id, workplace_id, event_type, occu
 select test.login('00000000-0000-0000-0000-0000000000e9');
 select test.check('not new any more: late by the normal rule, no "New to the job" note, not flagged for review',
   (select is_late and not review_required and exception_reason is null
-     from public.record_attendance('00000000-0000-0000-0000-0000000000c1', 'check_in', 'ok', 15.5, 73.8, 5, null, 'key-b9-0001')));
+     from public.record_attendance('00000000-0000-0000-0000-0000000000c1', 'check_in', 'ok', 15.50002, 73.80002, 5, null, 'key-b9-0001')));
 select test.check('0024: a check-out note is kept (trimmed) on the check-out only',
   (select checkout_note = 'Two boxes left' and event_type = 'check_out'
-     from public.record_attendance('00000000-0000-0000-0000-0000000000c1', 'check_out', 'ok', 15.5, 73.8, 5, null, 'key-b9-0002', null, '  Two boxes left  '))
+     from public.record_attendance('00000000-0000-0000-0000-0000000000c1', 'check_out', 'ok', 15.50002, 73.80002, 5, null, 'key-b9-0002', null, '  Two boxes left  '))
   and (select checkout_note is null from public.attendance_events where idempotency_key = 'key-b9-0001'));
 select test.logout();
 
 update public.profiles set must_change_password = true where id = '00000000-0000-0000-0000-0000000000b6';
 select test.login('00000000-0000-0000-0000-0000000000a6');
 select test.fails('an employee who has not changed the first-login password cannot record attendance',
-  $$select public.record_attendance('00000000-0000-0000-0000-0000000000c1', 'check_in', 'ok', 15.5, 73.8, 5, null, 'key-b6-0001')$$, '42501');
+  $$select public.record_attendance('00000000-0000-0000-0000-0000000000c1', 'check_in', 'ok', 15.50002, 73.80002, 5, null, 'key-b6-0001')$$, '42501');
 select test.logout();
 
 select test.login('00000000-0000-0000-0000-0000000000a2', 'aal2');
 select test.fails('management accounts do not record attendance',
-  $$select public.record_attendance('00000000-0000-0000-0000-0000000000c1', 'check_in', 'ok', 15.5, 73.8, 5, null, 'key-b2-0001')$$, '42501');
+  $$select public.record_attendance('00000000-0000-0000-0000-0000000000c1', 'check_in', 'ok', 15.50002, 73.80002, 5, null, 'key-b2-0001')$$, '42501');
 select test.check('management reads everyone''s attendance', (select count(*) from public.attendance_events) >= 7);
 select test.check('management cannot rewrite history either (0 rows)',
   test.affected($$update public.attendance_events set is_late = not is_late$$) = 0);
@@ -365,7 +365,7 @@ select test.logout();
 
 select test.anon();
 select test.fails('anon cannot call record_attendance',
-  $$select public.record_attendance('00000000-0000-0000-0000-0000000000c1', 'check_in', 'ok', 15.5, 73.8, 5, null, 'key-anon-0001')$$, '42501');
+  $$select public.record_attendance('00000000-0000-0000-0000-0000000000c1', 'check_in', 'ok', 15.50002, 73.80002, 5, null, 'key-anon-0001')$$, '42501');
 select test.check('anon sees no attendance', (select count(*) from public.attendance_events) = 0);
 select test.logout();
 select test.fails('shift_for is not callable by API roles',
@@ -455,7 +455,7 @@ select test.logout();
 -- today's session is unaffected by the old-day correction: b4 is still checked in and can check out
 select test.login('00000000-0000-0000-0000-0000000000a4');
 select test.check('old-day correction does not change today''s open session',
-  (select event_type = 'check_out' from public.record_attendance('00000000-0000-0000-0000-0000000000c2', 'check_out', 'ok', 15.6, 73.9, 5, null, 'key-b4-0100')));
+  (select event_type = 'check_out' from public.record_attendance('00000000-0000-0000-0000-0000000000c2', 'check_out', 'ok', 15.60002, 73.90002, 5, null, 'key-b4-0100')));
 select test.logout();
 select test.anon();
 select test.fails('anon cannot request corrections',
@@ -563,9 +563,9 @@ select test.check('employee sees only their own occurrences and assignments',
 select test.check('employee cannot edit occurrences directly (0 rows)',
   test.affected($$update public.checklist_occurrences set status = 'completed'$$) = 0);
 select test.check('b4 starts a fresh session (check-in)',
-  (select event_type = 'check_in' from public.record_attendance('00000000-0000-0000-0000-0000000000c2', 'check_in', 'ok', 15.6, 73.9, 5, null, 'key-b4-0200')));
+  (select event_type = 'check_in' from public.record_attendance('00000000-0000-0000-0000-0000000000c2', 'check_in', 'ok', 15.60002, 73.90002, 5, null, 'key-b4-0200')));
 select test.fails('a normal check-out is blocked by the pending required item',
-  $$select public.record_attendance('00000000-0000-0000-0000-0000000000c2', 'check_out', 'ok', 15.6, 73.9, 5, null, 'key-b4-0201')$$, '55006');
+  $$select public.record_attendance('00000000-0000-0000-0000-0000000000c2', 'check_out', 'ok', 15.60002, 73.90002, 5, null, 'key-b4-0201')$$, '55006');
 select test.check('the blocked attempt left no check-out behind',
   (select count(*) from public.attendance_events where idempotency_key = 'key-b4-0201') = 0);
 select test.check('an optional item does not block: complete only the required one, then check out normally',
@@ -581,7 +581,7 @@ select test.check('...and the complete + undo are both kept in the history',
   (select count(*) from public.checklist_completions) = 2);
 select test.check('complete again, then a normal check-out succeeds with no exception row',
   (select status = 'completed' from public.complete_checklist_item((select id from public.checklist_occurrences where title_snapshot = 'Open the shop'), true))
-  and (select event_type = 'check_out' from public.record_attendance('00000000-0000-0000-0000-0000000000c2', 'check_out', 'ok', 15.6, 73.9, 5, null, 'key-b4-0202')));
+  and (select event_type = 'check_out' from public.record_attendance('00000000-0000-0000-0000-0000000000c2', 'check_out', 'ok', 15.60002, 73.90002, 5, null, 'key-b4-0202')));
 select test.check('no exception was recorded for a clean check-out',
   (select count(*) from public.checkout_exceptions) = 0);
 select test.fails('cannot undo after checking out',
@@ -596,16 +596,16 @@ select test.check('b7 has two items today', (select count(*) from public.my_chec
 select test.check('b7 is already checked in from the 0009 tests, so a check-out is the next valid event (open session)',
   (select event_type = 'check_in' from public.attendance_events where employee_id = '00000000-0000-0000-0000-0000000000b7' order by seq desc limit 1));
 select test.fails('b7: blocked normal check-out',
-  $$select public.record_attendance('00000000-0000-0000-0000-0000000000c1', 'check_out', 'ok', 15.5, 73.8, 5, null, 'key-b7-0300')$$, '55006');
+  $$select public.record_attendance('00000000-0000-0000-0000-0000000000c1', 'check_out', 'ok', 15.50002, 73.80002, 5, null, 'key-b7-0300')$$, '55006');
 select test.fails('b7: an exception reason of 2 characters is not enough',
-  $$select public.record_attendance('00000000-0000-0000-0000-0000000000c1', 'check_out', 'ok', 15.5, 73.8, 5, null, 'key-b7-0301', 'ok')$$, '55006');
+  $$select public.record_attendance('00000000-0000-0000-0000-0000000000c1', 'check_out', 'ok', 15.50002, 73.80002, 5, null, 'key-b7-0301', 'ok')$$, '55006');
 select test.check('b7: exception check-out with a reason succeeds',
-  (select event_type = 'check_out' from public.record_attendance('00000000-0000-0000-0000-0000000000c1', 'check_out', 'ok', 15.5, 73.8, 5, null, 'key-b7-0302', 'Family emergency, leaving now')));
+  (select event_type = 'check_out' from public.record_attendance('00000000-0000-0000-0000-0000000000c1', 'check_out', 'ok', 15.50002, 73.80002, 5, null, 'key-b7-0302', 'Family emergency, leaving now')));
 select test.check('the exception is recorded with a snapshot of what was blocking',
   (select reason = 'Family emergency, leaving now' and status = 'pending' and jsonb_array_length(blocked_items) = 1
           and blocked_items -> 0 ->> 'title' = 'Open the shop' from public.checkout_exceptions));
 select test.check('a retried exception check-out returns the original and adds no second exception',
-  (select (public.record_attendance('00000000-0000-0000-0000-0000000000c1', 'check_out', 'ok', 15.5, 73.8, 5, null, 'key-b7-0302', 'Family emergency, leaving now')).event_type = 'check_out')
+  (select (public.record_attendance('00000000-0000-0000-0000-0000000000c1', 'check_out', 'ok', 15.50002, 73.80002, 5, null, 'key-b7-0302', 'Family emergency, leaving now')).event_type = 'check_out')
   and (select count(*) from public.checkout_exceptions) = 1);
 select test.fails('employee cannot decide an early check-out',
   $$select public.decide_checkout_exception((select id from public.checkout_exceptions), true, null)$$, '42501');
@@ -854,9 +854,9 @@ select test.check('the person sees only their own items', (select count(*) from 
 select test.fails('an employee cannot hand out items', $$select public.create_assigned_items('task', 'x', null, array['00000000-0000-0000-0000-0000000000bb']::uuid[], null, true)$$, '42501');
 select test.fails('an employee cannot cancel items', $$select public.cancel_assigned_item((select id from public.assigned_items limit 1))$$, '42501');
 select test.check('an employee cannot edit items directly (0 rows)', test.affected($$update public.assigned_items set status = 'done'$$) = 0);
-select test.check('checks in', (select event_type = 'check_in' from public.record_attendance('00000000-0000-0000-0000-0000000000c1', 'check_in', 'ok', 15.5, 73.8, 5, null, 'key-bb-0001')));
+select test.check('checks in', (select event_type = 'check_in' from public.record_attendance('00000000-0000-0000-0000-0000000000c1', 'check_in', 'ok', 15.50002, 73.80002, 5, null, 'key-bb-0001')));
 select test.fails('a normal check-out is blocked by the open required task and follow-up',
-  $$select public.record_attendance('00000000-0000-0000-0000-0000000000c1', 'check_out', 'ok', 15.5, 73.8, 5, null, 'key-bb-0002')$$, '55006');
+  $$select public.record_attendance('00000000-0000-0000-0000-0000000000c1', 'check_out', 'ok', 15.50002, 73.80002, 5, null, 'key-bb-0002')$$, '55006');
 select test.check('finish the task (with a note)',
   (select status = 'done' and completed_note = 'Counted: 4200' from public.complete_assigned_item((select id from public.assigned_items where title = 'Count the cash box'), 'Counted: 4200')));
 select test.check('finishing again changes nothing',
@@ -864,9 +864,9 @@ select test.check('finishing again changes nothing',
 select test.check('read the information (acknowledged)',
   (select status = 'done' from public.complete_assigned_item((select id from public.assigned_items where kind = 'info'), null)));
 select test.fails('still blocked by the follow-up due today',
-  $$select public.record_attendance('00000000-0000-0000-0000-0000000000c1', 'check_out', 'ok', 15.5, 73.8, 5, null, 'key-bb-0003')$$, '55006');
+  $$select public.record_attendance('00000000-0000-0000-0000-0000000000c1', 'check_out', 'ok', 15.50002, 73.80002, 5, null, 'key-bb-0003')$$, '55006');
 select test.check('an exception check-out with a reason works and names what was open',
-  (select event_type = 'check_out' from public.record_attendance('00000000-0000-0000-0000-0000000000c1', 'check_out', 'ok', 15.5, 73.8, 5, null, 'key-bb-0004', 'Supplier did not pick up, will try tomorrow')));
+  (select event_type = 'check_out' from public.record_attendance('00000000-0000-0000-0000-0000000000c1', 'check_out', 'ok', 15.50002, 73.80002, 5, null, 'key-bb-0004', 'Supplier did not pick up, will try tomorrow')));
 select test.logout();
 select test.login('00000000-0000-0000-0000-0000000000a2', 'aal2');
 select test.check('the early-leave record lists the follow-up as a task',
@@ -984,15 +984,16 @@ select test.check('management sees the request', (select count(*) from public.le
 select test.fails('rejecting needs a note', $$select public.decide_leave((select id from public.leave_requests limit 1), false, null)$$, '22023');
 select test.check('approving works', (select status = 'approved' from public.decide_leave((select id from public.leave_requests limit 1), true, null)));
 select test.fails('deciding twice is refused', $$select public.decide_leave((select id from public.leave_requests limit 1), true, null)$$, '55000');
-select test.check('the approved days became day-off overrides (3 days, every weekday works for this person)',
-  (select count(*) from public.schedule_overrides where leave_request_id = (select id from public.leave_requests limit 1) and is_off) = 3);
+select test.check('the approved days became day-off overrides (3 days less any holiday: every weekday works for this person)',
+  (select count(*) from public.schedule_overrides where leave_request_id = (select id from public.leave_requests limit 1) and is_off)
+  = 3 - (select count(*) from public.holidays where holiday_date between (now() at time zone 'Asia/Kolkata')::date + 3 and (now() at time zone 'Asia/Kolkata')::date + 5));
 select test.logout();
 select test.check('the day is off for the person',
   public.shift_for('00000000-0000-0000-0000-0000000000bb', (now() at time zone 'Asia/Kolkata')::date + 4) is null
   -- after the leave the person works again (holidays such as 25 Dec can fall on a single day, so look at four days)
   and (select count(*) from generate_series(6, 9) g where public.shift_for('00000000-0000-0000-0000-0000000000bb', (now() at time zone 'Asia/Kolkata')::date + g) is not null) >= 2);
 select test.check('the employee heard the decision',
-  (select title = 'Your leave was approved' from public.notifications where kind = 'leave_decision' and recipient_id = '00000000-0000-0000-0000-0000000000bb'));
+  (select title = 'Your casual leave was approved' from public.notifications where kind = 'leave_decision' and recipient_id = '00000000-0000-0000-0000-0000000000bb'));
 select test.login('00000000-0000-0000-0000-0000000000ab');
 select test.check('the employee withdraws approved leave that has not started',
   (select status = 'cancelled' from public.cancel_leave((select id from public.leave_requests limit 1))));
@@ -1395,9 +1396,9 @@ insert into public.assigned_items(kind, title, assignee_id, assigned_by, due_dat
   values ('task', 'Old count', '00000000-0000-0000-0000-0000000000bd', '00000000-0000-0000-0000-0000000000b2', (now() at time zone 'Asia/Kolkata')::date - 1, true, now() - interval '2 days'),
          ('task', 'Old undated job', '00000000-0000-0000-0000-0000000000bd', '00000000-0000-0000-0000-0000000000b2', null, true, now() - interval '2 days');
 select test.login('00000000-0000-0000-0000-0000000000ad');
-select test.check('0032 carry: checks in', (select event_type = 'check_in' from public.record_attendance('00000000-0000-0000-0000-0000000000c1', 'check_in', 'ok', 15.5, 73.8, 5, null, 'key-bd-0001')));
+select test.check('0032 carry: checks in', (select event_type = 'check_in' from public.record_attendance('00000000-0000-0000-0000-0000000000c1', 'check_in', 'ok', 15.50002, 73.80002, 5, null, 'key-bd-0001')));
 select test.check('0032 carry: yesterday''s required task and an old undated one do not block check-out',
-  (select event_type = 'check_out' from public.record_attendance('00000000-0000-0000-0000-0000000000c1', 'check_out', 'ok', 15.5, 73.8, 5, null, 'key-bd-0002')));
+  (select event_type = 'check_out' from public.record_attendance('00000000-0000-0000-0000-0000000000c1', 'check_out', 'ok', 15.50002, 73.80002, 5, null, 'key-bd-0002')));
 select test.logout();
 select test.check('0032 carry: they are still on the list of things to do',
   public.pending_things('00000000-0000-0000-0000-0000000000bd', (now() at time zone 'Asia/Kolkata')::date) @> array['Old count', 'Old undated job']);
@@ -1564,6 +1565,8 @@ select test.check('0035 one photo is singular and gives the day',
 
 -- ---------- 0036 offline check-in: saved on the phone, sent later ----------
 reset role;
+-- these tests send entries up to 2 days old; since 0046 the default limit is 24 hours, so they raise it (tested in 0046)
+insert into public.app_config(key, value) values ('offline_max_hours', '72') on conflict (key) do update set value = excluded.value;
 insert into auth.users(id, email, raw_app_meta_data) values ('00000000-0000-0000-0000-0000000000af', 'p5@t', '{"arna_provisioned":true}');
 insert into public.profiles(id, auth_user_id, phone_e164, full_name, role, must_change_password, is_active) values
   ('00000000-0000-0000-0000-0000000000bf', '00000000-0000-0000-0000-0000000000af', '+919000000025', 'Offline Person', 'employee', false, true);
@@ -1582,44 +1585,44 @@ select test.check('0036 an offline check-in keeps the time it was taken on the p
           and ist_date = (select today from od) - 2 and recorded_offline and clock_offset_seconds = 0
           and device_captured_at = ((select today from od) - 2 + time '08:55') at time zone 'Asia/Kolkata'
           and received_at = now() and verification = 'verified' and not is_late and review_required and exception_reason like 'Sent 2 days after it was taken%'
-     from public.record_attendance('00000000-0000-0000-0000-0000000000c1', 'check_in', 'ok', 15.5, 73.8, 5, null, 'key-off-0001',
+     from public.record_attendance('00000000-0000-0000-0000-0000000000c1', 'check_in', 'ok', 15.50002, 73.80002, 5, null, 'key-off-0001',
             p_captured_at => ((select today from od) - 2 + time '08:55') at time zone 'Asia/Kolkata', p_device_now => now())));
 select test.check('0036 sending it again (the reply was lost) gives back the same record, no copy',
   (select occurred_at = ((select today from od) - 2 + time '08:55') at time zone 'Asia/Kolkata'
-     from public.record_attendance('00000000-0000-0000-0000-0000000000c1', 'check_in', 'ok', 15.5, 73.8, 5, null, 'key-off-0001',
+     from public.record_attendance('00000000-0000-0000-0000-0000000000c1', 'check_in', 'ok', 15.50002, 73.80002, 5, null, 'key-off-0001',
             p_captured_at => ((select today from od) - 2 + time '08:55') at time zone 'Asia/Kolkata', p_device_now => now()))
   and (select count(*) from public.attendance_events where employee_id = '00000000-0000-0000-0000-0000000000bf') = 1);
 select test.check('0036 a phone clock 20 minutes slow is corrected with the server time and flagged for review',
   (select occurred_at = ((select today from od) - 2 + time '17:30') at time zone 'Asia/Kolkata'
           and clock_offset_seconds = 1200 and review_required and exception_reason like '%Phone clock was 20 min off%'
           and device_captured_at = ((select today from od) - 2 + time '17:10') at time zone 'Asia/Kolkata'
-     from public.record_attendance('00000000-0000-0000-0000-0000000000c1', 'check_out', 'ok', 15.5, 73.8, 5, null, 'key-off-0002',
+     from public.record_attendance('00000000-0000-0000-0000-0000000000c1', 'check_out', 'ok', 15.50002, 73.80002, 5, null, 'key-off-0002',
             p_captured_at => ((select today from od) - 2 + time '17:10') at time zone 'Asia/Kolkata', p_device_now => now() - interval '20 minutes')));
 select test.fails('0036 an offline entry older than the newest one on record is refused (ask the manager for a correction)',
-  $$select public.record_attendance('00000000-0000-0000-0000-0000000000c1', 'check_in', 'ok', 15.5, 73.8, 5, null, 'key-off-0003',
+  $$select public.record_attendance('00000000-0000-0000-0000-0000000000c1', 'check_in', 'ok', 15.50002, 73.80002, 5, null, 'key-off-0003',
       p_captured_at => ((select today from od) - 2 + time '12:00') at time zone 'Asia/Kolkata', p_device_now => now())$$, '55000');
 select test.fails('0036 an offline entry more than 3 days old is refused',
-  $$select public.record_attendance('00000000-0000-0000-0000-0000000000c1', 'check_in', 'ok', 15.5, 73.8, 5, null, 'key-off-0004',
+  $$select public.record_attendance('00000000-0000-0000-0000-0000000000c1', 'check_in', 'ok', 15.50002, 73.80002, 5, null, 'key-off-0004',
       p_captured_at => now() - interval '4 days', p_device_now => now())$$, '55000');
 select test.fails('0036 a phone time without the phone''s current clock is refused',
-  $$select public.record_attendance('00000000-0000-0000-0000-0000000000c1', 'check_in', 'ok', 15.5, 73.8, 5, null, 'key-off-0005',
+  $$select public.record_attendance('00000000-0000-0000-0000-0000000000c1', 'check_in', 'ok', 15.50002, 73.80002, 5, null, 'key-off-0005',
       p_captured_at => now() - interval '1 hour')$$, '22023');
 select test.check('0036 late is worked out from the time on the phone',
   (select is_late and ist_date = (select today from od) - 1 and recorded_offline
-     from public.record_attendance('00000000-0000-0000-0000-0000000000c1', 'check_in', 'ok', 15.5, 73.8, 5, null, 'key-off-0006',
+     from public.record_attendance('00000000-0000-0000-0000-0000000000c1', 'check_in', 'ok', 15.50002, 73.80002, 5, null, 'key-off-0006',
             p_captured_at => ((select today from od) - 1 + time '09:40') at time zone 'Asia/Kolkata', p_device_now => now())));
 select test.check('0036 an offline check-out with required work left is saved as an exception, not stopped',
   (select event_type = 'check_out' and review_required and exception_reason like '%Phone clock was changed%'
-     from public.record_attendance('00000000-0000-0000-0000-0000000000c1', 'check_out', 'ok', 15.5, 73.8, 5, null, 'key-off-0007',
+     from public.record_attendance('00000000-0000-0000-0000-0000000000c1', 'check_out', 'ok', 15.50002, 73.80002, 5, null, 'key-off-0007',
             p_captured_at => ((select today from od) - 1 + time '18:05') at time zone 'Asia/Kolkata', p_device_now => now(),
             p_clock_changed => true)));
 select test.check('0036 a phone time ahead of the phone''s own clock now (clock set back) is recorded at the server time and flagged',
   (select occurred_at = now() and review_required and exception_reason like '%Phone clock was changed%'
-     from public.record_attendance('00000000-0000-0000-0000-0000000000c1', 'check_in', 'ok', 15.5, 73.8, 5, null, 'key-off-0008',
+     from public.record_attendance('00000000-0000-0000-0000-0000000000c1', 'check_in', 'ok', 15.50002, 73.80002, 5, null, 'key-off-0008',
             p_captured_at => now() + interval '10 minutes', p_device_now => now())));
 select test.check('0036 sent right away (within 10 minutes) is not flagged as sent late',
   (select recorded_offline and (exception_reason is null or exception_reason not like '%after it was taken%')
-     from public.record_attendance('00000000-0000-0000-0000-0000000000c1', 'check_out', 'ok', 15.5, 73.8, 5, null, 'key-off-0010',
+     from public.record_attendance('00000000-0000-0000-0000-0000000000c1', 'check_out', 'ok', 15.50002, 73.80002, 5, null, 'key-off-0010',
             p_captured_at => now(), p_device_now => now())));
 select test.logout();
 select test.login('00000000-0000-0000-0000-0000000000a2', 'aal2');
@@ -1862,6 +1865,543 @@ select test.check('0040 employees get no report backup reminder',
                where n.idempotency_key like 'reportbackup:%' and p.role not in ('admin', 'super_user')));
 select test.check('0040 the nightly job also runs the report reminder',
   position('notify_report_file_backup' in pg_get_functiondef('public.run_photo_purge()'::regprocedure)) > 0);
+
+-- ---------- 0041: task types (as required, monthly with early tick and reminders) ----------
+insert into auth.users(id, email, raw_app_meta_data) values
+  ('00000000-0000-0000-0000-000000000a41', 'pay1@t', '{"arna_provisioned":true}'), ('00000000-0000-0000-0000-000000000a42', 'pay2@t', '{"arna_provisioned":true}');
+insert into public.profiles(id, auth_user_id, phone_e164, full_name, role, must_change_password, is_active) values
+  ('00000000-0000-0000-0000-000000000b41', '00000000-0000-0000-0000-000000000a41', '+919000000941', 'Pay Person', 'employee', false, true),
+  ('00000000-0000-0000-0000-000000000b42', '00000000-0000-0000-0000-000000000a42', '+919000000942', 'Pay Two', 'employee', false, true);
+insert into public.employee_workplaces(employee_id, workplace_id) values
+  ('00000000-0000-0000-0000-000000000b41', '00000000-0000-0000-0000-0000000000c1'), ('00000000-0000-0000-0000-000000000b42', '00000000-0000-0000-0000-0000000000c1');
+-- both work every day of the period (explicit day changes, so holidays and the day of the week do not matter)
+insert into public.schedule_overrides(employee_id, override_date, is_off, shift_id)
+  select e, g::date, false, '00000000-0000-0000-0000-0000000000d7'
+    from unnest(array['00000000-0000-0000-0000-000000000b41', '00000000-0000-0000-0000-000000000b42']::uuid[]) e,
+         generate_series(date_trunc('month', (now() at time zone 'Asia/Kolkata')::date) - interval '1 month',
+                         (now() at time zone 'Asia/Kolkata')::date + 40, interval '1 day') g;
+-- Pay Two is off today
+update public.schedule_overrides set is_off = true, shift_id = null
+ where employee_id = '00000000-0000-0000-0000-000000000b42' and override_date = (now() at time zone 'Asia/Kolkata')::date;
+
+select test.check('0041 "as required" is a valid rule and is never due by itself',
+  public.checklist_recurrence_valid('{"kind":"as_required"}') and not public.checklist_due('{"kind":"as_required"}', current_date)
+  and not public.checklist_recurrence_valid('{"kind":"as_required","day":1}'));
+select test.check('0041 monthly due date: day 31 is the last day of a shorter month, a passed day goes to next month',
+  public.monthly_nominal_on_or_after(31, date '2027-02-10') = date '2027-02-28'
+  and public.monthly_nominal_on_or_after(24, date '2026-12-25') = date '2027-01-24'
+  and public.monthly_nominal_on_or_after(24, date '2026-12-24') = date '2026-12-24');
+
+select test.login('00000000-0000-0000-0000-0000000000a2', 'aal2');
+create temp table t41(k text primary key, id uuid);
+insert into t41 select 'asreq', id from public.save_checklist_item(null, 'Clean the spill', 'Mop and dry sign', '{"kind":"as_required"}', null, true, 'active');
+select test.check('0041 sending "as required" puts it on today''s list of those who work today',
+  public.send_as_required((select id from t41 where k = 'asreq'), array['00000000-0000-0000-0000-000000000b41', '00000000-0000-0000-0000-000000000b42']::uuid[])
+    = '{"sent": 1, "already": 0, "notWorking": 1}'::jsonb);
+select test.check('0041 sending again the same day changes nothing',
+  public.send_as_required((select id from t41 where k = 'asreq'), array['00000000-0000-0000-0000-000000000b41']::uuid[])
+    = '{"sent": 0, "already": 1, "notWorking": 0}'::jsonb);
+insert into t41 select 'daily', id from public.save_checklist_item(null, 'Count stock', null, '{"kind":"daily"}', null, true, 'active');
+select test.fails('0041 a scheduled item cannot be sent as required',
+  $$select public.send_as_required((select id from t41 where k = 'daily'), array['00000000-0000-0000-0000-000000000b41']::uuid[])$$, '22023');
+select test.fails('0041 nobody chosen is refused',
+  $$select public.send_as_required((select id from t41 where k = 'asreq'), array[]::uuid[])$$, '22023');
+-- a monthly duty due 3 days from today (whatever the date)
+insert into t41 select 'monthly', id from public.save_checklist_item(null, 'Pay the electricity bill', null,
+  jsonb_build_object('kind', 'monthly', 'day', extract(day from (now() at time zone 'Asia/Kolkata')::date + 3)::int), null, true, 'active');
+select public.set_checklist_assignment((select id from t41 where k = 'monthly'), '00000000-0000-0000-0000-000000000b41', true);
+select public.set_checklist_assignment((select id from t41 where k = 'monthly'), '00000000-0000-0000-0000-000000000b42', true);
+select test.logout();
+select test.login('00000000-0000-0000-0000-0000000000a4');
+select test.fails('0041 an employee cannot send', $$select public.send_as_required((select id from t41 where k = 'asreq'), array['00000000-0000-0000-0000-000000000b41']::uuid[])$$, '42501');
+select test.logout();
+
+select test.login('00000000-0000-0000-0000-000000000a41');
+select test.check('0041 the sent item is on the person''s list today, tagged "as required"',
+  (select count(*) = 1 and bool_and(source = 'as_required' and required_snapshot) from public.my_checklist() where title_snapshot = 'Clean the spill'));
+select test.check('0041 ...and they were told', exists (select 1 from public.notifications where kind = 'as_required' and title = 'Added to your list today: Clean the spill'));
+select test.check('0041 the monthly duty shows as coming up in 3 days',
+  (select due_date = (now() at time zone 'Asia/Kolkata')::date + 3 and status = 'pending' from public.my_upcoming_monthly() where title = 'Pay the electricity bill'));
+select test.check('0041 it can be ticked early: it is stored on the due day as done',
+  (select status = 'completed' and scheduled_date = (now() at time zone 'Asia/Kolkata')::date + 3 and source = 'monthly'
+     from public.complete_monthly_early((select id from t41 where k = 'monthly'), true)));
+select test.check('0041 ...and unticked again', (select status = 'pending' from public.complete_monthly_early((select id from t41 where k = 'monthly'), false)));
+select test.fails('0041 a duty not coming up cannot be ticked early', $$select public.complete_monthly_early((select id from t41 where k = 'daily'), true)$$, '55000');
+select test.logout();
+
+set local role service_role;
+select test.check('0041 a reminder goes to the person at work today with the monthly duty coming up (not to the one off today)', public.notify_monthly_due() = 1
+  and not exists (select 1 from public.notifications where kind = 'monthly_due' and recipient_id = '00000000-0000-0000-0000-000000000b42'));
+select test.check('0041 only once a day', public.notify_monthly_due() = 0);
+reset role;
+select test.check('0041 the reminder names the task and the day',
+  (select bool_and(title = 'Monthly task due ' || to_char((now() at time zone 'Asia/Kolkata')::date + 3, 'DD Mon') || ': Pay the electricity bill'
+                   and body like '%in 3 days%') from public.notifications where kind = 'monthly_due'));
+select test.login('00000000-0000-0000-0000-000000000a41');
+select public.complete_monthly_early((select id from t41 where k = 'monthly'), true);
+select test.logout();
+delete from public.notifications where kind = 'monthly_due';
+set local role service_role;
+select test.check('0041 no reminder once it is ticked early', public.notify_monthly_due() = 0);
+reset role;
+select test.check('0041 on the due day the early tick stands (generation does not add a second line)',
+  public.generate_checklist_occurrences('00000000-0000-0000-0000-000000000b41', (now() at time zone 'Asia/Kolkata')::date + 3) = 0
+  and (select status = 'completed' from public.checklist_occurrences o join t41 on t41.k = 'monthly' and o.item_id = t41.id
+        where o.employee_id = '00000000-0000-0000-0000-000000000b41' and o.scheduled_date = (now() at time zone 'Asia/Kolkata')::date + 3));
+-- after an early tick, leave on the due day moves it a day earlier: the tick still counts, no new pending line
+insert into public.schedule_overrides(employee_id, override_date, is_off, shift_id)
+values ('00000000-0000-0000-0000-000000000b41', (now() at time zone 'Asia/Kolkata')::date + 2, false,
+        public.shift_for('00000000-0000-0000-0000-000000000b41', (now() at time zone 'Asia/Kolkata')::date + 3))
+on conflict (employee_id, override_date) do update set is_off = false, shift_id = excluded.shift_id;
+insert into public.schedule_overrides(employee_id, override_date, is_off, shift_id)
+values ('00000000-0000-0000-0000-000000000b41', (now() at time zone 'Asia/Kolkata')::date + 3, true, null)
+on conflict (employee_id, override_date) do update set is_off = true, shift_id = null;
+select test.check('0041 an early tick still counts after the due day moves (no second line)',
+  public.generate_checklist_occurrences('00000000-0000-0000-0000-000000000b41', (now() at time zone 'Asia/Kolkata')::date + 2) = 0);
+select test.login('00000000-0000-0000-0000-000000000a41');
+select test.check('0041 ...and it still shows as done in "coming up"',
+  (select due_date = (now() at time zone 'Asia/Kolkata')::date + 2 and status = 'completed' from public.my_upcoming_monthly() where title = 'Pay the electricity bill'));
+select test.logout();
+-- Pay Two is off on the due day: it moves to their last working day before it
+update public.schedule_overrides set is_off = true, shift_id = null
+ where employee_id = '00000000-0000-0000-0000-000000000b42' and override_date = (now() at time zone 'Asia/Kolkata')::date + 3;
+select test.check('0041 a monthly duty due on a day off lands on the last working day before it',
+  public.generate_checklist_occurrences('00000000-0000-0000-0000-000000000b42', (now() at time zone 'Asia/Kolkata')::date + 3) = 0
+  and public.generate_checklist_occurrences('00000000-0000-0000-0000-000000000b42', (now() at time zone 'Asia/Kolkata')::date + 2) = 1);
+select test.check('0041 ...and it is labelled monthly', (select source = 'monthly' from public.checklist_occurrences
+        where employee_id = '00000000-0000-0000-0000-000000000b42' and scheduled_date = (now() at time zone 'Asia/Kolkata')::date + 2));
+
+-- ---------- 0042 / 0043: hours, leave, pay ----------
+create temp table t42 as select date_trunc('month', (now() at time zone 'Asia/Kolkata')::date - interval '1 month')::date as m0;
+grant select on t42 to authenticated, anon;
+-- an office shift 9 to 6 (grace 10, break 60 by default = 8 paid hours); last month days 0-19 are working days, the rest off
+insert into public.shifts(id, name, start_time, end_time, grace_minutes) values ('00000000-0000-0000-0000-000000000d43', 'Office 9 to 6', '09:00', '18:00', 10);
+update public.schedule_overrides set is_off = false, shift_id = '00000000-0000-0000-0000-000000000d43'
+ where employee_id in ('00000000-0000-0000-0000-000000000b41', '00000000-0000-0000-0000-000000000b42')
+   and override_date between (select m0 from t42) and (select m0 from t42) + 19;
+update public.schedule_overrides set is_off = true, shift_id = null
+ where employee_id in ('00000000-0000-0000-0000-000000000b41', '00000000-0000-0000-0000-000000000b42')
+   and override_date between (select m0 from t42) + 20 and (select (m0 + interval '1 month - 1 day')::date from t42);
+-- both started long ago (so no day of last month is "before they started")
+update public.profiles set created_at = now() - interval '120 days'
+ where id in ('00000000-0000-0000-0000-000000000b41', '00000000-0000-0000-0000-000000000b42');
+select test.check('0043 a shift gets a 60-minute break by default; a shift of 5 hours or less gets none',
+  (select break_minutes = 60 from public.shifts where id = '00000000-0000-0000-0000-000000000d43')
+  and (select break_minutes = 0 from public.shifts where id = '00000000-0000-0000-0000-0000000000d3'));
+select test.check('0043 a break over 4 hours is refused, and a short shift keeps no break even when one is sent',
+  test.affected($$update public.shifts set break_minutes = 60 where id = '00000000-0000-0000-0000-0000000000d3'$$) = 1
+  and (select break_minutes = 0 from public.shifts where id = '00000000-0000-0000-0000-0000000000d3'));
+select test.fails('0043 a break over 4 hours is refused', $$update public.shifts set break_minutes = 241 where id = '00000000-0000-0000-0000-000000000d43'$$, '23514');
+
+-- Pay Person, last month (shift grace 10 min):
+--  day 4: 9-13 and 14-18 (break taken by signing out) | day 5: in at 9, never out | day 6: 9-17, out corrected to 18
+--  day 7: 10-19 (late in, late out, hours complete) | day 8: 9-20 (2 h overtime) | day 9: 10-18 (late, 1 h short)
+--  day 10: 9-13 only (no break taken off under 5 h) | day 11: paid casual leave | day 12: unpaid sick leave
+insert into public.attendance_events(employee_id, workplace_id, event_type, verification, occurred_at, ist_date)
+select '00000000-0000-0000-0000-000000000b41', '00000000-0000-0000-0000-0000000000c1', e.t::public.attendance_event_type, e.v::public.attendance_verification,
+       ((select m0 from t42) + e.dd + e.at) at time zone 'Asia/Kolkata', (select m0 from t42) + e.dd
+  from (values (4, time '09:00', 'check_in', 'verified'), (4, time '13:00', 'check_out', 'verified'),
+               (4, time '14:00', 'check_in', 'verified'), (4, time '18:00', 'check_out', 'verified'),
+               (5, time '09:00', 'check_in', 'verified'),
+               (6, time '09:00', 'check_in', 'verified'), (6, time '17:00', 'check_out', 'verified'),
+               (6, time '18:00', 'check_out', 'manual_correction'),
+               (7, time '10:00', 'check_in', 'verified'), (7, time '19:00', 'check_out', 'verified'),
+               (8, time '09:00', 'check_in', 'verified'), (8, time '20:00', 'check_out', 'verified'),
+               (9, time '10:00', 'check_in', 'verified'), (9, time '18:00', 'check_out', 'verified'),
+               (10, time '09:00', 'check_in', 'verified'), (10, time '13:00', 'check_out', 'verified')) e(dd, at, t, v);
+insert into public.leave_requests(id, employee_id, start_date, end_date, reason, status, leave_type) values
+  ('00000000-0000-0000-0000-00000000e431', '00000000-0000-0000-0000-000000000b41', (select m0 from t42) + 11, (select m0 from t42) + 11, 'Family function', 'approved', 'casual'),
+  ('00000000-0000-0000-0000-00000000e432', '00000000-0000-0000-0000-000000000b41', (select m0 from t42) + 12, (select m0 from t42) + 12, 'Fever', 'approved', 'sick');
+update public.schedule_overrides set is_off = true, shift_id = null, leave_request_id = '00000000-0000-0000-0000-00000000e431', leave_paid = true
+ where employee_id = '00000000-0000-0000-0000-000000000b41' and override_date = (select m0 from t42) + 11;
+update public.schedule_overrides set is_off = true, shift_id = null, leave_request_id = '00000000-0000-0000-0000-00000000e432', leave_paid = false
+ where employee_id = '00000000-0000-0000-0000-000000000b41' and override_date = (select m0 from t42) + 12;
+
+select test.check('0043 hours per day: worked / late in / late out / short / overtime / open',
+  (select array_agg(format('%s/%s/%s/%s/%s/%s', worked_minutes, late_in::int, late_out::int, short_minutes, overtime_minutes, open_session::int) order by work_date)
+     from public.attendance_days('00000000-0000-0000-0000-000000000b41', (select m0 from t42) + 4, (select m0 from t42) + 10))
+  = array['480/0/0/0/0/0', '0/0/0/0/0/1', '480/0/0/0/0/0', '480/1/1/0/0/0', '600/0/1/0/120/0', '420/1/0/60/0/0', '240/0/0/240/0/0']);
+select test.check('0043 kinds of day: absent working day, paid casual leave, unpaid sick leave, a day off',
+  (select array_agg(format('%s/%s/%s/%s', day_kind, coalesce(leave_type, '-'), coalesce(leave_paid::text, '-'), paid_minutes) order by work_date)
+     from public.attendance_days('00000000-0000-0000-0000-000000000b41', (select m0 from t42), (select m0 from t42) + 20)
+    where work_date in ((select m0 from t42), (select m0 from t42) + 11, (select m0 from t42) + 12, (select m0 from t42) + 20))
+  = array['working/-/-/480', 'leave/casual/true/0', 'leave/sick/false/0', 'off/-/-/0']);
+select test.check('0043 the first and last time of the day come from the corrected sessions',
+  (select (first_in at time zone 'Asia/Kolkata')::time = '09:00' and (last_out at time zone 'Asia/Kolkata')::time = '18:00'
+     from public.attendance_days('00000000-0000-0000-0000-000000000b41', (select m0 from t42) + 6, (select m0 from t42) + 6)));
+
+-- the workplace's grace replaces the shift's on a check-in there
+update public.workplaces set grace_minutes = 15 where id = '00000000-0000-0000-0000-0000000000c1';
+insert into public.attendance_events(employee_id, workplace_id, event_type, verification, occurred_at, ist_date, is_late, shift_id, shift_start, shift_end, shift_grace_minutes)
+values ('00000000-0000-0000-0000-000000000b42', '00000000-0000-0000-0000-0000000000c1', 'check_in', 'verified',
+        ((select m0 from t42) + 2 + time '09:12') at time zone 'Asia/Kolkata', (select m0 from t42) + 2, true,
+        '00000000-0000-0000-0000-000000000d43', '09:00', '18:00', 10),
+       ('00000000-0000-0000-0000-000000000b42', '00000000-0000-0000-0000-0000000000c1', 'check_in', 'verified',
+        ((select m0 from t42) + 3 + time '09:16') at time zone 'Asia/Kolkata', (select m0 from t42) + 3, false,
+        '00000000-0000-0000-0000-000000000d43', '09:00', '18:00', 10);
+select test.check('0043 with the workplace''s 15 minutes, 09:12 is on time and 09:16 is late',
+  (select array_agg(is_late::text || '/' || shift_grace_minutes order by ist_date) from public.attendance_events
+    where employee_id = '00000000-0000-0000-0000-000000000b42' and ist_date in ((select m0 from t42) + 2, (select m0 from t42) + 3))
+  = array['false/15', 'true/15']);
+delete from public.attendance_events where false;  -- (history is immutable; the two open days stay and count 0)
+
+-- Pay Two, hourly: day 4 9:30-18:00 with both times corrected to 9:00-17:00 (8 h on site, 7 h after the break); day 6 9-18
+insert into public.attendance_events(employee_id, workplace_id, event_type, verification, occurred_at, ist_date)
+select '00000000-0000-0000-0000-000000000b42', '00000000-0000-0000-0000-0000000000c1', e.t::public.attendance_event_type, e.v::public.attendance_verification,
+       ((select m0 from t42) + e.dd + e.at) at time zone 'Asia/Kolkata', (select m0 from t42) + e.dd
+  from (values (4, time '09:30', 'check_in', 'verified'), (4, time '18:00', 'check_out', 'verified'),
+               (4, time '09:00', 'check_in', 'manual_correction'), (4, time '17:00', 'check_out', 'manual_correction'),
+               (6, time '09:00', 'check_in', 'verified'), (6, time '18:00', 'check_out', 'verified')) e(dd, at, t, v);
+select test.check('0043 corrections win both ways (9:00-17:00), and the unused break comes off: 7 h',
+  (select worked_minutes = 420 and not late_in from public.attendance_days('00000000-0000-0000-0000-000000000b42', (select m0 from t42) + 4, (select m0 from t42) + 4)));
+
+select test.login('00000000-0000-0000-0000-000000000a41');
+select test.fails('0042 an employee cannot set pay', $$select public.set_pay_rate('00000000-0000-0000-0000-000000000b41', 'monthly', 3000000, current_date)$$, '42501');
+select test.fails('0042 an employee cannot see the salary draft', $$select * from public.salary_draft(current_date)$$, '42501');
+select test.fails('0043 an employee cannot see anyone''s days', $$select * from public.employee_days('00000000-0000-0000-0000-000000000b41', current_date, current_date)$$, '42501');
+select test.fails('0042 an employee cannot change the settings', $$select public.set_pay_settings(30000)$$, '42501');
+select test.logout();
+select test.login('00000000-0000-0000-0000-0000000000a2', 'aal2');
+select test.check('0042 a Super User sets a monthly salary (Rs 30,000) from the start of last month',
+  (select basis = 'monthly' and amount_paise = 3000000 from public.set_pay_rate('00000000-0000-0000-0000-000000000b41', 'monthly', 3000000, (select m0 from t42))));
+select test.check('0042 the same start date again replaces it',
+  (select amount_paise = 3000000 from public.set_pay_rate('00000000-0000-0000-0000-000000000b41', 'monthly', 3000000, (select m0 from t42)))
+  and (select count(*) = 1 from public.pay_rates where employee_id = '00000000-0000-0000-0000-000000000b41'));
+select test.fails('0042 an amount below Rs 1 is refused', $$select public.set_pay_rate('00000000-0000-0000-0000-000000000b41', 'monthly', 50, current_date)$$, '22023');
+select test.fails('0042 monthly or hourly only', $$select public.set_pay_rate('00000000-0000-0000-0000-000000000b41', 'weekly', 5000, current_date)$$, '22023');
+select test.check('0043 management sees one person''s days', (select count(*) = 7 from public.employee_days('00000000-0000-0000-0000-000000000b41', (select m0 from t42) + 4, (select m0 from t42) + 10)));
+select test.check('0043 monthly salary: 11 absent days and 1 unpaid leave day come off at salary / 30 a day (Rs 18,000)',
+  (select basis = 'monthly' and day_basis = 30 and days_present = 7 and absent_days = 11 and paid_leave_days = 1 and unpaid_leave_days = 1
+          and unpaid_days = 12 and deduction_paise = 1200000 and base_paise = 1800000 and late_days = 2 and worked_minutes = 2700
+          and overtime_minutes = 120 and open_sessions = 1 and total_paise = 1800000
+     from public.salary_draft((select m0 from t42)) where employee_id = '00000000-0000-0000-0000-000000000b41'));
+select test.check('0042 someone with no pay set shows nothing to pay, not a guess',
+  (select basis is null and base_paise = 0 and missing_rate_days = 2 from public.salary_draft((select m0 from t42)) where employee_id = '00000000-0000-0000-0000-000000000b42'));
+select public.set_pay_rate('00000000-0000-0000-0000-000000000b42', 'hourly', 10000, (select m0 from t42));
+select public.set_pay_rate('00000000-0000-0000-0000-000000000b42', 'hourly', 12000, (select m0 from t42) + 5);
+select test.check('0043 hourly pay: 7 h at Rs 100 and 8 h at Rs 120 after a raise mid-month',
+  (select basis = 'hourly' and base_paise = 70000 + 96000 and deduction_paise = 0 and rate_changes = 1 and amount_paise = 12000
+     from public.salary_draft((select m0 from t42)) where employee_id = '00000000-0000-0000-0000-000000000b42'));
+select public.set_pay_settings(p_day_basis => 0);
+select test.check('0043 a day''s pay can be salary / days in the month',
+  (select day_basis = extract(day from (m0 + interval '1 month - 1 day'))::int
+          and deduction_paise = round(3000000.0 * 12 / extract(day from (m0 + interval '1 month - 1 day')))
+     from public.salary_draft((select m0 from t42)) s, t42 where employee_id = '00000000-0000-0000-0000-000000000b41'));
+select public.set_pay_settings(p_day_basis => 30);
+select test.fails('0042 only 30, 26 or the days in the month', $$select public.set_pay_settings(p_day_basis => 31)$$, '22023');
+
+insert into t41 select 'pen1', id from public.raise_pay_adjustment('00000000-0000-0000-0000-000000000b41', 'penalty', (select m0 from t42) + 4, 'Shop opened late', null, null);
+insert into t41 select 'pen2', id from public.raise_pay_adjustment('00000000-0000-0000-0000-000000000b41', 'penalty', (select m0 from t42) + 5, 'Did not check out', null, null);
+select test.check('0042 a penalty is Rs 200 and waits for the employee',
+  (select amount_paise = 20000 and status = 'pending' from public.pay_adjustments where id = (select id from t41 where k = 'pen1')));
+select test.fails('0042 a reason is needed', $$select public.raise_pay_adjustment('00000000-0000-0000-0000-000000000b41', 'penalty', current_date, ' ', null, null)$$, '22023');
+select test.fails('0042 not for a future date', $$select public.raise_pay_adjustment('00000000-0000-0000-0000-000000000b41', 'penalty', current_date + 30, 'Late', null, null)$$, '22023');
+select test.fails('0042 an incentive needs an amount', $$select public.raise_pay_adjustment('00000000-0000-0000-0000-000000000b41', 'incentive', current_date - 1, 'Well done', null, null)$$, '22023');
+select test.fails('0042 not for a task of someone else',
+  $$select public.raise_pay_adjustment('00000000-0000-0000-0000-000000000b41', 'penalty', current_date - 1, 'Late', null, (select id from public.assigned_items where assignee_id <> '00000000-0000-0000-0000-000000000b41' limit 1))$$, '22023');
+select test.fails('0042 nobody writes pay tables directly', $$update public.pay_adjustments set status = 'cancelled'$$, '42501');
+select test.logout();
+
+select test.login('00000000-0000-0000-0000-000000000a42');
+select test.check('0042 another employee sees none of it', (select count(*) from public.pay_adjustments) = 0
+  and (select count(*) from public.pay_rates where employee_id <> '00000000-0000-0000-0000-000000000b42') = 0);
+select test.fails('0042 another employee cannot answer it', $$select public.respond_penalty((select id from t41 where k = 'pen1'), true, null)$$, 'P0002');
+select test.logout();
+select test.login('00000000-0000-0000-0000-000000000a41');
+select test.check('0042 the employee sees their own penalties and pay', (select count(*) from public.pay_adjustments) = 2 and (select count(*) from public.pay_rates) = 1);
+select test.check('0042 ...and was told', exists (select 1 from public.notifications where kind = 'pay_penalty' and title = 'Penalty of ₹200.00: please accept or dispute'));
+select test.fails('0042 disputing needs a reason', $$select public.respond_penalty((select id from t41 where k = 'pen1'), false, null)$$, '22023');
+select test.check('0042 the employee disputes', (select status = 'disputed' from public.respond_penalty((select id from t41 where k = 'pen1'), false, 'The shop key was with the manager')));
+select test.fails('0042 answering twice is refused', $$select public.respond_penalty((select id from t41 where k = 'pen1'), true, null)$$, '55000');
+select test.logout();
+select test.check('0042 the dispute goes to managers other than the one who raised it',
+  exists (select 1 from public.notifications where kind = 'pay_dispute' and recipient_id = '00000000-0000-0000-0000-0000000000b1' and flagged)
+  and not exists (select 1 from public.notifications where kind = 'pay_dispute' and recipient_id = '00000000-0000-0000-0000-0000000000b2'));
+select test.login('00000000-0000-0000-0000-0000000000a2', 'aal2');
+select test.fails('0042 the manager who raised it does not decide the dispute', $$select public.decide_penalty_dispute((select id from t41 where k = 'pen1'), true, 'Rules are rules')$$, '42501');
+select test.logout();
+select test.login('00000000-0000-0000-0000-0000000000a1', 'aal2');
+select test.fails('0042 deciding needs a note', $$select public.decide_penalty_dispute((select id from t41 where k = 'pen1'), true, null)$$, '22023');
+select test.check('0042 another manager upholds it', (select status = 'upheld' from public.decide_penalty_dispute((select id from t41 where k = 'pen1'), true, 'Opening on time is the rule')));
+insert into t41 select 'inc1', id from public.raise_pay_adjustment('00000000-0000-0000-0000-000000000b41', 'incentive', (select m0 from t42) + 8, 'Two hours overtime', null, null, 50000);
+select test.check('0042 an incentive of a chosen amount (Rs 500) counts at once', (select status = 'given' and amount_paise = 50000 from public.pay_adjustments where id = (select id from t41 where k = 'inc1')));
+select test.check('0042 the draft adds the incentive and takes off the upheld penalty; the pending one waits',
+  (select penalty_paise = 20000 and penalties = 1 and incentive_paise = 50000 and incentives = 1 and pending_penalties = 1 and total_paise = 1830000
+     from public.salary_draft((select m0 from t42)) where employee_id = '00000000-0000-0000-0000-000000000b41'));
+select test.fails('0042 cancelling needs a note', $$select public.cancel_pay_adjustment((select id from t41 where k = 'inc1'), '')$$, '22023');
+select test.check('0042 the settings change the penalty for new entries only', (select adjustment_paise = 25000 from public.set_pay_settings(25000))
+  and (select amount_paise = 20000 from public.pay_adjustments where id = (select id from t41 where k = 'pen1')));
+select test.fails('0042 the current month cannot be finalised yet', $$select public.finalise_salary_month((now() at time zone 'Asia/Kolkata')::date)$$, '22023');
+select test.fails('0042 a month with a penalty still waiting for an answer cannot be finalised', $$select public.finalise_salary_month((select m0 from t42))$$, '55000');
+select test.logout();
+select test.login('00000000-0000-0000-0000-000000000a41');
+select test.check('0042 the employee accepts the other penalty', (select status = 'accepted' from public.respond_penalty((select id from t41 where k = 'pen2'), true, null)));
+select test.logout();
+select test.login('00000000-0000-0000-0000-0000000000a1', 'aal2');
+select test.check('0042 last month is finalised with a snapshot line per person',
+  (select status = 'final' from public.finalise_salary_month((select m0 from t42))));
+select test.check('0042 ...the snapshot keeps the numbers', (select total_paise = 1810000 and pending_penalties = 0 and unpaid_days = 12 and overtime_minutes = 120
+  from public.salary_lines where employee_id = '00000000-0000-0000-0000-000000000b41'));
+select test.fails('0042 finalising twice is refused', $$select public.finalise_salary_month((select m0 from t42))$$, '55000');
+select test.fails('0042 a finalised month is locked for new penalties', $$select public.raise_pay_adjustment('00000000-0000-0000-0000-000000000b41', 'penalty', (select m0 from t42) + 4, 'Late again', null, null)$$, '55000');
+select test.fails('0042 ...and for pay starting in it', $$select public.set_pay_rate('00000000-0000-0000-0000-000000000b41', 'monthly', 3500000, (select m0 from t42) + 10)$$, '55000');
+select test.fails('0042 ...and for cancelling', $$select public.cancel_pay_adjustment((select id from t41 where k = 'inc1'), 'Mistake')$$, '55000');
+select test.fails('0042 snapshot lines cannot be changed', $$update public.salary_lines set total_paise = 1$$, '42501');
+select test.logout();
+select test.login('00000000-0000-0000-0000-000000000a41');
+select test.check('0042 the employee sees their own finalised line only', (select count(*) = 1 and bool_and(total_paise = 1810000) from public.salary_lines));
+select test.logout();
+select test.login('00000000-0000-0000-0000-0000000000a2', 'aal2');
+select test.fails('0042 reopening needs a reason', $$select public.reopen_salary_month((select m0 from t42), null)$$, '22023');
+select test.check('0042 a manager reopens it', (select status = 'reopened' from public.reopen_salary_month((select m0 from t42), 'Penalty answer was missing')));
+select test.logout();
+select test.login('00000000-0000-0000-0000-000000000a41');
+select test.check('0042 a reopened month is hidden from the employee', (select count(*) from public.salary_lines) = 0);
+select test.logout();
+select test.login('00000000-0000-0000-0000-0000000000a2', 'aal2');
+select test.check('0042 finalised again', (select status = 'final' from public.finalise_salary_month((select m0 from t42))));
+select test.check('0042 ...with the accepted penalty counted', (select l.total_paise = 1810000 and l.pending_penalties = 0 from public.salary_lines l join public.salary_runs r on r.id = l.run_id and r.status = 'final'
+        where l.employee_id = '00000000-0000-0000-0000-000000000b41'));
+select test.logout();
+
+-- leave types and the allowance
+select test.login('00000000-0000-0000-0000-000000000a41');
+select test.fails('0043 casual leave still needs 3 days notice',
+  $$select public.request_leave((now() at time zone 'Asia/Kolkata')::date, (now() at time zone 'Asia/Kolkata')::date, 'Errand', 'casual')$$, '22023');
+select test.fails('0043 sick leave cannot be for a day that has passed',
+  $$select public.request_leave((now() at time zone 'Asia/Kolkata')::date - 1, (now() at time zone 'Asia/Kolkata')::date, 'Fever', 'sick')$$, '22023');
+select test.fails('0043 only casual or sick',
+  $$select public.request_leave((now() at time zone 'Asia/Kolkata')::date + 5, (now() at time zone 'Asia/Kolkata')::date + 5, 'Trip', 'holiday')$$, '22023');
+insert into t41 select 'sick', id from public.request_leave((now() at time zone 'Asia/Kolkata')::date, (now() at time zone 'Asia/Kolkata')::date + 1, 'Fever since morning', 'sick');
+select test.check('0043 sick leave can start today', (select leave_type = 'sick' and status = 'pending' from public.leave_requests where id = (select id from t41 where k = 'sick')));
+-- (last month's paid casual day counts when last month is in this year)
+select test.check('0043 the balance shows 15 days in one pool', (select count(*) = 1 and bool_and(leave_type = 'any' and allowance = 15 and remaining = 15 - used
+  and used = case when extract(year from (select m0 from t42)) = extract(year from (now() at time zone 'Asia/Kolkata')) then 1 else 0 end) from public.my_leave_balance()));
+select test.logout();
+select test.check('0043 management is told it is sick leave, flagged because it starts now',
+  (select bool_and(title = 'Pay Person asked for sick leave' and flagged) from public.notifications where kind = 'leave_request' and entity_id = (select id from t41 where k = 'sick')));
+select test.login('00000000-0000-0000-0000-0000000000a2', 'aal2');
+select public.set_pay_settings(p_annual_leave => 1 + case when extract(year from (select m0 from t42)) = extract(year from (now() at time zone 'Asia/Kolkata')) then 1 else 0 end);
+select test.check('0043 with 1 day left, the first day is paid and the second unpaid',
+  (select status = 'approved' and paid_days = 1 and unpaid_days = 1 from public.decide_leave((select id from t41 where k = 'sick'), true, null)));
+select test.check('0043 ...today is now a sick-leave day for them',
+  (select day_kind = 'leave' and leave_type = 'sick' and leave_paid from public.employee_days('00000000-0000-0000-0000-000000000b41',
+     (now() at time zone 'Asia/Kolkata')::date, (now() at time zone 'Asia/Kolkata')::date)));
+select test.fails('0043 split leave needs both numbers', $$select public.set_pay_settings(p_split_leave => true, p_casual_leave => 8)$$, '22023');
+select test.check('0043 leave can be split into casual and sick',
+  (select casual_leave_days = 8 and sick_leave_days = 7 and annual_leave_days = 15 from public.set_pay_settings(p_split_leave => true, p_casual_leave => 8, p_sick_leave => 7)));
+select test.check('0043 ...then each person has a casual and a sick balance',
+  (select array_agg(format('%s/%s/%s', leave_type, allowance, used) order by leave_type)
+     = array['casual/8/' || case when extract(year from (select m0 from t42)) = extract(year from (now() at time zone 'Asia/Kolkata')) then 1 else 0 end, 'sick/7/1']
+     from public.leave_balances(extract(year from (now() at time zone 'Asia/Kolkata'))::int) where employee_id = '00000000-0000-0000-0000-000000000b41'));
+select test.check('0043 ...and back to one pool', (select casual_leave_days is null and annual_leave_days = 15 from public.set_pay_settings(p_split_leave => false, p_annual_leave => 15)));
+select test.logout();
+select test.login('00000000-0000-0000-0000-000000000a41');
+select test.check('0043 the person heard which day is unpaid',
+  exists (select 1 from public.notifications where kind = 'leave_decision' and title = 'Your sick leave was approved' and body like '%1 day is unpaid (no leave left)%'));
+select test.check('0043 an older app (no leave type) still asks for casual leave',
+  (select leave_type = 'casual' from public.request_leave((now() at time zone 'Asia/Kolkata')::date + 10, (now() at time zone 'Asia/Kolkata')::date + 10, 'Wedding')));
+select test.logout();
+select test.anon();
+select test.fails('0042 anon cannot read the draft', $$select * from public.salary_draft(current_date)$$, '42501');
+select test.fails('0043 anon cannot read a balance', $$select * from public.my_leave_balance()$$, '42501');
+select test.logout();
+
+-- ---------- 0043 review fixes ----------
+-- the date of joining decides when pay starts; days before the account existed are not absent
+insert into public.employee_details(employee_id, joined_on) values ('00000000-0000-0000-0000-000000000b41', (select m0 from t42) - 100)
+on conflict (employee_id) do update set joined_on = excluded.joined_on;
+update public.profiles set created_at = ((select m0 from t42) + 25)::timestamp at time zone 'Asia/Kolkata' where id = '00000000-0000-0000-0000-000000000b41';
+select test.check('0043 an account made late in the month, joined long before: nothing deducted for the days before it',
+  (select before_unpaid = 1 from (select unpaid_days as before_unpaid from public.salary_lines_for((select m0 from t42))
+     where employee_id = '00000000-0000-0000-0000-000000000b41') x));
+update public.employee_details set joined_on = null where employee_id = '00000000-0000-0000-0000-000000000b41';
+select test.check('0043 ...with no date of joining, pay starts the day the account was made',
+  (select unpaid_days = 26 from public.salary_lines_for((select m0 from t42)) where employee_id = '00000000-0000-0000-0000-000000000b41'));
+update public.profiles set created_at = now() - interval '120 days' where id = '00000000-0000-0000-0000-000000000b41';
+
+-- sick leave approved the day after it started still covers that day
+insert into public.schedule_overrides(employee_id, override_date, is_off, shift_id)
+values ('00000000-0000-0000-0000-000000000b42', (now() at time zone 'Asia/Kolkata')::date - 1, false, '00000000-0000-0000-0000-000000000d43')
+on conflict (employee_id, override_date) do update set is_off = false, shift_id = excluded.shift_id;
+insert into public.leave_requests(id, employee_id, start_date, end_date, reason, status, leave_type, created_at)
+values ('00000000-0000-0000-0000-00000000e433', '00000000-0000-0000-0000-000000000b42', (now() at time zone 'Asia/Kolkata')::date - 1,
+        (now() at time zone 'Asia/Kolkata')::date - 1, 'Migraine', 'pending', 'sick', now() - interval '1 day');
+select test.login('00000000-0000-0000-0000-0000000000a1', 'aal2');
+select test.check('0043 sick leave approved a day late covers its first day',
+  case when extract(day from (now() at time zone 'Asia/Kolkata')) = 1 then true   -- (yesterday is in last month, which is finalised)
+       else (select status = 'approved' and paid_days + unpaid_days = 1 from public.decide_leave('00000000-0000-0000-0000-00000000e433', true, null)) end);
+select test.check('0043 ...yesterday is now a sick-leave day',
+  case when extract(day from (now() at time zone 'Asia/Kolkata')) = 1 then true
+       else (select day_kind = 'leave' and leave_type = 'sick' from public.employee_days('00000000-0000-0000-0000-000000000b42',
+               (now() at time zone 'Asia/Kolkata')::date - 1, (now() at time zone 'Asia/Kolkata')::date - 1)) end);
+-- withdrawing sick leave that started today gives today back
+select test.check('0043 a manager withdraws sick leave that started today',
+  (select status = 'cancelled' from public.cancel_leave((select id from t41 where k = 'sick'))));
+select test.check('0043 ...today is a working day again',
+  (select day_kind <> 'leave' from public.employee_days('00000000-0000-0000-0000-000000000b41',
+         (now() at time zone 'Asia/Kolkata')::date, (now() at time zone 'Asia/Kolkata')::date)));
+-- a change from hourly to monthly inside a month is flagged, not silently paid 0
+select public.set_pay_rate('00000000-0000-0000-0000-000000000b42', 'monthly', 2500000, (now() at time zone 'Asia/Kolkata')::date);
+select test.check('0043 days paid hourly before a switch to monthly are flagged on the monthly line',
+  (select basis = 'monthly' and missing_rate_days = (now() at time zone 'Asia/Kolkata')::date - date_trunc('month', (now() at time zone 'Asia/Kolkata'))::date
+     from public.salary_draft((now() at time zone 'Asia/Kolkata')::date) where employee_id = '00000000-0000-0000-0000-000000000b42'));
+-- leave settings
+select test.fails('0043 split leave over 60 days is refused with a clear message',
+  $$select public.set_pay_settings(p_split_leave => true, p_casual_leave => 40, p_sick_leave => 30)$$, '22023');
+select public.set_pay_settings(p_split_leave => true, p_casual_leave => 8, p_sick_leave => 7);
+select test.fails('0043 one total cannot be set while leave is split', $$select public.set_pay_settings(p_annual_leave => 20)$$, '22023');
+select public.set_pay_settings(p_split_leave => false, p_annual_leave => 15);
+select test.logout();
+
+-- only employees have a salary (Atreya, 20 Dec): no pay, penalty or salary line for a Super User or an Admin
+select test.login('00000000-0000-0000-0000-0000000000a1', 'aal2');
+select test.fails('0042 a Super User has no salary to set', $$select public.set_pay_rate('00000000-0000-0000-0000-0000000000b2', 'monthly', 3000000, (now() at time zone 'Asia/Kolkata')::date)$$, 'P0002');
+select test.fails('0042 ...nor an Admin', $$select public.set_pay_rate('00000000-0000-0000-0000-0000000000b1', 'monthly', 3000000, (now() at time zone 'Asia/Kolkata')::date)$$, 'P0002');
+select test.fails('0042 no penalty or incentive for a Super User', $$select public.raise_pay_adjustment('00000000-0000-0000-0000-0000000000b2', 'incentive', (now() at time zone 'Asia/Kolkata')::date, 'Good month', null, null, 50000)$$, 'P0002');
+select test.check('0043 salary lines are for employees only',
+  not exists (select 1 from public.salary_draft((now() at time zone 'Asia/Kolkata')::date) d join public.profiles p on p.id = d.employee_id where p.role <> 'employee'));
+select test.logout();
+
+-- ---------- 0044: tickets ----------
+select test.login('00000000-0000-0000-0000-000000000a41');
+create temp table t44 as select id from public.raise_ticket('AC quote to approve', 'Two quotes: Rs 18,000 and Rs 21,500');
+grant select on t44 to authenticated, anon;
+select test.check('0044 an employee raises a ticket', (select status = 'open' and title = 'AC quote to approve' from public.tickets where id = (select id from t44)));
+select test.fails('0044 a title is needed', $$select public.raise_ticket('  ')$$, '22023');
+select test.fails('0044 an employee cannot close it', $$select public.close_ticket((select id from t44), null)$$, '42501');
+select test.fails('0044 nobody writes tickets directly', $$update public.tickets set status = 'closed', closed_at = now()$$, '42501');
+select test.logout();
+select test.check('0044 every active manager is told', (select count(*) >= 2 from public.notifications where kind = 'ticket' and entity_id = (select id from t44)));
+select test.login('00000000-0000-0000-0000-000000000a42');
+select test.check('0044 another employee sees nothing', (select count(*) from public.tickets) = 0);
+select test.fails('0044 another employee cannot write on it', $$select public.post_ticket_message((select id from t44), 'Me too')$$, 'P0002');
+select test.logout();
+select test.login('00000000-0000-0000-0000-0000000000a2', 'aal2');
+select test.fails('0044 a manager cannot raise a ticket', $$select public.raise_ticket('Mine')$$, '42501');
+select test.check('0044 a manager writes back', (select body = 'Go with the second one' from public.post_ticket_message((select id from t44), 'Go with the second one')));
+select test.logout();
+select test.check('0044 the employee is told about the reply',
+  exists (select 1 from public.notifications where kind = 'ticket_message' and recipient_id = '00000000-0000-0000-0000-000000000b41' and title = 'Reply on your ticket'));
+select test.login('00000000-0000-0000-0000-000000000a41');
+select test.check('0044 the employee sees the conversation', (select count(*) = 1 from public.ticket_messages where ticket_id = (select id from t44)));
+select test.check('0044 the employee answers', (select ticket_id = (select id from t44) from public.post_ticket_message((select id from t44), 'Booked for Friday')));
+select test.fails('0044 messages cannot be changed', $$update public.ticket_messages set body = 'x'$$, '42501');
+select test.logout();
+select test.login('00000000-0000-0000-0000-0000000000a1', 'aal2');
+select test.check('0044 a manager closes it with a note', (select status = 'closed' and closing_note = 'Done' from public.close_ticket((select id from t44), 'Done')));
+select test.fails('0044 closing twice is refused', $$select public.close_ticket((select id from t44), null)$$, '55000');
+select test.fails('0044 a closed ticket takes no more messages', $$select public.post_ticket_message((select id from t44), 'More')$$, '55000');
+select test.logout();
+select test.anon();
+select test.fails('0044 anon cannot raise a ticket', $$select public.raise_ticket('x')$$, '42501');
+select test.check('0044 anon sees no tickets', (select count(*) from public.tickets) = 0);
+select test.logout();
+
+-- ---------- 0045: fixes from the abuse test (20 Dec 2026) ----------
+reset role;
+insert into auth.users(id, email, raw_app_meta_data) values ('00000000-0000-0000-0000-000000000a45', 'x45@t', '{"arna_provisioned":true}');
+insert into public.profiles(id, auth_user_id, phone_e164, full_name, role, must_change_password, is_active) values
+  ('00000000-0000-0000-0000-000000000b45', '00000000-0000-0000-0000-000000000a45', '+919000000045', 'Tester Fortyfive', 'employee', false, true);
+insert into public.employee_workplaces(employee_id, workplace_id) values ('00000000-0000-0000-0000-000000000b45', '00000000-0000-0000-0000-0000000000c1');
+insert into public.employee_schedules(employee_id, weekday, shift_id, valid_from)
+  select '00000000-0000-0000-0000-000000000b45', d, '00000000-0000-0000-0000-0000000000d1', '2026-01-01' from generate_series(0, 6) d;
+
+select test.login('00000000-0000-0000-0000-000000000a45');
+-- the exploit: a whole day made up later, sent from anywhere with the workplace's own coordinates
+select test.check('0045 a check-in sent with the exact workplace pin is flagged (fake position)',
+  (select verification = 'verified' and review_required and exception_reason like '%Position is exactly the workplace pin (automatic)%'
+     from public.record_attendance('00000000-0000-0000-0000-0000000000c1', 'check_in', 'ok', 15.5, 73.8, 5, null, 'key-045-0001', p_captured_at => ((select today from rd) - 2 + time '08:50') at time zone 'Asia/Kolkata', p_device_now => now())));
+select test.check('0045 a made-up check-out on the same past day is saved (and flagged as sent late)',
+  (select review_required and exception_reason like 'Sent %after it was taken%'
+     from public.record_attendance('00000000-0000-0000-0000-0000000000c1', 'check_out', 'ok', 15.50002, 73.80002, 5, null, 'key-045-0002', p_captured_at => ((select today from rd) - 2 + time '18:10') at time zone 'Asia/Kolkata', p_device_now => now())));
+select test.check('0045 the same position to the centimetre as an earlier day is flagged',
+  (select review_required and exception_reason like '%Exactly the same position as on ' || to_char((select today from rd) - 2, 'DD Mon') || ' (automatic)%'
+     from public.record_attendance('00000000-0000-0000-0000-0000000000c1', 'check_in', 'ok', 15.50002, 73.80002, 5, null, 'key-045-0003', p_captured_at => ((select today from rd) - 1 + time '08:50') at time zone 'Asia/Kolkata', p_device_now => now())));
+select test.check('0045 on time only by the time saved on the phone is flagged, and not counted late',
+  (select not is_late and exception_reason like '%On time only by the time saved on the phone (automatic)%'
+     from public.attendance_events where idempotency_key = 'key-045-0003'));
+select test.check('0045 a normal saved check-out the same day with a fresh position is not flagged for position',
+  (select exception_reason not like '%position%' and exception_reason not like '%pin%'
+     from public.record_attendance('00000000-0000-0000-0000-0000000000c1', 'check_out', 'ok', 15.50003, 73.80001, 5, null, 'key-045-0004', p_captured_at => ((select today from rd) - 1 + time '18:00') at time zone 'Asia/Kolkata', p_device_now => now())));
+select test.check('0045 no GPS accuracy sent is flagged',
+  (select verification = 'verified' and review_required and exception_reason like '%No GPS accuracy sent (automatic)%'
+     from public.record_attendance('00000000-0000-0000-0000-0000000000c1', 'check_in', 'ok', 15.50004, 73.80004, null, null, 'key-045-0005')));
+select test.check('0045 the phone saying a fake-location app is on is flagged',
+  (select verification = 'verified' and review_required and exception_reason like '%Phone reported a fake-location app (automatic)%'
+     from public.record_attendance('00000000-0000-0000-0000-0000000000c1', 'check_out', 'ok', 15.50005, 73.80005, 8, null, 'key-045-0006', p_mocked => true)));
+select test.check('0045 an ordinary check-in with a fresh position is not flagged',
+  (select verification = 'verified' and not review_required and exception_reason is null
+     from public.record_attendance('00000000-0000-0000-0000-0000000000c1', 'check_in', 'ok', 15.50006, 73.80003, 6, null, 'key-045-0007')));
+select test.fails('0045 an employee cannot set a check-in aside',
+  $$select public.review_attendance((select id from public.attendance_events where idempotency_key = 'key-045-0001'), 'mine', false)$$, '42501');
+select test.check('0045 an employee cannot write the outcome directly (0 rows)',
+  test.affected($$update public.attendance_events set review_outcome = 'accepted'$$) = 0);
+select test.logout();
+
+select test.login('00000000-0000-0000-0000-0000000000a2', 'aal2');
+select test.check('0045 by default the made-up day counts (decided 17 Dec: flags still count)',
+  (select worked_minutes > 0 and first_in is not null from public.employee_days('00000000-0000-0000-0000-000000000b45', (select today from rd) - 2, (select today from rd) - 2)));
+select test.fails('0045 not counting needs a note the employee sees',
+  $$select public.review_attendance((select id from public.attendance_events where idempotency_key = 'key-045-0001'), '  ', false)$$, '23514');
+select test.check('0045 a manager chooses "Don''t count" with a note',
+  (select review_outcome = 'rejected' and review_note = 'Was not at the office' and reviewed_by = '00000000-0000-0000-0000-0000000000b2'
+     from public.review_attendance((select id from public.attendance_events where idempotency_key = 'key-045-0001'), 'Was not at the office', false)));
+select test.check('0045 that day then has no hours, no attendance and is not paid as worked',
+  (select worked_minutes = 0 and first_in is null and not late_in
+     from public.employee_days('00000000-0000-0000-0000-000000000b45', (select today from rd) - 2, (select today from rd) - 2)));
+select test.check('0045 the daily report shows that day without the check-in',
+  (select first_in is null from public.daily_work_report((select today from rd) - 2) where employee_id = '00000000-0000-0000-0000-000000000b45'));
+select test.fails('0045 setting it aside twice is refused',
+  $$select public.review_attendance((select id from public.attendance_events where idempotency_key = 'key-045-0001'), 'Again', false)$$, '55000');
+select test.check('0045 accepting a flagged one keeps it counted (old call with two arguments still works)',
+  (select review_outcome = 'accepted' and reviewed_at is not null
+     from public.review_attendance(p_event_id => (select id from public.attendance_events where idempotency_key = 'key-045-0003'), p_note => 'Phone had no signal'))
+  and (select worked_minutes > 0 from public.employee_days('00000000-0000-0000-0000-000000000b45', (select today from rd) - 1, (select today from rd) - 1)));
+select test.check('0045 an accepted one can still be set aside later if it turns out wrong',
+  (select review_outcome = 'rejected' from public.review_attendance((select id from public.attendance_events where idempotency_key = 'key-045-0004'), 'Left at 3, not 6', false)));
+select test.fails('0045 a time added by an approved correction cannot be set aside this way',
+  $$select public.review_attendance((select id from public.attendance_events where verification = 'manual_correction' limit 1), 'Not true', false)$$, '55000');
+select test.check('0045 every "Don''t count" is in the audit log',
+  (select count(*) = 2 from public.audit_logs where action = 'attendance.rejected'));
+select test.logout();
+select test.check('0045 the employee is told, with the note',
+  exists (select 1 from public.notifications where recipient_id = '00000000-0000-0000-0000-000000000b45' and kind = 'attendance_rejected' and body like '%Was not at the office%'));
+select test.login('00000000-0000-0000-0000-000000000a45');
+select test.check('0045 the employee sees which record was not counted and why',
+  (select review_outcome = 'rejected' and review_note = 'Was not at the office' from public.attendance_events where idempotency_key = 'key-045-0001'));
+select test.logout();
+
+-- ---------- 0046: saved check-ins are accepted for 24 hours (setting offline_max_hours) ----------
+reset role;
+delete from public.app_config where key = 'offline_max_hours';
+insert into auth.users(id, email, raw_app_meta_data) values ('00000000-0000-0000-0000-000000000a46', 'x46@t', '{"arna_provisioned":true}');
+insert into public.profiles(id, auth_user_id, phone_e164, full_name, role, must_change_password, is_active) values
+  ('00000000-0000-0000-0000-000000000b46', '00000000-0000-0000-0000-000000000a46', '+919000000046', 'Tester Fortysix', 'employee', false, true);
+insert into public.employee_workplaces(employee_id, workplace_id) values ('00000000-0000-0000-0000-000000000b46', '00000000-0000-0000-0000-0000000000c1');
+select test.login('00000000-0000-0000-0000-000000000a46');
+select test.fails('0046 a check-in saved more than 24 hours ago is refused by default (ask for a correction)',
+  $$select public.record_attendance('00000000-0000-0000-0000-0000000000c1', 'check_in', 'ok', 15.50007, 73.80007, 5, null, 'key-046-0001',
+      p_captured_at => now() - interval '25 hours', p_device_now => now())$$, '55000');
+select test.check('0046 one saved 23 hours ago is still taken (and flagged as sent late)',
+  (select recorded_offline and review_required and exception_reason like '%Sent 23 h after it was taken%'
+     from public.record_attendance('00000000-0000-0000-0000-0000000000c1', 'check_in', 'ok', 15.50007, 73.80007, 5, null, 'key-046-0002',
+            p_captured_at => now() - interval '23 hours', p_device_now => now())));
+select test.logout();
+reset role;
+insert into public.app_config(key, value) values ('offline_max_hours', '48');
+select test.login('00000000-0000-0000-0000-000000000a46');
+select test.fails('0046 the limit follows the setting (48 hours: 50 hours old is refused)',
+  $$select public.record_attendance('00000000-0000-0000-0000-0000000000c1', 'check_out', 'ok', 15.50008, 73.80008, 5, null, 'key-046-0003',
+      p_captured_at => now() - interval '50 hours', p_device_now => now())$$, '55000');
+select test.logout();
+reset role;
+update public.app_config set value = 'oops' where key = 'offline_max_hours';
+select test.login('00000000-0000-0000-0000-000000000a46');
+select test.fails('0046 a broken setting falls back to 24 hours',
+  $$select public.record_attendance('00000000-0000-0000-0000-0000000000c1', 'check_out', 'ok', 15.50008, 73.80008, 5, null, 'key-046-0004',
+      p_captured_at => now() - interval '30 hours', p_device_now => now())$$, '55000');
+select test.logout();
 
 do $$ begin raise notice 'ALL RLS TESTS PASSED'; end $$;
 rollback;
