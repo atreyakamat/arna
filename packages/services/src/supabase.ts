@@ -1225,6 +1225,7 @@ export function createSupabaseServices(client: SupabaseClient, opts: SupabaseSer
       },
       async myAdjustments() {
         const s = requireReady();
+        if (s.role !== 'employee') throw new ServiceError('FORBIDDEN', 'Only employees have a salary');
         return check<PayAdjustmentRow[]>(
           (await client.from('pay_adjustments').select(PAY_ADJ_COLS).eq('employee_id', s.profileId)
             .order('work_date', { ascending: false }).order('created_at', { ascending: false }).limit(200)) as never,
@@ -1281,6 +1282,7 @@ export function createSupabaseServices(client: SupabaseClient, opts: SupabaseSer
       },
       async mySalary() {
         const s = requireReady();
+        if (s.role !== 'employee') throw new ServiceError('FORBIDDEN', 'Only employees have a salary');
         return check<(SalaryLineRow & { month: string })[]>(
           (await client.from('salary_lines').select(`month, ${SALARY_LINE_COLS}`).eq('employee_id', s.profileId)
             .order('month', { ascending: false }).limit(36)) as never,

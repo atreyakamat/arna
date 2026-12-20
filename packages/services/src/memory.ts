@@ -1764,6 +1764,7 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
       },
       async myAdjustments() {
         const s = requireSession();
+        if (s.role !== 'employee') throw new ServiceError('FORBIDDEN', 'Only employees have a salary');
         return clone(payAdjustments.filter((x) => x.employeeId === s.profileId)
           .sort((a, b) => b.workDate.localeCompare(a.workDate) || b.createdAt.localeCompare(a.createdAt)));
       },
@@ -1872,6 +1873,7 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
       },
       async mySalary() {
         const s = requireSession();
+        if (s.role !== 'employee') throw new ServiceError('FORBIDDEN', 'Only employees have a salary');
         return clone(salaryRuns.filter((r) => r.status === 'final')
           .flatMap((r) => r.lines.filter((l) => l.employeeId === s.profileId).map((l): MySalary => ({ ...l, month: r.month })))
           .sort((a, b) => b.month.localeCompare(a.month)));

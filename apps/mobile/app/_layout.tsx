@@ -32,10 +32,11 @@ function RootNavigator() {
         <Stack.Screen name="account" />
         <Stack.Screen name="leave" />
         <Stack.Screen name="tickets" />
-        <Stack.Screen name="pay" />
         <Stack.Screen name="report" />
       </Stack.Protected>
       <Stack.Protected guard={route === 'employee'}>
+        {/* only employees have a salary; an Admin or Super User has none */}
+        <Stack.Screen name="pay" />
         <Stack.Screen name="(employee)" />
       </Stack.Protected>
       <Stack.Protected guard={route === 'management'}>

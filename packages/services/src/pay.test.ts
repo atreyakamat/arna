@@ -213,6 +213,25 @@ describe('review fixes (in-memory adapter mirrors 0042/0043)', () => {
     expect((await s.reports.employeeDays(empId, '2026-12-17', '2026-12-18')).map((x) => x.kind)).toEqual(['working', 'working']);
   });
 
+  it('only employees have a salary: no pay, penalties or salary line for an Admin or Super User', async () => {
+    const { s, as, setTime } = await world();
+    setTime(at('2026-12-16', '10:00'));
+    await as('admin');
+    const people = await s.employees.list();
+    const su = people.find((p) => p.role === 'super_user')!;
+    const admin = people.find((p) => p.role === 'admin')!;
+    for (const id of [su.id, admin.id]) {
+      await expect(s.pay.setRate({ employeeId: id, rupees: 30_000, effectiveFrom: '2026-11-01' })).rejects.toMatchObject({ code: 'NOT_FOUND' });
+      await expect(s.pay.raise({ employeeId: id, kind: 'incentive', workDate: '2026-11-05', reason: 'Good month', rupees: 500 })).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    }
+    const lines = (await s.pay.salaryMonth('2026-11')).lines;
+    expect(lines.some((l) => l.employeeId === su.id || l.employeeId === admin.id)).toBe(false);
+    await expect(s.pay.mySalary()).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    await as('superUser');
+    await expect(s.pay.mySalary()).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    await expect(s.pay.myAdjustments()).rejects.toMatchObject({ code: 'FORBIDDEN' });
+  });
+
   it('split leave over 60 days, or one total while split, is refused', async () => {
     const { s, as } = await world();
     await as('superUser');

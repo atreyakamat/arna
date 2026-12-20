@@ -2252,6 +2252,15 @@ select test.fails('0043 one total cannot be set while leave is split', $$select 
 select public.set_pay_settings(p_split_leave => false, p_annual_leave => 15);
 select test.logout();
 
+-- only employees have a salary (Atreya, 20 Dec): no pay, penalty or salary line for a Super User or an Admin
+select test.login('00000000-0000-0000-0000-0000000000a1', 'aal2');
+select test.fails('0042 a Super User has no salary to set', $$select public.set_pay_rate('00000000-0000-0000-0000-0000000000b2', 'monthly', 3000000, (now() at time zone 'Asia/Kolkata')::date)$$, 'P0002');
+select test.fails('0042 ...nor an Admin', $$select public.set_pay_rate('00000000-0000-0000-0000-0000000000b1', 'monthly', 3000000, (now() at time zone 'Asia/Kolkata')::date)$$, 'P0002');
+select test.fails('0042 no penalty or incentive for a Super User', $$select public.raise_pay_adjustment('00000000-0000-0000-0000-0000000000b2', 'incentive', (now() at time zone 'Asia/Kolkata')::date, 'Good month', null, null, 50000)$$, 'P0002');
+select test.check('0043 salary lines are for employees only',
+  not exists (select 1 from public.salary_draft((now() at time zone 'Asia/Kolkata')::date) d join public.profiles p on p.id = d.employee_id where p.role <> 'employee'));
+select test.logout();
+
 -- ---------- 0044: tickets ----------
 select test.login('00000000-0000-0000-0000-000000000a41');
 create temp table t44 as select id from public.raise_ticket('AC quote to approve', 'Two quotes: Rs 18,000 and Rs 21,500');
