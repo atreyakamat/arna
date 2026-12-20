@@ -32,13 +32,19 @@ async function signInManager(user: ReturnType<typeof userEvent.setup>) {
   await user.click(screen.getByRole('button', { name: 'Sign in' }))
 }
 
+/** Seeded app, signed in as the Super User, on the Attendance page. */
+async function openAttendance() {
+  const { services } = renderApp({ requireMfa: false, now: () => NOW })
+  await seed(services)
+  const user = userEvent.setup()
+  await signInManager(user)
+  await user.click(await screen.findByRole('link', { name: /Attendance/ }))
+  return { services, user }
+}
+
 describe('Attendance page', () => {
   it('lists records with plain-language outcomes and filters to location exceptions (no approval button)', async () => {
-    const { services } = renderApp({ requireMfa: false, now: () => NOW })
-    await seed(services)
-    const user = userEvent.setup()
-    await signInManager(user)
-    await user.click(await screen.findByRole('link', { name: /Attendance/ }))
+    const { user } = await openAttendance()
     await user.click(await screen.findByRole('tab', { name: 'Records' }))
     const table = await screen.findByRole('table')
     expect(within(table).getByText('Outside work area')).toBeTruthy()
@@ -70,11 +76,7 @@ describe('Attendance page', () => {
   })
 
   it('approves a correction request from Requests and the corrected record appears', async () => {
-    const { services } = renderApp({ requireMfa: false, now: () => NOW })
-    await seed(services)
-    const user = userEvent.setup()
-    await signInManager(user)
-    await user.click(await screen.findByRole('link', { name: /Attendance/ }))
+    const { user } = await openAttendance()
     await user.click(await screen.findByRole('tab', { name: 'Requests (1)' }))
     expect(await screen.findByText('“Arrived earlier than I tapped”')).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Reject' }).hasAttribute('disabled')).toBe(true) // rejecting needs a note
@@ -120,11 +122,7 @@ describe('Attendance page', () => {
   })
 
   it('"Don\'t count" sets one flagged record aside with a note (0045)', async () => {
-    const { services } = renderApp({ requireMfa: false, now: () => NOW })
-    await seed(services)
-    const user = userEvent.setup()
-    await signInManager(user)
-    await user.click(await screen.findByRole('link', { name: /Attendance/ }))
+    const { user } = await openAttendance()
     await user.click(await screen.findByRole('button', { name: /See flagged/ }))
     const table = await screen.findByRole('table')
     await user.click(within(table).getByRole('button', { name: "Don't count" }))
@@ -139,11 +137,7 @@ describe('Attendance page', () => {
 
 describe('Attendance Today overview', () => {
   it('opens on Today with counts and one row per employee', async () => {
-    const { services } = renderApp({ requireMfa: false, now: () => NOW })
-    await seed(services)
-    const user = userEvent.setup()
-    await signInManager(user)
-    await user.click(await screen.findByRole('link', { name: /Attendance/ }))
+    const { user } = await openAttendance()
     const table = await screen.findByRole('table')
     expect(within(table).getByText('Demo Employee')).toBeTruthy()
     expect(await screen.findByRole('group', { name: /Requests to decide: 1/ })).toBeTruthy()
