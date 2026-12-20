@@ -1,0 +1,71 @@
+import { isItemActive } from '@arna/validation';
+import type { ReviewQueue } from './reviewQueue';
+import type { TeamToday } from './teamToday';
+import type { Services } from './types';
+
+export type AttentionKey =
+  | 'corrections' | 'leave' | 'approvals' | 'disputes' | 'tickets' | 'not_in' | 'overdue' | 'flagged' | 'password_resets';
+
+/** One thing on the management board that is waiting for someone to look at it, with where to open it. */
+export interface AttentionItem {
+  key: AttentionKey;
+  count: number;
+  title: string;
+  detail: string;
+  /** bad = someone is waiting on a decision; warn = worth a look today. */
+  tone: 'bad' | 'warn';
+  /** Web route (with its query string). */
+  web: string;
+  /** Phone route, or null when it is only handled on the web. */
+  mobile: { pathname: string; params?: Record<string, string> } | null;
+}
+
+const n = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;
+
+/** Each source is read on its own: one that fails (or that this role may not read) leaves the rest of the board. */
+async function safe<T>(p: Promise<T>, fallback: T): Promise<T> {
+  try { return await p; } catch { return fallback; }
+}
+
+/**
+ * What needs the manager's attention now, most urgent first: decisions people are waiting on (corrections, leave,
+ * task approvals, penalty disputes, tickets), then today's attendance (not in yet, flagged) and overdue tasks.
+ * Only rows with something in them are returned.
+ */
+export async function loadAttention(services: Services, ctx: { team: TeamToday; queue: ReviewQueue; flaggedCount: number }): Promise<AttentionItem[]> {
+  const [leave, items, disputes, tickets, resets] = await Promise.all([
+    safe(services.leave.list({ status: 'pending' }), []),
+    safe(services.assigned.list(), []),
+    safe(services.pay.listAdjustments({ status: 'disputed' }), []),
+    safe(services.tickets.list({ status: 'open' }), []),
+    safe(services.passwordResets.list(), []),
+  ]);
+  const today = ctx.team.date;
+  const waiting = items.filter((x) => x.status === 'submitted').length;
+  const overdue = items.filter((x) => isItemActive(x.status) && x.dueDate !== null && x.dueDate < today).length;
+  const openResets = resets.filter((r) => r.status === 'pending').length;
+  const sickSoon = leave.filter((l) => l.leaveType === 'sick').length;
+  const notIn = ctx.team.counts.notIn;
+
+  const all: AttentionItem[] = [
+    { key: 'corrections', count: ctx.queue.total, tone: 'bad', title: n(ctx.queue.total, 'check-in correction to decide', 'check-in corrections to decide'),
+      detail: 'Missed or wrong check-in or check-out times', web: '/attendance', mobile: { pathname: '/requests' } },
+    { key: 'leave', count: leave.length, tone: 'bad', title: n(leave.length, 'leave request to decide', 'leave requests to decide'),
+      detail: sickSoon ? `${n(sickSoon, 'is', 'are')} sick leave` : 'Casual leave', web: '/leave', mobile: { pathname: '/more/leave' } },
+    { key: 'approvals', count: waiting, tone: 'bad', title: n(waiting, 'finished task to approve', 'finished tasks to approve'),
+      detail: 'Done and waiting for your OK', web: '/tasks', mobile: { pathname: '/more/tasks', params: { tab: 'approve' } } },
+    { key: 'disputes', count: disputes.length, tone: 'bad', title: n(disputes.length, 'disputed penalty', 'disputed penalties'),
+      detail: 'The person gave a reason: uphold or cancel', web: '/performance?tab=adjustments', mobile: null },
+    { key: 'tickets', count: tickets.length, tone: 'bad', title: n(tickets.length, 'open ticket', 'open tickets'),
+      detail: 'Raised by staff: reply or close', web: '/tickets', mobile: { pathname: '/more/tickets' } },
+    { key: 'password_resets', count: openResets, tone: 'bad', title: n(openResets, 'password reset request', 'password reset requests'),
+      detail: 'Someone cannot sign in', web: '/employees', mobile: { pathname: '/more/password-requests' } },
+    { key: 'not_in', count: notIn, tone: 'warn', title: `${n(notIn, 'person', 'people')} not in yet`,
+      detail: 'Scheduled today with no check-in', web: '/today', mobile: { pathname: '/overview' } },
+    { key: 'overdue', count: overdue, tone: 'warn', title: n(overdue, 'task past its deadline', 'tasks past their deadline'),
+      detail: 'Given out and not finished', web: '/tasks', mobile: { pathname: '/more/tasks', params: { tab: 'open' } } },
+    { key: 'flagged', count: ctx.flaggedCount, tone: 'warn', title: `${n(ctx.flaggedCount, 'check-in', 'check-ins')} flagged today`,
+      detail: 'Late, outside the work area, no location or left early. Still counted.', web: '/attendance', mobile: { pathname: '/activity', params: { filter: 'flagged' } } },
+  ];
+  return all.filter((a) => a.count > 0);
+}

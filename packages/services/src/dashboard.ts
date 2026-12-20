@@ -1,5 +1,6 @@
 import { addDays } from '@arna/business-logic';
 import type { AttendanceEvent } from '@arna/validation';
+import { loadAttention, type AttentionItem } from './attention';
 import { loadInsights } from './insights';
 import { loadFlagged, type FlaggedItem } from './flagged';
 import { loadReviewQueue, type ReviewQueue } from './reviewQueue';
@@ -39,6 +40,8 @@ export interface Dashboard {
   groups: DepartmentGroup[];
   /** Newest first. */
   feed: FeedItem[];
+  /** What needs a manager's attention now, most urgent first (empty when all is clear). */
+  attention: AttentionItem[];
 }
 
 /** Everything the management "Today" board needs, in one call, identical on web and phone. */
@@ -77,11 +80,14 @@ export async function loadDashboard(services: Services, nowMs: number = Date.now
     .sort((a, b) => (a.department === '' ? 1 : b.department === '' ? -1 : a.department.localeCompare(b.department)));
 
   const names = new Map(team.rows.map((r) => [r.employee.id, r.employee.fullName]));
-  const events = await services.attendance.list({ from: team.date, to: team.date });
+  const [events, attention] = await Promise.all([
+    services.attendance.list({ from: team.date, to: team.date }),
+    loadAttention(services, { team, queue, flaggedCount: flagged.length }),
+  ]);
   const feed = [...events]
     .sort((a, b) => b.occurredAt.localeCompare(a.occurredAt))
     .slice(0, 15)
     .map((event) => ({ event, name: names.get(event.employeeId) ?? 'Someone', department: dept(event.employeeId) }));
 
-  return { week, team, queue, flagged, groups, feed };
+  return { week, team, queue, flagged, groups, feed, attention };
 }

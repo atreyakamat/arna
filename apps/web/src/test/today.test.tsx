@@ -37,6 +37,8 @@ describe('Today dashboard', () => {
     expect(screen.getByRole('heading', { name: 'Live activity' })).toBeTruthy()
     expect((await screen.findAllByText('Demo Employee')).length).toBeGreaterThan(0)
     expect(screen.getByRole('button', { name: 'All' }).getAttribute('aria-pressed')).toBe('true')
+    expect(screen.getByRole('heading', { name: 'Needs your attention' })).toBeTruthy()
+    expect(screen.getByRole('link', { name: 'Give a task' }).getAttribute('href')).toBe('/tasks')
   })
 
   it('shows the 7-day averages and a per-person table', async () => {

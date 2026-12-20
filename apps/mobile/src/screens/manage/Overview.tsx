@@ -2,9 +2,9 @@ import { useState } from 'react';
 import { RefreshControl, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { formatDateLong, formatDuration, formatTimeIst, istDate } from '@arna/business-logic';
-import { FLAG_LABEL, loadDashboard, type FlagKind, type TeamStatus } from '@arna/services';
+import { loadDashboard, type AttentionKey, type TeamStatus } from '@arna/services';
 import { Header } from '../../components/Header';
-import { Avatar, Badge, Banner, Card, Chip, ChipRow, Empty, ErrorBanner, Grid, Loading, Page, SectionTitle, StatCard, Title, colors, mono } from '../../components/ui';
+import { Avatar, Badge, Banner, Button, Card, Chip, ChipRow, Empty, ErrorBanner, Grid, Loading, Page, SectionTitle, StatCard, Title, colors, mono } from '../../components/ui';
 import { errorMessage } from '../../errors';
 import { useServices } from '../../services';
 import { useAsync, useReloadOnFocus } from '../../useAsync';
@@ -14,7 +14,12 @@ export const STATUS_TONE = { working: 'ok', done: 'info', not_in: 'warn', off: '
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
-/** Management home: requests to decide, what is flagged today, and who is in [SOW 3.5]. */
+const ATTENTION_ICON: Record<AttentionKey, Parameters<typeof Banner>[0]['icon']> = {
+  corrections: 'document-text-outline', leave: 'calendar-outline', approvals: 'checkmark-done-outline', disputes: 'scale-outline',
+  tickets: 'chatbubbles-outline', password_resets: 'key-outline', not_in: 'time-outline', overdue: 'alarm-outline', flagged: 'flag-outline',
+};
+
+/** Management home: a Give a task button, what needs attention (most urgent first), and who is in [SOW 3.5]. */
 export default function Overview() {
   const services = useServices();
   const router = useRouter();
@@ -24,30 +29,25 @@ export default function Overview() {
 
   const c = data?.team.counts;
   const scheduled = data ? data.team.rows.length - data.team.counts.off - data.team.counts.onLeave : 0;
-  const q = data?.queue;
-  const flagCounts = new Map<FlagKind, number>();
-  for (const i of data?.flagged ?? []) for (const f of i.flags) flagCounts.set(f, (flagCounts.get(f) ?? 0) + 1);
-  const flagLine = [...flagCounts].map(([f, n]) => `${n} ${FLAG_LABEL[f].toLowerCase()}`).join(' · ');
-  const flaggedCount = data?.flagged.length ?? 0;
 
   return (
     <Page header={<Header />} refreshControl={<RefreshControl refreshing={loading && !!data} onRefresh={() => void reload()} />}>
       <Title overline={formatDateLong(istDate())}>Today</Title>
       <ErrorBanner message={error ? errorMessage(error) : null} />
       {loading && !data ? <Loading /> : null}
-      {data && c && q ? (
+      {data && c ? (
         <>
-          {q.total > 0 ? (
-            <Banner tone="bad" icon="document-text-outline" title={plural(q.total, 'request needs your decision', 'requests need your decision')}
-              detail="Missed or wrong check-in/out times" onPress={() => router.navigate('/requests')} />
+          <Button title="Give a task" icon="add-circle-outline" large onPress={() => router.navigate({ pathname: '/more/tasks', params: { tab: 'give' } })} />
+          <View style={{ height: 12 }} />
+          <SectionTitle>Needs your attention</SectionTitle>
+          {data.attention.length === 0 ? (
+            <Banner tone="ok" icon="checkmark-done" title="All clear" detail="Nothing is waiting for you right now." />
           ) : null}
-          {flaggedCount > 0 ? (
-            <Banner tone="warn" icon="flag-outline" title={`${flaggedCount} flagged today`} detail={`${flagLine}. Still counted.`}
-              onPress={() => router.navigate({ pathname: '/activity', params: { filter: 'flagged' } })} />
-          ) : null}
-          {q.total === 0 && flaggedCount === 0 ? (
-            <Banner tone="ok" icon="checkmark-done" title="All clear" detail="No requests waiting and nothing flagged today." />
-          ) : null}
+          {data.attention.map((a) => (
+            <Banner key={a.key} tone={a.tone} icon={ATTENTION_ICON[a.key]} title={a.title}
+              detail={a.mobile ? a.detail : `${a.detail}. Open it on the web.`}
+              onPress={a.mobile ? () => router.navigate(a.mobile as never) : undefined} />
+          ))}
           <Grid>
             <StatCard label="Checked in" value={`${c.working + c.done} / ${scheduled}`} caption={`${c.working} at work now`} tone="ok" />
             <StatCard label="Late" value={c.late} caption="After shift start + grace" tone={c.late > 0 ? 'warn' : 'neutral'} />
