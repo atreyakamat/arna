@@ -34,7 +34,7 @@ describe('loadDashboard', () => {
     expect(d.attention.find((a) => a.key === 'leave')).toMatchObject({ title: '1 leave request to decide', detail: '1 is sick leave', web: '/leave', tone: 'bad' });
     expect(d.attention.find((a) => a.key === 'overdue')?.mobile).toEqual({ pathname: '/more/tasks', params: { tab: 'open' } });
     // a Super User cannot read password resets: that source is skipped, the rest still shows
-    expect(keys).not.toContain('password_resets');
+    expect(keys).not.toContain('reset_requests');
   });
   it('puts "No department" last', async () => {
     const s = createInMemoryServices({ now: () => NOW, tempPassword: () => 'Temp-Pass-1' });

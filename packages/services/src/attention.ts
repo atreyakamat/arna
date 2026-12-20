@@ -4,7 +4,7 @@ import type { TeamToday } from './teamToday';
 import type { Services } from './types';
 
 export type AttentionKey =
-  | 'corrections' | 'leave' | 'approvals' | 'disputes' | 'tickets' | 'not_in' | 'overdue' | 'flagged' | 'password_resets';
+  | 'corrections' | 'leave' | 'approvals' | 'disputes' | 'tickets' | 'not_in' | 'overdue' | 'flagged' | 'reset_requests';
 
 /** One thing on the management board that is waiting for someone to look at it, with where to open it. */
 export interface AttentionItem {
@@ -58,7 +58,7 @@ export async function loadAttention(services: Services, ctx: { team: TeamToday; 
       detail: 'The person gave a reason: uphold or cancel', web: '/performance?tab=adjustments', mobile: null },
     { key: 'tickets', count: tickets.length, tone: 'bad', title: n(tickets.length, 'open ticket', 'open tickets'),
       detail: 'Raised by staff: reply or close', web: '/tickets', mobile: { pathname: '/more/tickets' } },
-    { key: 'password_resets', count: openResets, tone: 'bad', title: n(openResets, 'password reset request', 'password reset requests'),
+    { key: 'reset_requests', count: openResets, tone: 'bad', title: n(openResets, 'password reset request', 'password reset requests'),
       detail: 'Someone cannot sign in', web: '/employees', mobile: { pathname: '/more/password-requests' } },
     { key: 'not_in', count: notIn, tone: 'warn', title: `${n(notIn, 'person', 'people')} not in yet`,
       detail: 'Scheduled today with no check-in', web: '/today', mobile: { pathname: '/overview' } },
