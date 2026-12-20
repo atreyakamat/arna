@@ -1,6 +1,6 @@
 // Creates an employee/manager account: Auth user (internal login ID + one-time temporary password)
-// and its profile. Only an MFA-verified Admin or Super User may call it (same powers); there is only ever one Admin,
-// so the only management role it can create is Super User. Public sign-up is disabled, so this is the ONLY way an account comes to exist.
+// and its profile. Only an MFA-verified Admin or Super User may call it; there is only ever one Admin, and only the Admin
+// can create a Super User (20 Dec 2026), so a Super User creates employees only. Public sign-up is disabled, so this is the ONLY way an account comes to exist.
 import { admin, audit, handle, HttpError, loginIdFor, PHONE_RE, profileOut, temporaryPassword } from '../_shared/common.ts';
 
 Deno.serve((req) =>
@@ -12,6 +12,8 @@ Deno.serve((req) =>
     if (!PHONE_RE.test(phone)) throw new HttpError(400, 'VALIDATION', 'Enter a valid +91 phone number');
     if (!['employee', 'admin', 'super_user'].includes(role)) throw new HttpError(400, 'VALIDATION', 'Invalid role');
     if (role === 'admin') throw new HttpError(400, 'VALIDATION', 'There is only one Admin account');
+    // 20 Dec 2026 (abuse test): only the Admin adds managers.
+    if (role === 'super_user' && caller.role !== 'admin') throw new HttpError(403, 'FORBIDDEN', 'Only the Admin can add a Super User');
 
     const { data: existing } = await admin.from('profiles').select('id').eq('phone_e164', phone).maybeSingle();
     if (existing) throw new HttpError(409, 'CONFLICT', 'Phone number already registered');

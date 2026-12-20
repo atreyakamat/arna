@@ -16,6 +16,11 @@ Deno.serve((req) =>
     if (target.role === 'admin' && caller.role !== 'admin') {
       throw new HttpError(403, 'FORBIDDEN', 'Only the Admin can change the Admin account');
     }
+    // 20 Dec 2026 (abuse test): sign-in level changes to a Super User are the Admin's, so one Super User cannot lock out
+    // another or strip their two-step sign-in. Super Users still do these for employees.
+    if (target.role !== 'employee' && caller.role !== 'admin' && (action === 'set_active' || action === 'reset_mfa')) {
+      throw new HttpError(403, 'FORBIDDEN', 'Only the Admin can do this for a Super User or the Admin');
+    }
 
     if (action === 'set_active') {
       const active = body.active === true;

@@ -89,7 +89,7 @@ import {
   cancelAdjustmentSchema,
   adjustmentCounts,
 } from '@arna/validation';
-import { canManageAccount, isManagement, type AppRole } from '@arna/shared';
+import { ADMIN_ONLY_LOGIN, canManageAccount, canManageLogin, isManagement, type AppRole } from '@arna/shared';
 import {
   addDays, attendanceNotificationText, NEW_HIRE_NOTE, decideGps, earlyCheckoutNotificationText, istDate, isLate, isChecklistDue, resolveDay, shiftStartInstant,
   monthlyEffectiveDue, monthlyNominalOnOrAfter, formatRupees,
@@ -121,6 +121,8 @@ export interface MemoryOptions {
   requireMfa?: boolean;
   /** Clock, injectable for tests (ms since epoch). */
   now?: () => number;
+  /** How old a check-in saved on the phone may be when it arrives (mirrors app_config offline_max_hours, 0046). Default 24. */
+  offlineMaxHours?: number;
 }
 
 const MFA_MAX_FAILURES = 5;
@@ -862,6 +864,7 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
         const s = requireManagement();
         const parsed = parse(() => createEmployeeSchema.parse(input));
         if (parsed.role === 'admin') throw new ServiceError('VALIDATION', 'There is only one Admin account');
+        if (!canManageLogin(s.role, parsed.role as AppRole)) throw new ServiceError('FORBIDDEN', 'Only the Admin can add a Super User');
         if ([...profiles.values()].some((p) => p.phone === parsed.phone)) {
           throw new ServiceError('CONFLICT', 'Phone number already registered');
         }
@@ -877,9 +880,7 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
         const s = requireManagement();
         const p = mustFind(profiles.get(id), 'Employee');
         if (id === s.profileId && !active) throw new ServiceError('VALIDATION', 'You cannot deactivate yourself');
-        if (!canManageAccount(s.role, p.role)) {
-          throw new ServiceError('FORBIDDEN', 'Only the Admin can change the Admin account');
-        }
+        if (!canManageLogin(s.role, p.role)) throw new ServiceError('FORBIDDEN', ADMIN_ONLY_LOGIN);
         const next = { ...p, isActive: active };
         profiles.set(id, next);
         audit(s.profileId, active ? 'employee.reactivate' : 'employee.deactivate', 'profile', id, `${active ? 'Reactivated' : 'Deactivated'} ${p.fullName}`);
@@ -954,7 +955,7 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
       async resetMfa(id) {
         const s = requireManagement();
         const p = mustFind(profiles.get(id), 'Employee');
-        if (!canManageAccount(s.role, p.role)) throw new ServiceError('FORBIDDEN', 'Only the Admin can change the Admin account');
+        if (!canManageLogin(s.role, p.role)) throw new ServiceError('FORBIDDEN', ADMIN_ONLY_LOGIN);
         mfaSecrets.delete(id);
         pendingMfa.delete(id);
         audit(s.profileId, 'employee.reset_mfa', 'profile', id, `Reset two-factor authentication for ${p.fullName}`);
@@ -1045,8 +1046,9 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
             const after = lateMin < 120 ? `${lateMin} min` : lateMin < 1440 ? `${h} h` : `${Math.round(lateMin / 1440)} day${Math.round(lateMin / 1440) === 1 ? '' : 's'}`;
             clockNotes.push(`Sent ${after} after it was taken (automatic)`);
           }
-          if (nowMs < serverMs - 3 * 86_400_000) {
-            throw new ServiceError('CONFLICT', 'This was saved on the phone more than 3 days ago. Ask your manager to add it as a correction.');
+          const maxH = opts.offlineMaxHours ?? 24;
+          if (nowMs < serverMs - maxH * 3_600_000) {
+            throw new ServiceError('CONFLICT', `This was saved on the phone more than ${maxH} hours ago. Ask your manager to add it as a correction.`);
           }
           if (mine.some((e) => Date.parse(e.occurredAt) > nowMs)) {
             throw new ServiceError('CONFLICT', 'A newer check-in or check-out is already recorded. Ask your manager to add this one as a correction.');

@@ -1565,6 +1565,8 @@ select test.check('0035 one photo is singular and gives the day',
 
 -- ---------- 0036 offline check-in: saved on the phone, sent later ----------
 reset role;
+-- these tests send entries up to 2 days old; since 0046 the default limit is 24 hours, so they raise it (tested in 0046)
+insert into public.app_config(key, value) values ('offline_max_hours', '72') on conflict (key) do update set value = excluded.value;
 insert into auth.users(id, email, raw_app_meta_data) values ('00000000-0000-0000-0000-0000000000af', 'p5@t', '{"arna_provisioned":true}');
 insert into public.profiles(id, auth_user_id, phone_e164, full_name, role, must_change_password, is_active) values
   ('00000000-0000-0000-0000-0000000000bf', '00000000-0000-0000-0000-0000000000af', '+919000000025', 'Offline Person', 'employee', false, true);
@@ -2368,6 +2370,37 @@ select test.check('0045 the employee is told, with the note',
 select test.login('00000000-0000-0000-0000-000000000a45');
 select test.check('0045 the employee sees which record was not counted and why',
   (select review_outcome = 'rejected' and review_note = 'Was not at the office' from public.attendance_events where idempotency_key = 'key-045-0001'));
+select test.logout();
+
+-- ---------- 0046: saved check-ins are accepted for 24 hours (setting offline_max_hours) ----------
+reset role;
+delete from public.app_config where key = 'offline_max_hours';
+insert into auth.users(id, email, raw_app_meta_data) values ('00000000-0000-0000-0000-000000000a46', 'x46@t', '{"arna_provisioned":true}');
+insert into public.profiles(id, auth_user_id, phone_e164, full_name, role, must_change_password, is_active) values
+  ('00000000-0000-0000-0000-000000000b46', '00000000-0000-0000-0000-000000000a46', '+919000000046', 'Tester Fortysix', 'employee', false, true);
+insert into public.employee_workplaces(employee_id, workplace_id) values ('00000000-0000-0000-0000-000000000b46', '00000000-0000-0000-0000-0000000000c1');
+select test.login('00000000-0000-0000-0000-000000000a46');
+select test.fails('0046 a check-in saved more than 24 hours ago is refused by default (ask for a correction)',
+  $$select public.record_attendance('00000000-0000-0000-0000-0000000000c1', 'check_in', 'ok', 15.50007, 73.80007, 5, null, 'key-046-0001',
+      p_captured_at => now() - interval '25 hours', p_device_now => now())$$, '55000');
+select test.check('0046 one saved 23 hours ago is still taken (and flagged as sent late)',
+  (select recorded_offline and review_required and exception_reason like '%Sent 23 h after it was taken%'
+     from public.record_attendance('00000000-0000-0000-0000-0000000000c1', 'check_in', 'ok', 15.50007, 73.80007, 5, null, 'key-046-0002',
+            p_captured_at => now() - interval '23 hours', p_device_now => now())));
+select test.logout();
+reset role;
+insert into public.app_config(key, value) values ('offline_max_hours', '48');
+select test.login('00000000-0000-0000-0000-000000000a46');
+select test.fails('0046 the limit follows the setting (48 hours: 50 hours old is refused)',
+  $$select public.record_attendance('00000000-0000-0000-0000-0000000000c1', 'check_out', 'ok', 15.50008, 73.80008, 5, null, 'key-046-0003',
+      p_captured_at => now() - interval '50 hours', p_device_now => now())$$, '55000');
+select test.logout();
+reset role;
+update public.app_config set value = 'oops' where key = 'offline_max_hours';
+select test.login('00000000-0000-0000-0000-000000000a46');
+select test.fails('0046 a broken setting falls back to 24 hours',
+  $$select public.record_attendance('00000000-0000-0000-0000-0000000000c1', 'check_out', 'ok', 15.50008, 73.80008, 5, null, 'key-046-0004',
+      p_captured_at => now() - interval '30 hours', p_device_now => now())$$, '55000');
 select test.logout();
 
 do $$ begin raise notice 'ALL RLS TESTS PASSED'; end $$;

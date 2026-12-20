@@ -26,6 +26,17 @@ export function canManageAccount(caller: AppRole, target: AppRole): boolean {
   return (caller === 'admin' || caller === 'super_user') && (caller === 'admin' || target !== 'admin');
 }
 
+/**
+ * Sign-in level changes (20 Dec 2026, abuse test): deactivating or reactivating an account, resetting a password or
+ * two-step sign-in, and adding a Super User. The Admin does these for anyone; a Super User only for employees, so one
+ * Super User cannot lock out another or quietly add more managers.
+ */
+export function canManageLogin(caller: AppRole, target: AppRole): boolean {
+  return caller === 'admin' || (caller === 'super_user' && target === 'employee');
+}
+
+export const ADMIN_ONLY_LOGIN = 'Only the Admin can do this for a Super User or the Admin';
+
 export type AppRoute = 'sign-in' | 'change-password' | 'mfa' | 'employee' | 'management';
 
 /**

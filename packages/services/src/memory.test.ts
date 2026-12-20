@@ -69,9 +69,10 @@ describe('employees', () => {
     await s.employees.provision({ fullName: 'A', phone: '9876543210' });
     expect(await code(s.employees.provision({ fullName: 'B', phone: '+91 98765 43210' }))).toBe('CONFLICT');
   });
-  it('Admin and Super Users can both create Super Users; nobody can create a second Admin', async () => {
+  it('only the Admin creates Super Users (20 Dec 2026); nobody can create a second Admin', async () => {
     await asSuper();
-    expect(await code(s.employees.provision({ fullName: 'M', phone: '9876543211', role: 'super_user' }))).toBe('OK');
+    expect(await code(s.employees.provision({ fullName: 'M', phone: '9876543211', role: 'super_user' }))).toBe('FORBIDDEN');
+    expect(await code(s.employees.provision({ fullName: 'E', phone: '9876543213', role: 'employee' }))).toBe('OK');
     expect(await code(s.employees.provision({ fullName: 'A', phone: '9876543299', role: 'admin' }))).toBe('VALIDATION');
     await asAdmin();
     expect(await code(s.employees.provision({ fullName: 'M2', phone: '9876543212', role: 'super_user' }))).toBe('OK');

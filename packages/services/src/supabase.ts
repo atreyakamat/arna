@@ -81,7 +81,7 @@ import {
   type SalaryMonth,
   type MySalary,
 } from '@arna/validation';
-import { canManageAccount, isManagement, type AppRole } from '@arna/shared';
+import { ADMIN_ONLY_LOGIN, canManageLogin, isManagement, type AppRole } from '@arna/shared';
 import { istDate, resolveDay, type DayHours } from '@arna/business-logic';
 import { ServiceError, type AuditEntry, type ProvisionEmployeeInput, type Services, type Session } from './types';
 
@@ -696,6 +696,7 @@ export function createSupabaseServices(client: SupabaseClient, opts: SupabaseSer
         requireManagement();
         const parsed = parse(() => createEmployeeSchema.parse(input));
         if (parsed.role === 'admin') throw new ServiceError('VALIDATION', 'There is only one Admin account');
+        if (!canManageLogin(requireManagement().role, parsed.role as AppRole)) throw new ServiceError('FORBIDDEN', 'Only the Admin can add a Super User');
         const out = await callFunction<{ profile: Profile; temporaryPassword: string }>('provision-user', {
           fullName: parsed.fullName, phone: parsed.phone, role: parsed.role,
         });
@@ -755,7 +756,7 @@ export function createSupabaseServices(client: SupabaseClient, opts: SupabaseSer
       async resetMfa(id) {
         const s = requireManagement();
         const target = toProfile(check<ProfileRow>(await client.from('profiles').select(PROFILE_COLS).eq('id', id).single()));
-        if (!canManageAccount(s.role, target.role)) throw new ServiceError('FORBIDDEN', 'Only the Admin can change the Admin account');
+        if (!canManageLogin(s.role, target.role)) throw new ServiceError('FORBIDDEN', ADMIN_ONLY_LOGIN);
         return (await callFunction<{ profile: Profile }>('admin-user-ops', { action: 'reset_mfa', id })).profile;
       },
     },

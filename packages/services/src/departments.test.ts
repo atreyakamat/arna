@@ -55,13 +55,20 @@ describe('one Admin, many Super Users', () => {
     expect((await s.employees.provision({ fullName: 'Second Super', phone: '+919876500001', role: 'super_user' })).profile.role).toBe('super_user');
     await expect(s.employees.provision({ fullName: 'Another Admin', phone: '+919876500002', role: 'admin' })).rejects.toMatchObject({ code: 'VALIDATION' });
   });
-  it('a Super User has the same powers: can add another Super User and edit them, but not the Admin account', async () => {
-    await asSuper();
+  it('a Super User edits another Super User\'s details, but sign-in changes to them are the Admin\'s (20 Dec 2026)', async () => {
+    await s.auth.signIn(DEMO_ACCOUNTS.admin.phone, DEMO_ACCOUNTS.admin.password);
     const { profile } = await s.employees.provision({ fullName: 'X', phone: '+919876500003', role: 'super_user' });
+    await s.auth.signOut();
+    await asSuper();
+    await expect(s.employees.provision({ fullName: 'Y', phone: '+919876500004', role: 'super_user' })).rejects.toMatchObject({ code: 'FORBIDDEN' });
     expect(await s.employees.saveDetails(profile.id, details(''))).toBeTruthy();
     await expect(s.employees.resetPassword(profile.id)).rejects.toMatchObject({ code: 'FORBIDDEN' }); // password resets are Admin-only
+    await expect(s.employees.setActive(profile.id, false)).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    await expect(s.employees.resetMfa(profile.id)).rejects.toMatchObject({ code: 'FORBIDDEN' });
     const admin = (await s.employees.list()).find((p) => p.role === 'admin')!;
     await expect(s.employees.setActive(admin.id, false)).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    const { profile: emp } = await s.employees.provision({ fullName: 'Z', phone: '+919876500005', role: 'employee' });
+    expect((await s.employees.setActive(emp.id, false)).isActive).toBe(false); // employees: still the Super User's
   });
 });
 
