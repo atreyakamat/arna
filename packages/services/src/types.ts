@@ -263,8 +263,11 @@ export interface AttendanceService {
   listCorrections(filter?: { status?: CorrectionStatus }): Promise<AttendanceCorrection[]>;
   /** Admin or Super User. Approving appends a manual_correction record; rejecting needs a note. */
   decideCorrection(input: DecideCorrectionInput): Promise<AttendanceCorrection>;
-  /** Management only: marks a flagged exception as reviewed. */
-  reviewEvent(eventId: string, note?: string | null): Promise<AttendanceEvent>;
+  /**
+   * Management only. accept (default): marks a flagged record as looked at; it counts. accept = false ("Don't count", 0045):
+   * the record is left out of hours, pay, lateness and reports; a note of 3+ characters is needed and the employee sees it.
+   */
+  reviewEvent(eventId: string, note?: string | null, accept?: boolean): Promise<AttendanceEvent>;
 }
 
 export interface ChecklistService {

@@ -33,7 +33,7 @@ export async function loadTeamToday(services: Services, nowMs: number = Date.now
   const days = staff.map((p) => resolveDay(date, { employeeId: p.id, ...inputs }));
   const rows = staff
     .map<TeamTodayRow>((employee, i) => {
-      const summary = summarizeDay(events.filter((e) => e.employeeId === employee.id), nowMs);
+      const summary = summarizeDay(events.filter((e) => e.employeeId === employee.id && e.reviewOutcome !== 'rejected'), nowMs);
       const status: TeamStatus = summary.status === 'not_in' ? (days[i]!.kind === 'working' ? 'not_in' : isLeaveDay(days[i]!, onLeave.has(employee.id)) ? 'on_leave' : 'off') : summary.status;
       return { employee, status, summary };
     })

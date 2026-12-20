@@ -150,7 +150,8 @@ function Records() {
                   <td className="px-4 py-2">
                     {e.reason && <span className="block">{e.reason}</span>}
                     {e.note && <span className="mt-1 block rounded-lg bg-slate-50 px-3 py-2 text-sm text-slate-700"><span className="font-medium">Check-out note: </span>{e.note}</span>}
-                    {e.reviewedAt && <span className="block text-xs text-slate-500">Accepted {fmt.format(new Date(e.reviewedAt))}{e.reviewNote ? `: ${e.reviewNote}` : ''}</span>}
+                    {e.reviewedAt && e.reviewOutcome === 'rejected' && <span className="block text-xs text-slate-500"><Badge tone="slate">Not counted</Badge> {fmt.format(new Date(e.reviewedAt))}{e.reviewNote ? `: ${e.reviewNote}` : ''}</span>}
+                    {e.reviewedAt && e.reviewOutcome !== 'rejected' && <span className="block text-xs text-slate-500">Accepted {fmt.format(new Date(e.reviewedAt))}{e.reviewNote ? `: ${e.reviewNote}` : ''}</span>}
                   </td>
                 </tr>
               ))}
@@ -164,7 +165,33 @@ function Records() {
 
 type Tab = 'today' | 'flagged' | 'requests' | 'records'
 
-const FLAG_TONE: Record<FlagKind, 'red' | 'amber'> = { late: 'amber', outside: 'red', no_location: 'amber', left_early: 'red' }
+const FLAG_TONE: Record<FlagKind, 'red' | 'amber'> = { late: 'amber', outside: 'red', no_location: 'amber', left_early: 'red', check: 'red' }
+
+/**
+ * "Don't count" (0045): for a record that should not count, for example a check-in from home sent with the office's
+ * position. The record stays on file, but its hours, lateness and pay are left out. The note is required and the
+ * employee sees it. Flags still count by default (decision 17 Dec 2026).
+ */
+function DontCount({ eventId, onDone }: { eventId: string; onDone: () => void }) {
+  const services = useServices()
+  const [open, setOpen] = useState(false)
+  const [note, setNote] = useState('')
+  const reject = useMutation({
+    mutationFn: () => services.attendance.reviewEvent(eventId, note.trim(), false),
+    onSuccess: () => { setOpen(false); setNote(''); onDone() },
+  })
+  if (!open) return <Button variant="secondary" onClick={() => setOpen(true)}>Don't count</Button>
+  return (
+    <div className="min-w-56 space-y-2">
+      <Field label="Why it does not count (the employee sees this)" value={note} maxLength={500} onChange={(e) => setNote(e.target.value)} />
+      {reject.isError && <p className="text-xs text-red-700" role="alert">{errorMessage(reject.error)}</p>}
+      <div className="flex gap-2">
+        <Button variant="danger" disabled={reject.isPending || note.trim().length < 3} onClick={() => reject.mutate()}>Don't count</Button>
+        <Button variant="secondary" disabled={reject.isPending} onClick={() => { setOpen(false); setNote('') }}>Cancel</Button>
+      </div>
+    </div>
+  )
+}
 
 /**
  * Flagged attendance (decision 17 Dec 2026): late, outside the work area, location not confirmed, or left
@@ -173,6 +200,8 @@ const FLAG_TONE: Record<FlagKind, 'red' | 'amber'> = { late: 'amber', outside: '
  */
 function Flagged() {
   const services = useServices()
+  const qc = useQueryClient()
+  const refresh = () => { for (const k of ['flagged', 'attendance', 'team-today', 'dashboard']) void qc.invalidateQueries({ queryKey: [k] }) }
   const today = istDate()
   const presets = insightPresets(today)
   const [range, setRange] = useState({ from: addDays(today, -6), to: today })
@@ -186,8 +215,9 @@ function Flagged() {
     const rows = (q.data ?? []).map((i) => [
       i.event.istDate, formatTimeIst(i.event.occurredAt), i.employeeName, i.event.eventType === 'check_in' ? 'Check-in' : 'Check-out',
       i.workplaceName ?? '', i.flags.map((f) => FLAG_LABEL[f]).join('; '), i.reasons.join(' / '), i.notDone.join('; '),
+      i.notCounted ? `Not counted${i.event.reviewNote ? `: ${i.event.reviewNote}` : ''}` : 'Counts',
     ])
-    const csv = toCsv([['Date', 'Time (IST)', 'Employee', 'Event', 'Workplace', 'Flags', "Employee's reason", 'Checklist not done'], ...rows])
+    const csv = toCsv([['Date', 'Time (IST)', 'Employee', 'Event', 'Workplace', 'Flags', "Employee's reason", 'Checklist not done', 'Counts'], ...rows])
     downloadCsv(`arna-flagged-${range.from}-to-${range.to}.csv`, csv)
   }
   return (
@@ -211,7 +241,7 @@ function Flagged() {
           <div className="flex items-end"><Button variant="secondary" onClick={exportCsv} disabled={!q.data?.length}>Download CSV</Button></div>
         </div>
       </Card>
-      <p className="mb-3 text-sm text-slate-600">These days still count as attendance. Nothing here needs approval; the flag and the employee's reason are kept for the record.</p>
+      <p className="mb-3 text-sm text-slate-600">These still count as attendance. Nothing here needs approval. If one should not count (for example a check-in sent from somewhere else), choose Don't count: its hours and pay are left out and the employee sees your note.</p>
       <ErrorBanner message={q.isError ? errorMessage(q.error) : null} />
       {q.isPending && <Loading />}
       {q.isSuccess && q.data.length === 0 && <Empty title="Nothing flagged in this range" hint="Late, outside the work area, no location or left early show up here." />}
@@ -220,7 +250,7 @@ function Flagged() {
           <table className="w-full text-left text-sm">
             <caption className="sr-only">Flagged attendance</caption>
             <thead className="border-b border-slate-200 text-xs uppercase text-slate-500">
-              <tr><th className="px-4 py-2">When (IST)</th><th className="px-4 py-2">Employee</th><th className="px-4 py-2">Event</th><th className="px-4 py-2">Flags</th><th className="px-4 py-2">Employee's reason</th></tr>
+              <tr><th className="px-4 py-2">When (IST)</th><th className="px-4 py-2">Employee</th><th className="px-4 py-2">Event</th><th className="px-4 py-2">Flags</th><th className="px-4 py-2">Employee's reason</th><th className="px-4 py-2">Counts?</th></tr>
             </thead>
             <tbody>
               {q.data.map((i) => (
@@ -234,6 +264,11 @@ function Flagged() {
                   <td className="px-4 py-2">
                     {i.reasons.map((r, k) => <span key={k} className="block">“{r}”</span>)}
                     {i.notDone.length > 0 && <span className="block text-xs text-slate-500">Not done: {i.notDone.join(', ')}</span>}
+                  </td>
+                  <td className="px-4 py-2">
+                    {i.notCounted
+                      ? <span><Badge tone="slate">Not counted</Badge>{i.event.reviewNote && <span className="mt-1 block text-xs text-slate-500">{i.event.reviewNote}</span>}</span>
+                      : <DontCount eventId={i.event.id} onDone={refresh} />}
                   </td>
                 </tr>
               ))}

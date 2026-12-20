@@ -160,10 +160,10 @@ interface AttendanceRow {
   ist_date: string; latitude: number | null; longitude: number | null; location_accuracy_m: number | null;
   distance_from_workplace_m: number | null; verification: AttendanceEvent['verification']; exception_reason: string | null;
   review_required: boolean; is_late: boolean; shift_id: string | null; shift_start: string | null; shift_end: string | null;
-  shift_grace_minutes: number | null; reviewed_at?: string | null; review_note?: string | null; checkout_note?: string | null;
+  shift_grace_minutes: number | null; reviewed_at?: string | null; review_note?: string | null; review_outcome?: 'accepted' | 'rejected' | null; checkout_note?: string | null;
   recorded_offline?: boolean; device_captured_at?: string | null; clock_offset_seconds?: number | null; received_at?: string | null;
 }
-const ATTENDANCE_COLS = 'id, employee_id, workplace_id, event_type, occurred_at, ist_date, latitude, longitude, location_accuracy_m, distance_from_workplace_m, verification, exception_reason, review_required, is_late, shift_id, shift_start, shift_end, shift_grace_minutes, reviewed_at, review_note, checkout_note, recorded_offline, device_captured_at, clock_offset_seconds, received_at, seq';
+const ATTENDANCE_COLS = 'id, employee_id, workplace_id, event_type, occurred_at, ist_date, latitude, longitude, location_accuracy_m, distance_from_workplace_m, verification, exception_reason, review_required, is_late, shift_id, shift_start, shift_end, shift_grace_minutes, reviewed_at, review_note, review_outcome, checkout_note, recorded_offline, device_captured_at, clock_offset_seconds, received_at, seq';
 const hhmm = (t: string | null) => (t ? t.slice(0, 5) : null);
 export const toAttendance = (r: AttendanceRow): AttendanceEvent => ({
   id: r.id, employeeId: r.employee_id, workplaceId: r.workplace_id, eventType: r.event_type, occurredAt: r.occurred_at,
@@ -171,7 +171,7 @@ export const toAttendance = (r: AttendanceRow): AttendanceEvent => ({
   distanceM: r.distance_from_workplace_m, verification: r.verification, reason: r.exception_reason,
   reviewRequired: r.review_required, isLate: r.is_late, shiftId: r.shift_id, shiftStart: hhmm(r.shift_start),
   shiftEnd: hhmm(r.shift_end), graceMinutes: r.shift_grace_minutes,
-  reviewedAt: r.reviewed_at ?? null, reviewNote: r.review_note ?? null, note: r.checkout_note ?? null,
+  reviewedAt: r.reviewed_at ?? null, reviewNote: r.review_note ?? null, reviewOutcome: r.review_outcome ?? null, note: r.checkout_note ?? null,
   recordedOffline: r.recorded_offline ?? false, deviceCapturedAt: r.device_captured_at ?? null,
   clockOffsetSeconds: r.clock_offset_seconds ?? null, receivedAt: r.received_at ?? r.occurred_at,
 });
@@ -843,7 +843,7 @@ export function createSupabaseServices(client: SupabaseClient, opts: SupabaseSer
           p_workplace_id: v.workplaceId, p_event_type: v.eventType, p_gps_state: v.gpsState,
           p_latitude: v.latitude, p_longitude: v.longitude, p_accuracy_m: v.accuracyM,
           p_reason: v.reason, p_idempotency_key: v.idempotencyKey, p_exception_reason: v.exceptionReason, p_note: v.note,
-          p_captured_at: v.capturedAt, p_device_now: v.deviceNow, p_clock_changed: v.clockChanged,
+          p_captured_at: v.capturedAt, p_device_now: v.deviceNow, p_clock_changed: v.clockChanged, p_mocked: v.mocked,
         });
         if (res.error) throw rpcError(res);
         return toAttendance(res.data as AttendanceRow);
@@ -897,9 +897,9 @@ export function createSupabaseServices(client: SupabaseClient, opts: SupabaseSer
         if (res.error) throw mapAttendanceError(res.error);
         return toCorrection(res.data as CorrectionRow);
       },
-      async reviewEvent(eventId, note) {
+      async reviewEvent(eventId, note, accept = true) {
         requireManagement();
-        const res = await client.rpc('review_attendance', { p_event_id: eventId, p_note: note ?? null });
+        const res = await client.rpc('review_attendance', { p_event_id: eventId, p_note: note ?? null, p_accept: accept });
         if (res.error) throw mapAttendanceError(res.error);
         return toAttendance(res.data as AttendanceRow);
       },

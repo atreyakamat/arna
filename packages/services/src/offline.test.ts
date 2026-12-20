@@ -23,7 +23,7 @@ async function world(start = at('2026-12-16', '11:00')) {
   const asAdmin = async () => { await s.auth.signOut(); await s.auth.signIn(admin.phone, admin.password); };
   let n = 0;
   const punch = (eventType: 'check_in' | 'check_out', extra: Record<string, unknown> = {}) =>
-    s.attendance.record({ workplaceId: shop!.id, eventType, gpsState: 'ok', ...NEAR, idempotencyKey: `off-key-${++n}-pad`, ...extra } as never);
+    s.attendance.record({ workplaceId: shop!.id, eventType, gpsState: 'ok', ...NEAR, accuracyM: 10, idempotencyKey: `off-key-${++n}-pad`, ...extra } as never);
   /** A tap saved on the phone at `captured` (phone clock), sent now with the phone clock reading `deviceNow`. */
   const offline = (eventType: 'check_in' | 'check_out', captured: number, deviceNow = t, extra: Record<string, unknown> = {}) =>
     punch(eventType, { capturedAt: iso(captured), deviceNow: iso(deviceNow), ...extra });

@@ -239,6 +239,8 @@ export const recordAttendanceSchema = z
     deviceNow: z.string().datetime({ offset: true }).nullable().default(null),
     /** Offline: the phone saw its clock being set back while the app was open. */
     clockChanged: z.boolean().default(false),
+    /** 0045: Android says the position came from a fake-location app. Only flags the record; never trusted as proof either way. */
+    mocked: z.boolean().default(false),
   })
   .refine((v) => v.gpsState !== 'ok' || (v.latitude !== null && v.longitude !== null), {
     message: 'Coordinates are required when GPS is available',
@@ -275,6 +277,8 @@ export interface AttendanceEvent {
   /** Set when management has reviewed an exception. */
   reviewedAt: string | null;
   reviewNote: string | null;
+  /** 0045: accepted (looked at, counts) or rejected ("Don't count": left out of hours, pay and reports). Null: not looked at, counts. */
+  reviewOutcome: 'accepted' | 'rejected' | null;
   /** What the employee typed at check-out (check-outs only). */
   note: string | null;
   /** Saved on the phone with no network and sent later (0036). occurredAt is then the phone time moved onto the server clock. */

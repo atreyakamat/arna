@@ -20,8 +20,8 @@ async function seed(services: ReturnType<typeof renderApp>['services']) {
   await services.auth.signIn(DEMO_ACCOUNTS.employee.phone, DEMO_ACCOUNTS.employee.password)
   const me = services.auth.getSession()!.profileId
   const [shop] = await services.workplaces.listForEmployee(me)
-  const ci = await services.attendance.record({ workplaceId: shop!.id, eventType: 'check_in', gpsState: 'ok', ...NEAR, idempotencyKey: 'web-seed-key-1' })
-  await services.attendance.record({ workplaceId: shop!.id, eventType: 'check_out', gpsState: 'ok', ...FAR, reason: 'Delivery to a customer', idempotencyKey: 'web-seed-key-2' })
+  const ci = await services.attendance.record({ workplaceId: shop!.id, eventType: 'check_in', gpsState: 'ok', ...NEAR, accuracyM: 10, idempotencyKey: 'web-seed-key-1' })
+  await services.attendance.record({ workplaceId: shop!.id, eventType: 'check_out', gpsState: 'ok', ...FAR, accuracyM: 10, reason: 'Delivery to a customer', idempotencyKey: 'web-seed-key-2' })
   await services.attendance.requestCorrection({ attendanceEventId: ci.id, eventType: 'check_in', requestedTime: new Date(NOW - 3_600_000).toISOString(), reason: 'Arrived earlier than I tapped' })
   await services.auth.signOut()
 }
@@ -56,7 +56,7 @@ describe('Attendance page', () => {
     const [shop] = await services.workplaces.listForEmployee(me)
     // tapped at 08:58 IST with no signal; the phone clock was 2 minutes slow; sent at 09:05
     await services.attendance.record({
-      workplaceId: shop!.id, eventType: 'check_in', gpsState: 'ok', ...NEAR, idempotencyKey: 'web-off-key-1',
+      workplaceId: shop!.id, eventType: 'check_in', gpsState: 'ok', ...NEAR, accuracyM: 10, idempotencyKey: 'web-off-key-1',
       capturedAt: new Date(NOW - 9 * 60_000).toISOString(), deviceNow: new Date(NOW - 2 * 60_000).toISOString(),
     } as never)
     await services.auth.signOut()
@@ -100,8 +100,8 @@ describe('Attendance page', () => {
     await services.auth.signIn(DEMO_ACCOUNTS.employee.phone, DEMO_ACCOUNTS.employee.password)
     await services.checklists.myChecklist()
     const [shop] = await services.workplaces.listForEmployee(emp.id)
-    await services.attendance.record({ workplaceId: shop!.id, eventType: 'check_in', gpsState: 'ok', ...NEAR, idempotencyKey: 'web-seed-key-3' })
-    await services.attendance.record({ workplaceId: shop!.id, eventType: 'check_out', gpsState: 'ok', ...NEAR, exceptionReason: 'Bus leaves early', idempotencyKey: 'web-seed-key-4' } as never)
+    await services.attendance.record({ workplaceId: shop!.id, eventType: 'check_in', gpsState: 'ok', ...NEAR, accuracyM: 10, idempotencyKey: 'web-seed-key-3' })
+    await services.attendance.record({ workplaceId: shop!.id, eventType: 'check_out', gpsState: 'ok', ...NEAR, accuracyM: 10, exceptionReason: 'Bus leaves early', idempotencyKey: 'web-seed-key-4' } as never)
     await services.auth.signOut()
 
     const user = userEvent.setup()
@@ -117,6 +117,23 @@ describe('Attendance page', () => {
     expect(within(table).getByText('Not done: Lock the back door')).toBeTruthy()
     expect(screen.queryByRole('button', { name: /Accept|Approve|Reject/ })).toBeNull()
     expect(screen.getByRole('button', { name: 'Download CSV' }).hasAttribute('disabled')).toBe(false)
+  })
+
+  it('"Don\'t count" sets one flagged record aside with a note (0045)', async () => {
+    const { services } = renderApp({ requireMfa: false, now: () => NOW })
+    await seed(services)
+    const user = userEvent.setup()
+    await signInManager(user)
+    await user.click(await screen.findByRole('link', { name: /Attendance/ }))
+    await user.click(await screen.findByRole('button', { name: /See flagged/ }))
+    const table = await screen.findByRole('table')
+    await user.click(within(table).getByRole('button', { name: "Don't count" }))
+    const confirm = within(table).getByRole('button', { name: "Don't count" })
+    expect(confirm.hasAttribute('disabled')).toBe(true) // a note is needed first
+    await user.type(within(table).getByLabelText(/Why it does not count/), 'Was not at the shop')
+    await user.click(confirm)
+    expect(await within(table).findByText('Not counted')).toBeTruthy()
+    expect(within(table).getByText('Was not at the shop')).toBeTruthy()
   })
 })
 

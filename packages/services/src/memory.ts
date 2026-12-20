@@ -582,7 +582,7 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
         if (sh) { kind = 'working'; shift = { startTime: sh.startTime, endTime: sh.endTime, graceMinutes: sh.graceMinutes, breakMinutes: sh.breakMinutes }; }
         else kind = 'off';
       }
-      const events = attendance.filter((e) => e.employeeId === employeeId && e.istDate === date)
+      const events = attendance.filter((e) => e.employeeId === employeeId && e.istDate === date && e.reviewOutcome !== 'rejected')
         .map((e) => ({ eventType: e.eventType, occurredAt: e.occurredAt, isCorrection: e.verification === 'manual_correction', graceMinutes: e.graceMinutes }));
       out.push(dayHours({ date, kind, shift, leaveType: lv?.type ?? null, leavePaid: lv?.paid ?? null, events }));
     }
@@ -1088,6 +1088,15 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
         const d = decideGps({ gpsState: v.gpsState, latitude: v.latitude, longitude: v.longitude, workplace: w });
         const reason = v.reason && v.reason.trim().length > 0 ? v.reason.trim() : null;
         if (d.reasonRequired && (!reason || reason.length < 3)) throw new ServiceError('VALIDATION', 'A reason is required');
+        // 0045: signs of a faked position only flag the record for a look; it still counts until a manager says otherwise
+        if (v.gpsState === 'ok' && v.latitude !== null && v.longitude !== null) {
+          if (v.mocked) clockNotes.push('Phone reported a fake-location app (automatic)');
+          if (v.accuracyM === null || v.accuracyM <= 0) clockNotes.push('No GPS accuracy sent (automatic)');
+          if (d.distanceM !== null && d.distanceM < 1) clockNotes.push('Position is exactly the workplace pin (automatic)');
+          const same = mine.filter((e) => e.istDate < today && e.latitude === v.latitude && e.longitude === v.longitude)
+            .sort((a, b) => b.istDate.localeCompare(a.istDate))[0];
+          if (same) clockNotes.push(`Exactly the same position as on ${new Intl.DateTimeFormat('en-GB', { day: '2-digit', month: 'short', timeZone: 'UTC' }).format(new Date(`${same.istDate}T00:00:00Z`))} (automatic)`);
+        }
         let late = false;
         let newHire = false;
         let shift: Shift | undefined;
@@ -1097,6 +1106,10 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
             shift = shifts.get(day.shiftId);
             // the workplace's grace replaces the shift's (0043)
             if (shift) late = isLate(new Date(nowMs), shiftStartInstant(today, shift.startTime), w.graceMinutes ?? shift.graceMinutes);
+            // 0045: on time only by the time saved on the phone (which can be typed in)
+            if (shift && offline && !late && isLate(new Date(serverMs), shiftStartInstant(today, shift.startTime), w.graceMinutes ?? shift.graceMinutes)) {
+              clockNotes.push('On time only by the time saved on the phone (automatic)');
+            }
           }
           // a person's very first check-in ever is allowed once, never counted late, and flagged for review
           if (!seasoned.has(s.profileId) && !mine.some((e) => e.eventType === 'check_in')) {
@@ -1114,7 +1127,7 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
             ? ([d.reviewRequired ? reason : null, newHire ? NEW_HIRE_NOTE : null, ...clockNotes].filter(Boolean).join('; ') || null) : null,
           reviewRequired: d.reviewRequired || newHire || clockNotes.length > 0,
           isLate: late, shiftId: shift?.id ?? null, shiftStart: shift?.startTime ?? null, shiftEnd: shift?.endTime ?? null,
-          graceMinutes: shift ? w.graceMinutes ?? shift.graceMinutes : null, reviewedAt: null, reviewNote: null,
+          graceMinutes: shift ? w.graceMinutes ?? shift.graceMinutes : null, reviewedAt: null, reviewNote: null, reviewOutcome: null,
           note: v.eventType === 'check_out' && v.note && v.note.trim() ? v.note.trim() : null, idempotencyKey: v.idempotencyKey,
           recordedOffline: offline, deviceCapturedAt: offline ? v.capturedAt : null, clockOffsetSeconds: offsetS,
           receivedAt: new Date(serverMs).toISOString(),
@@ -1205,7 +1218,7 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
             id: newId(), employeeId: c.employeeId, workplaceId: wp, eventType: c.requestedEventType, occurredAt: c.requestedTime,
             istDate: istDate(new Date(c.requestedTime)), latitude: null, longitude: null, accuracyM: null, distanceM: null,
             verification: 'manual_correction', reason: c.reason, reviewRequired: false, isLate: false, shiftId: null,
-            shiftStart: null, shiftEnd: null, graceMinutes: null, reviewedAt: new Date(now()).toISOString(), reviewNote: note, note: null,
+            shiftStart: null, shiftEnd: null, graceMinutes: null, reviewedAt: new Date(now()).toISOString(), reviewNote: note, reviewOutcome: 'accepted', note: null,
             recordedOffline: false, deviceCapturedAt: null, clockOffsetSeconds: null, receivedAt: new Date(now()).toISOString(),
             idempotencyKey: `correction:${c.id}`,
           });
@@ -1217,13 +1230,26 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
           `${v.approve ? 'Approved' : 'Rejected'} ${c.requestedEventType} correction for ${c.employeeName ?? c.employeeId}`);
         return clone(c);
       },
-      async reviewEvent(eventId, note) {
+      async reviewEvent(eventId, note, accept = true) {
         const s = requireManagement();
         const e = attendance.find((x) => x.id === eventId);
-        if (!e || !e.reviewRequired || e.reviewedAt) throw new ServiceError('CONFLICT', 'Nothing to review (unknown, not flagged, or already reviewed)');
+        const clean = note && note.trim() ? note.trim().slice(0, 500) : null;
+        if (accept) {
+          if (!e || !e.reviewRequired || e.reviewedAt) throw new ServiceError('CONFLICT', 'Nothing to review (unknown, not flagged, or already reviewed)');
+          e.reviewOutcome = 'accepted';
+        } else {
+          // 0045 "Don't count": left out of hours, pay, lateness and reports. The employee sees the note.
+          if (!e) throw new ServiceError('CONFLICT', 'Nothing to review (unknown, not flagged, or already reviewed)');
+          if (!clean || clean.length < 3) throw new ServiceError('VALIDATION', 'Say why it does not count (3-500 characters). The employee sees this.');
+          if (e.verification === 'manual_correction') throw new ServiceError('CONFLICT', 'This time was added by an approved correction and cannot be set aside here');
+          if (e.reviewOutcome === 'rejected') throw new ServiceError('CONFLICT', 'This one is already not counted');
+          e.reviewOutcome = 'rejected';
+          addNotice(e.employeeId, 'attendance_rejected', e.id, e.eventType === 'check_in' ? 'A check-in was not counted' : 'A check-out was not counted', clean);
+        }
         e.reviewedAt = new Date(now()).toISOString();
-        e.reviewNote = note && note.trim() ? note.trim().slice(0, 500) : null;
-        audit(s.profileId, 'attendance.reviewed', 'attendance_event', e.id, `Reviewed ${e.verification} of ${profiles.get(e.employeeId)?.fullName ?? e.employeeId}`);
+        e.reviewNote = clean;
+        audit(s.profileId, accept ? 'attendance.reviewed' : 'attendance.rejected', 'attendance_event', e.id,
+          `${accept ? 'Reviewed' : 'Did not count'} ${e.verification} of ${profiles.get(e.employeeId)?.fullName ?? e.employeeId}`);
         return clone(stripKey(e));
       },
     },

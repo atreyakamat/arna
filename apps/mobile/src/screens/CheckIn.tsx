@@ -95,7 +95,7 @@ export function CheckIn({ workplaces, plan, onChanged, refreshKey = 0 }: { workp
     setSavedOnPhone(false);
     const input: RecordAttendanceInput = {
       workplaceId: wpId, eventType: type, gpsState: fix.gpsState, latitude: fix.latitude, longitude: fix.longitude,
-      accuracyM: fix.accuracyM, reason: why, exceptionReason, idempotencyKey: key,
+      accuracyM: fix.accuracyM, mocked: fix.mocked, reason: why, exceptionReason, idempotencyKey: key,
       note: type === 'check_out' && note.trim() ? note.trim() : null,
     };
     try {

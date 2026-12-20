@@ -111,6 +111,7 @@ export default function History() {
                 {e.recordedOffline ? <Text style={{ color: colors.muted, marginTop: 2 }}>Saved on your phone without signal, sent at {formatTimeIst(e.receivedAt)}</Text> : null}
                 {e.reason ? <Text style={{ color: colors.muted, marginTop: 2 }}>Your reason: {e.reason}</Text> : null}
                 {e.note ? <Text style={{ color: colors.muted, marginTop: 2 }}>Your note: {e.note}</Text> : null}
+                {e.reviewOutcome === 'rejected' ? <Text style={{ color: colors.warn, marginTop: 2, fontWeight: '600' }}>Not counted by your manager</Text> : null}
                 {e.reviewNote ? <Text style={{ color: colors.muted, marginTop: 2 }}>Manager: “{e.reviewNote}”</Text> : null}
                 {e.verification !== 'manual_correction' && !form ? (
                   <Button title="Wrong time? Ask for a fix" variant="ghost" onPress={() => setForm({ event: e })} />
