@@ -6,10 +6,10 @@
 --  * As required (2): password records (the task only; no password is ever kept in Arna) and staff joining, exit and
 --    handover. A manager sends them to someone's list for the day when needed.
 --  * Monthly (7): office Wi-Fi on the 20th, corporate mobile on the 15th, accounts mobile recharge on the 12th, P&L on
---    the 5th (the sheet says 5th or 7th, to be confirmed). Property Wi-Fi, OTA commission reconciliation and Parra meter
+--    the 3rd (Atreya, 20 Dec). Property Wi-Fi, OTA commission reconciliation and Parra meter
 --    readings have no day in the sheet, so they fall on the last day of the month (day 31 = the last day).
---  * One-time with a deadline: Parra Villa C by 18 Feb 2027 and Villa D by 8 Feb 2027. The Siolim row ("45 days") has
---    no date yet, so it is left out until it does.
+--  * One-time with a deadline: Parra Villa C by 18 Feb 2027 and Villa D by 8 Feb 2027. The Siolim row ("45 days") is
+--    left out (unclear what it is; Atreya, 20 Dec).
 --  None of them blocks check-out (is_required = false): Arna tracks done, done late and missed for each.
 
 -- 1. the items
@@ -35,7 +35,7 @@ select v.title, v.instructions, v.rule::jsonb, false, 'active'
     ('Office Wi-Fi', 'Admin. Monitor the office Wi-Fi connection, bills, renewals and service issues. Due on the 20th.', '{"kind":"monthly","day":20}'),
     ('Office corporate mobile connection', 'Admin. Monitor the corporate mobile connection, billing and service continuity. Due on the 15th.', '{"kind":"monthly","day":15}'),
     ('Office accounts mobile recharge', 'Admin. Track mobile recharge validity and renew before expiry. Due on the 12th.', '{"kind":"monthly","day":12}'),
-    ('Property-wise profit and loss (P&L)', 'Accounts. Prepare and share the monthly P&L statement for each property. Target date the 5th (5th or 7th, to be confirmed).', '{"kind":"monthly","day":5}'),
+    ('Property-wise profit and loss (P&L)', 'Accounts. Prepare and share the monthly P&L statement for each property. Due on the 3rd.', '{"kind":"monthly","day":3}'),
     ('Property Wi-Fi connections', 'Admin. Track Wi-Fi connections for all properties, payments, renewals and service issues.', '{"kind":"monthly","day":31}'),
     ('OTA commission reconciliation', 'Accounts. Reconcile commissions payable to Airbnb, MakeMyTrip and Booking.com with booking records.', '{"kind":"monthly","day":31}'),
     ('Parra common electricity meter readings', 'Admin. Record and keep the common electricity meter readings at Edgewater Bungalows.', '{"kind":"monthly","day":31}')
