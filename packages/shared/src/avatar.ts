@@ -9,10 +9,10 @@ export interface AvatarLook {
   foreground: string;
 }
 
+// Arna One colours only (Onyx, Charcoal, Ivory, Gold and their tints), so avatars stay black, white and gold.
 const PALETTE: ReadonlyArray<readonly [string, string]> = [
-  ['#DBEAFE', '#1E3A8A'], ['#DCFCE7', '#14532D'], ['#FEF3C7', '#78350F'], ['#FCE7F3', '#831843'],
-  ['#EDE9FE', '#4C1D95'], ['#CCFBF1', '#134E4A'], ['#FFEDD5', '#7C2D12'], ['#E0E7FF', '#312E81'],
-  ['#FEE2E2', '#7F1D1D'], ['#ECFCCB', '#365314'], ['#CFFAFE', '#164E63'], ['#F3E8FF', '#581C87'],
+  ['#0B0B0B', '#F8F6F2'], ['#2B2B2B', '#D4AF7A'], ['#D4AF7A', '#0B0B0B'],
+  ['#F1E6D2', '#4A3510'], ['#E6E1D7', '#0B0B0B'], ['#7A5A1E', '#F8F6F2'],
 ];
 
 export const AVATAR_PALETTE_SIZE = PALETTE.length;

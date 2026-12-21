@@ -54,7 +54,7 @@ export default function SignIn() {
         {forgot ? (
           asked ? (
             <div role="status" className="space-y-3 text-sm">
-              <p className="rounded bg-emerald-50 px-3 py-2 text-emerald-900">If that number has an Arna account, the Admin has been asked for a new code. They will send it to you. Then sign in with it and choose your own password. Your data and history stay as they are.</p>
+              <p className="rounded bg-brand-soft px-3 py-2 text-brand-ink">If that number has an Arna account, the Admin has been asked for a new code. They will send it to you. Then sign in with it and choose your own password. Your data and history stay as they are.</p>
               <Button variant="secondary" className="w-full" onClick={() => { setForgot(false); setAsked(false) }}>Back to sign in</Button>
             </div>
           ) : (

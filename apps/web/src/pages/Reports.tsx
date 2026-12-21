@@ -246,7 +246,7 @@ function PeopleTable({ rows }: Readonly<{ rows: MonthlyReportRow[] }>) {
               <td className="px-3 py-2">{r.checklistMissed > 0 ? <Badge tone="red">{r.checklistMissed}</Badge> : '0'}</td>
               <td className="px-3 py-2">{r.tasksGiven} / {r.followUpsGiven}</td>
               <td className="px-3 py-2">{r.doneOnTime}{r.doneLate > 0 && <span className="text-xs text-amber-700"> (+{r.doneLate} late)</span>}</td>
-              <td className="px-3 py-2">{r.stillOpen}{r.awaitingApproval > 0 && <span className="text-xs text-blue-700"> ({r.awaitingApproval} to approve)</span>}</td>
+              <td className="px-3 py-2">{r.stillOpen}{r.awaitingApproval > 0 && <span className="text-xs text-brand-ink"> ({r.awaitingApproval} to approve)</span>}</td>
             </tr>
           ))}
         </tbody>

@@ -20,7 +20,7 @@ const STATUS_TEXT: Record<TeamStatus, string> = { working: 'At work', done: 'Lef
 const STATUS_TONE: Record<TeamStatus, 'green' | 'red' | 'amber' | 'slate'> = { working: 'green', done: 'slate', not_in: 'amber', off: 'slate', on_leave: 'slate' }
 
 function Tile({ value, label, tone }: { value: number; label: string; tone: 'green' | 'amber' | 'red' | 'blue' | 'slate' }) {
-  const cls = { green: 'bg-green-50 text-green-800', amber: 'bg-amber-50 text-amber-800', red: 'bg-red-50 text-red-800', blue: 'bg-sky-50 text-sky-800', slate: 'bg-slate-100 text-slate-600' }[tone]
+  const cls = { green: 'bg-green-50 text-green-800', amber: 'bg-amber-50 text-amber-800', red: 'bg-red-50 text-red-800', blue: 'bg-brand-soft text-brand-ink', slate: 'bg-slate-100 text-slate-600' }[tone]
   return (
     <div className={`rounded-xl p-4 ${cls}`} role="group" aria-label={`${label}: ${value}`}>
       <div className="text-3xl font-extrabold">{value}</div>
