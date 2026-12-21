@@ -14,7 +14,7 @@ Nothing secret goes in the repo or in chat. The publishable (anon) key and proje
 | Supabase plan for production | **Pro (check the current price on supabase.com; paid by Arpan's company)**. Free is possible (ADR-010 chose zero cost) if Gym Billing moves to its own organisation or is paused. | Pro gives daily backups kept 7 days, no pausing after a quiet week, and the leaked-password check (ADR-010: switch it on). The organisation's free plan already has two active projects (Arna Workforce staging and Gym Billing), and the free plan allows two. |
 | Region | **ap-south-1 (Mumbai)** | Closest to Goa: faster check-ins. Staging is in Ireland. |
 | Mail sender (SMTP) | **Not needed for 1 Jan** | Logins are phone numbers, accounts are created by managers, and "forgot password" goes to the Admin inside the app. No email is ever sent. Needed only if email password reset is added later (future scope). |
-| Web address | `arna-one.netlify.app` now, a company sub-domain (e.g. `staff.<company domain>`) later | Works on day one; the domain can follow. |
+| Web address | `arnaluxuryliving.netlify.app` (the existing Netlify project) now, a company sub-domain later | Works on day one; the domain can follow. |
 | Extra backup | Turn on the nightly encrypted backup (step 7) | A second copy outside Supabase, free. |
 
 ## 1. Create the production project (owner)
@@ -69,12 +69,17 @@ enrols two-factor. From then on he creates Super Users and staff from the app.
 
 ## 6. Web dashboard on Netlify (owner)
 
-1. Netlify → Add new project → Import from GitHub → `atreyakamat/arna`, branch `main`. Build settings come from
-   `netlify.toml` (nothing to type).
-2. Site configuration → Environment variables: `VITE_SUPABASE_URL` = production Project URL,
-   `VITE_SUPABASE_ANON_KEY` = production publishable key. Deploy.
-3. Open the site, sign in as the Admin, and check the map, photos and PDF export load (the security headers in
-   `netlify.toml` allow `*.supabase.co`).
+The Netlify project **arnaluxuryliving** already builds this repo (it posts deploy previews on every PR). Keep it as the
+production site and split its settings by context, so previews never touch real data:
+
+1. Netlify → arnaluxuryliving → Site configuration → Environment variables → `VITE_SUPABASE_URL` and
+   `VITE_SUPABASE_ANON_KEY` → **Different value for each deploy context**:
+   - **Production**: the production Project URL and publishable key.
+   - **Deploy Previews** and **Branch deploys**: the staging values (`https://ophcgeaqvpsvfsyxauaj.supabase.co` and its
+     publishable key).
+2. Trigger a production deploy of `main`. Open the site, sign in as the Admin, and check the map, photos and PDF export
+   load (the security headers in `netlify.toml` allow `*.supabase.co`).
+3. Optional: a company sub-domain under Domain management.
 4. The privacy policy is at `/privacy.html` (step 9).
 
 ## 7. Nightly backup to GitHub (owner, optional but recommended)
