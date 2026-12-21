@@ -102,6 +102,7 @@ import {
   type ProvisionEmployeeInput,
   type Services,
   type Session,
+  type StatementPerson,
 } from './types';
 
 /**
@@ -1875,6 +1876,37 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
       async salaryMonth(month) {
         requireManagement();
         return salaryMonthOf(checkSalaryMonth(month));
+      },
+      /** Mirrors monthly_statement() (0048). */
+      async monthlyStatement(month) {
+        requireManagement();
+        const m0 = checkSalaryMonth(month);
+        const m1 = monthEndOf(m0);
+        const people: StatementPerson[] = [];
+        for (const p of profiles.values()) {
+          if (p.role !== 'employee') continue;
+          const own = attendance.filter((e) => e.employeeId === p.id);
+          const inMonth = own.filter((e) => e.istDate >= m0 && e.istDate <= m1);
+          if (!p.isActive && inMonth.length === 0) continue;
+          const d = details.get(p.id);
+          const counts = new Map<string, number>();
+          for (const e of inMonth) if (e.workplaceId) counts.set(e.workplaceId, (counts.get(e.workplaceId) ?? 0) + 1);
+          const top = [...counts.entries()].map(([id, n]) => ({ name: workplaces.get(id)?.name ?? '', n })).sort((a, b) => b.n - a.n || a.name.localeCompare(b.name))[0];
+          const assigned = [...assignments].filter((k) => k.startsWith(`${p.id}|`)).map((k) => workplaces.get(k.split('|')[1] ?? '')?.name ?? '').sort()[0];
+          const lastDay = own.filter((e) => e.istDate <= m1).map((e) => e.istDate).sort().at(-1) ?? null;
+          people.push({
+            employeeId: p.id, fullName: p.fullName, employeeCode: d?.employeeCode ?? null, jobTitle: d?.jobTitle ?? null,
+            workplaceName: top?.name ?? assigned ?? null, started: d?.joinedOn ?? istDate(new Date(p.createdAt ?? 0)),
+            employmentStatus: d?.employmentStatus ?? 'working', isActive: p.isActive, lastAttended: lastDay,
+            days: daysFor(p.id, m0, m1).map((x) => ({
+              date: x.date, kind: x.kind, leaveType: x.leaveType, leavePaid: x.leavePaid, paidMinutes: x.paidMinutes,
+              workedMinutes: x.workedMinutes, firstIn: x.firstIn, openSession: x.openSession,
+            })),
+          });
+        }
+        people.sort((a, b) => (a.workplaceName === null ? 1 : 0) - (b.workplaceName === null ? 1 : 0)
+          || (a.workplaceName ?? '').localeCompare(b.workplaceName ?? '') || a.fullName.localeCompare(b.fullName) || a.employeeId.localeCompare(b.employeeId));
+        return clone({ month: m0, today: istDate(new Date(now())), people });
       },
       async finalise(month) {
         const s = requireManagement();
