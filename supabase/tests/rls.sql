@@ -2451,5 +2451,37 @@ set local role service_role;
 select test.check('0047 reports older than 30 days are deleted nightly', public.purge_app_errors() = 60);
 reset role;
 
+-- ---------- 0048 monthly statement ----------
+-- Reuses last month's "Pay Person" (b41) from the 0043 block: day 5 never checked out, days 11 and 12 are leave.
+select test.login('00000000-0000-0000-0000-0000000000a3');
+select test.fails('0048 an employee cannot read the statement', $$select * from public.monthly_statement(current_date)$$, '42501');
+select test.logout();
+select test.anon();
+select test.fails('0048 a stranger cannot read the statement', $$select * from public.monthly_statement(current_date)$$, '42501');
+select test.logout();
+select test.login('00000000-0000-0000-0000-0000000000a1', 'aal1');
+select test.fails('0048 an Admin without 2-step sign-in cannot read the statement', $$select * from public.monthly_statement(current_date)$$, '42501');
+select test.logout();
+select test.login('00000000-0000-0000-0000-0000000000a2', 'aal2');
+select test.fails('0048 a month in the future is refused', $$select * from public.monthly_statement((current_date + interval '2 months')::date)$$, '22023');
+select test.fails('0048 a month older than two years is refused', $$select * from public.monthly_statement((current_date - interval '3 years')::date)$$, '22023');
+select test.check('0048 one row per day for a person (the month has as many rows as days)',
+  (select count(*) from public.monthly_statement((select m0 from t42)) where employee_id = '00000000-0000-0000-0000-000000000b41')
+  = extract(day from (date_trunc('month', (select m0 from t42)) + interval '1 month - 1 day'))::int);
+select test.check('0048 the facts of the day: worked, open session, paid leave, unpaid leave, day off',
+  (select array_agg(format('%s/%s/%s/%s', day_kind, coalesce(leave_type, '-'), coalesce(leave_paid::text, '-'), open_session::int) order by work_date)
+     from public.monthly_statement((select m0 from t42))
+    where employee_id = '00000000-0000-0000-0000-000000000b41'
+      and work_date in ((select m0 from t42) + 4, (select m0 from t42) + 5, (select m0 from t42) + 11, (select m0 from t42) + 12, (select m0 from t42) + 20))
+  = array['working/-/-/0', 'working/-/-/1', 'leave/casual/true/0', 'leave/sick/false/0', 'off/-/-/0']);
+select test.check('0048 the workplace is where the person checked in most',
+  (select distinct workplace_name from public.monthly_statement((select m0 from t42)) where employee_id = '00000000-0000-0000-0000-000000000b41') = 'W1');
+select test.check('0048 an inactive person with no attendance in the month is not listed',
+  not exists (select 1 from public.monthly_statement((select m0 from t42)) where employee_id = '00000000-0000-0000-0000-0000000000b5'));
+select test.check('0048 management sees the same people as the salary draft (nobody missing)',
+  not exists (select 1 from public.salary_draft((select m0 from t42)) s
+               where not exists (select 1 from public.monthly_statement((select m0 from t42)) m where m.employee_id = s.employee_id)));
+select test.logout();
+
 do $$ begin raise notice 'ALL RLS TESTS PASSED'; end $$;
 rollback;

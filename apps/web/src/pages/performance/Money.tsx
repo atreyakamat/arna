@@ -6,7 +6,7 @@ import {
   type PayAdjustment, type PayAdjustmentKind, type PayAdjustmentStatus, type PayBasis, type PayRate, type SalaryDayBasis, type SalaryLine, type SalaryMonth,
 } from '@arna/validation'
 import { Badge, Button, Card, Empty, ErrorBanner, Field, Loading } from '../../components/ui'
-import { downloadCsv } from '../../lib/download'
+import { downloadBytes, downloadCsv } from '../../lib/download'
 import { errorMessage } from '../../lib/errors'
 import { useServices } from '../../lib/services'
 import { useSession } from '../../lib/session'
@@ -57,6 +57,14 @@ export function Salary() {
   const done = (m: SalaryMonth) => { qc.setQueryData(['salary', month], m); setConfirming(false); setReopening(false); setReason('') }
   const finalise = useMutation({ mutationFn: () => pay.finalise(month), onSuccess: done })
   const reopen = useMutation({ mutationFn: () => pay.reopen(month, reason), onSuccess: done })
+  const statement = useMutation({
+    mutationFn: async () => {
+      const st = await pay.monthlyStatement(month)
+      // loaded only when asked for, so the Excel writer is not in the page's first download
+      const { buildStatementXlsx, statementFileName, XLSX_MIME } = await import('../../lib/statementXlsx')
+      downloadBytes(statementFileName(st.month), buildStatementXlsx(st, monthTitle(month)), XLSX_MIME)
+    },
+  })
   const data = q.data
   const lines = data?.lines ?? []
   const totals = lines.reduce((t, l) => ({
@@ -82,11 +90,14 @@ export function Salary() {
       <div className="mb-4 flex flex-wrap items-end gap-3 print:hidden">
         <div className="w-48"><Field label="Month" type="month" max={today.slice(0, 7)} value={month} onChange={(e) => e.target.value && (setMonth(e.target.value), setConfirming(false), setReopening(false))} /></div>
         <Button variant="secondary" disabled={lines.length === 0} onClick={exportCsv}>Download CSV</Button>
+        <Button variant="secondary" disabled={statement.isPending} onClick={() => statement.mutate()}>
+          {statement.isPending ? 'Preparing…' : 'Download monthly statement'}
+        </Button>
         <Button variant="secondary" disabled={lines.length === 0} onClick={() => window.print()}>Statements as PDF</Button>
         {data?.status === 'draft' && monthOver && !confirming && <Button onClick={() => setConfirming(true)}>Finalise {monthTitle(month)}…</Button>}
         {data?.status === 'final' && !reopening && <Button variant="secondary" onClick={() => setReopening(true)}>Reopen…</Button>}
       </div>
-      <ErrorBanner message={firstError(q.error, finalise.error, reopen.error)} />
+      <ErrorBanner message={firstError(q.error, finalise.error, reopen.error, statement.error)} />
       {confirming && (
         <Card className="mb-4 space-y-2 p-4 print:hidden">
           <p className="text-sm">Finalising freezes {monthTitle(month)}: later changes to pay, attendance or penalties will not change these numbers, and penalties and pay in this month are locked until someone reopens it.</p>

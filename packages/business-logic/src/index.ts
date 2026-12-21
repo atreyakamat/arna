@@ -6,3 +6,4 @@ export * from './insights';
 export * from './format';
 export * from './pay';
 export * from './hours';
+export * from './statement';

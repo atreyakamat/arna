@@ -1,7 +1,7 @@
 import { fireEvent, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
-import { DEMO_ACCOUNTS } from '@arna/services'
+import { DEMO_ACCOUNTS, ServiceError } from '@arna/services'
 import { renderApp } from './render'
 
 const NOW = Date.parse('2026-12-16T10:00:00+05:30')
@@ -123,5 +123,47 @@ describe('Checklists: as required', () => {
     await user.click(screen.getByRole('button', { name: 'Send for today' }))
     expect(await screen.findByText('Sent to 1 person')).toBeTruthy()
     await waitFor(async () => expect((await services.checklists.listOccurrences({ date: '2026-12-16' })).map((o) => o.source)).toEqual(['as_required']))
+  })
+})
+
+describe('Monthly statement download', () => {
+  it('Download monthly statement hands over an Excel file named for the month, with the people in it', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(NOW)
+    onTestFinished(() => { vi.useRealTimers(); vi.restoreAllMocks() })
+    const { services } = renderApp({ requireMfa: false, now: () => NOW })
+    void services
+    const blobs: Blob[] = []
+    const create = vi.fn((b: Blob) => { blobs.push(b); return 'blob:statement' })
+    Object.defineProperty(URL, 'createObjectURL', { value: create, configurable: true })
+    Object.defineProperty(URL, 'revokeObjectURL', { value: vi.fn(), configurable: true })
+    const names: string[] = []
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) { names.push(this.download) })
+
+    const user = userEvent.setup()
+    await signIn(user)
+    await user.click(await screen.findByRole('link', { name: 'Performance' }))
+    await user.click(await screen.findByRole('tab', { name: 'Salary' }, { timeout: 4000 }))
+    await user.click(await screen.findByRole('button', { name: 'Download monthly statement' }))
+    await waitFor(() => expect(names).toEqual(['arna-salary-statement-2026-12.xlsx']))
+    expect(click).toHaveBeenCalledTimes(1)
+    expect(blobs[0]!.type).toBe('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+    expect(blobs[0]!.size).toBeGreaterThan(1000)
+  })
+
+  it('shows the error and downloads nothing when the statement cannot be read', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(NOW)
+    onTestFinished(() => { vi.useRealTimers(); vi.restoreAllMocks() })
+    const { services } = renderApp({ requireMfa: false, now: () => NOW })
+    services.pay.monthlyStatement = () => Promise.reject(new ServiceError('VALIDATION', 'Choose a month in the last two years'))
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined)
+    const user = userEvent.setup()
+    await signIn(user)
+    await user.click(await screen.findByRole('link', { name: 'Performance' }))
+    await user.click(await screen.findByRole('tab', { name: 'Salary' }, { timeout: 4000 }))
+    await user.click(await screen.findByRole('button', { name: 'Download monthly statement' }))
+    expect(await screen.findByText(/Choose a month in the last two years/)).toBeTruthy()
+    expect(click).not.toHaveBeenCalled()
   })
 })

@@ -68,7 +68,7 @@ import type {
   MySalary,
 } from '@arna/validation';
 import type { AppRole } from '@arna/shared';
-import type { DayHours, ResolvedDay } from '@arna/business-logic';
+import type { DayHours, ResolvedDay, StatementDay } from '@arna/business-logic';
 
 export type ServiceErrorCode =
   | 'UNAUTHENTICATED'
@@ -433,12 +433,37 @@ export interface PayService {
   cancel(input: CancelAdjustmentInput): Promise<PayAdjustment>;
   /** Management only. The finalised snapshot when there is one, otherwise the live draft (up to today). */
   salaryMonth(month: string): Promise<SalaryMonth>;
+  /** Management only. The facts for the Excel monthly statement (0048): every person, every day of the month. */
+  monthlyStatement(month: string): Promise<MonthlyStatement>;
   /** Management only. Freezes a month that is over. */
   finalise(month: string): Promise<SalaryMonth>;
   /** Management only. Unfreezes a finalised month (reason needed); it is a live draft again. */
   reopen(month: string, reason: string): Promise<SalaryMonth>;
   /** Employee only. Their own finalised months, newest first. */
   mySalary(): Promise<MySalary[]>;
+}
+
+/** One person's row on the monthly statement: who, where, and the facts of each day (codes and totals come from business-logic). */
+export interface StatementPerson {
+  employeeId: string;
+  fullName: string;
+  employeeCode: string | null;
+  jobTitle: string | null;
+  workplaceName: string | null;
+  /** Joining date (or the day the account was made). */
+  started: string;
+  employmentStatus: 'working' | 'on_leave' | 'left';
+  isActive: boolean;
+  /** The last day with a check-in up to the end of the month. */
+  lastAttended: string | null;
+  days: StatementDay[];
+}
+export interface MonthlyStatement {
+  /** First day of the month, YYYY-MM-DD. */
+  month: string;
+  /** Today in IST when the statement was read. */
+  today: string;
+  people: StatementPerson[];
 }
 
 /** Tickets (0044): an employee raises something for the office; any Admin or Super User writes back and closes it. */

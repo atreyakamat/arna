@@ -82,8 +82,8 @@ import {
   type MySalary,
 } from '@arna/validation';
 import { ADMIN_ONLY_LOGIN, canManageLogin, isManagement, type AppRole } from '@arna/shared';
-import { istDate, resolveDay, type DayHours } from '@arna/business-logic';
-import { ServiceError, type AppErrorEntry, type AuditEntry, type ProvisionEmployeeInput, type Services, type Session } from './types';
+import { istDate, resolveDay, type DayHours, type DayKind, type LeaveKind } from '@arna/business-logic';
+import { ServiceError, type AppErrorEntry, type AuditEntry, type ProvisionEmployeeInput, type Services, type Session, type StatementPerson } from './types';
 
 /**
  * Supabase-backed Services. The browser/app only ever holds the public (publishable) key: every
@@ -219,6 +219,12 @@ export const toPayRate = (r: PayRateRow): PayRate => ({
   id: r.id, employeeId: r.employee_id, basis: r.basis, amountPaise: Number(r.amount_paise), effectiveFrom: r.effective_from,
   setByName: r.setter?.full_name ?? null, createdAt: r.created_at,
 });
+interface StatementRow {
+  employee_id: string; full_name: string; employee_code: string | null; job_title: string | null; workplace_name: string | null;
+  started: string; employment_status: 'working' | 'on_leave' | 'left'; is_active: boolean; last_attended: string | null;
+  work_date: string; day_kind: DayKind; leave_type: LeaveKind | null; leave_paid: boolean | null; paid_minutes: number;
+  worked_minutes: number; first_in: string | null; open_session: boolean;
+}
 type PaySettingsRow = { adjustment_paise: number; salary_day_basis: number; annual_leave_days: number; casual_leave_days: number | null; sick_leave_days: number | null };
 const PAY_SETTINGS_COLS = 'adjustment_paise, salary_day_basis, annual_leave_days, casual_leave_days, sick_leave_days';
 export const toPaySettings = (r: PaySettingsRow | null): PaySettings => ({
@@ -1266,6 +1272,31 @@ export function createSupabaseServices(client: SupabaseClient, opts: SupabaseSer
       async salaryMonth(month) {
         requireManagement();
         return loadSalaryMonth(parse(() => isoDateSchema.parse(monthStart(month))));
+      },
+      async monthlyStatement(month) {
+        requireManagement();
+        const m0 = parse(() => isoDateSchema.parse(monthStart(month)));
+        const res = await client.rpc('monthly_statement', { p_month: m0 });
+        if (res.error) throw mapAttendanceError(res.error);
+        const people: StatementPerson[] = [];
+        const byId = new Map<string, StatementPerson>();
+        for (const r of (res.data ?? []) as StatementRow[]) {
+          let person = byId.get(r.employee_id);
+          if (!person) {
+            person = {
+              employeeId: r.employee_id, fullName: r.full_name, employeeCode: r.employee_code, jobTitle: r.job_title,
+              workplaceName: r.workplace_name, started: r.started, employmentStatus: r.employment_status, isActive: r.is_active,
+              lastAttended: r.last_attended, days: [],
+            };
+            byId.set(r.employee_id, person);
+            people.push(person);
+          }
+          person.days.push({
+            date: r.work_date, kind: r.day_kind, leaveType: r.leave_type, leavePaid: r.leave_paid, paidMinutes: r.paid_minutes,
+            workedMinutes: r.worked_minutes, firstIn: r.first_in, openSession: r.open_session,
+          });
+        }
+        return { month: m0, today: istDate(new Date()), people };
       },
       async finalise(month) {
         requireManagement();

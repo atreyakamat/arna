@@ -17,3 +17,17 @@ export const downloadCsv = (name: string, csv: string) => downloadText(name, `\u
 
 /** Reads a chosen file as text (for the import boxes). */
 export const readFileText = (file: File): Promise<string> => file.text()
+
+/** A binary file (for example an .xlsx) handed to the browser as a download. */
+export function downloadBytes(name: string, bytes: Uint8Array, type: string) {
+  const copy = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer
+  const url = URL.createObjectURL(new Blob([copy], { type }))
+  const a = document.createElement('a')
+  a.href = url
+  a.download = name
+  a.style.display = 'none'
+  document.body.appendChild(a)
+  a.click()
+  a.remove()
+  setTimeout(() => URL.revokeObjectURL(url), 10_000)
+}
