@@ -2405,5 +2405,51 @@ select test.fails('0046 a broken setting falls back to 24 hours',
       p_captured_at => now() - interval '30 hours', p_device_now => now())$$, '55000');
 select test.logout();
 
+-- ---------- 0047: error reports from the apps ----------
+select test.anon();
+select test.fails('0047 signed-out callers cannot report (no function is open to them)',
+  $$select public.report_app_error('web', 'TypeError: x is undefined')$$, '42501');
+select test.check('0047 nobody signed out can read the reports', (select count(*) from public.app_errors) = 0);
+select test.logout();
+select test.login('00000000-0000-0000-0000-0000000000a3');
+select test.check('0047 an employee''s phone reports an error', public.report_app_error('phone', 'Network request failed', null, '/today', '1.0.0', 'android 15'));
+select test.check('0047 the same error again within the hour is counted, not copied',
+  public.report_app_error('phone', 'Network request failed', null, '/today', '1.0.0', 'android 15'));
+select test.check('0047 an empty message or an unknown app is dropped, not an error',
+  not public.report_app_error('web', '   ') and not public.report_app_error('tablet', 'boom'));
+select test.check('0047 an employee cannot read the reports', (select count(*) from public.app_errors) = 0);
+select test.fails('0047 nor change them', $$update public.app_errors set message = 'x'$$, '42501');
+select test.fails('0047 nor add rows directly', $$insert into public.app_errors(app, message, fingerprint) values ('web', 'x', 'x')$$, '42501');
+select test.fails('0047 nor run the clean-up', $$select public.purge_app_errors()$$, '42501');
+select test.logout();
+select test.login('00000000-0000-0000-0000-0000000000a2', 'aal2');
+select test.check('0047 a Super User''s browser reports too', public.report_app_error('web', 'TypeError: x is undefined', 'at Tasks (index.js:1:2)', '/tasks?id=42#top', '1.0.0', 'Chrome on Windows'));
+select test.check('0047 a Super User does not see the reports', (select count(*) from public.app_errors) = 0);
+select test.logout();
+select test.login('00000000-0000-0000-0000-0000000000a1', 'aal1');
+select test.check('0047 the Admin without two-factor does not see them', (select count(*) from public.app_errors) = 0);
+select test.logout();
+select test.login('00000000-0000-0000-0000-0000000000a1', 'aal2');
+select test.check('0047 the Admin sees both reports, the repeat counted twice',
+  (select count(*) from public.app_errors) = 2
+  and (select times from public.app_errors where message = 'Network request failed') = 2
+  and (select profile_id from public.app_errors where message = 'Network request failed') = '00000000-0000-0000-0000-0000000000b3');
+select test.check('0047 the screen is kept without the address''s query or anchor',
+  (select screen from public.app_errors where app = 'web') = '/tasks');
+select test.check('0047 long text is cut, not refused',
+  public.report_app_error('web', repeat('m', 900), repeat('s', 9000), repeat('/x', 300)));
+select test.check('...to the stored limits',
+  (select length(message) = 500 and length(stack) = 4000 and length(screen) = 200 from public.app_errors where message like 'mmm%'));
+select test.logout();
+insert into public.app_errors(profile_id, app, message, fingerprint, first_at, last_at)
+  select '00000000-0000-0000-0000-0000000000b4', 'phone', 'flood ' || g, 'flood' || g, now(), now() from generate_series(1, 60) g;
+select test.login('00000000-0000-0000-0000-0000000000a4');
+select test.check('0047 at most 60 new reports an hour from one person', not public.report_app_error('phone', 'one more'));
+select test.logout();
+update public.app_errors set last_at = now() - interval '31 days' where message like 'flood %';
+set local role service_role;
+select test.check('0047 reports older than 30 days are deleted nightly', public.purge_app_errors() = 60);
+reset role;
+
 do $$ begin raise notice 'ALL RLS TESTS PASSED'; end $$;
 rollback;

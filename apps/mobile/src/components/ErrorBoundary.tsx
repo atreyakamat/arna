@@ -1,6 +1,7 @@
 import { Component, type ErrorInfo, type ReactNode } from 'react';
 import { Text, View } from 'react-native';
 import { Button } from './ui';
+import { reportError } from '../errorReporting';
 
 /** Last-resort guard so a rendering bug shows a message instead of a crash. */
 export default class ErrorBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
@@ -9,8 +10,8 @@ export default class ErrorBoundary extends Component<{ children: ReactNode }, { 
     return { failed: true };
   }
   componentDidCatch(error: Error, info: ErrorInfo) {
-    // TODO: send to an error-reporting service before UAT.
     console.error('Unhandled UI error', error, info.componentStack);
+    reportError(error, info.componentStack ?? null);
   }
   render() {
     if (!this.state.failed) return this.props.children;

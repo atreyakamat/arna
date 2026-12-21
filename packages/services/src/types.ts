@@ -245,6 +245,40 @@ export interface AuditService {
   list(): Promise<AuditEntry[]>;
 }
 
+/** One error the web or phone app caught (a crash, or an error nobody handled). Never holds what someone typed. */
+export interface AppErrorReport {
+  app: 'web' | 'phone';
+  message: string;
+  stack?: string | null;
+  /** The screen or page path, without its query or anchor. */
+  screen?: string | null;
+  appVersion?: string | null;
+  /** Phone model and OS, or the browser. */
+  platform?: string | null;
+}
+
+export interface AppErrorEntry {
+  id: string;
+  /** ISO 8601 UTC instants of the first and the latest time it happened (repeats within an hour are counted). */
+  firstAt: string;
+  lastAt: string;
+  times: number;
+  personName: string | null;
+  app: 'web' | 'phone';
+  appVersion: string | null;
+  platform: string | null;
+  screen: string | null;
+  message: string;
+  stack: string | null;
+}
+
+export interface AppErrorService {
+  /** Any signed-in user. Never throws: a report that cannot be sent is dropped. Kept 30 days. */
+  report(input: AppErrorReport): Promise<void>;
+  /** The Admin only. Newest first. */
+  list(): Promise<AppErrorEntry[]>;
+}
+
 export interface AttendanceService {
   /**
    * Employee only. The server decides time, distance, outcome and late flag. Re-sending the same
@@ -479,6 +513,7 @@ export interface Services {
   pay: PayService;
   tickets: TicketService;
   audit: AuditService;
+  appErrors: AppErrorService;
   notifications: NotificationService;
   passwordResets: PasswordResetService;
   reports: ReportService;

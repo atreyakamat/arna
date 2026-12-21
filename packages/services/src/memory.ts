@@ -97,6 +97,7 @@ import {
 } from '@arna/business-logic';
 import {
   ServiceError,
+  type AppErrorEntry,
   type AuditEntry,
   type ProvisionEmployeeInput,
   type Services,
@@ -240,6 +241,7 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
   };
   let session: Session | null = null;
   const auditLog: AuditEntry[] = [];
+  const appErrors: (Omit<AppErrorEntry, 'personName'> & { profileId: string })[] = [];
 
   /** Append an audit entry. Never include secrets (passwords, MFA keys) in `summary`. */
   const audit = (actorId: string, action: string, entityType: string, entityId: string | null, summary: string) => {
@@ -2096,6 +2098,31 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
       async list() {
         requireManagement();
         return clone([...auditLog].reverse());
+      },
+    },
+
+    appErrors: {
+      async report(input) {
+        const sess = session;
+        if (!sess) return;
+        const message = input.message.trim().slice(0, 500);
+        if (!message) return;
+        const screen = input.screen ? (input.screen.split(/[?#]/)[0] ?? '').slice(0, 200) : null;
+        const t = now();
+        const same = appErrors.find((e) => e.profileId === sess.profileId && e.app === input.app && e.screen === screen && e.message === message
+          && t - Date.parse(e.lastAt) < 3_600_000);
+        if (same) { same.times += 1; same.lastAt = new Date(t).toISOString(); return; }
+        appErrors.push({
+          id: newId(), profileId: sess.profileId, firstAt: new Date(t).toISOString(), lastAt: new Date(t).toISOString(), times: 1,
+          app: input.app, appVersion: input.appVersion ?? null, platform: input.platform ?? null, screen, message,
+          stack: input.stack ? input.stack.slice(0, 4000) : null,
+        });
+      },
+      async list() {
+        requireAdmin();
+        return clone([...appErrors].sort((a, b) => b.lastAt.localeCompare(a.lastAt)).map<AppErrorEntry>(({ profileId, ...e }) => ({
+          ...e, personName: profiles.get(profileId)?.fullName ?? null,
+        })));
       },
     },
 

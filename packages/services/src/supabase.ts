@@ -83,7 +83,7 @@ import {
 } from '@arna/validation';
 import { ADMIN_ONLY_LOGIN, canManageLogin, isManagement, type AppRole } from '@arna/shared';
 import { istDate, resolveDay, type DayHours } from '@arna/business-logic';
-import { ServiceError, type AuditEntry, type ProvisionEmployeeInput, type Services, type Session } from './types';
+import { ServiceError, type AppErrorEntry, type AuditEntry, type ProvisionEmployeeInput, type Services, type Session } from './types';
 
 /**
  * Supabase-backed Services. The browser/app only ever holds the public (publishable) key: every
@@ -1396,6 +1396,35 @@ export function createSupabaseServices(client: SupabaseClient, opts: SupabaseSer
         return rows.map<AuditEntry>((r) => ({
           id: r.id, at: r.created_at, actorId: r.actor_id ?? '', actorName: r.actor?.full_name ?? 'System',
           action: r.action, entityType: r.entity_type, entityId: r.entity_id, summary: r.summary ?? r.action,
+        }));
+      },
+    },
+
+    appErrors: {
+      async report(input) {
+        if (!session) return; // signed-out callers cannot report (no database function is open to them)
+        try {
+          await client.rpc('report_app_error', {
+            p_app: input.app, p_message: input.message, p_stack: input.stack ?? null, p_screen: input.screen ?? null,
+            p_app_version: input.appVersion ?? null, p_platform: input.platform ?? null,
+          });
+        } catch {
+          // reporting must never break the app
+        }
+      },
+      async list() {
+        requireAdmin();
+        const rows = check<
+          { id: string; first_at: string; last_at: string; times: number; app: 'web' | 'phone'; app_version: string | null; platform: string | null;
+            screen: string | null; message: string; stack: string | null; person: { full_name: string } | null }[]
+        >(
+          (await client.from('app_errors')
+            .select('id, first_at, last_at, times, app, app_version, platform, screen, message, stack, person:profiles(full_name)')
+            .order('last_at', { ascending: false }).limit(300)) as never,
+        );
+        return rows.map<AppErrorEntry>((r) => ({
+          id: r.id, firstAt: r.first_at, lastAt: r.last_at, times: r.times, personName: r.person?.full_name ?? null, app: r.app,
+          appVersion: r.app_version, platform: r.platform, screen: r.screen, message: r.message, stack: r.stack,
         }));
       },
     },

@@ -8,7 +8,7 @@ const url = import.meta.env.VITE_SUPABASE_URL as string | undefined
 const key = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined
 export const usingSupabase = Boolean(url && key)
 
-const defaultServices: Services =
+export const defaultServices: Services =
   url && key
     ? createSupabaseServices(createClient(url, key, { auth: { persistSession: true, autoRefreshToken: true } }))
     : createInMemoryServices({ seed: 'full', requireMfa: true })
