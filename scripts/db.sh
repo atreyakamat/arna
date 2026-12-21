@@ -59,6 +59,15 @@ cmd_test() {
   [ $status -ne 0 ] && return $status
   out=$(psql_target -v ON_ERROR_STOP=1 -f "$ROOT/supabase/tests/security.sql" 2>&1) || status=$?
   echo "$out" | sed -E 's#^psql:[^ ]*security\.sql:([0-9]+): #\1: #' | grep -E "ok - |FAILED|PASSED|ERROR|CONTEXT" || true
+  [ $status -ne 0 ] && return $status
+  out=$(psql_target -v ON_ERROR_STOP=1 -f "$ROOT/supabase/tests/lifecycle.sql" 2>&1) || status=$?
+  echo "$out" | sed -E 's#^psql:[^ ]*lifecycle\.sql:([0-9]+): #\1: #' | grep -E "ok - |FAILED|PASSED|ERROR|CONTEXT" || true
+  [ $status -ne 0 ] && return $status
+  # Clean-up check: every test file rolls back, so the database must hold no test people afterwards.
+  local left
+  left=$(psql_target -Atc "select (select count(*) from public.profiles) + (select count(*) from auth.users) + (select count(*) from public.attendance_events)")
+  if [ "$left" != "0" ]; then echo "FAILED - the tests left $left rows behind"; return 1; fi
+  echo "ok - the tests left nothing behind (all rolled back)"
   return $status
 }
 
