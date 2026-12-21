@@ -134,7 +134,7 @@ export default function Today() {
             <ol className="space-y-3">
               {d.feed.map(({ event, name, department }) => (
                 <li key={event.id} className="flex gap-3 text-sm">
-                  <span className={`mt-1 h-2.5 w-2.5 shrink-0 rounded-full ${event.eventType === 'check_in' ? 'bg-green-500' : 'bg-sky-500'}`} aria-hidden />
+                  <span className={`mt-1 h-2.5 w-2.5 shrink-0 rounded-full ${event.eventType === 'check_in' ? 'bg-green-500' : 'bg-brand'}`} aria-hidden />
                   <div>
                     <div><b>{name}</b> {event.eventType === 'check_in' ? 'checked in' : 'checked out'}</div>
                     <div className="text-xs text-slate-500">

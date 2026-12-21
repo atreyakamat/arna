@@ -25,6 +25,13 @@ describe('avatars', () => {
     const used = new Set(Array.from({ length: 200 }, (_, i) => avatarFor('x', `person-${i}`).background));
     expect(used.size).toBeGreaterThanOrEqual(AVATAR_PALETTE_SIZE - 2);
   });
+  it('only uses Arna One colours (Onyx, Charcoal, Ivory, Gold and their tints)', () => {
+    const brand = new Set(['#0B0B0B', '#2B2B2B', '#F8F6F2', '#D4AF7A', '#F1E6D2', '#4A3510', '#E6E1D7', '#7A5A1E']);
+    for (let i = 0; i < 50; i++) {
+      const a = avatarFor('x', `person-${i}`);
+      expect(brand.has(a.background) && brand.has(a.foreground), `${a.background}/${a.foreground}`).toBe(true);
+    }
+  })
   it('every colour pair is readable (contrast 4.5:1)', () => {
     for (let i = 0; i < 300; i += 1) {
       const a = avatarFor('x', `p${i}`);

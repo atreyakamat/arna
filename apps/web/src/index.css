@@ -99,7 +99,7 @@ body::before {
   --color-emerald-50: #10271f; --color-emerald-900: #a9ecd0;
 }
 /* Links and text in the brand colour need a lighter shade on dark; buttons keep the solid brand fill. */
-.dark .text-brand { color: #aab4ff; }
+.dark .text-brand { color: var(--color-brand); }
 
 /* Save as PDF (the browser's print): only the report, on white, no app header. */
 @media print {

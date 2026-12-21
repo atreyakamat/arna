@@ -39,6 +39,12 @@ describe('Arna One on the web', () => {
     expect(css).toContain('#0b0b0b')
     expect(css.toLowerCase()).not.toContain('#3949ab')
   })
+  it('uses no off-brand blue, sky, emerald or lavender', () => {
+    // index.css keeps dark-mode values for every Tailwind tint (so any colour class stays readable); it only has to drop the lavender.
+    expect(css.toLowerCase()).not.toContain('#aab4ff')
+    const files = ['src/components/ui.tsx', 'src/pages/SignIn.tsx', 'src/pages/Attendance.tsx', 'src/pages/Today.tsx', 'src/pages/Insights.tsx', 'src/pages/Reports.tsx']
+    for (const f of files) expect(read(f), f).not.toMatch(/(?:blue|sky|emerald|indigo)-\d|#aab4ff/i)
+  })
   it('uses Inter', () => {
     expect(read('src/main.tsx')).toMatch(/@fontsource-variable\/inter/)
     expect(css).toMatch(/--font-sans:[^;]*Inter/)
