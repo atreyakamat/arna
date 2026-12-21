@@ -1,14 +1,13 @@
 import { useState } from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { Text } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { splitTaskText } from '@arna/business-logic';
+import { TicketSummary } from '../components/TicketSummary';
 import { TicketThread } from '../components/TicketThread';
-import { Badge, Button, Card, Empty, ErrorBanner, Field, Loading, Page, SectionTitle, Title, colors } from '../components/ui';
+import { Button, Card, Empty, ErrorBanner, Field, Loading, Page, SectionTitle, Title, colors } from '../components/ui';
 import { errorMessage } from '../errors';
 import { useServices } from '../services';
 import { useAsync, useReloadOnFocus } from '../useAsync';
-
-const when = (iso: string) => new Date(iso).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
 
 /** Employee: raise a ticket for the office (a quote to approve, a repair, a question) and follow the answers. */
 export default function Tickets() {
@@ -52,14 +51,7 @@ export default function Tickets() {
       {data && data.length === 0 ? <Empty title="No tickets yet" icon="chatbubbles-outline" /> : null}
       {data?.map((t) => (
         <Card key={t.id}>
-          <Pressable accessibilityRole="button" accessibilityState={{ expanded: openId === t.id }} onPress={() => setOpenId(openId === t.id ? null : t.id)}>
-            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-              <Text style={{ color: colors.ink, fontWeight: '700', flex: 1 }}>{t.title}</Text>
-              <Badge text={t.status === 'open' ? 'Open' : 'Closed'} tone={t.status === 'open' ? 'warn' : 'ok'} icon={null} />
-            </View>
-            {t.details ? <Text style={{ color: colors.muted, marginTop: 2 }}>{t.details}</Text> : null}
-            <Text style={{ color: colors.muted, fontSize: 12, marginTop: 2 }}>Raised {when(t.createdAt)}{t.closingNote ? ` · Closed: “${t.closingNote}”` : ''}</Text>
-          </Pressable>
+          <TicketSummary t={t} title={t.title} expanded={openId === t.id} onToggle={() => setOpenId(openId === t.id ? null : t.id)} />
           {openId === t.id ? <TicketThread ticketId={t.id} open={t.status === 'open'} /> : null}
         </Card>
       ))}
