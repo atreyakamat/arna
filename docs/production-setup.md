@@ -7,6 +7,9 @@ technical steps once the owner says yes.
 
 Nothing secret goes in the repo or in chat. The publishable (anon) key and project URL are public by design.
 
+> **Status 21 Dec 2026:** steps 1, 3 and 4 are done. Production is `hvktdtdnfzpbkqkdddew` (Mumbai, free plan, no
+> data). The owner chose the free plan until the app is stable. Next steps and checks: `docs/handoff/README.md`.
+
 ## 0. Decisions before starting (owner + Arpan)
 
 | Decision | Recommendation | Why |
@@ -137,7 +140,7 @@ deploy. This draft is not legal advice; the company should have it checked if un
 - [ ] Workplaces with the right pins and 100 m radius; shifts; holidays for 2027.
 - [ ] Staff accounts created (bulk import on Employees), first sign-in forces a new password.
 - [ ] One test check-in and check-out per workplace from a real phone; Admin gets the push.
-- [ ] Checklists (Gunjan's 23 items) and monthly tasks assigned; P&L due on the 3rd.
+- [ ] Checklists and monthly tasks entered by managers and assigned; P&L due on the 3rd.
 - [ ] Audit log → App errors shows nothing unexpected after a day of use.
 - [ ] Backup workflow ran once and produced a file.
 - [ ] Staging left as is for testing future changes.
