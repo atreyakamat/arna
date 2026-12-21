@@ -177,7 +177,7 @@ M22. **Housekeeping on staging (needs Atreya's OK to delete):** test data left b
     a test employee). Seed only when Atreya says the whole app is ready.
 14. First real run of the Android APK workflow (Expo token, Firebase file, FCM key), then the push test on two phones.
     Release signing key and how the APK is handed to staff.
-15. Production web (Netlify) pointed at the production project; backups and basic monitoring.
+15. Production web (Vercel) pointed at the production project; backups and basic monitoring.
 16. Check that the phone session survives app restarts with MFA (secure storage has a small value limit on some devices).
 
 ## Decided, closed

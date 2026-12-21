@@ -12,7 +12,7 @@ decides to switch.
 |---|---|---|
 | Phone app, build profile `preview` (the APK you install) | staging | `apps/mobile/eas.json`: `preview` and `development` have the staging URL built in |
 | Phone app, GitHub workflow "Android APK" | staging unless profile `production` is chosen | `.github/workflows/android-apk.yml`: production needs the `PROD_*` variables, so leaving them unset keeps it safe |
-| Web dashboard (Netlify `arnaluxuryliving`) | whatever `VITE_SUPABASE_URL` says in each deploy context | Netlify → Site configuration → Environment variables. **Production context must show the staging URL** until the switch. Do not add production values yet |
+| Web dashboard (Vercel, project for `atreyakamat/arna`) | whatever `VITE_SUPABASE_URL` says per environment | Vercel → Project → Settings → Environment Variables. **Production must show the staging URL** until the switch. Do not add production values yet |
 | Backups | nothing to back up (production is empty) | the nightly workflow says "no secret yet" and exits cleanly |
 
 **To switch to production later** (not now): follow `docs/production-setup.md` steps 2, 5, 6, 7, 8 in that order, then
@@ -108,5 +108,5 @@ it covers what a local copy cannot (real sign-in, 2FA, storage, push).
 1. People cannot sign in: Admin → Employees → reset password (Admin only, up to 5 a month per person).
 2. Check-in refused at the workplace: the manager adds a **correction** (it keeps approval by design).
 3. App crashes: Admin → Errors list shows the crash with the screen name. Send it to Claude.
-4. Whole site down: check status.supabase.com and Netlify; staff keep working offline (check-ins are sent later).
+4. Whole site down: check status.supabase.com and Vercel; staff keep working offline (check-ins are sent later).
 5. Never edit data by hand in the Supabase editor on a live project without a backup note in this file.

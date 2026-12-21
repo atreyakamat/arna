@@ -17,7 +17,7 @@ Nothing secret goes in the repo or in chat. The publishable (anon) key and proje
 | Supabase plan for production | **Pro (check the current price on supabase.com; paid by Arpan's company)**. Free is possible (ADR-010 chose zero cost) if Gym Billing moves to its own organisation or is paused. | Pro gives daily backups kept 7 days, no pausing after a quiet week, and the leaked-password check (ADR-010: switch it on). The organisation's free plan already has two active projects (Arna Workforce staging and Gym Billing), and the free plan allows two. |
 | Region | **ap-south-1 (Mumbai)** | Closest to Goa: faster check-ins. Staging is in Ireland. |
 | Mail sender (SMTP) | **Not needed for 1 Jan** | Logins are phone numbers, accounts are created by managers, and "forgot password" goes to the Admin inside the app. No email is ever sent. Needed only if email password reset is added later (future scope). |
-| Web address | `arnaluxuryliving.netlify.app` (the existing Netlify project) now, a company sub-domain later | Works on day one; the domain can follow. |
+| Web address | the Vercel address now, a company sub-domain later | Works on day one; the domain can follow. |
 | Extra backup | Turn on the nightly encrypted backup (step 7) | A second copy outside Supabase, free. |
 
 ## 1. Create the production project (owner)
@@ -70,20 +70,34 @@ As in `supabase/functions/README.md` → *First Admin*: Authentication → Users
 matching `profiles` row with role `admin` and `must_change_password = true`. Arpan signs in, changes the password and
 enrols two-factor. From then on he creates Super Users and staff from the app.
 
-## 6. Web dashboard on Netlify (owner)
+## 6. Web dashboard on Vercel (owner)
 
-The Netlify project **arnaluxuryliving** already builds this repo (it posts deploy previews on every PR). Keep it as the
-production site and split its settings by context, so previews never touch real data:
+The web dashboard moved from Netlify to Vercel on 21 Dec 2026 (Netlify credits ran out; SOW 8.1 allows Vercel). The
+repo has `vercel.json` (build command, single-page-app rewrite, the same security headers as before).
 
-1. Netlify → arnaluxuryliving → Site configuration → Environment variables → `VITE_SUPABASE_URL` and
-   `VITE_SUPABASE_ANON_KEY` → **Different value for each deploy context**:
-   - **Production**: the production Project URL and publishable key.
-   - **Deploy Previews** and **Branch deploys**: the staging values (`https://ophcgeaqvpsvfsyxauaj.supabase.co` and its
-     publishable key).
-2. Trigger a production deploy of `main`. Open the site, sign in as the Admin, and check the map, photos and PDF export
-   load (the security headers in `netlify.toml` allow `*.supabase.co`).
-3. Optional: a company sub-domain under Domain management.
-4. The privacy policy is at `/privacy.html` (step 9).
+**Plan check first.** Vercel's free **Hobby** plan is for personal, non-commercial use only. A dashboard that the staff
+of Arna Luxury Living use is commercial use, so it belongs on a **Pro** team (paid by the company, or by you and
+re-billed) or on a free host that allows commercial use (for example Cloudflare Pages, which needs the same
+`vercel.json` values entered by hand). Decide this before 1 Jan. Do not add a card or accept a plan for the company
+without Arpan's OK.
+
+1. vercel.com → **Add New → Project** → import GitHub repo `atreyakamat/arna`. Framework preset **Vite** (or Other).
+   **Root Directory: leave as the repo root.** The build settings come from `vercel.json`; do not override them.
+2. Settings → General → **Node.js Version: 24.x** (the version the build used on Netlify).
+3. Settings → Environment Variables (Vercel keeps them per environment):
+   - `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` for **Production**, **Preview** and **Development**, all set to the
+     **existing (staging) project** until the move: `https://ophcgeaqvpsvfsyxauaj.supabase.co` and its publishable key
+     (public values). After the move to production, change only the **Production** values to the production project;
+     Preview keeps staging, so test data never mixes with real data.
+4. Settings → Git → Production Branch is `main`. Deploy. Open the site, sign in, and check the map, photos and PDF export
+   load (the security headers allow `*.supabase.co`).
+5. Open `/privacy.html` and `/site.webmanifest`: they must show the policy and a manifest, not the app (that is the
+   check that the new colours, icons and files are really deployed).
+6. Optional: a company domain under Settings → Domains.
+7. After the first deploy, check the address in the Supabase staging project: Authentication → URL Configuration → add
+   the Vercel address to the allowed redirect URLs if sign-in complains.
+
+`netlify.toml` is still in the repo (unused). Delete it once Vercel is confirmed.
 
 ## 7. Nightly backup to GitHub (owner, optional but recommended)
 

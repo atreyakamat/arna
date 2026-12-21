@@ -12,7 +12,7 @@ oversight (ADR-008). Employee picks the workplace at check-in, nearest in range 
 - Auth: zero cost, phone mapped to an internal login ID, no SMS (ADR-002). Not provisioned = cannot sign in.
 - Password policy: at least 6 characters, uppercase, lowercase and a symbol. Temporary passwords are unique per
   employee and must be changed at first sign-in.
-- Hosting: Netlify for the web dashboard (final host confirmed with the client); Android APK for everyone.
+- Hosting: **Vercel** for the web dashboard (changed from Netlify on 21 Dec 2026 because the Netlify credits ran out; SOW 8.1 allows Vercel; Vercel's free Hobby plan is non-commercial, so a Pro team or another host is needed for live use); Android APK for everyone.
 - Expo Router and the package split approved (ADR-003, ADR-005).
 - Full first release demonstrable on 29 Dec 2026 (`sprint-plan.md`).
 - Supabase is the backend; a free Firebase project only for Android push keys (ADR-009).

@@ -44,7 +44,7 @@ The handover to the client is on 31 December 2026. The go-live date is 1 January
 - Phone: `apps/mobile` (Expo SDK 58, expo-router).
 - Shared code: `packages/business-logic`, `packages/services`, `packages/shared`, `packages/validation`.
 - Database: `supabase/migrations` (`0001` to `0047`). Server functions: `supabase/functions`.
-- Staging Supabase project: `ophcgeaqvpsvfsyxauaj`. Web previews on Netlify use it.
+- Staging Supabase project: `ophcgeaqvpsvfsyxauaj`. Web previews on Vercel use it.
 - Production Supabase project: `hvktdtdnfzpbkqkdddew` (Mumbai, free plan). It has all 47 migrations and no data.
 - Database functions use `security definer` and `set search_path = ''`.
 - Management-only functions start with `if not public.can_manage() then raise exception … using errcode = '42501'`.
@@ -75,7 +75,7 @@ Do not do these steps. Remind the owner if they are not complete.
 
 1. Set the Supabase Auth settings on production: sign-ups off, email confirmation off, TOTP on.
 2. Make the first Admin account on production.
-3. Set the Netlify production environment variables to the production project.
+3. Set the Vercel production environment variables to the production project.
 4. Add the GitHub variables `PROD_SUPABASE_URL` and `PROD_SUPABASE_ANON_KEY`.
 5. Add the GitHub secrets `PROD_DATABASE_URL` and `BACKUP_PASSPHRASE`.
 6. Build the production phone app and release it on Google Play (internal testing).
