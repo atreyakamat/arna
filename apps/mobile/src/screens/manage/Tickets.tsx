@@ -1,14 +1,13 @@
 import { useEffect, useState } from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { View } from 'react-native';
 import { useLocalSearchParams } from 'expo-router';
 import type { Ticket } from '@arna/validation';
+import { TicketSummary } from '../../components/TicketSummary';
 import { TicketThread } from '../../components/TicketThread';
-import { Badge, Button, Card, Empty, ErrorBanner, Field, Loading, Page, Segmented, Title, colors } from '../../components/ui';
+import { Button, Card, Empty, ErrorBanner, Field, Loading, Page, Segmented, Title, colors } from '../../components/ui';
 import { errorMessage } from '../../errors';
 import { useServices } from '../../services';
 import { useAsync, useReloadOnFocus } from '../../useAsync';
-
-const when = (iso: string) => new Date(iso).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
 
 /** Management on the phone: tickets employees raised. Write back, then close with a note. */
 export default function Tickets() {
@@ -46,14 +45,7 @@ function TicketCard({ t, open, onToggle, onChanged }: Readonly<{ t: Ticket; open
   }
   return (
     <Card>
-      <Pressable accessibilityRole="button" accessibilityState={{ expanded: open }} onPress={onToggle}>
-        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-          <Text style={{ color: colors.ink, fontWeight: '700', flex: 1 }}>{t.employeeName ?? 'Employee'}: {t.title}</Text>
-          <Badge text={t.status === 'open' ? 'Open' : 'Closed'} tone={t.status === 'open' ? 'warn' : 'ok'} icon={null} />
-        </View>
-        {t.details ? <Text style={{ color: colors.muted, marginTop: 2 }}>{t.details}</Text> : null}
-        <Text style={{ color: colors.muted, fontSize: 12, marginTop: 2 }}>Raised {when(t.createdAt)}{t.closingNote ? ` · Closed: “${t.closingNote}”` : ''}</Text>
-      </Pressable>
+      <TicketSummary t={t} title={`${t.employeeName ?? 'Employee'}: ${t.title}`} expanded={open} onToggle={onToggle} />
       {open ? <TicketThread ticketId={t.id} open={t.status === 'open'} /> : null}
       <ErrorBanner message={fail} />
       {open && t.status === 'open' ? (
