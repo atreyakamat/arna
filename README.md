@@ -45,6 +45,10 @@ npm run dev:mobile           # Expo (Android first)
 
 Packages: `@arna/web`, `@arna/mobile`, `@arna/shared` (enums, Zod schemas, attendance/geofence rules with tests).
 
+## Going live
+Production setup, backups, Play Store and the privacy policy: `docs/production-setup.md` (`scripts/prod-init.sh`,
+`.github/workflows/db-backup.yml`, `apps/web/public/privacy.html`).
+
 ## Status
 Status and plan: see `docs/sprint-plan.md` (SOW-aligned sprints, demo on 29 Dec 2026). The prototype increments are described in `docs/prototype-increments.md`.
 `project.md` is the earlier brief (mentions Firebase and a fixed six-item checklist); the starter pack in `docs/` supersedes it (Supabase, no fixed item count).

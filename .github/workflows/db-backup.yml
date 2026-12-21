@@ -1,0 +1,63 @@
+name: Database backup
+
+# Nightly copy of the PRODUCTION database, encrypted, kept 30 days as a private workflow artifact.
+# A safety net in addition to Supabase's own backups (paid plans). Does nothing until two repo secrets exist:
+#   PROD_DATABASE_URL   Supabase dashboard > Connect > Session pooler URI (port 5432), with the database password
+#   BACKUP_PASSPHRASE   a long random passphrase, also kept somewhere safe offline: without it a backup cannot be opened
+# Restore steps: docs/production-setup.md, "Restore a backup".
+on:
+  schedule:
+    - cron: '0 21 * * *' # 02:30 IST every day
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: db-backup
+  cancel-in-progress: false
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      PROD_DATABASE_URL: ${{ secrets.PROD_DATABASE_URL }}
+      BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+    steps:
+      - name: Skip until production is set up
+        id: ready
+        run: |
+          if [ -z "$PROD_DATABASE_URL" ] || [ -z "$BACKUP_PASSPHRASE" ]; then
+            echo "::notice::No PROD_DATABASE_URL / BACKUP_PASSPHRASE secret yet, so no backup was taken."
+            echo "go=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "go=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Install the Postgres 17 client (matches Supabase)
+        if: steps.ready.outputs.go == 'true'
+        run: |
+          sudo install -d /usr/share/postgresql-common/pgdg
+          sudo curl -fsSL -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc https://www.postgresql.org/media/keys/ACCC4CF8.asc
+          echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg main" | sudo tee /etc/apt/sources.list.d/pgdg.list
+          sudo apt-get update -q && sudo apt-get install -y -q postgresql-client-17
+      - name: Dump, check and encrypt
+        if: steps.ready.outputs.go == 'true'
+        run: |
+          set -euo pipefail
+          STAMP=$(date -u +%Y-%m-%d)
+          # App data and the Auth users (logins). Storage files (photos, report PDFs) are not in the database.
+          /usr/lib/postgresql/17/bin/pg_dump "$PROD_DATABASE_URL" --format=custom --no-owner --no-privileges \
+            --schema=public --schema=auth --schema=supabase_migrations --file=arna.dump
+          /usr/lib/postgresql/17/bin/pg_restore --list arna.dump > /dev/null   # the file is readable
+          gpg --batch --yes --pinentry-mode loopback --passphrase-fd 3 --symmetric --cipher-algo AES256 \
+            --output "arna-$STAMP.dump.gpg" arna.dump 3<<<"$BACKUP_PASSPHRASE"
+          rm arna.dump
+          ls -l arna-*.dump.gpg
+      - uses: actions/upload-artifact@v4
+        if: steps.ready.outputs.go == 'true'
+        with:
+          name: arna-db-${{ github.run_id }}
+          path: arna-*.dump.gpg
+          retention-days: 30
+          if-no-files-found: error
