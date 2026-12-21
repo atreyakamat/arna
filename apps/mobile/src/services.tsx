@@ -15,7 +15,7 @@ export const secureStorage = {
   removeItem: (k: string) => SecureStore.deleteItemAsync(k),
 };
 
-const defaultServices: Services =
+export const defaultServices: Services =
   url && key
     ? createSupabaseServices(
         createClient(url, key, {

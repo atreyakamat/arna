@@ -1,6 +1,7 @@
 # Web dashboard (apps/web). Build from the repo root so npm workspaces resolve.
 [build]
-  command = "npm run build -w @arna/web"
+  # VITE_APP_VERSION: the commit being built (Netlify sets COMMIT_REF), sent with error reports.
+  command = "VITE_APP_VERSION=$COMMIT_REF npm run build -w @arna/web"
   publish = "apps/web/dist"
 
 [build.environment]

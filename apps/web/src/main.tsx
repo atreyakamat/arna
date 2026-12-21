@@ -10,8 +10,10 @@ import ThemeChooser from './components/ThemeChooser'
 import { ServicesProvider } from './lib/services'
 import { SessionProvider } from './lib/session'
 import { initTheme } from './lib/theme'
+import { installErrorReporting } from './lib/errorReporting'
 
 initTheme()
+installErrorReporting()
 
 const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, refetchOnWindowFocus: true, refetchInterval: 30_000, refetchIntervalInBackground: false } } })
 

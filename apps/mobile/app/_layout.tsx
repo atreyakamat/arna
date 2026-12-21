@@ -1,8 +1,10 @@
-import { Stack } from 'expo-router';
+import { useEffect } from 'react';
+import { Stack, usePathname } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { appRouteFor } from '@arna/shared';
 import ErrorBoundary from '../src/components/ErrorBoundary';
+import { installErrorReporting, setErrorScreen } from '../src/errorReporting';
 import { ServicesProvider } from '../src/services';
 import { SessionProvider, useSession } from '../src/session';
 import { ThemeProvider, useTheme } from '../src/theme';
@@ -12,9 +14,13 @@ import { ThemeProvider, useTheme } from '../src/theme';
  * notification links cannot open a screen the current session is not allowed to see. The backend still
  * enforces the same rules (RLS + MFA); this only decides what the app shows.
  */
+installErrorReporting();
+
 function RootNavigator() {
   const { session } = useSession();
   const route = appRouteFor(session);
+  const path = usePathname();
+  useEffect(() => setErrorScreen(path), [path]);
 
   return (
     <Stack screenOptions={{ headerShown: false }}>

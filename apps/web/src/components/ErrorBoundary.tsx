@@ -1,4 +1,5 @@
 import { Component, type ErrorInfo, type ReactNode } from 'react'
+import { reportError } from '../lib/errorReporting'
 
 interface State { failed: boolean }
 
@@ -9,8 +10,8 @@ export default class ErrorBoundary extends Component<{ children: ReactNode }, St
     return { failed: true }
   }
   componentDidCatch(error: Error, info: ErrorInfo) {
-    // TODO: send to an error-reporting service (e.g. Sentry) before UAT.
     console.error('Unhandled UI error', error, info.componentStack)
+    reportError(error, info.componentStack ?? null)
   }
   render() {
     if (!this.state.failed) return this.props.children

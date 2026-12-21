@@ -2,12 +2,15 @@ import { useQuery } from '@tanstack/react-query'
 import { Card, Empty, ErrorBanner, Loading, PageHeader } from '../components/ui'
 import { errorMessage } from '../lib/errors'
 import { useServices } from '../lib/services'
+import { useSession } from '../lib/session'
+import AppErrors from './AppErrors'
 
 const fmt = new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short' })
 
 export default function Audit() {
   const { audit } = useServices()
   const log = useQuery({ queryKey: ['audit'], queryFn: () => audit.list() })
+  const { session } = useSession()
   return (
     <>
       <PageHeader title="Audit log" />
@@ -34,6 +37,7 @@ export default function Audit() {
           </table>
         </Card>
       )}
+      {session?.role === 'admin' && <AppErrors />}
     </>
   )
 }
