@@ -1,6 +1,7 @@
 name: Android APK
 
-# Builds the employee APK on Expo's servers (EAS) and attaches it to the run as an artifact.
+# Builds the app on Expo's servers (EAS) and attaches it to the run as an artifact: preview = APK on staging,
+# production = Play Store bundle (.aab) on the production project.
 # Needs one repo secret: EXPO_TOKEN (expo.dev -> Account settings -> Access tokens).
 # Run it: GitHub -> Actions -> "Android APK" -> Run workflow. Download the APK from the run page.
 on:
@@ -25,14 +26,21 @@ jobs:
     timeout-minutes: 60
     env:
       EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
-      # Public values (shipped inside the app by design). Staging project for now.
-      EXPO_PUBLIC_SUPABASE_URL: https://ophcgeaqvpsvfsyxauaj.supabase.co
-      EXPO_PUBLIC_SUPABASE_ANON_KEY: sb_publishable_eFXgxlOdJHOkS84yc4h4Pw_A_LgxmM7
+      # Public values (shipped inside the app by design). preview = staging; production = the production project,
+      # from the repo variables PROD_SUPABASE_URL and PROD_SUPABASE_ANON_KEY (Settings > Secrets and variables > Variables).
+      EXPO_PUBLIC_SUPABASE_URL: ${{ inputs.profile == 'production' && vars.PROD_SUPABASE_URL || 'https://ophcgeaqvpsvfsyxauaj.supabase.co' }}
+      EXPO_PUBLIC_SUPABASE_ANON_KEY: ${{ inputs.profile == 'production' && vars.PROD_SUPABASE_ANON_KEY || 'sb_publishable_eFXgxlOdJHOkS84yc4h4Pw_A_LgxmM7' }}
+      IS_PRODUCTION: ${{ inputs.profile == 'production' }}
+      # Passed through the environment, never pasted into a script, so a value cannot inject shell code.
+      PROFILE: ${{ inputs.profile }}
     steps:
       - name: Check EXPO_TOKEN is set
         run: |
           if [ -z "$EXPO_TOKEN" ]; then
             echo "::error::Add the EXPO_TOKEN repo secret first (Settings -> Secrets and variables -> Actions)."; exit 1
+          fi
+          if [ "$IS_PRODUCTION" = "true" ] && case "$EXPO_PUBLIC_SUPABASE_URL" in *ophcgeaqvpsvfsyxauaj*|"") true;; *) false;; esac; then
+            echo "::error::A production build needs the PROD_SUPABASE_URL and PROD_SUPABASE_ANON_KEY repo variables (not staging)."; exit 1
           fi
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -41,16 +49,19 @@ jobs:
       - run: npm install -g npm@latest && npm ci
       - name: Build APK on EAS and wait
         working-directory: apps/mobile
-        run: npx --yes eas-cli@latest build -p android --profile "${{ inputs.profile }}" --non-interactive --wait --json > build.json
+        run: npx --yes eas-cli@latest build -p android --profile "$PROFILE" --non-interactive --wait --json > build.json
       - name: Download the APK
         working-directory: apps/mobile
         run: |
           cat build.json
           URL=$(node -e "const b=JSON.parse(require('fs').readFileSync('build.json','utf8'));const x=Array.isArray(b)?b[0]:b;if(x.status!=='FINISHED')process.exit(2);console.log(x.artifacts.buildUrl)")
-          curl -fL "$URL" -o arna-${{ inputs.profile }}.apk
-          ls -l arna-*.apk
+          EXT=apk; [ "$IS_PRODUCTION" = "true" ] && EXT=aab   # production is the Play Store bundle
+          curl -fL "$URL" -o "arna-$PROFILE.$EXT"
+          ls -l arna-*.$EXT
       - uses: actions/upload-artifact@v4
         with:
           name: arna-android-${{ inputs.profile }}
-          path: apps/mobile/arna-*.apk
+          path: |
+            apps/mobile/arna-*.apk
+            apps/mobile/arna-*.aab
           retention-days: 30
