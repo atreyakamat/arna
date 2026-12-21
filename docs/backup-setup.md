@@ -50,5 +50,5 @@ was present after the restore, and the encrypted file decrypted to an identical 
 ## If the live project is lost
 
 Create a new project, apply all migrations, restore the latest artifact (above), point the app at the new project
-(Netlify `VITE_SUPABASE_URL` and key, and a new phone build), and create a new Admin if the sign-in accounts did not
+(Cloudflare Pages `VITE_SUPABASE_URL` and key, and a new phone build), and create a new Admin if the sign-in accounts did not
 restore. Photos and report files from the last 30 days are lost; everything else comes back to the last night's copy.

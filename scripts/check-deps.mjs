@@ -27,6 +27,25 @@ if (installed('react') && installed('react-dom') && installed('react') !== insta
   problems.push(`installed react ${installed('react')} != react-dom ${installed('react-dom')}`);
 }
 
+
+// Hosting (Cloudflare Pages): apps/web/public/_headers must keep the security headers and a safe CSP,
+// and a missing file under /assets must give a real 404 (assets/404.html), not the app.
+try {
+  const h = readFileSync(join(root, 'apps/web/public/_headers'), 'utf8');
+  for (const k of ['X-Content-Type-Options', 'X-Frame-Options', 'Referrer-Policy', 'Strict-Transport-Security', 'Permissions-Policy', 'Content-Security-Policy']) {
+    if (!new RegExp(`^\\s+${k}:`, 'm').test(h)) problems.push(`_headers: header ${k} is missing`);
+  }
+  const csp = /^\s+Content-Security-Policy:(.*)$/m.exec(h)?.[1] ?? '';
+  if (!csp.includes("default-src 'self'") || !csp.includes('https://*.supabase.co') || /unsafe-eval/.test(csp) || /script-src[^;]*unsafe-inline/.test(csp)) {
+    problems.push('_headers: Content-Security-Policy must keep default-src self, allow *.supabase.co, and allow no unsafe-eval or inline scripts');
+  }
+  if (h.split('\n').some((l) => l.length > 2000)) problems.push('_headers: a line is longer than 2000 characters (Cloudflare ignores it)');
+  if ((h.match(/^\S/gm) ?? []).filter((l) => l !== '#').length > 100) problems.push('_headers: more than 100 rules');
+  if (!existsSync(join(root, 'apps/web/public/assets/404.html'))) problems.push('apps/web/public/assets/404.html is missing');
+} catch (e) {
+  problems.push(`_headers cannot be read: ${e.message}`);
+}
+
 if (problems.length) {
   console.error('Dependency check failed:\n - ' + problems.join('\n - '));
   process.exit(1);
