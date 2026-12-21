@@ -31,8 +31,6 @@ jobs:
       EXPO_PUBLIC_SUPABASE_URL: ${{ inputs.profile == 'production' && vars.PROD_SUPABASE_URL || 'https://ophcgeaqvpsvfsyxauaj.supabase.co' }}
       EXPO_PUBLIC_SUPABASE_ANON_KEY: ${{ inputs.profile == 'production' && vars.PROD_SUPABASE_ANON_KEY || 'sb_publishable_eFXgxlOdJHOkS84yc4h4Pw_A_LgxmM7' }}
       IS_PRODUCTION: ${{ inputs.profile == 'production' }}
-      # Passed through the environment, never pasted into a script, so a value cannot inject shell code.
-      PROFILE: ${{ inputs.profile }}
     steps:
       - name: Check EXPO_TOKEN is set
         run: |
@@ -49,15 +47,16 @@ jobs:
       - run: npm install -g npm@latest && npm ci
       - name: Build APK on EAS and wait
         working-directory: apps/mobile
-        run: npx --yes eas-cli@latest build -p android --profile "$PROFILE" --non-interactive --wait --json > build.json
+        run: npx --yes eas-cli@latest build -p android --profile "${{ inputs.profile }}" --non-interactive --wait --json > build.json
       - name: Download the APK
         working-directory: apps/mobile
         run: |
           cat build.json
           URL=$(node -e "const b=JSON.parse(require('fs').readFileSync('build.json','utf8'));const x=Array.isArray(b)?b[0]:b;if(x.status!=='FINISHED')process.exit(2);console.log(x.artifacts.buildUrl)")
-          EXT=apk; [ "$IS_PRODUCTION" = "true" ] && EXT=aab   # production is the Play Store bundle
-          curl -fL "$URL" -o "arna-$PROFILE.$EXT"
-          ls -l arna-*.$EXT
+          curl -fL "$URL" -o arna-${{ inputs.profile }}.apk
+          ls -l arna-*.apk
+          # production is the Play Store bundle (.aab), whatever the downloaded name says
+          if [ "$IS_PRODUCTION" = "true" ]; then mv arna-production.apk arna-production.aab; fi
       - uses: actions/upload-artifact@v4
         with:
           name: arna-android-${{ inputs.profile }}
