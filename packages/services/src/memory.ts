@@ -351,7 +351,7 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
 
   /** What a person still has to do today: pending checklist items, open tasks/follow-ups due today or earlier, unread information. */
   const pendingThings = (employeeId: string, today: string): string[] => [
-    ...occurrences.filter((o) => o.employeeId === employeeId && o.date === today && o.status === 'pending').map((o) => o.title).sort(),
+    ...occurrences.filter((o) => o.employeeId === employeeId && o.date === today && o.status === 'pending').map((o) => o.title).sort((a, b) => a.localeCompare(b)),
     ...assignedItems
       .filter((x) => x.assigneeId === employeeId && isItemActive(x.status) && (x.dueDate === null || x.dueDate <= today))
       .sort((a, b) => Number(a.kind === 'info') - Number(b.kind === 'info') || a.title.localeCompare(b.title))

@@ -739,7 +739,7 @@ select test.check('0028 inside the shift is a work window (Sat 11:00 IST)', publ
 select test.check('0028 15 minutes before the start counts (Sat 09:45 IST)', public.in_work_window('00000000-0000-0000-0000-0000000000b4', '2027-03-06 09:45+05:30'));
 select test.check('0028 too early is outside (Sat 09:00 IST)', not public.in_work_window('00000000-0000-0000-0000-0000000000b4', '2027-03-06 09:00+05:30'));
 select test.check('0028 after the shift is outside (Sat 19:00 IST)', not public.in_work_window('00000000-0000-0000-0000-0000000000b4', '2027-03-06 19:00+05:30'));
-select test.check('0028 a day without a shift is outside (Mon 11:00 IST)', not public.in_work_window('00000000-0000-0000-0000-0000000000b4', '2026-12-21 11:00+05:30'));
+select test.check('0028 a day without a shift is outside (Mon 11:00 IST)', not public.in_work_window('00000000-0000-0000-0000-0000000000b4', '2027-03-08 11:00+05:30'));
 reset role;
 insert into public.schedule_overrides(employee_id, override_date, is_off) values ('00000000-0000-0000-0000-0000000000b4', '2027-03-06', true);
 set local role service_role;
@@ -1001,7 +1001,9 @@ select test.fails('a closed request cannot be withdrawn again', $$select public.
 select test.logout();
 select test.check('...and the day-off overrides are gone',
   (select count(*) from public.schedule_overrides where leave_request_id is not null) = 0
-  and public.shift_for('00000000-0000-0000-0000-0000000000bb', (now() at time zone 'Asia/Kolkata')::date + 4) is not null);
+  -- the middle leave day works again, unless it is a holiday (25 Dec when the tests run on 21 Dec)
+  and (public.shift_for('00000000-0000-0000-0000-0000000000bb', (now() at time zone 'Asia/Kolkata')::date + 4) is not null
+       or exists (select 1 from public.holidays where holiday_date = (now() at time zone 'Asia/Kolkata')::date + 4)));
 select test.login('00000000-0000-0000-0000-0000000000ab');
 select test.check('a new request, then a rejection with a note',
   (select status = 'pending' from public.request_leave((now() at time zone 'Asia/Kolkata')::date + 20, (now() at time zone 'Asia/Kolkata')::date + 21, 'Family function')));
@@ -1584,7 +1586,7 @@ select test.check('0036 an offline check-in keeps the time it was taken on the p
   (select occurred_at = ((select today from od) - 2 + time '08:55') at time zone 'Asia/Kolkata'
           and ist_date = (select today from od) - 2 and recorded_offline and clock_offset_seconds = 0
           and device_captured_at = ((select today from od) - 2 + time '08:55') at time zone 'Asia/Kolkata'
-          and received_at = now() and verification = 'verified' and not is_late and review_required and exception_reason like 'Sent 2 days after it was taken%'
+          and received_at = now() and verification = 'verified' and not is_late and review_required and exception_reason ~ '^Sent [23] days after it was taken' -- 2.4 to 3.0 days, by the hour the tests run
      from public.record_attendance('00000000-0000-0000-0000-0000000000c1', 'check_in', 'ok', 15.50002, 73.80002, 5, null, 'key-off-0001',
             p_captured_at => ((select today from od) - 2 + time '08:55') at time zone 'Asia/Kolkata', p_device_now => now())));
 select test.check('0036 sending it again (the reply was lost) gives back the same record, no copy',
