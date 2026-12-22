@@ -16,8 +16,8 @@ const TONE: Record<AttendanceVerification, 'green' | 'red' | 'amber' | 'slate'> 
 }
 const selectClass = 'mt-1 block w-full rounded-lg border border-slate-300 bg-surface px-3 py-2 text-sm'
 
-const STATUS_TEXT: Record<TeamStatus, string> = { working: 'At work', done: 'Left for the day', not_in: 'Not in yet', off: 'Day off', on_leave: 'On leave' }
-const STATUS_TONE: Record<TeamStatus, 'green' | 'red' | 'amber' | 'slate'> = { working: 'green', done: 'slate', not_in: 'amber', off: 'slate', on_leave: 'slate' }
+const STATUS_TEXT: Record<TeamStatus, string> = { working: 'At work', done: 'Left for the day', not_in: 'Not in yet', off: 'Day off', on_leave: 'On leave', flexible: 'Flexible hours' }
+const STATUS_TONE: Record<TeamStatus, 'green' | 'red' | 'amber' | 'slate'> = { working: 'green', done: 'slate', not_in: 'amber', off: 'slate', on_leave: 'slate', flexible: 'slate' }
 
 function Tile({ value, label, tone }: { value: number; label: string; tone: 'green' | 'amber' | 'red' | 'blue' | 'slate' }) {
   const cls = { green: 'bg-green-50 text-green-800', amber: 'bg-amber-50 text-amber-800', red: 'bg-red-50 text-red-800', blue: 'bg-brand-soft text-brand-ink', slate: 'bg-slate-100 text-slate-600' }[tone]

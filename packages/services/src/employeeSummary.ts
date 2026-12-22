@@ -21,6 +21,7 @@ export function personCodes(month: string, today: string, p: StatementPerson): {
     today,
     started: p.started,
     leftAfter: !p.isActive || p.employmentStatus === 'left' ? p.lastAttended ?? '0000-00-00' : null,
+    flexible: p.scheduleMode === 'flexible',
   };
   const byDate = new Map(p.days.map((d) => [d.date, statementDayCode(d, ctx)]));
   return Array.from({ length: daysInMonthOf(month) }, (_, i) => {
@@ -59,6 +60,7 @@ export async function loadEmployeeSummary(services: Services, q: { employeeId: s
     month: q.month,
     today,
     codes: strip.map((s) => s.code),
+    flexible: person.scheduleMode === 'flexible',
     days: person.days,
     stats,
     report: mine,

@@ -221,7 +221,7 @@ export const toPayRate = (r: PayRateRow): PayRate => ({
 });
 interface StatementRow {
   employee_id: string; full_name: string; employee_code: string | null; job_title: string | null; workplace_name: string | null;
-  started: string; employment_status: 'working' | 'on_leave' | 'left'; is_active: boolean; last_attended: string | null;
+  started: string; employment_status: 'working' | 'on_leave' | 'left'; schedule_mode: 'fixed' | 'flexible'; is_active: boolean; last_attended: string | null;
   work_date: string; day_kind: DayKind; leave_type: LeaveKind | null; leave_paid: boolean | null; paid_minutes: number;
   worked_minutes: number; first_in: string | null; open_session: boolean;
 }
@@ -436,9 +436,9 @@ export const toProfile = (r: ProfileRow): Profile => ({
   mustChangePassword: r.must_change_password, isActive: r.is_active,
   ...(r.created_at ? { createdAt: r.created_at } : {}),
 });
-interface DetailsRow { employee_code: string | null; job_title: string | null; department: string | null; joined_on: string | null; employment_status: EmployeeDetails['employmentStatus']; contact_email?: string | null }
+interface DetailsRow { employee_code: string | null; job_title: string | null; department: string | null; joined_on: string | null; employment_status: EmployeeDetails['employmentStatus']; schedule_mode?: 'fixed' | 'flexible'; contact_email?: string | null }
 export const toDetails = (r: DetailsRow): EmployeeDetails => ({
-  employeeCode: r.employee_code, jobTitle: r.job_title, department: r.department, joinedOn: r.joined_on, employmentStatus: r.employment_status, contactEmail: r.contact_email ?? null,
+  employeeCode: r.employee_code, jobTitle: r.job_title, department: r.department, joinedOn: r.joined_on, employmentStatus: r.employment_status, scheduleMode: r.schedule_mode ?? 'fixed', contactEmail: r.contact_email ?? null,
 });
 interface WorkplaceRow { id: string; name: string; address: string | null; latitude: number; longitude: number; geofence_radius_m: number; is_active: boolean; grace_minutes: number | null }
 export const toWorkplace = (r: WorkplaceRow): Workplace => ({
@@ -721,7 +721,7 @@ export function createSupabaseServices(client: SupabaseClient, opts: SupabaseSer
         requireReady();
         const { data, error } = await client
           .from('employee_details')
-          .select('employee_code, job_title, department, joined_on, employment_status, contact_email')
+          .select('employee_code, job_title, department, joined_on, employment_status, schedule_mode, contact_email')
           .eq('employee_id', id)
           .maybeSingle();
         if (error) throw mapDbError(error);
@@ -730,7 +730,7 @@ export function createSupabaseServices(client: SupabaseClient, opts: SupabaseSer
       async listDetails() {
         requireManagement();
         const rows = check<(DetailsRow & { employee_id: string })[]>(
-          await client.from('employee_details').select('employee_id, employee_code, job_title, department, joined_on, employment_status, contact_email').limit(2000),
+          await client.from('employee_details').select('employee_id, employee_code, job_title, department, joined_on, employment_status, schedule_mode, contact_email').limit(2000),
         );
         return Object.fromEntries(rows.map((r) => [r.employee_id, toDetails(r)]));
       },
@@ -740,10 +740,10 @@ export function createSupabaseServices(client: SupabaseClient, opts: SupabaseSer
         const { data, error } = await client
           .from('employee_details')
           .upsert(
-            { employee_id: id, employee_code: p.employeeCode, job_title: p.jobTitle, department: p.department, joined_on: p.joinedOn, employment_status: p.employmentStatus, ...(p.contactEmail !== undefined ? { contact_email: p.contactEmail } : {}) },
+            { employee_id: id, employee_code: p.employeeCode, job_title: p.jobTitle, department: p.department, joined_on: p.joinedOn, employment_status: p.employmentStatus, ...(p.scheduleMode !== undefined ? { schedule_mode: p.scheduleMode } : {}), ...(p.contactEmail !== undefined ? { contact_email: p.contactEmail } : {}) },
             { onConflict: 'employee_id' },
           )
-          .select('employee_code, job_title, department, joined_on, employment_status, contact_email')
+          .select('employee_code, job_title, department, joined_on, employment_status, schedule_mode, contact_email')
           .single();
         if (error) {
           if (error.code === '23505') throw new ServiceError('CONFLICT', 'That employee code is already used');
@@ -1285,7 +1285,7 @@ export function createSupabaseServices(client: SupabaseClient, opts: SupabaseSer
           if (!person) {
             person = {
               employeeId: r.employee_id, fullName: r.full_name, employeeCode: r.employee_code, jobTitle: r.job_title,
-              workplaceName: r.workplace_name, started: r.started, employmentStatus: r.employment_status, isActive: r.is_active,
+              workplaceName: r.workplace_name, started: r.started, employmentStatus: r.employment_status, scheduleMode: r.schedule_mode, isActive: r.is_active,
               lastAttended: r.last_attended, days: [],
             };
             byId.set(r.employee_id, person);

@@ -70,7 +70,7 @@ export async function loadDashboard(services: Services, nowMs: number = Date.now
     .map(([department, rows]) => ({
       department, rows,
       counts: {
-        total: rows.filter((r) => r.status !== 'off' && r.status !== 'on_leave').length,
+        total: rows.filter((r) => r.status !== 'off' && r.status !== 'on_leave' && r.status !== 'flexible').length,
         in: rows.filter((r) => r.status === 'working' || r.status === 'done').length,
         notIn: rows.filter((r) => r.status === 'not_in').length,
         late: rows.filter((r) => r.summary.late).length,

@@ -26,6 +26,8 @@ export interface SummaryInput {
   /** First day of the month, YYYY-MM-DD. */
   month: string;
   today: string;
+  /** Flexible hours: no schedule, so no attendance rate or lateness; the days and hours they worked are what count. */
+  flexible?: boolean;
   /** One statement code per day of the month (blank = not employed that day, or the day has not come). */
   codes: readonly StatementCode[];
   days: readonly StatementDay[];
@@ -35,6 +37,7 @@ export interface SummaryInput {
 }
 
 export interface EmployeeSummary {
+  flexible: boolean;
   totals: StatementTotals;
   halfDays: number;
   /** Days the person was on the books and the day had come. */
@@ -62,12 +65,14 @@ export function employeeSummary(input: SummaryInput): EmployeeSummary {
 
   // Only what needs a look; a clean month says nothing.
   const flags: string[] = [];
-  if (absentDates.length >= 3) flags.push(`Absent ${absentDates.length} days`);
-  if (late >= 3) flags.push(`Late ${late} times`);
+  // a flexible person is never late or absent: nothing was expected of them
+  if (!input.flexible && absentDates.length >= 3) flags.push(`Absent ${absentDates.length} days`);
+  if (!input.flexible && late >= 3) flags.push(`Late ${late} times`);
   if (open > 0) flags.push(`Never checked out on ${plural(open, 'day', 'days')}`);
   if (report && report.checklistMissed >= 3) flags.push(`Missed ${report.checklistMissed} checklist items`);
 
   return {
+    flexible: input.flexible === true,
     totals,
     halfDays: codes.filter((c) => c === 'HD').length,
     employedDays: codes.filter((c) => c !== '').length,

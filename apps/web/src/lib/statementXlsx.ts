@@ -84,6 +84,7 @@ export function buildStatementXlsx(statement: MonthlyStatement, monthLabel: stri
         today: statement.today,
         started: p.started,
         leftAfter: !p.isActive || p.employmentStatus === 'left' ? p.lastAttended ?? '0000-00-00' : null,
+        flexible: p.scheduleMode === 'flexible',
       }
       const codes = p.days.map((d) => statementDayCode(d, ctx))
       const byDate = new Map(p.days.map((d, i) => [d.date, codes[i] as StatementCode]))

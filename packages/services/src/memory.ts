@@ -941,7 +941,21 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
           }
         }
         const keepEmail = details.get(id)?.contactEmail ?? null;
-        const stored: EmployeeDetails = { ...parsed, contactEmail: parsed.contactEmail === undefined ? keepEmail : parsed.contactEmail };
+        // Fixed or flexible (0052). Same rules as the database: never flexible while a schedule is in force, and once a person
+        // has a schedule or attendance only the Admin can change how they work (it rewrites how their past days read).
+        const wasMode = details.get(id)?.scheduleMode ?? 'fixed';
+        const nextMode = parsed.scheduleMode ?? wasMode;
+        if (nextMode !== wasMode) {
+          const today = istDate(new Date(now()));
+          if (nextMode === 'flexible' && weekly.some((r) => r.employeeId === id && (r.validTo === null || r.validTo >= today))) {
+            throw new ServiceError('VALIDATION', 'Remove their schedule first: a person with flexible hours has none');
+          }
+          const history = attendance.some((e) => e.employeeId === id) || weekly.some((r) => r.employeeId === id && r.validFrom <= today);
+          if (history && s.role !== 'admin') {
+            throw new ServiceError('FORBIDDEN', 'This person already has attendance or a schedule, so only the Admin can change how they work');
+          }
+        }
+        const stored: EmployeeDetails = { ...parsed, scheduleMode: nextMode, contactEmail: parsed.contactEmail === undefined ? keepEmail : parsed.contactEmail };
         details.set(id, stored);
         audit(s.profileId, 'employee.update_details', 'profile', id, `Updated work details for ${p.fullName}`);
         return clone(stored);
@@ -1897,7 +1911,7 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
           people.push({
             employeeId: p.id, fullName: p.fullName, employeeCode: d?.employeeCode ?? null, jobTitle: d?.jobTitle ?? null,
             workplaceName: top?.name ?? assigned ?? null, started: d?.joinedOn ?? istDate(new Date(p.createdAt ?? 0)),
-            employmentStatus: d?.employmentStatus ?? 'working', isActive: p.isActive, lastAttended: lastDay,
+            employmentStatus: d?.employmentStatus ?? 'working', scheduleMode: d?.scheduleMode ?? 'fixed', isActive: p.isActive, lastAttended: lastDay,
             days: daysFor(p.id, m0, m1).map((x) => ({
               date: x.date, kind: x.kind, leaveType: x.leaveType, leavePaid: x.leavePaid, paidMinutes: x.paidMinutes,
               workedMinutes: x.workedMinutes, firstIn: x.firstIn, openSession: x.openSession,
@@ -2414,6 +2428,9 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
           throw new ServiceError('VALIDATION', 'A schedule change takes effect from tomorrow at the earliest');
         }
         mustFind(profiles.get(employeeId), 'Employee');
+        if (entries.length > 0 && details.get(employeeId)?.scheduleMode === 'flexible') {
+          throw new ServiceError('VALIDATION', 'This person has flexible hours. Switch them to a fixed schedule before giving them one');
+        }
         const days = new Set<number>();
         for (const e of entries) {
           mustFind(shifts.get(e.shiftId), 'Shift');

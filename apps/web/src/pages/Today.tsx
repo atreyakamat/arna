@@ -7,8 +7,8 @@ import { Badge, Card, Empty, ErrorBanner, Loading, PageHeader } from '../compone
 import { errorMessage } from '../lib/errors'
 import { useServices } from '../lib/services'
 
-const STATUS_TEXT: Record<TeamStatus, string> = { working: 'At work', done: 'Left for the day', not_in: 'Not in yet', off: 'Day off', on_leave: 'On leave' }
-const STATUS_TONE = { working: 'green', done: 'green', not_in: 'amber', off: 'slate', on_leave: 'slate' } as const
+const STATUS_TEXT: Record<TeamStatus, string> = { working: 'At work', done: 'Left for the day', not_in: 'Not in yet', off: 'Day off', on_leave: 'On leave', flexible: 'Flexible hours' }
+const STATUS_TONE = { working: 'green', done: 'green', not_in: 'amber', off: 'slate', on_leave: 'slate', flexible: 'blue' } as const
 
 const pct = (r: number | null) => (r === null ? '—' : `${Math.round(r * 100)}%`)
 

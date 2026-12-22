@@ -272,6 +272,55 @@ select test.check('G18 not even the Admin can erase an audit row', test.cannot_c
   $$delete from public.audit_logs$$, $$select count(*) from public.audit_logs$$));
 select test.logout();
 
+-- ================= H. fixed schedules and flexible hours (0052) =================
+-- A flexible person (a manager, reservations) has no schedule and is never late or absent; the statement counts the days
+-- they worked. That is also the easiest way to hide absences if anyone can flip it: a fixed person turned flexible has
+-- every past absence blanked. So the mode is set when a person is added, and once they have history only the Admin
+-- (who can read the audit log) can change it. And a flexible person can never have a schedule, so the two cannot disagree.
+insert into public.employee_details(employee_id) values
+  ('00000000-0000-0000-0000-0000000000b3'), ('00000000-0000-0000-0000-0000000000b5'), ('00000000-0000-0000-0000-0000000000b6')
+  on conflict do nothing;
+insert into public.attendance_events(id, employee_id, event_type, verification, idempotency_key) values
+  ('00000000-0000-0000-0000-0000000000e5', '00000000-0000-0000-0000-0000000000b5', 'check_in', 'verified', 'k-h5');
+
+select test.check('H0 everyone starts as fixed',
+  not exists (select 1 from public.employee_details where schedule_mode <> 'fixed'));
+select test.check('H0b only fixed and flexible exist',
+  exists (select 1 from pg_constraint where conrelid = 'public.employee_details'::regclass and pg_get_constraintdef(oid) like '%flexible%'));
+
+select test.login('00000000-0000-0000-0000-0000000000a2', 'aal2');
+select test.check('H1 a Super User can make a new person flexible (no schedule, no history)',
+  test.affected($$update public.employee_details set schedule_mode = 'flexible' where employee_id = '00000000-0000-0000-0000-0000000000b6'$$) = 1);
+select test.check('H2 a Super User cannot turn a person who has a schedule into flexible', test.cannot_change(
+  $$update public.employee_details set schedule_mode = 'flexible' where employee_id = '00000000-0000-0000-0000-0000000000b3'$$,
+  $$select schedule_mode from public.employee_details where employee_id = '00000000-0000-0000-0000-0000000000b3'$$));
+select test.fails('H3 a Super User cannot turn a person with attendance history into flexible (it would blank their absences)',
+  $$update public.employee_details set schedule_mode = 'flexible' where employee_id = '00000000-0000-0000-0000-0000000000b5'$$, '42501');
+select test.fails('H4 nobody can give a flexible person a schedule',
+  $$insert into public.employee_schedules(employee_id, weekday, shift_id, valid_from) values ('00000000-0000-0000-0000-0000000000b6', 2, '00000000-0000-0000-0000-0000000000d1', current_date + 1)$$, '23514');
+select test.logout();
+
+select test.login('00000000-0000-0000-0000-0000000000a1', 'aal2');
+select test.check('H6 the Admin can change a person with history, since the audit log records it',
+  test.affected($$update public.employee_details set schedule_mode = 'flexible' where employee_id = '00000000-0000-0000-0000-0000000000b5'$$) = 1);
+select test.fails('H7 even the Admin cannot make someone flexible while a schedule is in force',
+  $$update public.employee_details set schedule_mode = 'flexible' where employee_id = '00000000-0000-0000-0000-0000000000b3'$$, '23514');
+select test.check('H8 the statement says who is flexible',
+  (select schedule_mode from public.monthly_statement(date_trunc('month', current_date)::date) where employee_id = '00000000-0000-0000-0000-0000000000b6' limit 1) = 'flexible');
+select test.logout();
+
+select test.login('00000000-0000-0000-0000-0000000000a2', 'aal2');
+select test.check('H8b a Super User cannot flip someone with history back to fixed either (it would invent absences)', test.cannot_change(
+  $$update public.employee_details set schedule_mode = 'fixed' where employee_id = '00000000-0000-0000-0000-0000000000b5'$$,
+  $$select schedule_mode from public.employee_details where employee_id = '00000000-0000-0000-0000-0000000000b5'$$));
+select test.logout();
+
+select test.login('00000000-0000-0000-0000-0000000000a3', 'aal2');
+select test.check('H9 an employee cannot change their own mode', test.cannot_change(
+  $$update public.employee_details set schedule_mode = 'flexible' where employee_id = '00000000-0000-0000-0000-0000000000b3'$$,
+  $$select schedule_mode from public.employee_details where employee_id = '00000000-0000-0000-0000-0000000000b3'$$));
+select test.logout();
+
 select test.logout();
 do $$ begin raise notice 'ALL SECURITY TESTS PASSED'; end $$;
 rollback;

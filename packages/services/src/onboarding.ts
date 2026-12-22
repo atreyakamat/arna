@@ -1,7 +1,7 @@
 import { addDays, istDate } from '@arna/business-logic';
 import type { EmployeeDetails } from '@arna/validation';
 import type { AppRole } from '@arna/shared';
-import type { Profile } from '@arna/validation';
+import type { Profile, ScheduleMode } from '@arna/validation';
 import type { WeeklyEntry } from '@arna/validation';
 import type { Services } from './types';
 
@@ -11,6 +11,8 @@ export interface OnboardInput {
   /** Employee or Super User. There is only one Admin. */
   role?: AppRole;
   jobTitle?: string;
+  /** Fixed schedule (the default), or flexible hours: no schedule, Arna records the hours they work. */
+  scheduleMode?: ScheduleMode;
   /** Picked or typed; a new name creates the department. */
   department?: string;
   joinedOn?: string;
@@ -49,11 +51,11 @@ export async function onboardEmployee(s: Services, input: OnboardInput, today = 
   };
 
   await attempt('Work details', () => s.employees.saveDetails(profile.id, {
-    employeeCode: '', jobTitle: input.jobTitle ?? '', department: input.department ?? '', joinedOn: input.joinedOn ?? '', employmentStatus: 'working',
+    employeeCode: '', jobTitle: input.jobTitle ?? '', department: input.department ?? '', joinedOn: input.joinedOn ?? '', employmentStatus: 'working', scheduleMode: input.scheduleMode ?? 'fixed',
     ...(input.email?.trim() ? { contactEmail: input.email.trim() } : {}),
   }));
   for (const w of input.workplaceIds ?? []) await attempt('Workplace', () => s.workplaces.assign(profile.id, w));
-  if (input.weekly?.length) await attempt('Work days', () => s.schedules.setWeekly(profile.id, input.weekly!, effectiveFrom));
+  if (input.scheduleMode !== 'flexible' && input.weekly?.length) await attempt('Work days', () => s.schedules.setWeekly(profile.id, input.weekly!, effectiveFrom));
   for (const itemId of input.checklistItemIds ?? []) await attempt('Daily duty', () => s.checklists.setAssignment({ itemId, employeeId: profile.id, assigned: true }));
 
   let details: EmployeeDetails | null = null;

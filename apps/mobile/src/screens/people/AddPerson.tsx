@@ -6,6 +6,7 @@ import { Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { WEEKDAY_DISPLAY_ORDER, WEEKDAY_NAMES, istDate } from '@arna/business-logic';
 import { onboardEmployee } from '@arna/services';
+import { SCHEDULE_MODES, SCHEDULE_MODE_LABEL, type ScheduleMode } from '@arna/validation';
 import { Button, Card, Chip, ChipRow, ErrorBanner, Field, Page, PhoneField, SectionTitle, Title, colors, mono } from '../../components/ui';
 import { DepartmentPicker } from '../../components/DepartmentPicker';
 import { errorMessage } from '../../errors';
@@ -32,6 +33,7 @@ export default function AddPerson() {
   const [picked, setPicked] = useState<string[]>([]);
   const [days, setDays] = useState<number[]>([1, 2, 3, 4, 5, 6]);
   const [shiftId, setShiftId] = useState('');
+  const [mode, setMode] = useState<ScheduleMode>('fixed');
   const [duties, setDuties] = useState<string[]>([]);
   const [newPlace, setNewPlace] = useState(false);
   const [newShift, setNewShift] = useState(false);
@@ -49,7 +51,8 @@ export default function AddPerson() {
       const r = await onboardEmployee(services, {
         fullName, phone, role, jobTitle, department, joinedOn, email,
         workplaceIds: role === 'employee' ? picked : [],
-        weekly: role === 'employee' && chosenShift ? days.map((weekday) => ({ weekday, shiftId: chosenShift })) : [],
+        scheduleMode: role === 'employee' ? mode : 'fixed',
+        weekly: role === 'employee' && mode === 'fixed' && chosenShift ? days.map((weekday) => ({ weekday, shiftId: chosenShift })) : [],
         checklistItemIds: role === 'employee' ? duties : [],
       });
       setDone({ id: r.profile.id, name: r.profile.fullName, phone: r.profile.phone, password: r.temporaryPassword, code: r.details?.employeeCode ?? '', from: r.effectiveFrom, warnings: r.warnings });
@@ -113,6 +116,17 @@ export default function AddPerson() {
         </>
       ) : null}
       {role === 'employee' ? (
+        <>
+          <SectionTitle>How they work</SectionTitle>
+          <ChipRow>
+            {SCHEDULE_MODES.map((m) => <Chip key={m} label={SCHEDULE_MODE_LABEL[m]} selected={mode === m} onPress={() => setMode(m)} />)}
+          </ChipRow>
+          <Text style={{ color: colors.muted, marginBottom: 8 }}>
+            {mode === 'fixed' ? 'Follows a shift on set days. Arna checks they arrive on time and are on track.' : 'No schedule: they check in and out when they work, such as managers and reservations. Arna records the hours. They are never marked late or absent.'}
+          </Text>
+        </>
+      ) : null}
+      {role === 'employee' && mode === 'fixed' ? (
         <>
           <SectionTitle>Work days</SectionTitle>
           <ChipRow>

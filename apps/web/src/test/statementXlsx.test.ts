@@ -13,7 +13,7 @@ const day = (date: string, over: Partial<StatementDay> = {}): StatementDay => ({
 })
 const person = (over: Partial<StatementPerson>, tweak: (d: StatementDay) => StatementDay = (d) => d): StatementPerson => ({
   employeeId: over.fullName ?? 'x', fullName: 'X', employeeCode: null, jobTitle: 'Accounts', workplaceName: 'Office', started: '2026-01-01',
-  employmentStatus: 'working', isActive: true, lastAttended: '2026-12-21', days: dates.map((d) => tweak(day(d))), ...over,
+  employmentStatus: 'working', scheduleMode: 'fixed', isActive: true, lastAttended: '2026-12-21', days: dates.map((d) => tweak(day(d))), ...over,
 })
 const statement = (people: StatementPerson[]): MonthlyStatement => ({ month: MONTH, today: '2026-12-21', people })
 

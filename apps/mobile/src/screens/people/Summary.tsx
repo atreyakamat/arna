@@ -65,14 +65,24 @@ export default function Summary() {
         </View>
       ) : null}
 
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginBottom: 16 }}>
-        <StatTile value={n(t.presentDays)} label="Present days" tone="ok" />
-        <StatTile value={n(t.absentLeaves)} label="Absent" tone={t.absentLeaves > 0 ? 'bad' : 'neutral'} />
-        <StatTile value={s.halfDays} label="Half days" tone={s.halfDays > 0 ? 'warn' : 'neutral'} />
-        <StatTile value={n(t.workingDaysConsidered)} label={`Working days of ${t.totalDays}`} />
-        <StatTile value={formatPercent(s.stats?.attendanceRate ?? null)} label="Attendance rate" />
-        <StatTile value={formatPercent(s.stats?.punctualityRate ?? null)} label="On time" />
-      </View>
+      {s.flexible ? <Badge text="Flexible hours" tone="info" icon={null} /> : null}
+      {s.flexible ? (
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginVertical: 12 }}>
+          <StatTile value={n(t.presentDays)} label="Days worked" tone="ok" />
+          <StatTile value={s.stats ? formatDuration(s.stats.workedMinutes) : '–'} label="Hours worked" />
+          <StatTile value={s.stats ? formatDuration(s.stats.avgMinutesPerPresentDay) : '–'} label="Average per day" />
+          <StatTile value={n(t.leavesCL + t.leavesSL + s.unpaidLeaveDays)} label="Leave taken" />
+        </View>
+      ) : (
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginBottom: 16 }}>
+          <StatTile value={n(t.presentDays)} label="Present days" tone="ok" />
+          <StatTile value={n(t.absentLeaves)} label="Absent" tone={t.absentLeaves > 0 ? 'bad' : 'neutral'} />
+          <StatTile value={s.halfDays} label="Half days" tone={s.halfDays > 0 ? 'warn' : 'neutral'} />
+          <StatTile value={n(t.workingDaysConsidered)} label={`Working days of ${t.totalDays}`} />
+          <StatTile value={formatPercent(s.stats?.attendanceRate ?? null)} label="Attendance rate" />
+          <StatTile value={formatPercent(s.stats?.punctualityRate ?? null)} label="On time" />
+        </View>
+      )}
 
       <SectionTitle>Day by day</SectionTitle>
       <Card>
@@ -96,7 +106,7 @@ export default function Summary() {
           <>
             <InfoLine label="Hours worked" value={formatDuration(s.stats.workedMinutes)} />
             <InfoLine label="Average per day" value={formatDuration(s.stats.avgMinutesPerPresentDay)} />
-            <InfoLine label="Late arrivals" value={String(s.stats.lateDays)} />
+            {s.flexible ? null : <InfoLine label="Late arrivals" value={String(s.stats.lateDays)} />}
             <InfoLine label="Location exceptions" value={String(s.stats.exceptionDays)} />
           </>
         ) : <Text style={{ color: colors.muted }}>Nothing yet for a month that has not started.</Text>}

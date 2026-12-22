@@ -83,3 +83,33 @@ describe('month helpers', () => {
     expect(['2026-12-01', '2026-12-02', '2026-12-05', '2026-12-06', '2026-12-07'].map(weekdayLetter).join('')).toBe('TWSSM');
   });
 });
+
+describe('statementDayCode: flexible people (no fixed schedule; Arna records the hours they work)', () => {
+  const flex: StatementContext = { ...ctx, flexible: true };
+  const offDay = (over: Partial<StatementDay> = {}) => day({ kind: 'off', paidMinutes: 0, ...over });
+  it('any hours worked is P, whatever the hours', () => {
+    expect(statementDayCode(offDay({ workedMinutes: 480 }), flex)).toBe('P');
+    expect(statementDayCode(offDay({ workedMinutes: 30 }), flex)).toBe('P');
+  });
+  it('a day with no check-in is blank, never absent and never a paid weekly off', () => {
+    expect(statementDayCode(offDay({ firstIn: null, workedMinutes: 0 }), flex)).toBe('');
+    expect(statementDayCode(absent({ kind: 'working' }), flex)).toBe('');
+  });
+  it('a public holiday is still H, and approved leave is still leave', () => {
+    expect(statementDayCode(absent({ kind: 'holiday', paidMinutes: 0 }), flex)).toBe('H');
+    expect(statementDayCode(day({ kind: 'leave', firstIn: null, leaveType: 'casual', leavePaid: true }), flex)).toBe('CL');
+  });
+  it('the same quiet day for a fixed person stays WO, so the difference is the mode and nothing else', () => {
+    expect(statementDayCode(offDay({ firstIn: null, workedMinutes: 0 }), ctx)).toBe('WO');
+  });
+  it('flexible people never get a half day', () => {
+    expect(statementDayCode(offDay({ workedMinutes: 120 }), flex)).toBe('P');
+  });
+  it('the totals count only the days they worked, so 30 quiet days is 0 working days considered, not 30', () => {
+    const codes = Array.from({ length: 30 }, (_, i) => statementDayCode(offDay({ date: `2026-11-${String(i + 1).padStart(2, '0')}`, ...(i < 12 ? { workedMinutes: 400 } : { firstIn: null, workedMinutes: 0 }) }), { ...flex, today: '2026-12-20' }));
+    const t = statementTotals(codes, 30);
+    expect(t.presentDays).toBe(12);
+    expect(t.workingDaysConsidered).toBe(12);
+    expect(t.absentLeaves).toBe(0);
+  });
+});
