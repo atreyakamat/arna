@@ -192,7 +192,7 @@ export default function InsightsPage() {
               {attention.length === 0 ? <p className="text-sm text-slate-600">Nobody. No absences, repeated late days or location exceptions in this range.</p> : (
                 <ul className="space-y-2 text-sm">
                   {attention.map((a) => (
-                    <li key={a.id}><Link className="underline" to={`/employees/${a.id}`}>{a.text}</Link></li>
+                    <li key={a.id}><Link className="underline" to={`/employees/${a.id}/summary`}>{a.text}</Link></li>
                   ))}
                 </ul>
               )}
@@ -209,7 +209,7 @@ export default function InsightsPage() {
                 <tbody>
                   {rows.map((r) => (
                     <tr key={r.employeeId} className="border-b border-slate-100 last:border-0">
-                      <td className="px-4 py-3 font-medium"><Link className="underline-offset-2 hover:underline" to={`/employees/${r.employeeId}`}>{r.name}</Link></td>
+                      <td className="px-4 py-3 font-medium"><Link className="underline-offset-2 hover:underline" to={`/employees/${r.employeeId}/summary`}>{r.name}</Link></td>
                       <td className="px-4 py-3"><RateBar rate={r.attendanceRate} /></td>
                       <td className="px-4 py-3"><RateBar rate={r.punctualityRate} /></td>
                       <td className="px-4 py-3">{r.absentDays > 0 ? <Badge tone="red">{r.absentDays}</Badge> : '0'}</td>

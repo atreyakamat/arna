@@ -7,3 +7,4 @@ export * from './format';
 export * from './pay';
 export * from './hours';
 export * from './statement';
+export * from './employeeSummary';

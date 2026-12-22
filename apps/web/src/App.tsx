@@ -14,6 +14,7 @@ const Insights = lazy(() => import('./pages/Insights'))
 const Reports = lazy(() => import('./pages/Reports'))
 const Employees = lazy(() => import('./pages/Employees'))
 const EmployeeDetails = lazy(() => import('./pages/EmployeeDetails'))
+const EmployeeSummary = lazy(() => import('./pages/EmployeeSummary'))
 const Attendance = lazy(() => import('./pages/Attendance'))
 const Checklists = lazy(() => import('./pages/Checklists'))
 const Tasks = lazy(() => import('./pages/Tasks'))
@@ -47,6 +48,7 @@ export default function App() {
         <Route path="reports" element={<Reports />} />
         <Route path="employees" element={<Employees />} />
         <Route path="employees/:id" element={<EmployeeDetails />} />
+        <Route path="employees/:id/summary" element={<EmployeeSummary />} />
         <Route path="attendance" element={<Attendance />} />
         <Route path="checklists" element={<Checklists />} />
         <Route path="tasks" element={<Tasks />} />

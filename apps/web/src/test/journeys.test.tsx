@@ -125,6 +125,7 @@ describe('employee details page', () => {
     renderApp(opts)
     const admin = await signIn(DEMO_ACCOUNTS.admin.phone, DEMO_ACCOUNTS.admin.password)
     await admin.click((await screen.findAllByRole('link', { name: 'Demo Employee' }))[0]!)
+    await admin.click(await screen.findByRole('link', { name: 'Edit details' }))
     expect(await screen.findByRole('heading', { name: 'Work details' })).toBeTruthy()
 
     await admin.type(screen.getByLabelText('Employee code'), 'bad code!')
