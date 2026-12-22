@@ -82,9 +82,13 @@ reads `_headers` the same way Pages did).
    Git**, menu names can vary) → authorise GitHub for the repo `atreyakamat/arna` only → select it.
 2. Build settings (type these exactly):
    - Build command: `VITE_APP_VERSION=$WORKERS_CI_COMMIT_SHA npm run build -w @arna/web`
-   - Deploy command: leave the default, `npx wrangler deploy` (wrangler is a devDependency in `package.json`,
-     so `npm ci` during the build step installs it; `wrangler.jsonc` tells it what to deploy).
-   - Root directory: leave empty (the repo root — the npm workspace needs it).
+   - Deploy command: **`npm run deploy:web`** (not the dashboard's default `npx wrangler deploy`). Cloudflare
+     refuses to run `wrangler deploy` with the working directory at a monorepo root, so this script `cd`s into
+     `apps/web` first, pointing back at the root `wrangler.jsonc`. If you left the field on the default and the
+     build fails with "application detection logic has been run in the root of a workspace", this is the fix —
+     change it to `npm run deploy:web`.
+   - Root directory: leave empty (the repo root — the npm workspace needs it for `npm ci` to link the shared
+     packages into `apps/web`'s `node_modules`).
 3. Environment variables / build variables (set for both Production and Preview if the dashboard separates them):
    - `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY`: the **existing (staging) project** until the move:
      `https://ophcgeaqvpsvfsyxauaj.supabase.co` and its publishable key (public values). After the move to
