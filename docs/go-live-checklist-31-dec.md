@@ -12,7 +12,7 @@ decides to switch.
 |---|---|---|
 | Phone app, build profile `preview` (the APK you install) | staging | `apps/mobile/eas.json`: `preview` and `development` have the staging URL built in |
 | Phone app, GitHub workflow "Android APK" | staging unless profile `production` is chosen | `.github/workflows/android-apk.yml`: production needs the `PROD_*` variables, so leaving them unset keeps it safe |
-| Web dashboard (Cloudflare Pages project `arna-one`) | whatever `VITE_SUPABASE_URL` says per environment | Cloudflare → Pages → arna-one → Settings → Environment variables. **Production must show the staging URL** until the switch. Do not add production values yet |
+| Web dashboard (Cloudflare Workers project `arna-one`, address ends `.workers.dev` unless a custom domain is set) | whatever `VITE_SUPABASE_URL` says per environment | Cloudflare → Pages → arna-one → Settings → Environment variables. **Production must show the staging URL** until the switch. Do not add production values yet |
 | Backups | nothing to back up (production is empty) | the nightly workflow says "no secret yet" and exits cleanly |
 
 **To switch to production later** (not now): follow `docs/production-setup.md` steps 2, 5, 6, 7, 8 in that order, then

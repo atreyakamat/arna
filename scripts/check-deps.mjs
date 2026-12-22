@@ -28,8 +28,8 @@ if (installed('react') && installed('react-dom') && installed('react') !== insta
 }
 
 
-// Hosting (Cloudflare Pages): apps/web/public/_headers must keep the security headers and a safe CSP,
-// and a missing file under /assets must give a real 404 (assets/404.html), not the app.
+// Hosting (Cloudflare Workers, static assets): apps/web/public/_headers must keep the security
+// headers and a safe CSP (Workers reads _headers from the assets directory, same as Pages did).
 try {
   const h = readFileSync(join(root, 'apps/web/public/_headers'), 'utf8');
   for (const k of ['X-Content-Type-Options', 'X-Frame-Options', 'Referrer-Policy', 'Strict-Transport-Security', 'Permissions-Policy', 'Content-Security-Policy']) {
@@ -41,9 +41,21 @@ try {
   }
   if (h.split('\n').some((l) => l.length > 2000)) problems.push('_headers: a line is longer than 2000 characters (Cloudflare ignores it)');
   if ((h.match(/^\S/gm) ?? []).filter((l) => l !== '#').length > 100) problems.push('_headers: more than 100 rules');
-  if (!existsSync(join(root, 'apps/web/public/assets/404.html'))) problems.push('apps/web/public/assets/404.html is missing');
 } catch (e) {
   problems.push(`_headers cannot be read: ${e.message}`);
+}
+
+// wrangler.jsonc must point Workers at the built SPA with SPA fallback routing, or the dashboard's
+// default Workers project (which is what "Workers & Pages → Create" now makes, not classic Pages)
+// has nothing to deploy and serves a Cloudflare error page instead of the app.
+try {
+  const w = JSON.parse(readFileSync(join(root, 'wrangler.jsonc'), 'utf8').replace(/\/\/.*$/gm, ''));
+  if (!w.name) problems.push('wrangler.jsonc: name is missing');
+  if (!w.compatibility_date) problems.push('wrangler.jsonc: compatibility_date is missing');
+  if (w.assets?.directory !== './apps/web/dist') problems.push('wrangler.jsonc: assets.directory must be ./apps/web/dist');
+  if (w.assets?.not_found_handling !== 'single-page-application') problems.push('wrangler.jsonc: assets.not_found_handling must be single-page-application (for client-side routing)');
+} catch (e) {
+  problems.push(`wrangler.jsonc cannot be read: ${e.message}`);
 }
 
 if (problems.length) {

@@ -26,7 +26,7 @@ Migrations on `main`: `0001` to `0047`.
 
 | Project | Ref | Region | Plan | State |
 |---|---|---|---|---|
-| Staging | `ophcgeaqvpsvfsyxauaj` | eu-west-1 | Free | 47 migrations, 5 edge functions, test data. Cloudflare Pages preview deployments use it. Keep it. |
+| Staging | `ophcgeaqvpsvfsyxauaj` | eu-west-1 | Free | 47 migrations, 5 edge functions, test data. Cloudflare Workers preview deployments use it. Keep it. |
 | **Production** "Arna Workforce Production" | `hvktdtdnfzpbkqkdddew` | ap-south-1 (Mumbai) | **Free** | Created 21 Dec. 47 migrations applied (8 batches), `app_config.functions_url` set, 5 edge functions deployed, 8 `arna-*` cron jobs, buckets `task-photos` and `report-files`. **No data** (no profiles, no checklist items). |
 
 Both projects are in the Supabase organisation "Arna Luxury Living" (free plan). The Gym Billing project was deleted
@@ -50,7 +50,7 @@ All steps are in `docs/production-setup.md`. Steps 1, 3 and 4 are done.
 
 1. **Auth settings** (step 2): sign-ups OFF, confirm email OFF, TOTP ON.
 2. **First Admin** (step 5): create once in the Supabase dashboard, then Arpan changes the password and enrols TOTP.
-3. **Cloudflare Pages** (step 6): Production environment variables → production URL and publishable key. Preview deployments stay
+3. **Cloudflare Workers** (step 6): Production environment variables → production URL and publishable key. Preview deployments stay
    on staging.
 4. **GitHub variables** (step 8.2): `PROD_SUPABASE_URL`, `PROD_SUPABASE_ANON_KEY` (Supabase → Settings → API).
 5. **Backup secrets** (step 7): `PROD_DATABASE_URL`, `BACKUP_PASSPHRASE`. The free plan has no Supabase backups, so the

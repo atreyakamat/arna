@@ -24,7 +24,7 @@ export function reportError(err: unknown, extra?: string | null, services: Servi
     message,
     stack: [stack, extra].filter(Boolean).join('\n--\n') || null,
     screen: typeof location === 'undefined' ? null : location.pathname,
-    // The web build sets this to the commit (Cloudflare Pages build command: CF_PAGES_COMMIT_SHA), so a report names the release.
+    // The web build sets this to the commit (Cloudflare Workers Builds variable: WORKERS_CI_COMMIT_SHA), so a report names the release.
     appVersion: (import.meta.env.VITE_APP_VERSION as string | undefined)?.slice(0, 12) ?? null,
     platform: typeof navigator === 'undefined' ? null : navigator.userAgent.slice(0, 120),
   }).catch(() => undefined)
