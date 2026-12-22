@@ -62,7 +62,7 @@ export function ImportEmployeesDialog({ onClose, onImported }: { onClose(): void
               <Button type="button" variant="secondary" onClick={() => downloadText('people-sample.json', EMPLOYEE_IMPORT_SAMPLE, 'application/json')}>Download sample</Button>
             </div>
             <textarea aria-label="People JSON" rows={10} value={text} onChange={(e) => { setText(e.target.value); setChecked(false) }} placeholder={EMPLOYEE_IMPORT_SAMPLE}
-              className="block w-full rounded-md border border-slate-300 px-3 py-2 font-mono text-xs" />
+              className="block w-full rounded-lg border border-slate-300 bg-surface px-3 py-2 font-mono text-xs" />
             <div className="mt-2 flex gap-2">
               <Button type="button" variant="secondary" disabled={!text.trim() || !lookups.data} onClick={() => setChecked(true)}>Check file</Button>
               <Button type="button" disabled={busy || valid === 0} onClick={() => void run()}>{busy ? 'Creating…' : `Create ${valid} account${valid === 1 ? '' : 's'}`}</Button>
@@ -72,7 +72,7 @@ export function ImportEmployeesDialog({ onClose, onImported }: { onClose(): void
               <div className="mt-3 overflow-x-auto" aria-label="Import check">
                 <p className="mb-2 text-sm"><b>{valid}</b> ready, <b className={plan.rows.length - valid ? 'text-red-700' : ''}>{plan.rows.length - valid}</b> with problems (skipped).</p>
                 <table className="w-full text-left text-sm">
-                  <thead className="border-b border-slate-200 text-xs uppercase text-slate-500"><tr><th className="px-2 py-1">#</th><th className="px-2 py-1">Person</th><th className="px-2 py-1">Check</th></tr></thead>
+                  <thead className="border-b border-slate-200 bg-surface-sunk text-xs font-medium text-slate-500"><tr><th className="px-2 py-1">#</th><th className="px-2 py-1">Person</th><th className="px-2 py-1">Check</th></tr></thead>
                   <tbody>
                     {plan.rows.map((r) => (
                       <tr key={r.row} className="border-b border-slate-100 align-top">
@@ -100,7 +100,7 @@ export function ImportEmployeesDialog({ onClose, onImported }: { onClose(): void
             </div>
             <div className="overflow-x-auto">
               <table className="w-full text-left text-sm">
-                <thead className="border-b border-slate-200 text-xs uppercase text-slate-500"><tr><th className="px-2 py-1">Person</th><th className="px-2 py-1">Phone</th><th className="px-2 py-1">ID</th><th className="px-2 py-1">Temporary password</th><th className="px-2 py-1">Notes</th></tr></thead>
+                <thead className="border-b border-slate-200 bg-surface-sunk text-xs font-medium text-slate-500"><tr><th className="px-2 py-1">Person</th><th className="px-2 py-1">Phone</th><th className="px-2 py-1">ID</th><th className="px-2 py-1">Temporary password</th><th className="px-2 py-1">Notes</th></tr></thead>
                 <tbody>
                   {outcome.map((o) => (
                     <tr key={o.row} className="border-b border-slate-100 align-top">

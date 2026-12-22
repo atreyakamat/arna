@@ -2,13 +2,13 @@ import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { istDate } from '@arna/business-logic'
 import { TASK_TYPE_LABEL, taskTypeOfRule, type ChecklistAssignment, type ChecklistItem, type ChecklistItemInput, type ChecklistRecurrence, type Profile } from '@arna/validation'
-import { Badge, Button, Card, Empty, ErrorBanner, Field, Loading, PageHeader } from '../components/ui'
+import { Badge, Button, Card, Empty, ErrorBanner, Field, Loading, PageHeader, SegmentedTabs } from '../components/ui'
 import { errorMessage } from '../lib/errors'
 import { useServices } from '../lib/services'
 import { DAY_NAMES, describeRecurrence } from '../lib/recurrence'
 
 const fmt = new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short' })
-const selectClass = 'mt-1 block w-full rounded-md border border-slate-300 px-3 py-2 text-sm'
+const selectClass = 'mt-1 block w-full rounded-lg border border-slate-300 bg-surface px-3 py-2 text-sm'
 
 const BLANK: ChecklistItemInput = { id: null, title: '', instructions: null, recurrence: { kind: 'daily' }, targetTime: null, isRequired: true, status: 'active' }
 
@@ -68,7 +68,7 @@ function ItemForm({ initial, onDone }: { initial: ChecklistItemInput; onDone: ()
       <div className="flex flex-wrap items-center gap-4 text-sm">
         <label className="flex items-center gap-2"><input type="checkbox" checked={v.isRequired} onChange={(e) => setV({ ...v, isRequired: e.target.checked })} /> Required (blocks check-out)</label>
         <label className="flex items-center gap-2">Status
-          <select className="rounded-md border border-slate-300 px-2 py-1" value={v.status} onChange={(e) => setV({ ...v, status: e.target.value as ChecklistItem['status'] })}>
+          <select className="rounded-lg border border-slate-300 bg-surface px-2 py-1" value={v.status} onChange={(e) => setV({ ...v, status: e.target.value as ChecklistItem['status'] })}>
             <option value="active">Active</option><option value="paused">Paused</option><option value="inactive">Inactive</option>
           </select>
         </label>
@@ -212,7 +212,7 @@ function SendNow({ item, staff }: Readonly<{ item: ChecklistItem; staff: Profile
   const r = send.data
   return (
     <fieldset className="mt-3 text-sm">
-      <legend className="mb-1 text-xs font-medium uppercase text-slate-500">Send for today to</legend>
+      <legend className="mb-1 text-xs font-medium text-slate-500">Send for today to</legend>
       <div className="flex flex-wrap gap-x-4 gap-y-2">
         {staff.length === 0 && <span className="text-slate-500">No active employees</span>}
         {staff.map((p) => (
@@ -238,10 +238,9 @@ function SendNow({ item, staff }: Readonly<{ item: ChecklistItem; staff: Profile
   )
 }
 
-function Items() {
+function Items({ editing, setEditing }: { editing: ChecklistItemInput | null; setEditing: (v: ChecklistItemInput | null) => void }) {
   const { checklists, employees } = useServices()
   const qc = useQueryClient()
-  const [editing, setEditing] = useState<ChecklistItemInput | null>(null)
   const [tuning, setTuning] = useState<string | null>(null) // `${itemId}|${employeeId}`
   const items = useQuery({ queryKey: ['checklist-items'], queryFn: () => checklists.listItems() })
   const assigns = useQuery({ queryKey: ['checklist-assignments'], queryFn: () => checklists.listAssignments() })
@@ -254,7 +253,6 @@ function Items() {
   const find = (itemId: string, employeeId: string) => assigns.data?.find((a) => a.itemId === itemId && a.employeeId === employeeId)
   return (
     <>
-      <div className="mb-4"><Button onClick={() => setEditing(BLANK)}>New checklist item</Button></div>
       <CopyDuties />
       {editing && <ItemForm key={editing.id ?? 'new'} initial={editing} onDone={() => setEditing(null)} />}
       <ErrorBanner message={items.isError ? errorMessage(items.error) : assign.isError ? errorMessage(assign.error) : null} />
@@ -262,40 +260,47 @@ function Items() {
       {items.isSuccess && items.data.length === 0 && <Empty title="No checklist items yet" hint="Create one, then choose who does it." />}
       <div className="space-y-3">
         {items.data?.map((i) => (
-          <Card key={i.id} className="p-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <span className="font-medium">{i.title}</span>{' '}
-                <Badge tone="blue">{TASK_TYPE_LABEL[taskTypeOfRule(i.recurrence)]}</Badge>{' '}
-                {i.isRequired ? <Badge tone="red">Required</Badge> : <Badge>Optional</Badge>}{' '}
-                {i.status !== 'active' && <Badge tone="amber">{i.status}</Badge>}
-                <p className="text-sm text-slate-600">{describeRecurrence(i.recurrence)}{i.targetTime ? ` · by ${i.targetTime}` : ''}</p>
-                {i.instructions && <p className="text-xs text-slate-500">{i.instructions}</p>}
+          <Card key={i.id} className="p-0">
+            <div className="flex flex-wrap items-start justify-between gap-3 p-4">
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-medium text-slate-900">{i.title}</span>
+                  <Badge tone="blue">{TASK_TYPE_LABEL[taskTypeOfRule(i.recurrence)]}</Badge>
+                  {i.isRequired ? <Badge tone="red">Required</Badge> : <Badge>Optional</Badge>}
+                  {i.status !== 'active' && <Badge tone="amber">{i.status}</Badge>}
+                </div>
+                <p className="mt-1 text-sm text-slate-600">{describeRecurrence(i.recurrence)}{i.targetTime ? ` · by ${i.targetTime}` : ''}</p>
+                {i.instructions && <p className="mt-0.5 text-sm text-slate-500">{i.instructions}</p>}
               </div>
               <Button variant="secondary" onClick={() => setEditing({ ...i })}>Edit</Button>
             </div>
-            {i.recurrence.kind === 'as_required' ? <SendNow item={i} staff={staff} /> : (
-            <fieldset className="mt-3 flex flex-wrap gap-x-4 gap-y-2 text-sm">
-              <legend className="mb-1 text-xs font-medium uppercase text-slate-500">Assigned to</legend>
+            {i.recurrence.kind === 'as_required' ? <div className="border-t border-slate-200 p-4"><SendNow item={i} staff={staff} /></div> : (
+            <fieldset className="border-t border-slate-200 p-4 text-sm">
+              <legend className="sr-only">Assigned to</legend>
+              <p className="mb-2.5 text-xs font-medium text-slate-500">Who does this</p>
               {staff.length === 0 && <span className="text-slate-500">No active employees</span>}
-              {staff.map((p) => {
-                const a = find(i.id, p.id)
-                const note = ownNote(a)
-                const key = `${i.id}|${p.id}`
-                return (
-                  <div key={p.id} className="flex flex-wrap items-center gap-2">
-                    <label className="flex items-center gap-2">
-                      <input type="checkbox" checked={a !== undefined} disabled={assign.isPending}
-                        onChange={(e) => assign.mutate({ itemId: i.id, employeeId: p.id, assigned: e.target.checked })} />
-                      {p.fullName}
-                    </label>
-                    {note && <span className="rounded bg-brand-soft px-1.5 py-0.5 text-xs text-brand-ink" title="This person's own settings">{note}</span>}
-                    <button type="button" className="text-xs text-brand-ink underline" aria-label={`Own settings for ${p.fullName}`}
-                      onClick={() => setTuning(tuning === key ? null : key)}>{a ? 'Own settings' : 'Assign with own settings'}</button>
-                    {tuning === key && <PersonSettings item={i} employeeId={p.id} name={p.fullName} current={a} onDone={() => setTuning(null)} />}
-                  </div>
-                )
-              })}
+              <div className="grid gap-1.5 sm:grid-cols-2 lg:grid-cols-3">
+                {staff.map((p) => {
+                  const a = find(i.id, p.id)
+                  const note = ownNote(a)
+                  const key = `${i.id}|${p.id}`
+                  return (
+                    <div key={p.id} className="min-w-0">
+                      <div className={`flex items-center gap-2 rounded-lg border px-2.5 py-2 ${a ? 'border-brand/40 bg-brand-soft/40' : 'border-slate-200'}`}>
+                        <label className="flex min-w-0 grow items-center gap-2">
+                          <input type="checkbox" className="size-4 shrink-0" checked={a !== undefined} disabled={assign.isPending}
+                            onChange={(e) => assign.mutate({ itemId: i.id, employeeId: p.id, assigned: e.target.checked })} />
+                          <span className="truncate text-slate-900">{p.fullName}</span>
+                        </label>
+                        {note && <span className="shrink-0 rounded bg-brand-soft px-1.5 py-0.5 text-xs text-brand-ink" title="This person's own settings">{note}</span>}
+                        <button type="button" className="shrink-0 text-xs font-medium text-brand-ink hover:underline" aria-label={`Own settings for ${p.fullName}`}
+                          onClick={() => setTuning(tuning === key ? null : key)}>{a ? 'Own settings' : 'Assign with own settings'}</button>
+                      </div>
+                      {tuning === key && <PersonSettings item={i} employeeId={p.id} name={p.fullName} current={a} onDone={() => setTuning(null)} />}
+                    </div>
+                  )
+                })}
+              </div>
             </fieldset>
             )}
           </Card>
@@ -330,7 +335,7 @@ function Day() {
       {rows.isSuccess && rows.data.length > 0 && (
         <Card className="overflow-x-auto p-0">
           <table className="w-full text-left text-sm">
-            <thead className="border-b border-slate-200 text-xs uppercase text-slate-500"><tr><th className="px-4 py-2">Employee</th><th className="px-4 py-2">Item</th><th className="px-4 py-2">Status</th><th className="px-4 py-2">Done at</th></tr></thead>
+            <thead className="border-b border-slate-200 bg-surface-sunk text-xs font-medium text-slate-500"><tr><th className="px-4 py-2">Employee</th><th className="px-4 py-2">Item</th><th className="px-4 py-2">Status</th><th className="px-4 py-2">Done at</th></tr></thead>
             <tbody>
               {rows.data.map((o) => (
                 <tr key={o.id} className="border-b border-slate-100 last:border-0">
@@ -375,17 +380,17 @@ function Exceptions() {
 
 export default function Checklists() {
   const [tab, setTab] = useState<'items' | 'day' | 'exceptions'>('items')
+  const [editing, setEditing] = useState<ChecklistItemInput | null>(null)
   const tabs = [['items', 'Items'], ['day', 'Daily view'], ['exceptions', 'Early check-outs']] as const
   return (
     <>
-      <PageHeader title="Checklists" />
-      <p className="mb-4 max-w-3xl text-sm text-slate-600">Daily, Monthly and As required duties are set up here. One-time tasks and follow-ups are under Tasks.</p>
-      <div role="tablist" aria-label="Checklist sections" className="mb-4 flex flex-wrap gap-2">
-        {tabs.map(([k, label]) => (
-          <Button key={k} role="tab" aria-selected={tab === k} variant={tab === k ? 'primary' : 'secondary'} onClick={() => setTab(k)}>{label}</Button>
-        ))}
-      </div>
-      {tab === 'items' ? <Items /> : tab === 'day' ? <Day /> : <Exceptions />}
+      <PageHeader
+        title="Checklists"
+        description="Daily, Monthly and As required duties are set up here. One-time tasks and follow-ups are under Tasks."
+        actions={tab === 'items' ? <Button onClick={() => setEditing(BLANK)}>New checklist item</Button> : undefined}
+      />
+      <SegmentedTabs label="Checklist sections" value={tab} onChange={setTab} options={tabs} />
+      {tab === 'items' ? <Items editing={editing} setEditing={setEditing} /> : tab === 'day' ? <Day /> : <Exceptions />}
     </>
   )
 }

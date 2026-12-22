@@ -12,16 +12,24 @@ const STATUS_TONE = { working: 'green', done: 'green', not_in: 'amber', off: 'sl
 
 const pct = (r: number | null) => (r === null ? '—' : `${Math.round(r * 100)}%`)
 
+/* One figure on the board. Every tile is the same height whatever its wording, and the number is the thing
+   the eye lands on: the label above it stays quiet, the explanation sits at the bottom. */
 function Tile({ label, value, sub, tone = 'slate', to }: { label: string; value: string | number; sub?: string; tone?: 'slate' | 'green' | 'red' | 'amber'; to?: string }) {
-  const cls = { slate: 'bg-surface', green: 'bg-green-50 text-green-900', red: 'bg-red-50 text-red-900', amber: 'bg-amber-50 text-amber-900' }[tone]
+  const cls = {
+    slate: 'border-slate-200 bg-surface',
+    green: 'border-green-300/60 bg-green-50 text-green-900',
+    red: 'border-red-300/60 bg-red-50 text-red-900',
+    amber: 'border-amber-300/60 bg-amber-50 text-amber-900',
+  }[tone]
   const body = (
-    <div role="group" aria-label={`${label}: ${value}`} className={`h-full rounded-xl border border-slate-200 p-4 transition hover:shadow-md ${cls}`}>
-      <div className="text-xs font-medium uppercase tracking-wide opacity-70">{label}</div>
-      <div className="mt-1 text-3xl font-extrabold tabular-nums">{value}</div>
-      {sub && <div className="mt-1 text-xs opacity-70">{sub}</div>}
+    <div role="group" aria-label={`${label}: ${value}`}
+      className={`flex h-full flex-col rounded-xl border p-4 ${cls} ${to ? 'hover:border-slate-300' : ''}`}>
+      <div className="text-xs font-medium opacity-70">{label}</div>
+      <div className="mt-1.5 text-2xl font-semibold tracking-tight tabular-nums">{value}</div>
+      {sub && <div className="mt-auto pt-1.5 text-xs opacity-65">{sub}</div>}
     </div>
   )
-  return to ? <Link to={to} className="block">{body}</Link> : body
+  return to ? <Link to={to} className="block h-full">{body}</Link> : body
 }
 
 /** The live board for management: who is in, who is late, what needs a decision. Updates by itself. */
@@ -75,7 +83,7 @@ export default function Today() {
         )}
       </Card>
 
-      <div className="mb-5 grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-7">
+      <div className="mb-4 grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-4 2xl:grid-cols-7">
         <Tile label="Checked in" value={`${c.working + c.done} / ${scheduled}`} sub={`${c.working} at work now`} tone="green" />
         <Tile label="Late" value={c.late} sub="After shift start + grace" tone={c.late ? 'amber' : 'slate'} />
         <Tile label="Not in yet" value={c.notIn} sub="Scheduled, no check-in" tone={c.notIn ? 'red' : 'slate'} />
@@ -85,7 +93,7 @@ export default function Today() {
         <Tile label="To decide" value={d.queue.total} sub="Correction requests" tone={d.queue.total ? 'red' : 'slate'} to="/attendance" />
       </div>
 
-      <div className="mb-5 grid grid-cols-1 gap-3 sm:grid-cols-3">
+      <div className="mb-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
         <Tile label="Average time worked, last 7 days" value={d.week.presentDays ? formatDuration(d.week.avgMinutesPerPresentDay) : '—'} sub="Per person, on days they were in" />
         <Tile label="On time, last 7 days" value={pct(d.week.punctualityRate)} sub={`${d.week.lateDays} late ${d.week.lateDays === 1 ? 'day' : 'days'}`} tone={d.week.lateDays ? 'amber' : 'slate'} />
         <Tile label="Attendance, last 7 days" value={pct(d.week.attendanceRate)} sub={`${d.week.absentDays} missed ${d.week.absentDays === 1 ? 'day' : 'days'}`} tone={d.week.absentDays ? 'red' : 'slate'} />
@@ -95,7 +103,7 @@ export default function Today() {
         <div className="lg:col-span-2">
           <Card className="p-0">
             <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 px-4 py-3">
-              <h2 className="mr-2 font-medium">Who is in</h2>
+              <h2 className="mr-2 text-sm font-semibold">Who is in</h2>
               <button type="button" onClick={() => setDept(null)} aria-pressed={dept === null}
                 className={`rounded-full px-3 py-1 text-xs ${dept === null ? 'bg-brand text-brand-on' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'}`}>All</button>
               {d.groups.map((g) => (
@@ -149,9 +157,9 @@ export default function Today() {
       </div>
 
       <Card className="mt-4 overflow-x-auto p-0">
-        <h2 className="border-b border-slate-200 px-4 py-3 font-medium">Last 7 days by person</h2>
+        <h2 className="border-b border-slate-200 px-4 py-3 text-sm font-semibold">Last 7 days by person</h2>
         <table aria-label="Last 7 days by person" className="w-full min-w-[32rem] text-sm">
-          <thead className="text-left text-xs uppercase tracking-wide text-slate-500">
+          <thead className="border-b border-slate-200 bg-surface-sunk text-left text-xs font-medium text-slate-500">
             <tr><th className="px-4 py-2">Name</th><th className="px-4 py-2">Days in</th><th className="px-4 py-2">Late</th><th className="px-4 py-2">Missed</th><th className="px-4 py-2">Average per day</th></tr>
           </thead>
           <tbody className="divide-y divide-slate-100">

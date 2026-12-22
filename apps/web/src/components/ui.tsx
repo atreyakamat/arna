@@ -1,23 +1,32 @@
 import { tidyLocalPhone } from '@arna/validation'
 import { useId, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode } from 'react'
 
+/* The shared parts every page is built from. Structure comes from hairlines and spacing, not from shadows:
+   one card style, one control height (36px), one radius per role. Gold is kept for the action a person is
+   most likely to want next, so it still means something when it appears. */
+
+const CONTROL = 'h-9 rounded-lg text-sm'
+
 export function Button({
   variant = 'primary',
   className = '',
   ...p
-}: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: 'primary' | 'secondary' | 'danger' }) {
+}: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: 'primary' | 'secondary' | 'danger' | 'ghost' }) {
   const styles = {
     primary: 'bg-brand text-brand-on hover:bg-brand-hover',
-    secondary: 'bg-surface text-slate-900 ring-1 ring-slate-300 hover:bg-slate-50',
-    danger: 'bg-red-600 text-white hover:bg-red-500',
+    secondary: 'bg-surface text-slate-700 ring-1 ring-slate-300 hover:bg-slate-100 hover:text-slate-900',
+    danger: 'bg-red-50 text-red-700 ring-1 ring-red-300 hover:bg-red-100',
+    ghost: 'text-slate-600 hover:bg-slate-100 hover:text-slate-900',
   }[variant]
   return (
     <button
       {...p}
-      className={`inline-flex items-center justify-center rounded-lg px-3.5 py-2 text-sm font-medium disabled:cursor-not-allowed disabled:opacity-50 ${styles} ${className}`}
+      className={`inline-flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap px-3.5 font-medium disabled:cursor-not-allowed disabled:opacity-45 ${CONTROL} ${styles} ${className}`}
     />
   )
 }
+
+const INPUT = `block w-full border border-slate-300 bg-surface px-3 text-slate-900 placeholder:text-slate-400 disabled:bg-slate-100 disabled:text-slate-500 ${CONTROL}`
 
 export function Field({
   label,
@@ -31,18 +40,18 @@ export function Field({
   const noteId = `${inputId}-note`
   return (
     <div className="text-sm">
-      <label htmlFor={inputId} className="font-medium text-slate-700">{label}</label>
+      <label htmlFor={inputId} className="mb-1.5 block text-xs font-medium text-slate-600">{label}</label>
       <input
         {...p}
         id={inputId}
         aria-invalid={error ? true : undefined}
         aria-describedby={error || hint ? noteId : undefined}
-        className="mt-1 block w-full rounded-md border border-slate-300 px-3 py-2 text-slate-900 focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand-soft"
+        className={`${INPUT} ${error ? 'border-red-300' : ''}`}
       />
       {error ? (
-        <span id={noteId} role="alert" className="mt-1 block text-xs text-red-600">{error}</span>
+        <span id={noteId} role="alert" className="mt-1.5 block text-xs text-red-700">{error}</span>
       ) : hint ? (
-        <span id={noteId} className="mt-1 block text-xs text-slate-500">{hint}</span>
+        <span id={noteId} className="mt-1.5 block text-xs text-slate-500">{hint}</span>
       ) : null}
     </div>
   )
@@ -57,9 +66,9 @@ export function PhoneField({
   const noteId = `${inputId}-note`
   return (
     <div className="text-sm">
-      <label htmlFor={inputId} className="font-medium text-slate-700">{label}</label>
-      <div className="mt-1 flex rounded-md border border-slate-300 focus-within:border-brand focus-within:ring-2 focus-within:ring-brand-soft">
-        <span aria-hidden="true" className="flex items-center rounded-l-md border-r border-slate-300 bg-slate-50 px-3 text-slate-600">+91</span>
+      <label htmlFor={inputId} className="mb-1.5 block text-xs font-medium text-slate-600">{label}</label>
+      <div className={`flex overflow-hidden border border-slate-300 bg-surface ${error ? 'border-red-300' : ''} ${CONTROL}`}>
+        <span aria-hidden="true" className="flex items-center border-r border-slate-300 bg-surface-sunk px-3 text-sm text-slate-600">+91</span>
         <input
           {...p}
           id={inputId}
@@ -72,51 +81,125 @@ export function PhoneField({
           onBlur={() => onChange(tidyLocalPhone(value))}
           aria-invalid={error ? true : undefined}
           aria-describedby={error || hint ? noteId : undefined}
-          className="block w-full rounded-r-md px-3 py-2 text-slate-900 focus:outline-none"
+          className="block w-full bg-surface px-3 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none"
         />
       </div>
-      {error ? <span id={noteId} role="alert" className="mt-1 block text-xs text-red-600">{error}</span>
-        : hint ? <span id={noteId} className="mt-1 block text-xs text-slate-500">{hint}</span> : null}
+      {error ? <span id={noteId} role="alert" className="mt-1.5 block text-xs text-red-700">{error}</span>
+        : hint ? <span id={noteId} className="mt-1.5 block text-xs text-slate-500">{hint}</span> : null}
+    </div>
+  )
+}
+
+/* data-card is a stable handle for tests, so restyling never breaks them. */
+/** A dropdown that matches the text fields, instead of the browser's own grey box. */
+export function Select({
+  label, hint, id, className = '', children, ...p
+}: React.SelectHTMLAttributes<HTMLSelectElement> & { label?: string; hint?: string }) {
+  const auto = useId()
+  const selectId = id ?? auto
+  const field = (
+    <select {...p} id={selectId} className={`${INPUT} cursor-pointer ${className}`}>
+      {children}
+    </select>
+  )
+  if (!label) return field
+  return (
+    <div className="text-sm">
+      <label htmlFor={selectId} className="mb-1.5 block text-xs font-medium text-slate-600">{label}</label>
+      {field}
+      {hint && <span className="mt-1.5 block text-xs text-slate-500">{hint}</span>}
     </div>
   )
 }
 
 export const Card = ({ children, className = '' }: { children: ReactNode; className?: string }) => (
-  <div className={`rounded-lg border border-slate-200 bg-surface p-5 shadow-sm ${className}`}>{children}</div>
+  <div data-card className={`rounded-xl border border-slate-200 bg-surface p-5 ${className}`}>{children}</div>
 )
 
-export const PageHeader = ({ title, actions }: { title: string; actions?: ReactNode }) => (
-  <div className="mb-5 flex items-center justify-between gap-3">
-    <h1 className="text-xl font-semibold text-slate-900">{title}</h1>
-    <div className="flex gap-2">{actions}</div>
+/** A card's own heading row: a name on the left, the actions for that card on the right. */
+export const CardTitle = ({ children, actions }: { children: ReactNode; actions?: ReactNode }) => (
+  <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+    <h2 className="text-sm font-semibold text-slate-900">{children}</h2>
+    {actions ? <div className="flex flex-wrap items-center gap-2">{actions}</div> : null}
   </div>
 )
 
+export const PageHeader = ({ title, description, actions }: { title: string; description?: ReactNode; actions?: ReactNode }) => (
+  <div className="mb-6 flex flex-wrap items-start justify-between gap-3">
+    <div className="min-w-0">
+      <h1 className="text-xl font-semibold tracking-tight text-slate-900">{title}</h1>
+      {description ? <p className="mt-1 max-w-prose text-sm text-slate-500">{description}</p> : null}
+    </div>
+    <div className="flex flex-wrap gap-2">{actions}</div>
+  </div>
+)
+
+/** One row of choices that swap what is below them. Reads as one control, not a row of loose buttons. */
+export function SegmentedTabs<T extends string>({
+  value, onChange, options, label,
+}: { value: T; onChange: (v: T) => void; options: readonly (readonly [T, string])[]; label: string }) {
+  return (
+    <div role="tablist" aria-label={label} className="mb-5 inline-flex flex-wrap gap-1 rounded-lg border border-slate-200 bg-surface-sunk p-1">
+      {options.map(([key, text]) => (
+        <button
+          key={key}
+          type="button"
+          role="tab"
+          aria-selected={value === key}
+          onClick={() => onChange(key)}
+          className={`rounded-md px-3 py-1.5 text-sm font-medium ${
+            value === key ? 'bg-surface text-slate-900 ring-1 ring-slate-200' : 'text-slate-500 hover:text-slate-900'
+          }`}
+        >
+          {text}
+        </button>
+      ))}
+    </div>
+  )
+}
+
 export const ErrorBanner = ({ message }: { message?: string | null }) =>
   message ? (
-    <div role="alert" className="mb-4 rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">{message}</div>
+    <div role="alert" className="mb-4 rounded-lg border border-red-300 bg-red-50 px-3.5 py-2.5 text-sm text-red-700">{message}</div>
   ) : null
 
 export const Loading = ({ label = 'Loading…' }: { label?: string }) => (
-  <p role="status" className="py-8 text-center text-sm text-slate-500">{label}</p>
+  <p role="status" className="py-10 text-center text-sm text-slate-500">{label}</p>
 )
 
 export const Empty = ({ title, hint }: { title: string; hint?: string }) => (
-  <div className="rounded-lg border border-dashed border-slate-300 py-10 text-center">
-    <p className="font-medium text-slate-700">{title}</p>
-    {hint && <p className="mt-1 text-sm text-slate-500">{hint}</p>}
+  <div className="rounded-xl border border-dashed border-slate-300 px-6 py-12 text-center">
+    <p className="text-sm font-medium text-slate-700">{title}</p>
+    {hint && <p className="mx-auto mt-1.5 max-w-sm text-sm text-slate-500">{hint}</p>}
   </div>
 )
 
 export const Badge = ({ children, tone = 'slate' }: { children: ReactNode; tone?: 'slate' | 'green' | 'red' | 'amber' | 'blue' }) => {
   const t = {
-    slate: 'bg-slate-100 text-slate-700',
-    green: 'bg-green-100 text-green-800',
-    red: 'bg-red-100 text-red-800',
-    amber: 'bg-amber-100 text-amber-800',
-    blue: 'bg-brand-soft text-brand-ink',
+    slate: 'bg-slate-100 text-slate-600 ring-slate-200',
+    green: 'bg-green-50 text-green-800 ring-green-300/50',
+    red: 'bg-red-50 text-red-800 ring-red-300/50',
+    amber: 'bg-amber-50 text-amber-800 ring-amber-300/50',
+    blue: 'bg-brand-soft text-brand-ink ring-brand/35',
   }[tone]
-  return <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${t}`}>{children}</span>
+  return <span className={`inline-flex items-center rounded-md px-2 py-0.5 text-xs font-medium ring-1 ring-inset ${t}`}>{children}</span>
+}
+
+/** One figure on a dashboard: what it counts, the number, and what the number means. */
+export const Stat = ({ label, value, note, tone = 'plain' }: { label: string; value: ReactNode; note?: string; tone?: 'plain' | 'good' | 'warn' | 'bad' }) => {
+  const t = {
+    plain: { box: 'border-slate-200 bg-surface', value: 'text-slate-900' },
+    good: { box: 'border-green-300/60 bg-green-50', value: 'text-green-800' },
+    warn: { box: 'border-amber-300/60 bg-amber-50', value: 'text-amber-800' },
+    bad: { box: 'border-red-300/60 bg-red-50', value: 'text-red-800' },
+  }[tone]
+  return (
+    <div className={`flex min-w-0 flex-col rounded-xl border p-4 ${t.box}`}>
+      <span className="text-xs font-medium text-slate-500">{label}</span>
+      <span data-stat className={`mt-1.5 text-2xl font-semibold tracking-tight ${t.value}`}>{value}</span>
+      {note && <span className="mt-auto pt-1.5 text-xs text-slate-500">{note}</span>}
+    </div>
+  )
 }
 
 /** Password input with a show/hide toggle. */
@@ -126,16 +209,16 @@ export function PasswordField({ label, error, hint, id, ...p }: Omit<InputHTMLAt
   const [shown, setShown] = useState(false)
   return (
     <div className="text-sm">
-      <label htmlFor={inputId} className="font-medium text-slate-700">{label}</label>
-      <div className="relative mt-1">
+      <label htmlFor={inputId} className="mb-1.5 block text-xs font-medium text-slate-600">{label}</label>
+      <div className="relative">
         <input {...p} id={inputId} type={shown ? 'text' : 'password'} aria-invalid={error ? true : undefined}
-          className="block w-full rounded-md border border-slate-300 py-2 pl-3 pr-16 text-slate-900 focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand-soft" />
+          className={`${INPUT} pr-16 ${error ? 'border-red-300' : ''}`} />
         <button type="button" onClick={() => setShown((v) => !v)} aria-pressed={shown}
           className="absolute inset-y-0 right-0 px-3 text-xs font-medium text-slate-600 hover:text-slate-900">
           {shown ? 'Hide' : 'Show'}<span className="sr-only"> {label.toLowerCase()}</span>
         </button>
       </div>
-      {error ? <span role="alert" className="mt-1 block text-xs text-red-600">{error}</span> : hint ? <span className="mt-1 block text-xs text-slate-500">{hint}</span> : null}
+      {error ? <span role="alert" className="mt-1.5 block text-xs text-red-700">{error}</span> : hint ? <span className="mt-1.5 block text-xs text-slate-500">{hint}</span> : null}
     </div>
   )
 }

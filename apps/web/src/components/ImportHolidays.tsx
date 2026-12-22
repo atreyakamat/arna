@@ -44,7 +44,7 @@ export function ImportHolidays({ existingDates }: { existingDates: string[] }) {
         <Button type="button" variant="secondary" onClick={() => downloadText('holidays-sample.csv', HOLIDAY_IMPORT_SAMPLE, 'text/csv;charset=utf-8')}>Download sample</Button>
       </div>
       <textarea aria-label="Holidays CSV" rows={6} value={text} onChange={(e) => { setText(e.target.value); setChecked(false); setDone(null) }} placeholder={'date,name\n2027-01-26,Republic Day'}
-        className="block w-full rounded-md border border-slate-300 px-3 py-2 font-mono text-xs" />
+        className="block w-full rounded-lg border border-slate-300 bg-surface px-3 py-2 font-mono text-xs" />
       <div className="mt-2 flex gap-2">
         <Button type="button" variant="secondary" disabled={!text.trim()} onClick={() => { setChecked(true); setDone(null); setError(null) }}>Check file</Button>
         <Button type="button" disabled={busy || !plan || plan.add.length === 0} onClick={() => void run()}>{busy ? 'Importing…' : plan ? `Import ${plan.add.length} holiday${plan.add.length === 1 ? '' : 's'}` : 'Import'}</Button>

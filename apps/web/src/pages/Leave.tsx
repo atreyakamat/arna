@@ -50,7 +50,7 @@ function Row({ l, left }: { l: LeaveRequest; left: string | null }) {
         <div className="mt-3 space-y-2">
           <label htmlFor={`why-${l.id}`} className="text-sm font-medium text-slate-700">Why not? (the person sees this)</label>
           <textarea id={`why-${l.id}`} rows={2} maxLength={500} value={note} onChange={(e) => setNote(e.target.value)}
-            className="block w-full rounded-md border border-slate-300 px-3 py-2 text-sm" />
+            className="block w-full rounded-lg border border-slate-300 bg-surface px-3 py-2 text-sm" />
           <div className="flex gap-2">
             <Button variant="danger" disabled={decide.isPending || note.trim().length < 3} onClick={() => decide.mutate(false)}>Say no</Button>
             <Button variant="secondary" onClick={() => setSaying(false)}>Back</Button>

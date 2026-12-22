@@ -11,7 +11,7 @@ import { errorMessage } from '../../lib/errors'
 import { useServices } from '../../lib/services'
 import { useSession } from '../../lib/session'
 
-const selectClass = 'mt-1 block w-full rounded-md border border-slate-300 px-3 py-2 text-sm'
+const selectClass = 'mt-1 block w-full rounded-lg border border-slate-300 bg-surface px-3 py-2 text-sm'
 const longMonth = new Intl.DateTimeFormat('en-IN', { timeZone: 'UTC', month: 'long', year: 'numeric' })
 const shortDay = new Intl.DateTimeFormat('en-IN', { timeZone: 'UTC', day: 'numeric', month: 'short', year: 'numeric' })
 const stamp = new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short' })
@@ -111,7 +111,7 @@ export function Salary() {
       {reopening && (
         <Card className="mb-4 space-y-2 p-4 print:hidden">
           <label htmlFor="reopen-why" className="text-sm font-medium text-slate-700">Why reopen {monthTitle(month)}? (kept in the audit log)</label>
-          <textarea id="reopen-why" rows={2} maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} className="block w-full rounded-md border border-slate-300 px-3 py-2 text-sm" />
+          <textarea id="reopen-why" rows={2} maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} className="block w-full rounded-lg border border-slate-300 bg-surface px-3 py-2 text-sm" />
           <div className="flex gap-2">
             <Button disabled={reopen.isPending || reason.trim().length < 3} onClick={() => reopen.mutate()}>Reopen</Button>
             <Button variant="secondary" onClick={() => setReopening(false)}>Back</Button>
@@ -130,7 +130,7 @@ export function Salary() {
           {lines.length === 0 ? <Empty title="Nobody to pay this month" hint="Employees appear here once they are active or have attendance in the month." /> : (
             <Card className="overflow-x-auto p-0">
               <table className="w-full text-left text-sm">
-                <thead className="border-b border-slate-200 text-xs uppercase text-slate-500">
+                <thead className="border-b border-slate-200 bg-surface-sunk text-xs font-medium text-slate-500">
                   <tr>{['Employee', 'Pay', 'Present', 'Unpaid days or hours', 'Deduction', 'Base', 'Incentives', 'Penalties', 'Total', 'Check'].map((h) => <th key={h} className="px-3 py-2">{h}</th>)}</tr>
                 </thead>
                 <tbody>
@@ -308,7 +308,7 @@ function AdjustmentRow({ a, me }: Readonly<{ a: PayAdjustment; me: string }>) {
       {mode !== 'none' && (
         <div className="mt-3 space-y-2">
           <label htmlFor={`note-${a.id}`} className="text-sm font-medium text-slate-700">{mode === 'decide' ? 'Your decision note (the employee sees this)' : 'Why cancel it? (the employee sees this)'}</label>
-          <textarea id={`note-${a.id}`} rows={2} maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} className="block w-full rounded-md border border-slate-300 px-3 py-2 text-sm" />
+          <textarea id={`note-${a.id}`} rows={2} maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} className="block w-full rounded-lg border border-slate-300 bg-surface px-3 py-2 text-sm" />
           <div className="flex flex-wrap gap-2">
             {mode === 'decide' ? (
               <>
@@ -405,7 +405,7 @@ export function Rates() {
       {rates.isSuccess && people.isSuccess && (
         <Card className="overflow-x-auto p-0">
           <table className="w-full text-left text-sm">
-            <thead className="border-b border-slate-200 text-xs uppercase text-slate-500"><tr><th className="px-4 py-2">Employee</th><th className="px-4 py-2">Pay now</th><th className="px-4 py-2">Coming up</th><th className="px-4 py-2" /></tr></thead>
+            <thead className="border-b border-slate-200 bg-surface-sunk text-xs font-medium text-slate-500"><tr><th className="px-4 py-2">Employee</th><th className="px-4 py-2">Pay now</th><th className="px-4 py-2">Coming up</th><th className="px-4 py-2" /></tr></thead>
             <tbody>
               {staff.map((p) => {
                 const list = byPerson(p.id)

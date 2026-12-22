@@ -21,7 +21,7 @@ export default function Audit() {
       {log.isSuccess && log.data.length > 0 && (
         <Card className="overflow-x-auto p-0">
           <table className="w-full text-left text-sm">
-            <thead className="border-b border-slate-200 text-xs uppercase text-slate-500">
+            <thead className="border-b border-slate-200 bg-surface-sunk text-xs font-medium text-slate-500">
               <tr><th className="px-4 py-2">When</th><th className="px-4 py-2">Who</th><th className="px-4 py-2">Action</th><th className="px-4 py-2">Details</th></tr>
             </thead>
             <tbody>

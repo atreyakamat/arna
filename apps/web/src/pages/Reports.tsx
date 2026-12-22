@@ -68,10 +68,10 @@ function Written() {
             <li key={r.id}>
               <Card>
                 <h3 className="font-semibold">{r.employeeName ?? 'Employee'}</h3>
-                <p className="mt-2 text-xs font-semibold uppercase text-slate-500">Work done</p>
+                <p className="mt-2 text-xs font-semibold text-slate-500">Work done</p>
                 <p className="whitespace-pre-wrap text-sm">{r.workDone}</p>
-                {r.issues && (<><p className="mt-2 text-xs font-semibold uppercase text-slate-500">Issues</p><p className="whitespace-pre-wrap text-sm">{r.issues}</p></>)}
-                {r.remarks && (<><p className="mt-2 text-xs font-semibold uppercase text-slate-500">Remarks</p><p className="whitespace-pre-wrap text-sm">{r.remarks}</p></>)}
+                {r.issues && (<><p className="mt-2 text-xs font-semibold text-slate-500">Issues</p><p className="whitespace-pre-wrap text-sm">{r.issues}</p></>)}
+                {r.remarks && (<><p className="mt-2 text-xs font-semibold text-slate-500">Remarks</p><p className="whitespace-pre-wrap text-sm">{r.remarks}</p></>)}
                 {r.attachments.length > 0 && (
                   <ul className="mt-3 flex flex-wrap gap-2">
                     {r.attachments.map((f) => (
@@ -124,7 +124,7 @@ function Daily() {
           </div>
           <Card className="overflow-x-auto p-0 print:border-0 print:shadow-none">
             <table className="w-full text-left text-sm">
-              <thead className="border-b border-slate-200 text-xs uppercase text-slate-500">
+              <thead className="border-b border-slate-200 bg-surface-sunk text-xs font-medium text-slate-500">
                 <tr>
                   <th className="px-3 py-2">Person</th><th className="px-3 py-2">Shift</th><th className="px-3 py-2">In / out</th>
                   <th className="px-3 py-2">Duties</th><th className="px-3 py-2">Tasks</th><th className="px-3 py-2">Not done</th>
@@ -213,7 +213,7 @@ function Totals({ rows, tasks }: Readonly<{ rows: MonthlyReportRow[]; tasks: Mon
     <div className="mb-4 grid grid-cols-2 gap-3 md:grid-cols-4">
       {tiles.map((t) => (
         <Card key={t.label} className="p-4 print:shadow-none">
-          <div className="text-xs uppercase text-slate-500">{t.label}</div>
+          <div className="text-xs font-medium text-slate-500">{t.label}</div>
           <div className="mt-1 text-2xl font-semibold text-slate-900">{t.value}</div>
           <div className="text-xs text-slate-500">{t.note}</div>
         </Card>
@@ -228,7 +228,7 @@ function PeopleTable({ rows }: Readonly<{ rows: MonthlyReportRow[] }>) {
     <Card className="mb-6 overflow-x-auto p-0 print:border-0 print:shadow-none">
       <table className="w-full text-left text-sm">
         <caption className="px-3 pt-3 text-left font-semibold text-slate-900">Per person</caption>
-        <thead className="border-b border-slate-200 text-xs uppercase text-slate-500">
+        <thead className="border-b border-slate-200 bg-surface-sunk text-xs font-medium text-slate-500">
           <tr>
             <th className="px-3 py-2">Person</th><th className="px-3 py-2">Present</th><th className="px-3 py-2">Late</th>
             <th className="px-3 py-2">Days all done</th><th className="px-3 py-2">Duties done</th><th className="px-3 py-2">Missed</th>

@@ -37,7 +37,7 @@ export function DepartmentPicker({ value, onChange, disabled }: { value: string;
       <label htmlFor="dept" className="font-medium text-slate-700">Department</label>
       <select id="dept" value={creating ? NEW : value} disabled={disabled}
         onChange={(e) => { if (e.target.value === NEW) setCreating(true); else { setCreating(false); onChange(e.target.value) } }}
-        className="mt-1 block w-full rounded-md border border-slate-300 bg-surface px-3 py-2 text-slate-900 focus:border-brand focus:outline-none disabled:bg-slate-50">
+        className="mt-1 block w-full rounded-lg border border-slate-300 bg-surface px-3 py-2 text-slate-900 disabled:bg-slate-100">
         <option value="">No department</option>
         {(list.data ?? []).map((d) => <option key={d} value={d}>{d}</option>)}
         {!disabled && <option value={NEW}>+ New department…</option>}
@@ -49,7 +49,7 @@ export function DepartmentPicker({ value, onChange, disabled }: { value: string;
           <div className="mt-1 flex gap-2">
             <input id="dept-new" autoFocus value={name} onChange={(e) => setName(e.target.value)} maxLength={80} placeholder="e.g. Front desk"
               onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); if (name.trim() && !busy) void add() } }}
-              className="block w-full rounded-md border border-slate-300 px-3 py-2" />
+              className="block w-full rounded-lg border border-slate-300 bg-surface px-3 py-2" />
             <Button type="button" disabled={busy || !name.trim()} onClick={add}>{busy ? 'Adding…' : 'Add'}</Button>
           </div>
         </div>

@@ -79,36 +79,37 @@ export default function Shell() {
     return <span className="ml-auto rounded-full bg-red-600 px-1.5 py-0.5 text-xs font-semibold text-white" aria-label={`${n} ${what}`}>{n}</span>
   }
   const linkClass = ({ isActive }: { isActive: boolean }) =>
-    `flex items-center gap-1.5 whitespace-nowrap rounded-md px-3 py-1.5 text-sm transition-colors ${isActive ? 'bg-brand-soft font-semibold text-brand-ink' : 'text-slate-600 hover:bg-slate-100'}`
+    `flex items-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-2 text-sm ${isActive ? 'bg-brand-soft font-semibold text-brand-ink' : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'}`
   const groups = GROUPS.map((g) => ({ ...g, areas: g.areas.filter((a) => WEB_AREAS.includes(a) && canAccessWebArea(role, a)) }))
     .filter((g) => g.areas.length > 0)
   return (
     <div className="min-h-screen">
-      <header className="sticky top-0 z-20 border-b border-slate-200 bg-surface/80 backdrop-blur">
-        <div className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-4 py-3">
+      <header className="sticky top-0 z-20 border-b border-slate-200 bg-surface/85 backdrop-blur">
+        <div className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-4 py-2.5">
           <Logo size={30} />
-          <div className="flex items-center gap-3 text-sm text-slate-600">
-            <span className="inline-flex items-center gap-1.5 text-xs text-slate-500" data-live
+          <div className="flex items-center gap-2 text-sm text-slate-600">
+            <span className="mr-1 inline-flex items-center gap-1.5 text-xs text-slate-500" data-live
               title={online ? 'This page updates by itself' : 'No internet: showing the last information'}>
-              <span className={`h-2 w-2 rounded-full ${online ? 'animate-pulse bg-green-500' : 'bg-amber-500'}`} aria-hidden />
+              <span className={`h-1.5 w-1.5 rounded-full ${online ? 'animate-pulse bg-green-500' : 'bg-amber-500'}`} aria-hidden />
               {online
-                ? <>Live<span className="hidden sm:inline"> · {new Date(lastAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Kolkata' })}</span></>
+                ? <>Live<span className="hidden tabular sm:inline"> {new Date(lastAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Kolkata' })}</span></>
                 : 'Offline'}
             </span>
-            <NavLink to="/account" className="text-slate-600 underline-offset-2 hover:underline" title="My email and password">
+            <NavLink to="/account" title="My email and password"
+              className="inline-flex h-8 items-center rounded-lg px-2.5 text-xs font-medium text-slate-600 hover:bg-slate-100 hover:text-slate-900">
               {role === 'admin' ? 'Admin' : 'Super User'}
             </NavLink>
             <ThemeToggle />
-            <Button variant="secondary" onClick={() => void signOut()}>Sign out</Button>
+            <Button variant="secondary" className="h-8 px-3 text-xs" onClick={() => void signOut()}>Sign out</Button>
           </div>
         </div>
       </header>
-      <div className="mx-auto flex max-w-7xl flex-col gap-6 px-4 py-6 lg:flex-row">
+      <div className="mx-auto flex max-w-7xl flex-col gap-8 px-4 py-6 lg:flex-row">
         <nav aria-label="Main"
-          className="-mx-4 flex gap-1 overflow-x-auto px-4 pb-1 lg:sticky lg:top-20 lg:mx-0 lg:w-48 lg:shrink-0 lg:flex-col lg:self-start lg:overflow-visible lg:px-0">
+          className="-mx-4 flex gap-1 overflow-x-auto px-4 pb-1 lg:sticky lg:top-[57px] lg:mx-0 lg:w-52 lg:shrink-0 lg:flex-col lg:self-start lg:overflow-visible lg:px-0 lg:py-2">
           {groups.map((g) => (
-            <div key={g.title} className="flex gap-1 lg:mb-3 lg:flex-col">
-              <p className="hidden px-3 pb-1 text-xs font-semibold uppercase tracking-wide text-slate-400 lg:block">{g.title}</p>
+            <div key={g.title} className="flex gap-1 lg:mb-5 lg:flex-col lg:gap-0.5">
+              <p className="hidden px-3 pb-1.5 text-xs font-medium text-slate-400 lg:block">{g.title}</p>
               {g.areas.map((a) => (
                 <NavLink key={a} to={`/${a}`} className={linkClass}>
                   {LABELS[a]}
