@@ -24,6 +24,12 @@ const Schedules = lazy(() => import('./pages/Schedules'))
 const Audit = lazy(() => import('./pages/Audit'))
 const Account = lazy(() => import('./pages/Account'))
 
+/** Areas only the Admin may open. Typing the address is turned away too, not just hidden in the menu. */
+function AdminOnly({ children }: { children: React.ReactNode }) {
+  const { session } = useSession()
+  return session?.role === 'admin' ? <>{children}</> : <Navigate to="/today" replace />
+}
+
 export default function App() {
   const { session } = useSession()
 
@@ -51,7 +57,7 @@ export default function App() {
         <Route path="pay" element={<Navigate to="/performance" replace />} />
         <Route path="workplaces" element={<Workplaces />} />
         <Route path="schedules" element={<Schedules />} />
-        <Route path="audit" element={<Audit />} />
+        <Route path="audit" element={<AdminOnly><Audit /></AdminOnly>} />
         <Route path="account" element={<Account />} />
         <Route path="*" element={<Navigate to="/today" replace />} />
       </Route>

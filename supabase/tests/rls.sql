@@ -45,7 +45,13 @@ select test.check('role unchanged after escalation attempt', (select role from p
 select test.login('00000000-0000-0000-0000-0000000000a2', 'aal2');
 select test.check('super user (MFA) reads all profiles', (select count(*) from public.profiles) = 6);
 select test.check('super user reads all workplaces', (select count(*) from public.workplaces) = 3);
-select test.check('super user reads audit log', (select count(*) from public.audit_logs) >= 1);
+-- 0049: the audit log is the Admin's record of what everyone did, Super Users included, so they cannot read it
+select test.check('super user cannot read the audit log', (select count(*) from public.audit_logs) = 0);
+select test.logout();
+select test.login('00000000-0000-0000-0000-0000000000a1', 'aal2');
+select test.check('...but the Admin still reads it', (select count(*) from public.audit_logs) >= 1);
+select test.logout();
+select test.login('00000000-0000-0000-0000-0000000000a2', 'aal2');
 select test.check('super user creates a workplace', test.affected($$insert into public.workplaces(name, latitude, longitude) values ('New', 1, 1)$$) = 1);
 select test.check('super user creates a shift', test.affected($$insert into public.shifts(name, start_time, end_time) values ('Late', '12:00', '20:00')$$) = 1);
 -- decisions of 2026-12-16: radius cap, forward-only schedule changes, actor stamping
@@ -127,11 +133,11 @@ select test.login('00000000-0000-0000-0000-0000000000a2', 'aal2');
 select test.check('super user creates the audited workplace',
   test.affected($$insert into public.workplaces(name, latitude, longitude, geofence_radius_m) values ('Audited', 1, 1, 300)$$) = 1);
 select test.check('creating a workplace audits it with the actor and a summary',
-  exists (select 1 from public.audit_logs where action = 'workplace.create'
+  exists (select 1 from test.audits() where action = 'workplace.create'
     and actor_id = '00000000-0000-0000-0000-0000000000b2' and summary = 'Created workplace Audited (300 m)'));
 select test.check('super user adds the holiday', test.affected($$insert into public.holidays(holiday_date, name) values ('2026-12-25', 'Christmas')$$) = 1);
 select test.check('adding a holiday audits it',
-  exists (select 1 from public.audit_logs where action = 'holiday.add' and summary like '%Christmas%2026-12-25'));
+  exists (select 1 from test.audits() where action = 'holiday.add' and summary like '%Christmas%2026-12-25'));
 select test.check('weekly change returns the two new rows',
   (select count(*) from public.set_weekly_schedule('00000000-0000-0000-0000-0000000000b4',
      '[{"weekday":2,"shiftId":"00000000-0000-0000-0000-0000000000d1"},{"weekday":3,"shiftId":"00000000-0000-0000-0000-0000000000d1"}]'::jsonb,
@@ -140,7 +146,7 @@ select test.check('weekly change closes the old row',
   (select count(*) from public.employee_schedules where employee_id = '00000000-0000-0000-0000-0000000000b4'
        and valid_to = (now() at time zone 'Asia/Kolkata')::date) = 1);
 select test.check('weekly change is audited once, with the actor',
-  (select count(*) from public.audit_logs where action = 'schedule.set_weekly'
+  (select count(*) from test.audits() where action = 'schedule.set_weekly'
        and entity_id = '00000000-0000-0000-0000-0000000000b4'
        and actor_id = '00000000-0000-0000-0000-0000000000b2' and summary like '%(2 working day(s))') = 1);
 select test.fails('weekly change starting today is rejected',
@@ -168,7 +174,7 @@ select test.check('changing something other than the password keeps must_change_
 update auth.users set encrypted_password = 'hash-of-new-password' where id = '00000000-0000-0000-0000-0000000000a6';
 select test.check('a real password change clears must_change_password and audits it',
   not (select must_change_password from public.profiles where id = '00000000-0000-0000-0000-0000000000b6')
-  and exists (select 1 from public.audit_logs where action = 'auth.password_changed'
+  and exists (select 1 from test.audits() where action = 'auth.password_changed'
               and entity_id = '00000000-0000-0000-0000-0000000000b6'));
 
 -- ---------- 0007: employee_details ----------
@@ -178,7 +184,7 @@ select test.check('every employee got an ID automatically',
 select test.check('super user saves details for an employee',
   test.affected($$update public.employee_details set employee_code = 'E-001', job_title = 'Cashier' where employee_id = '00000000-0000-0000-0000-0000000000b3'$$) = 1);
 select test.check('saving details is audited',
-  exists (select 1 from public.audit_logs where action = 'employee.update_details' and entity_id = '00000000-0000-0000-0000-0000000000b3'));
+  exists (select 1 from test.audits() where action = 'employee.update_details' and entity_id = '00000000-0000-0000-0000-0000000000b3'));
 select test.fails('duplicate employee code (any case) is rejected',
   $$update public.employee_details set employee_code = 'e-001' where employee_id = '00000000-0000-0000-0000-0000000000b4'$$, '23505');
 select test.fails('invalid employee code is rejected',
@@ -438,7 +444,7 @@ select test.check('rejecting with a note adds no event',
 select test.check('approving an old-day correction for b4',
   (select status = 'approved' from public.decide_correction((select id from public.attendance_corrections where employee_id = '00000000-0000-0000-0000-0000000000b4'), true, null)));
 select test.check('corrections are audited',
-  (select count(*) from public.audit_logs where action in ('attendance.correction_requested', 'attendance.correction_approved', 'attendance.correction_rejected')) = 6);
+  (select count(*) from test.audits() where action in ('attendance.correction_requested', 'attendance.correction_approved', 'attendance.correction_rejected')) = 6);
 select test.fails('unknown request id',
   $$select public.decide_correction(gen_random_uuid(), true, null)$$, 'P0002');
 select test.check('management reviews a flagged event',
@@ -644,9 +650,9 @@ select test.check('management accepts an early check-out',
 select test.fails('an early check-out cannot be decided twice',
   $$select public.decide_checkout_exception((select id from public.checkout_exceptions), false, 'changed mind')$$, '55000');
 select test.check('the decision is audited',
-  exists (select 1 from public.audit_logs where action = 'attendance.early_checkout_accepted'));
+  exists (select 1 from test.audits() where action = 'attendance.early_checkout_accepted'));
 select test.check('checklist actions are audited',
-  (select count(*) from public.audit_logs where action in ('checklist.item_create','checklist.item_update','checklist.assign','checklist.unassign')) >= 8);
+  (select count(*) from test.audits() where action in ('checklist.item_create','checklist.item_update','checklist.assign','checklist.unassign')) >= 8);
 select test.logout();
 
 select test.login('00000000-0000-0000-0000-0000000000a7');
@@ -786,7 +792,7 @@ select test.check('super user renames a department',
 select test.check('the rename follows into the details',
   (select department from public.employee_details where employee_id = '00000000-0000-0000-0000-0000000000b3') = 'Front office');
 select test.fails('a department in use cannot be deleted', $$delete from public.departments where name = 'Front office'$$, '23503');
-select test.check('creating a department is audited', exists (select 1 from public.audit_logs where action = 'department.insert'));
+select test.check('creating a department is audited', exists (select 1 from test.audits() where action = 'department.insert'));
 select test.logout();
 select test.login('00000000-0000-0000-0000-0000000000a3');
 select test.check('employee sees no departments', (select count(*) from public.departments) = 0);
@@ -2365,7 +2371,7 @@ select test.check('0045 an accepted one can still be set aside later if it turns
 select test.fails('0045 a time added by an approved correction cannot be set aside this way',
   $$select public.review_attendance((select id from public.attendance_events where verification = 'manual_correction' limit 1), 'Not true', false)$$, '55000');
 select test.check('0045 every "Don''t count" is in the audit log',
-  (select count(*) = 2 from public.audit_logs where action = 'attendance.rejected'));
+  (select count(*) = 2 from test.audits() where action = 'attendance.rejected'));
 select test.logout();
 select test.check('0045 the employee is told, with the note',
   exists (select 1 from public.notifications where recipient_id = '00000000-0000-0000-0000-000000000b45' and kind = 'attendance_rejected' and body like '%Was not at the office%'));

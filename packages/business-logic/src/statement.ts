@@ -3,7 +3,7 @@
 // (what a half day is, what a holiday counts as) is in STATEMENT_RULES, so one edit changes the sheet and the tests.
 import type { DayKind, LeaveKind } from './hours';
 
-/** P present, HD half day, WO weekly off, H public holiday, A absent, CL casual leave, SL sick leave, L unpaid leave, '' blank. */
+/** P present, HD half day, WO weekly off, H public holiday, A absent, CL casual leave, SL sick leave, L on leave (unpaid), '' blank. */
 export type StatementCode = 'P' | 'HD' | 'WO' | 'H' | 'A' | 'CL' | 'SL' | 'L' | '';
 
 export const STATEMENT_RULES = {
@@ -53,16 +53,14 @@ export function statementDayCode(day: StatementDay, ctx: StatementContext): Stat
 export interface StatementTotals {
   presentDays: number;
   weeklyOffs: number;
-  wfh: number;
   absentLeaves: number;
   leavesCL: number;
   leavesSL: number;
-  leavesPL: number;
   totalDays: number;
   workingDaysConsidered: number;
 }
 
-/** Totals for one person's codes for the month. WFH and PL are not tracked by the app yet, so they are 0. */
+/** Totals for one person's codes for the month. */
 export function statementTotals(codes: readonly StatementCode[], daysInMonth: number): StatementTotals {
   const n = (c: StatementCode) => codes.filter((x) => x === c).length;
   const hd = n('HD');
@@ -73,11 +71,9 @@ export function statementTotals(codes: readonly StatementCode[], daysInMonth: nu
   return {
     presentDays,
     weeklyOffs,
-    wfh: 0,
     absentLeaves: n('A') + n('L') + hd * (1 - STATEMENT_RULES.halfDayPresentValue),
     leavesCL,
     leavesSL,
-    leavesPL: 0,
     totalDays: daysInMonth,
     workingDaysConsidered: presentDays + weeklyOffs + leavesCL + leavesSL + n('H'),
   };

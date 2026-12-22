@@ -52,7 +52,7 @@ const seq = (s: string): StatementCode[] => s.split(' ').map((c) => (c === '-' ?
 describe('statementTotals', () => {
   it('counts each code', () => {
     const t = statementTotals(seq('P P P WO A CL SL L H - -'), 31);
-    expect(t).toEqual({ presentDays: 3, weeklyOffs: 1, wfh: 0, absentLeaves: 2, leavesCL: 1, leavesSL: 1, leavesPL: 0, totalDays: 31, workingDaysConsidered: 3 + 1 + 1 + 1 + 1 });
+    expect(t).toEqual({ presentDays: 3, weeklyOffs: 1, absentLeaves: 2, leavesCL: 1, leavesSL: 1, totalDays: 31, workingDaysConsidered: 3 + 1 + 1 + 1 + 1 });
   });
   it('a half day is half present and half absent', () => {
     const t = statementTotals(seq('P HD HD'), 30);

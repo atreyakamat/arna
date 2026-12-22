@@ -38,7 +38,7 @@ select test.logout();
 update auth.users set encrypted_password = 'changed' where id = '00000000-0000-0000-0000-0000000000a7';
 select test.check('L8 changing the password clears the gate and is audited',
   not (select must_change_password from public.profiles where id = '00000000-0000-0000-0000-0000000000b7')
-  and exists (select 1 from public.audit_logs where action = 'auth.password_changed' and entity_id = '00000000-0000-0000-0000-0000000000b7'));
+  and exists (select 1 from test.audits() where action = 'auth.password_changed' and entity_id = '00000000-0000-0000-0000-0000000000b7'));
 
 -- ================= 3. NORMAL USE =================
 select test.login('00000000-0000-0000-0000-0000000000a7');

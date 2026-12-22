@@ -42,7 +42,7 @@ describe('buildStatementXlsx', () => {
   it('has the company and month titles in the first two rows', () => {
     expect(cellText(xml, 'A1')).toBe(COMPANY_TITLE)
     expect(cellText(xml, 'A2')).toBe('Employee Salary Statement - December 2026')
-    expect(xml).toContain('<mergeCell ref="A1:AQ1"/>')
+    expect(xml).toContain('<mergeCell ref="A1:AO1"/>')
   })
   it('has the headers: dates 1 to 31, weekday letters (1 Dec 2026 is a Tuesday), and the totals headers', () => {
     expect(cellText(xml, 'A3')).toBe('Sr. No')
@@ -52,7 +52,7 @@ describe('buildStatementXlsx', () => {
     expect(cellText(xml, 'C4')).toBe('Days')
     expect(cellText(xml, 'D4')).toBe('T')
     expect(cellText(xml, 'AI3')).toBe('Present Days')
-    expect(cellText(xml, 'AQ3')).toBe('Working Days Considered')
+    expect(cellText(xml, 'AO3')).toBe('Working Days Considered')
   })
   it('groups people in blocks under the workplace name, numbering them 1, 2, 3', () => {
     expect(cellText(xml, 'A5')).toBe('Morii')
@@ -75,9 +75,9 @@ describe('buildStatementXlsx', () => {
     // 1..21 Dec: 18 non-Sundays... Sundays are 6, 13, 20 -> 3 offs; 18 working days; one absent, one half day
     expect(cellText(xml, 'AI6')).toBe('16.5') // 18 - 1 absent - 1 half day + 0.5
     expect(cellText(xml, 'AJ6')).toBe('3')
-    expect(cellText(xml, 'AL6')).toBe('1.5') // absent 1 + half 0.5
-    expect(cellText(xml, 'AP6')).toBe('31')
-    expect(cellText(xml, 'AQ6')).toBe('19.5')
+    expect(cellText(xml, 'AK6')).toBe('1.5') // absent 1 + half 0.5
+    expect(cellText(xml, 'AN6')).toBe('31')
+    expect(cellText(xml, 'AO6')).toBe('19.5')
   })
   it('keeps names that look like formulas, markup or quotes as plain text', () => {
     expect(xml).toContain('t="inlineStr"')
@@ -98,7 +98,7 @@ describe('buildStatementXlsx', () => {
   it('works for an empty month and for 28-day months', () => {
     expect(() => buildStatementXlsx(statement([]), 'December 2026')).not.toThrow()
     const feb: MonthlyStatement = { month: '2026-02-01', today: '2026-03-05', people: [] }
-    expect(sheetOf(buildStatementXlsx(feb, 'February 2026'))).toContain('<mergeCell ref="A1:AN1"/>')
+    expect(sheetOf(buildStatementXlsx(feb, 'February 2026'))).toContain('<mergeCell ref="A1:AL1"/>')
   })
   it('names the file for the month', () => expect(statementFileName('2026-12-01')).toBe('arna-salary-statement-2026-12.xlsx'))
 })

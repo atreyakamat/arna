@@ -86,3 +86,24 @@ insert into public.audit_logs(actor_id, action, entity_type) values ('00000000-0
 insert into public.attendance_events(id, employee_id, event_type, verification, idempotency_key) values
   ('00000000-0000-0000-0000-0000000000e1', '00000000-0000-0000-0000-0000000000b3', 'check_in', 'verified', 'k1');
 
+
+-- Reading the audit log is the Admin's alone (0049), but most tests check that something *was* audited while
+-- signed in as whoever did it. This reads the rows past RLS, so those checks stay about auditing rather than
+-- about who may look. Who may look is tested on its own, in section 4 of rls.sql.
+create function test.audits() returns setof public.audit_logs
+  language sql security definer set search_path = '' as $$ select * from public.audit_logs $$;
+
+-- "This must change nothing", whichever way the database says no: some attempts are refused loudly (a trigger
+-- raises), others quietly (RLS matches no row). Both are fine; changing the data is not. Give it the statement
+-- to attempt and an expression that reads the value it must not move.
+create function test.cannot_change(stmt text, probe text) returns boolean language plpgsql as $$
+declare before_v text; after_v text;
+begin
+  execute 'select (' || probe || ')::text' into before_v;
+  begin
+    execute stmt;
+  exception when others then null; -- refused loudly; the probe below is what decides
+  end;
+  execute 'select (' || probe || ')::text' into after_v;
+  return before_v is not distinct from after_v;
+end $$;

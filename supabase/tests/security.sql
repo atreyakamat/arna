@@ -190,6 +190,88 @@ select test.fails('F12 negative accuracy rejected',
   $$select public.record_attendance('00000000-0000-0000-0000-0000000000c2', 'check_in', 'ok', 15.60002, 73.90002, -5, null, 'key-neg-0001')$$);
 select test.logout();
 
+
+-- ================= G. a Super User abusing the powers they legitimately have =================
+-- Sections B-F ask what an employee, a stranger or a forged token can do. This one asks the harder question:
+-- what can someone who is *supposed* to manage people do to cheat? Admin a1/b1, Super User a2/b2, employee b3.
+-- An employee checks in first, so the attendance checks below have a real row to try to rewrite.
+select test.login('00000000-0000-0000-0000-0000000000a3');
+select test.check('G0 employee check-in (baseline for the attendance checks)',
+  (select (public.record_attendance('00000000-0000-0000-0000-0000000000c1', 'check_in', 'ok', 15.60002, 73.90002, 5, 'Seeded for the Super User checks', 'key-super-0001')).event_type = 'check_in'));
+select test.logout();
+select test.login('00000000-0000-0000-0000-0000000000a2', 'aal2');
+
+-- Identity: a Super User cannot promote themselves, demote the Admin, or switch the Admin off. The table has
+-- no update policy for clients at all, so these change nothing rather than raising; the row is checked after.
+select test.check('G1 super user cannot make themselves Admin',
+  test.affected($$update public.profiles set role = 'admin' where id = '00000000-0000-0000-0000-0000000000b2'$$) = 0);
+select test.check('G2 super user cannot demote the Admin',
+  test.affected($$update public.profiles set role = 'employee' where id = '00000000-0000-0000-0000-0000000000b1'$$) = 0);
+select test.check('G3 super user cannot deactivate the Admin',
+  test.affected($$update public.profiles set is_active = false where id = '00000000-0000-0000-0000-0000000000b1'$$) = 0);
+select test.check('G4 super user cannot move the Admin''s login to their own phone',
+  test.affected($$update public.profiles set phone_e164 = '+919000000099' where id = '00000000-0000-0000-0000-0000000000b1'$$) = 0);
+select test.check('G4b ...and all four left every row exactly as it was',
+  (select count(*) from public.profiles
+    where (id = '00000000-0000-0000-0000-0000000000b2' and role = 'super_user')
+       or (id = '00000000-0000-0000-0000-0000000000b1' and role = 'admin' and is_active and phone_e164 = '+919000000001')) = 2);
+select test.fails('G5 super user cannot add a profile of any role straight into the table',
+  $$insert into public.profiles(auth_user_id, phone_e164, full_name, role) values (null, '+919000000098', 'Ghost', 'admin')$$, '42501');
+
+-- password resets are the Admin's to see and to decide: they are a way into someone else's account
+select test.check('G6 super user sees no password reset requests', (select count(*) from public.password_reset_requests) = 0);
+select test.fails('G7 super user cannot decide a password reset',
+  $$select public.dismiss_password_reset('00000000-0000-0000-0000-0000000000f1')$$, '42501');
+
+-- the record of what they did is not theirs to read or to tidy up (0049)
+select test.check('G8 super user cannot read the audit log', (select count(*) from public.audit_logs) = 0);
+-- Since 0049 they cannot even see the rows, so the delete matches nothing rather than being refused.
+-- What matters is that the record survives, which the Admin confirms below (G17).
+select test.check('G9 super user erases no audit row', test.affected($$delete from public.audit_logs$$) = 0);
+
+-- attendance is what the pay is worked out from, so it cannot be rewritten by hand
+select test.check('G10a the Super User can see that check-in',
+  (select count(*) from public.attendance_events where employee_id = '00000000-0000-0000-0000-0000000000b3') >= 1);
+select test.check('G10 super user cannot move someone''s check-in time', test.cannot_change(
+  $$update public.attendance_events set occurred_at = now() - interval '5 hours' where employee_id = '00000000-0000-0000-0000-0000000000b3'$$,
+  $$select min(occurred_at) from public.attendance_events where employee_id = '00000000-0000-0000-0000-0000000000b3'$$));
+select test.check('G11 super user cannot delete attendance', test.cannot_change(
+  $$delete from public.attendance_events where employee_id = '00000000-0000-0000-0000-0000000000b3'$$,
+  $$select count(*) from public.attendance_events where employee_id = '00000000-0000-0000-0000-0000000000b3'$$));
+-- 0051: a shift people have already worked is what their past days were measured against, so its hours are
+-- the Admin's to change. Renaming it, and making a new shift for a real change of hours, stay open.
+select test.check('G11b nor rewrite the hours of a shift people have already worked', test.cannot_change(
+  $$update public.shifts set end_time = '23:00' where id = '00000000-0000-0000-0000-0000000000d1'$$,
+  $$select end_time from public.shifts where id = '00000000-0000-0000-0000-0000000000d1'$$));
+select test.check('G11c but renaming that shift is still ordinary work',
+  test.affected($$update public.shifts set name = 'Morning (renamed)' where id = '00000000-0000-0000-0000-0000000000d1'$$) = 1);
+
+-- 0050: a holiday on a day that has passed turns an unpaid absence into a paid day, so it is the Admin's call
+select test.check('G12 super user may add a holiday from today on',
+  test.affected(format($f$insert into public.holidays(holiday_date, name) values (%L, 'Next week')$f$,
+    (now() at time zone 'Asia/Kolkata')::date + 7)) = 1);
+select test.fails('G13 super user cannot backdate a holiday over an absence',
+  format($f$insert into public.holidays(holiday_date, name) values (%L, 'Convenient')$f$,
+    (now() at time zone 'Asia/Kolkata')::date - 3), '42501');
+select test.fails('G14 super user cannot move a future holiday back into the past',
+  format($f$update public.holidays set holiday_date = %L where holiday_date = %L$f$,
+    (now() at time zone 'Asia/Kolkata')::date - 3, (now() at time zone 'Asia/Kolkata')::date + 7), '42501');
+select test.logout();
+
+-- the Admin may correct the past, because the Admin is also the one who can see the audit log
+select test.login('00000000-0000-0000-0000-0000000000a1', 'aal2');
+select test.check('G15 the Admin can add a holiday that has passed',
+  test.affected(format($f$insert into public.holidays(holiday_date, name) values (%L, 'Was missed')$f$,
+    (now() at time zone 'Asia/Kolkata')::date - 3)) = 1);
+select test.check('G16 ...and remove it again',
+  test.affected(format($f$delete from public.holidays where holiday_date = %L$f$,
+    (now() at time zone 'Asia/Kolkata')::date - 3)) = 1);
+select test.check('G17 the audit rows the Super User tried to delete are all still there',
+  (select count(*) from public.audit_logs) >= 1);
+select test.check('G18 not even the Admin can erase an audit row', test.cannot_change(
+  $$delete from public.audit_logs$$, $$select count(*) from public.audit_logs$$));
+select test.logout();
+
 select test.logout();
 do $$ begin raise notice 'ALL SECURITY TESTS PASSED'; end $$;
 rollback;
