@@ -27,13 +27,14 @@ describe('Tasks page', () => {
     const user = userEvent.setup()
     await signInManager(user)
     await user.click(await screen.findByRole('link', { name: 'Tasks' }))
+    await user.click(await screen.findByRole('button', { name: 'Give a task' }))
     const send = await screen.findByRole('button', { name: 'Send' })
     expect((send as HTMLButtonElement).disabled).toBe(true) // nothing typed, nobody chosen
-    await user.type(screen.getByLabelText('Title'), 'Count the cash box')
-    await user.type(screen.getByLabelText('Details (optional)'), 'Before closing')
+    await user.type(screen.getByLabelText('What needs doing?'), 'Count the cash box')
+    await user.type(screen.getByLabelText(/Anything else they should know/), 'Before closing')
     await user.click(await screen.findByLabelText(/Demo Employee/))
     await user.click(screen.getByRole('button', { name: 'Send' }))
-    expect(await screen.findByRole('status')).toHaveProperty('textContent', 'Task sent to 1 person. They have been notified.')
+    expect(await screen.findByRole('status')).toHaveProperty('textContent', 'Sent to 1 person. It is on their phone now.')
     expect(await screen.findByText('Count the cash box')).toBeTruthy()
     expect(screen.getByText(/For Demo Employee/)).toBeTruthy()
     expect(screen.getAllByText('Required').length).toBeGreaterThan(0)
@@ -59,35 +60,37 @@ describe('Tasks page', () => {
     const user = userEvent.setup()
     await signInManager(user)
     await user.click(await screen.findByRole('link', { name: 'Tasks' }))
-    await user.click(await screen.findByRole('tab', { name: 'Waiting for approval (1)' }))
+    await user.click(await screen.findByRole('tab', { name: 'To check (1)' }))
     expect(await screen.findByText(/Two coats/)).toBeTruthy()
-    await user.click(screen.getByRole('button', { name: 'Ask for changes' }))
+    await user.click(screen.getByRole('button', { name: 'Send back…' }))
     const back = screen.getByRole('button', { name: 'Send back' })
     expect((back as HTMLButtonElement).disabled).toBe(true) // a note is needed
-    await user.type(screen.getByLabelText('What needs to change?'), 'Missed the left side')
+    await user.type(screen.getByLabelText('Why are you sending it back?'), 'Missed the left side')
     await user.click(back)
     await waitFor(async () => expect((await s.assigned.list()).find((x) => x.id === a!.id)!.status).toBe('changes_requested'))
-    expect(await screen.findByText('Nothing is waiting for your approval.')).toBeTruthy()
+    expect(await screen.findByText('Nothing is waiting for you to check.')).toBeTruthy()
     await user.click(screen.getByRole('tab', { name: /^Open/ }))
-    expect(await screen.findByText(/Changes asked: “Missed the left side”/)).toBeTruthy()
+    expect(await screen.findByText(/Sent back: “Missed the left side”/)).toBeTruthy()
     const fan = (await screen.findByText('Fix the fan')).closest('div.p-4') as HTMLElement
     await user.click(within(fan).getByRole('button', { name: 'Mark done' }))
     await waitFor(async () => expect((await s.assigned.list()).find((x) => x.id === b!.id)!.status).toBe('done'))
   })
 
-  it('information is never required; "Everyone" chooses all active employees; past dates cannot be picked', async () => {
+  it('nothing to choose but the job itself: "Everyone" picks all active employees and past dates cannot be set', async () => {
     renderApp({ requireMfa: false, now: () => NOW })
     const user = userEvent.setup()
     await signInManager(user, 'admin')
     await user.click(await screen.findByRole('link', { name: 'Tasks' }))
-    await user.click(await screen.findByLabelText(/^Information/))
-    expect(screen.queryByLabelText(/Required \(blocks check-out\)/)).toBeNull()
+    await user.click(await screen.findByRole('button', { name: 'Give a task' }))
+    // The old Task / Follow-up / Information choice is gone: everything given out here is a task.
+    expect(screen.queryByLabelText(/^Information/)).toBeNull()
+    expect(screen.queryByRole('radiogroup', { name: /What are you giving/ })).toBeNull()
     await user.click(screen.getByRole('button', { name: 'Everyone' }))
     expect(screen.getByText('1 chosen')).toBeTruthy()
     expect((screen.getByLabelText(/pick a date/) as HTMLInputElement).min).toBe(istDate())
-    await user.type(screen.getByLabelText('Title'), 'New opening time')
+    await user.type(screen.getByLabelText('What needs doing?'), 'New opening time')
     await user.click(screen.getByRole('button', { name: 'Send' }))
-    expect((await screen.findByRole('status')).textContent).toContain('Information sent to 1 person')
+    expect((await screen.findByRole('status')).textContent).toContain('Sent to 1 person')
   })
 
   it('urgent items are labelled, and a quick deadline button sets the date', async () => {
@@ -95,14 +98,47 @@ describe('Tasks page', () => {
     const user = userEvent.setup()
     await signInManager(user)
     await user.click(await screen.findByRole('link', { name: 'Tasks' }))
-    await user.type(await screen.findByLabelText('Title'), 'Fix the sign')
+    await user.click(await screen.findByRole('button', { name: 'Give a task' }))
+    await user.type(await screen.findByLabelText('What needs doing?'), 'Fix the sign')
     await user.click(await screen.findByLabelText(/Demo Employee/))
-    await user.click(screen.getByLabelText('Urgent'))
+    await user.click(screen.getByLabelText('Top priority'))
     await user.click(screen.getByRole('button', { name: 'Tomorrow' }))
     expect((screen.getByLabelText(/pick a date/) as HTMLInputElement).value).not.toBe('')
     await user.click(screen.getByRole('button', { name: 'Send' }))
-    expect((await screen.findByRole('status')).textContent).toContain('Task sent to 1 person')
-    expect((await screen.findAllByText('Urgent')).length).toBeGreaterThan(1) // the choice and the badge
+    expect((await screen.findByRole('status')).textContent).toContain('Sent to 1 person')
+    expect((await screen.findAllByText('Top priority')).length).toBeGreaterThan(1) // the choice and the badge
+  })
+
+  it('by person: one card per employee, with their repeating duties, open tasks and a way to add more', async () => {
+    const { services } = renderApp({ requireMfa: false, now: () => NOW })
+    // set up through the same services the phone uses, before the manager signs in on the web
+    await services.auth.signIn(DEMO_ACCOUNTS.superUser.phone, DEMO_ACCOUNTS.superUser.password)
+    const [emp] = (await services.employees.list()).filter((p) => p.role === 'employee')
+    await services.assigned.create({ kind: 'task', title: 'Count the cash box', assigneeIds: [emp!.id], dueDate: null })
+    await services.auth.signOut()
+    const user = userEvent.setup()
+    await signInManager(user)
+    await user.click(await screen.findByRole('link', { name: 'Tasks' }))
+    await user.click(await screen.findByRole('tab', { name: 'By person' }))
+    const card = (await screen.findByText(emp!.fullName)).closest('[data-card]') as HTMLElement
+    expect(within(card).getByText(/1 open task/)).toBeTruthy()
+    expect(within(card).getByText('Count the cash box')).toBeTruthy()
+    // the same form, with that person already chosen
+    await user.click(within(card).getByRole('button', { name: 'Give a task' }))
+    expect(within(card).getByText('1 chosen')).toBeTruthy()
+  })
+
+  it('tickets and one-time tasks are one place: what an employee raised shows up under Tasks', async () => {
+    const { services } = renderApp({ requireMfa: false, now: () => NOW })
+    await services.auth.signIn(DEMO_ACCOUNTS.employee.phone, DEMO_ACCOUNTS.employee.password)
+    await services.tickets.raise({ title: 'Which paint code?', details: 'I found three tins' })
+    await services.auth.signOut()
+    const user = userEvent.setup()
+    await signInManager(user)
+    await user.click(await screen.findByRole('link', { name: 'Tasks' }))
+    await user.click(await screen.findByRole('tab', { name: /Raised by employees/ }))
+    expect(await screen.findByText(/Which paint code\?/)).toBeTruthy()
+    expect(screen.queryByRole('link', { name: 'Tickets' })).toBeNull() // no separate page any more
   })
 
   it('shows what the service refuses, in plain words', async () => {
@@ -110,7 +146,8 @@ describe('Tasks page', () => {
     const user = userEvent.setup()
     await signInManager(user)
     await user.click(await screen.findByRole('link', { name: 'Tasks' }))
-    await user.type(await screen.findByLabelText('Title'), 'Late job')
+    await user.click(await screen.findByRole('button', { name: 'Give a task' }))
+    await user.type(await screen.findByLabelText('What needs doing?'), 'Late job')
     await user.click(await screen.findByLabelText(/Demo Employee/))
     fireEvent.change(screen.getByLabelText(/pick a date/), { target: { value: '2026-12-10' } })
     await user.click(screen.getByRole('button', { name: 'Send' }))
@@ -178,11 +215,12 @@ describe('Leave page', () => {
     const user = userEvent.setup()
     await signInManager(user)
     await user.click(await screen.findByRole('link', { name: 'Tasks' }))
-    await user.type(await screen.findByLabelText('Title'), 'Count the cash box')
+    await user.click(await screen.findByRole('button', { name: 'Give a task' }))
+    await user.type(await screen.findByLabelText('What needs doing?'), 'Count the cash box')
     await user.click(await screen.findByLabelText(/Demo Employee/))
     await user.click(screen.getByRole('button', { name: 'Send' }))
     await screen.findByText('Count the cash box')
-    await user.click(screen.getByRole('button', { name: 'Chat' }))
+    await user.click(screen.getByRole('button', { name: 'Messages' }))
     const box = await screen.findByLabelText('Message')
     expect((screen.getByRole('button', { name: 'Send message' }) as HTMLButtonElement).disabled).toBe(true) // nothing typed
     await user.type(box, 'Please start with the till')
@@ -198,11 +236,12 @@ describe('Leave page', () => {
       const r = renderApp({ requireMfa: false, now: () => NOW })
       await signInManager(user)
       await user.click(await screen.findByRole('link', { name: 'Tasks' }))
-      await user.type(await screen.findByLabelText('Title'), 'Photograph the shelf')
+      await user.click(await screen.findByRole('button', { name: 'Give a task' }))
+      await user.type(await screen.findByLabelText('What needs doing?'), 'Photograph the shelf')
       await user.click(await screen.findByLabelText(/Demo Employee/))
       await user.click(screen.getByRole('button', { name: 'Send' }))
       await screen.findByText('Photograph the shelf')
-      await user.click(screen.getByRole('button', { name: 'Chat' }))
+      await user.click(screen.getByRole('button', { name: 'Messages' }))
       return r
     }
     const file = (name: string, type: string, size = 1000) => { const f = new File(['x'], name, { type }); Object.defineProperty(f, 'size', { value: size }); return f }

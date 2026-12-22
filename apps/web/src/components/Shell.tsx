@@ -29,7 +29,7 @@ const LABELS: Record<WebArea, string> = {
 const GROUPS: { title: string; areas: WebArea[] }[] = [
   { title: 'Overview', areas: ['today', 'insights', 'reports'] },
   { title: 'People', areas: ['employees', 'attendance', 'leave', 'performance'] },
-  { title: 'Work', areas: ['checklists', 'tasks', 'tickets'] },
+  { title: 'Work', areas: ['checklists', 'tasks'] },
   { title: 'Setup', areas: ['workplaces', 'schedules', 'audit'] },
 ]
 
@@ -69,13 +69,13 @@ export default function Shell() {
   // Correction requests waiting for a decision, shown on the Attendance link from every page.
   const queue = useQuery({ queryKey: ['review-queue'], queryFn: () => loadReviewQueue(services), refetchInterval: 60_000 })
   const waiting = queue.data?.total ?? 0
-  // Open tickets waiting on a manager, shown on the Tickets link.
+  // Things employees raised that are waiting on a manager, shown on the Tasks link.
   const tickets = useQuery({ queryKey: ['tickets', 'open-count'], queryFn: () => services.tickets.list({ status: 'open' }), refetchInterval: 60_000 })
   const openTickets = tickets.data?.length ?? 0
   const badge = (a: WebArea) => {
-    const n = a === 'attendance' ? waiting : a === 'tickets' ? openTickets : 0
+    const n = a === 'attendance' ? waiting : a === 'tasks' ? openTickets : 0
     if (n <= 0) return null
-    const what = a === 'attendance' ? 'requests to decide' : 'open tickets'
+    const what = a === 'attendance' ? 'requests to decide' : 'things employees raised'
     return <span className="ml-auto rounded-full bg-red-600 px-1.5 py-0.5 text-xs font-semibold text-white" aria-label={`${n} ${what}`}>{n}</span>
   }
   const linkClass = ({ isActive }: { isActive: boolean }) =>
