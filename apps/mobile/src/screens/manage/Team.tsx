@@ -10,7 +10,7 @@ import { STATUS_TEXT, STATUS_TONE } from './Overview';
 
 const ROLE: Record<AppRole, string> = { admin: 'Admin', super_user: 'Super User', employee: 'Employee' };
 
-/** Everyone, with today's status and a one-tap call. Tap a person to edit them; add new people here too. */
+/** Everyone, with today's status and a one-tap call. Tap an employee for their month, or a manager to edit them; add new people here too. */
 export default function Team() {
   const services = useServices();
   const router = useRouter();
@@ -28,7 +28,7 @@ export default function Team() {
     const today = data?.status.get(p.id);
     return (
       <Card key={p.id}>
-        <Pressable accessibilityRole="button" accessibilityLabel={`Open ${p.fullName}`} onPress={() => router.push({ pathname: '/more/person', params: { id: p.id } })} style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+        <Pressable accessibilityRole="button" accessibilityLabel={`Open ${p.fullName}`} onPress={() => router.push({ pathname: p.role === 'employee' ? '/more/summary' : '/more/person', params: { id: p.id } })} style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
           <Avatar name={p.fullName} seed={p.id} size={40} tone={p.role === 'employee' ? 'primary' : 'teal'} />
           <View style={{ flex: 1 }}>
             <Text style={{ fontWeight: '700', color: colors.ink }}>{p.fullName}</Text>

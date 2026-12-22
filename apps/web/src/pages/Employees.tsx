@@ -114,7 +114,7 @@ export default function Employees() {
             <tbody>
               {rows.map((p) => (
                 <tr key={p.id} className="border-b border-slate-100 last:border-0">
-                  <td className="px-4 py-2 font-medium"><span className="flex items-center gap-3"><Avatar name={p.fullName} seed={p.id} ring={p.role !== 'employee'} /><Link to={`/employees/${p.id}`} className="underline decoration-slate-300 underline-offset-2 hover:decoration-slate-900">{p.fullName}</Link></span></td>
+                  <td className="px-4 py-2 font-medium"><span className="flex items-center gap-3"><Avatar name={p.fullName} seed={p.id} ring={p.role !== 'employee'} /><Link to={`/employees/${p.id}/summary`} className="underline decoration-slate-300 underline-offset-2 hover:decoration-slate-900">{p.fullName}</Link></span></td>
                   <td className="px-4 py-2 font-mono text-xs">{p.phone}</td>
                   <td className="px-4 py-2">{ROLE_LABEL[p.role]}</td>
                   <td className="px-4 py-2">

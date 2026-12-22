@@ -3,6 +3,7 @@ export * from './memory';
 export * from './supabase';
 export * from './teamToday';
 export * from './insights';
+export * from './employeeSummary';
 export * from './reviewQueue';
 export * from './flagged';
 export * from './attention';

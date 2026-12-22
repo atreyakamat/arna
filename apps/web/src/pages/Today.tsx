@@ -118,7 +118,7 @@ export default function Today() {
                 {rows.map((r) => (
                   <li key={r.employee.id} className="flex items-center justify-between gap-3 px-4 py-2.5">
                     <div className="min-w-0">
-                      <Link to={`/employees/${r.employee.id}`} className="font-medium hover:underline">{r.employee.fullName}</Link>
+                      <Link to={`/employees/${r.employee.id}/summary`} className="font-medium hover:underline">{r.employee.fullName}</Link>
                       <div className="text-xs text-slate-500">
                         {r.summary.firstIn
                           ? `In ${formatTimeIst(r.summary.firstIn)}${r.summary.lastOut && r.status === 'done' ? ` · Out ${formatTimeIst(r.summary.lastOut)}` : ''} · ${formatDuration(r.summary.workedMinutes)}`
@@ -165,7 +165,7 @@ export default function Today() {
           <tbody className="divide-y divide-slate-100">
             {d.week.people.map((p) => (
               <tr key={p.employeeId}>
-                <td className="px-4 py-2"><Link to={`/employees/${p.employeeId}`} className="font-medium hover:underline">{p.name}</Link></td>
+                <td className="px-4 py-2"><Link to={`/employees/${p.employeeId}/summary`} className="font-medium hover:underline">{p.name}</Link></td>
                 <td className="px-4 py-2 tabular-nums">{p.presentDays}</td>
                 <td className="px-4 py-2 tabular-nums">{p.lateDays}</td>
                 <td className="px-4 py-2 tabular-nums">{p.absentDays}</td>
