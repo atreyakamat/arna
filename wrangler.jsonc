@@ -1,5 +1,8 @@
 // Config for Cloudflare Workers (static assets) — the web dashboard.
-// Workers Builds runs `npx wrangler deploy`, which reads this file to find the built site.
+// Workers Builds runs `npm run deploy:web` (see package.json), which deploys from inside apps/web
+// pointing back at this file. Deploying from the repo root fails: Cloudflare's build refuses to run
+// `wrangler deploy` with the working directory at a monorepo root (package.json has "workspaces"),
+// since it can't tell which app you mean — so the deploy step must run from inside an app folder.
 {
   "name": "arna-one",
   "compatibility_date": "2026-12-22",
