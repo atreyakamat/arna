@@ -17,7 +17,7 @@ Nothing secret goes in the repo or in chat. The publishable (anon) key and proje
 | Supabase plan for production | **Pro (check the current price on supabase.com; paid by Arpan's company)**. Free is possible (ADR-010 chose zero cost) if Gym Billing moves to its own organisation or is paused. | Pro gives daily backups kept 7 days, no pausing after a quiet week, and the leaked-password check (ADR-010: switch it on). The organisation's free plan already has two active projects (Arna Workforce staging and Gym Billing), and the free plan allows two. |
 | Region | **ap-south-1 (Mumbai)** | Closest to Goa: faster check-ins. Staging is in Ireland. |
 | Mail sender (SMTP) | **Not needed for 1 Jan** | Logins are phone numbers, accounts are created by managers, and "forgot password" goes to the Admin inside the app. No email is ever sent. Needed only if email password reset is added later (future scope). |
-| Web address | `arnaluxuryliving.netlify.app` (the existing Netlify project) now, a company sub-domain later | Works on day one; the domain can follow. |
+| Web address | the Cloudflare Pages address now, a company sub-domain later | Works on day one; the domain can follow. |
 | Extra backup | Turn on the nightly encrypted backup (step 7) | A second copy outside Supabase, free. |
 
 ## 1. Create the production project (owner)
@@ -70,20 +70,31 @@ As in `supabase/functions/README.md` → *First Admin*: Authentication → Users
 matching `profiles` row with role `admin` and `must_change_password = true`. Arpan signs in, changes the password and
 enrols two-factor. From then on he creates Super Users and staff from the app.
 
-## 6. Web dashboard on Netlify (owner)
+## 6. Web dashboard on Cloudflare Pages (owner)
 
-The Netlify project **arnaluxuryliving** already builds this repo (it posts deploy previews on every PR). Keep it as the
-production site and split its settings by context, so previews never touch real data:
+The web dashboard moved from Netlify to Cloudflare Pages on 21 Dec 2026 (Netlify credits ran out; Cloudflare's free plan
+needs no card and has no per-seat or non-commercial rule that I know of: read the current terms before go-live). The
+security headers live in `apps/web/public/_headers`; a missing file under `/assets` returns a real 404 instead of the app.
 
-1. Netlify → arnaluxuryliving → Site configuration → Environment variables → `VITE_SUPABASE_URL` and
-   `VITE_SUPABASE_ANON_KEY` → **Different value for each deploy context**:
-   - **Production**: the production Project URL and publishable key.
-   - **Deploy Previews** and **Branch deploys**: the staging values (`https://ophcgeaqvpsvfsyxauaj.supabase.co` and its
-     publishable key).
-2. Trigger a production deploy of `main`. Open the site, sign in as the Admin, and check the map, photos and PDF export
-   load (the security headers in `netlify.toml` allow `*.supabase.co`).
-3. Optional: a company sub-domain under Domain management.
-4. The privacy policy is at `/privacy.html` (step 9).
+1. dash.cloudflare.com → **Workers & Pages** → **Create** → **Pages** → **Connect to Git** → authorise GitHub for the repo
+   `atreyakamat/arna` only → select it.
+2. Project name `arna-one` (the address becomes `arna-one.pages.dev`). Production branch `main`. Framework preset **None**.
+3. Build settings (type these exactly):
+   - Build command: `VITE_APP_VERSION=$CF_PAGES_COMMIT_SHA npm run build -w @arna/web`
+   - Build output directory: `apps/web/dist`
+   - Root directory: leave empty (the repo root).
+4. Environment variables (Pages keeps **Production** and **Preview** separate; add each to both):
+   - `NODE_VERSION` = `22`
+   - `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY`: the **existing (staging) project** until the move:
+     `https://ophcgeaqvpsvfsyxauaj.supabase.co` and its publishable key (public values). After the move to production,
+     change only the **Production** values; Preview keeps staging, so test data never mixes with real data.
+5. **Save and Deploy.** Open the site, sign in, and check the map, photos and PDF export load.
+6. Open `/privacy.html` and `/site.webmanifest`: they must show the policy and a manifest, not the app. That is the
+   check that the new colours, icons and files are really deployed.
+7. If sign-in complains, add the new address under Supabase → Authentication → URL Configuration.
+8. Optional: a company domain under the project's Custom domains.
+
+`netlify.toml` is still in the repo (unused). Delete it once Cloudflare is confirmed.
 
 ## 7. Nightly backup to GitHub (owner, optional but recommended)
 

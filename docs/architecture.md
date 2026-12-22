@@ -54,7 +54,7 @@ flowchart LR
 | Notifications | `notifications` table (in-app) + Expo Push → FCM for Android | ADR-006, ADR-009: free Firebase project used only for the FCM key. |
 | Files | Private bucket `report-attachments`, path `{employee_id}/{report_id}/{uuid}`; signed URLs after RLS check | [6.1] |
 | Location | `expo-location`, foreground only, at check-in/out, one retry [3.1, 3.2] | No background permission requested. |
-| Deployment | Android APK via EAS internal distribution for employees and management; web dashboard on Netlify | Two Supabase projects: staging, production (owned by Atreya). |
+| Deployment | Android APK via EAS internal distribution for employees and management; web dashboard on Cloudflare Pages | Two Supabase projects: staging, production (owned by Atreya). |
 
 ## 3. Where logic runs
 
@@ -92,8 +92,8 @@ reshapes the checklist, task, reminder, approval and checkout-exception tables t
 | Env | Supabase | Web | Mobile |
 |---|---|---|---|
 | Local / CI | Isolated Postgres 16 + `supabase/dev/bootstrap.sql`; in-memory services for UI tests | Vite dev | Expo dev build |
-| Staging | Project "Arna Workforce" (current) | Netlify preview | EAS internal build (staging profile) |
-| Production | New project at release, owned by Atreya [11.3] | Netlify production | EAS internal build (production profile) |
+| Staging | Project "Arna Workforce" (current) | Cloudflare Pages preview | EAS internal build (staging profile) |
+| Production | New project at release, owned by Atreya [11.3] | Cloudflare Pages production | EAS internal build (production profile) |
 
 Acceptance [10.2] is run on staging. Migrations are applied to staging first, then production, from the repo only.
 
