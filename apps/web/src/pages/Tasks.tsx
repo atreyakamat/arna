@@ -62,7 +62,7 @@ function Give() {
       <div className="text-sm">
         <label htmlFor="task-details" className="font-medium text-slate-700">Details (optional)</label>
         <textarea id="task-details" rows={3} maxLength={1000} value={details} onChange={(e) => setDetails(e.target.value)}
-          className="mt-1 block w-full rounded-md border border-slate-300 px-3 py-2 text-slate-900 focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand-soft" />
+          className="mt-1 block w-full rounded-lg border border-slate-300 bg-surface px-3 py-2 text-slate-900" />
       </div>
       <div className="grid gap-6 md:grid-cols-2">
         <div>

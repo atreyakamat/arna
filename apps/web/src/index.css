@@ -4,99 +4,133 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 /* Arna One brand: Ivory #F8F6F2, Arna Gold #D4AF7A, Charcoal #2B2B2B, Onyx #0B0B0B. Typeface: Inter.
-   Gold fills the actions (dark text on it); the deeper gold --color-brand-ink is for gold text and links, because plain gold is too pale to read on Ivory. */
+   The look is an operations desk, not a marketing page: a flat ivory page, white cards separated by hairlines
+   rather than shadows, and gold kept for actions and the active place in the menu. Gold text uses the deeper
+   --color-brand-ink, because plain gold is too pale to read on Ivory.
+
+   Every colour in the app is one of these variables, so dark mode (at the bottom) only re-points them. */
 @theme {
   --font-sans: 'Inter Variable', Inter, ui-sans-serif, system-ui, sans-serif;
   --color-brand: #d4af7a;
-  --color-brand-hover: #c49a5e;
-  --color-brand-soft: #f1e6d2;
-  --color-brand-ink: #7a5a1e;
-  --color-brand-on: #0b0b0b;
+  --color-brand-hover: #c99b58;
+  --color-brand-soft: #f4ead8;
+  --color-brand-ink: #8a6420;
+  --color-brand-on: #1a1917;
   /* Cards, header, dialogs and inputs. */
-  --color-surface: #fffdf9;
-  /* Warm neutrals: Ivory page, Onyx text. */
+  --color-surface: #ffffff;
+  /* A second, quieter surface: table headers, inset panels, the message thread. */
+  --color-surface-sunk: #faf8f4;
+  /* Warm neutrals: Ivory page, Onyx text. 200 is the hairline that does most of the structural work. */
   --color-slate-50: #f8f6f2;
-  --color-slate-100: #f0ede6;
-  --color-slate-200: #e6e1d7;
-  --color-slate-300: #cfc9bd;
-  --color-slate-400: #9a9487;
-  --color-slate-500: #6b665c;
-  --color-slate-600: #55514a;
-  --color-slate-700: #3e3b36;
+  --color-slate-100: #efece5;
+  --color-slate-200: #e4dfd5;
+  --color-slate-300: #cdc7ba;
+  --color-slate-400: #9b958a;
+  --color-slate-500: #6e6a62;
+  --color-slate-600: #57534c;
+  --color-slate-700: #3d3a35;
   --color-slate-800: #2b2b2b;
-  --color-slate-900: #0b0b0b;
+  --color-slate-900: #1a1917;
+
+  /* One shadow, used only on things that genuinely float above the page (dialogs, menus). */
+  --shadow-raised: 0 1px 2px rgb(26 25 23 / 0.04), 0 8px 24px -8px rgb(26 25 23 / 0.12);
 }
 
-body { background: var(--color-slate-50); color: var(--color-slate-900); }
+body {
+  background: var(--color-slate-50);
+  color: var(--color-slate-900);
+  -webkit-font-smoothing: antialiased;
+}
 
-/* Soft wash behind everything: two blurred colour pools. It never moves (a moving layer under the blurred header redraws every frame). */
+/* A single, very quiet warm tint at the top of the page, so the ivory does not read as flat grey on wide screens.
+   It never moves (a moving layer under the blurred header redraws every frame on cheap phones). */
 body::before {
   content: '';
   position: fixed;
-  inset: -25%;
+  inset: 0;
   z-index: -1;
   pointer-events: none;
-  background:
-    radial-gradient(40% 35% at 20% 15%, color-mix(in srgb, var(--color-brand) 22%, transparent), transparent 70%),
-    radial-gradient(35% 30% at 85% 80%, color-mix(in srgb, var(--color-slate-800) 6%, transparent), transparent 70%);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--color-brand) 7%, transparent), transparent 420px);
 }
 .dark body::before {
-  background:
-    radial-gradient(40% 35% at 20% 15%, color-mix(in srgb, var(--color-brand) 16%, transparent), transparent 70%),
-    radial-gradient(35% 30% at 85% 80%, color-mix(in srgb, var(--color-brand) 8%, transparent), transparent 70%);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--color-brand) 5%, transparent), transparent 420px);
 }
 
-/* Soft, fluid motion. Everything below only runs when the device has not asked for reduced motion, and only moves
-   opacity, transform, colours and shadows (cheap for the GPU; nothing re-flows the page). */
+/* Numbers line up in columns: counts, times and table figures all use one width per digit. */
+.tabular, table, time, [data-stat] { font-variant-numeric: tabular-nums; }
+
+/* Motion answers an action (opening a dialog, pressing a button, changing page). Nothing drifts on its own,
+   and everything below only runs when the device has not asked for reduced movement. Only opacity, transform,
+   colours and shadows move: all cheap for the GPU, and nothing re-flows the page. */
 @media (prefers-reduced-motion: no-preference) {
-  @keyframes arna-rise { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
-  @keyframes arna-pop { from { opacity: 0; transform: scale(0.96); } to { opacity: 1; transform: none; } }
+  @keyframes arna-rise { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+  @keyframes arna-pop { from { opacity: 0; transform: scale(0.98) translateY(4px); } to { opacity: 1; transform: none; } }
 
   /* Plays once each time the page changes (the wrapper is keyed by the address in Shell.tsx), not when content inside swaps. */
-  .arna-page { animation: arna-rise 0.4s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
-  [role='dialog'] { animation: arna-pop 0.22s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+  .arna-page { animation: arna-rise 0.24s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+  [role='dialog'] { animation: arna-pop 0.18s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
 
   button, a, input, select, textarea, [role='tab'] {
-    transition: background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease, box-shadow 0.25s ease, transform 0.15s ease, opacity 0.2s ease;
+    transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease, opacity 0.15s ease;
   }
-  button:not(:disabled):active, [role='tab']:active { transform: scale(0.97); }
-  .shadow-sm, .shadow-xl { transition: box-shadow 0.25s ease, transform 0.2s ease; }
-  html { transition: background-color 0.3s ease; }
+  button:not(:disabled):active, [role='tab']:active { transform: scale(0.985); }
 }
 @media (prefers-reduced-motion: reduce) {
   .animate-pulse { animation: none; }
 }
 
+/* One focus ring everywhere, on the keyboard only, so it never fights the gold fill. */
+:focus-visible {
+  outline: 2px solid var(--color-brand-ink);
+  outline-offset: 2px;
+}
+
+/* Native controls in the brand colour, so checkboxes and radios match the buttons. */
+input[type='checkbox'], input[type='radio'] { accent-color: var(--color-brand-ink); }
+
+/* Dropdowns carry the app's own chevron instead of the browser's grey box, so a row of a select and a text
+   field reads as one set of controls. Set on the element, so any page can still override the rest with classes. */
+select:not([multiple]):not([size]) {
+  appearance: none;
+  padding-right: 2.25rem;
+  background-image: url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%239b958a' stroke-width='1.5' stroke-linecap='round'%3E%3Cpath d='M4 6.5l4 4 4-4'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 0.6rem center;
+  background-size: 15px;
+}
+
 /*
- * Dark palette. Every colour class in the app is a variable, so dark mode only has to re-point the variables:
- * the slate scale is inverted, and each tint (green, amber, red, sky, emerald) keeps its meaning but gets a dark
- * background with light text. Unlayered, so it beats the generated theme.
+ * Dark palette: Onyx page, cards one step lighter, and a visible hairline so the structure still reads.
+ * Each tint (green, amber, red, sky, emerald) keeps its meaning but gets a dark background with light text.
+ * Unlayered, so it beats the generated theme.
  */
 .dark {
-  --color-surface: #161616;
+  --color-surface: #17171a;
+  --color-surface-sunk: #121215;
   --color-slate-50: #0b0b0b;
-  --color-slate-100: #1e1e1e;
-  --color-slate-200: #2b2b2b;
-  --color-slate-300: #46433d;
-  --color-slate-400: #77736b;
-  --color-slate-500: #a39e94;
-  --color-slate-600: #b9b4aa;
-  --color-slate-700: #d2cec5;
-  --color-slate-800: #e8e5de;
-  --color-slate-900: #f8f6f2;
+  --color-slate-100: #1c1c20;
+  --color-slate-200: #2a2a2f;
+  --color-slate-300: #3f3f46;
+  --color-slate-400: #74737c;
+  --color-slate-500: #9d9ba3;
+  --color-slate-600: #b5b3ba;
+  --color-slate-700: #d2d0d5;
+  --color-slate-800: #e8e6ea;
+  --color-slate-900: #f5f3f0;
 
-  --color-brand-hover: #e3c390;
-  --color-brand-soft: #2b2418;
-  --color-brand-ink: #d4af7a;
+  --color-brand-hover: #e0bd87;
+  --color-brand-soft: #2e2516;
+  --color-brand-ink: #e0bd87;
+  --shadow-raised: 0 1px 2px rgb(0 0 0 / 0.4), 0 8px 24px -8px rgb(0 0 0 / 0.6);
 
-  --color-green-50: #11271a; --color-green-100: #163523; --color-green-300: #2f6d46;
-  --color-green-700: #7fd69b; --color-green-800: #99e0b0; --color-green-900: #b8ecc8;
-  --color-amber-50: #2b2110; --color-amber-100: #3a2c12; --color-amber-200: #5a4416; --color-amber-300: #7a5b19;
-  --color-amber-800: #f0c36d; --color-amber-900: #f6d58f;
-  --color-red-50: #2d1517; --color-red-100: #3d1b1e; --color-red-300: #7d3338;
-  --color-red-700: #f08a8a; --color-red-800: #f4a3a3; --color-red-900: #f8bcbc;
-  --color-sky-50: #10222e; --color-sky-800: #8fd0f3; --color-sky-900: #b0defa;
-  --color-emerald-50: #10271f; --color-emerald-900: #a9ecd0;
+  --color-green-50: #10251a; --color-green-100: #15301f; --color-green-300: #2d6642;
+  --color-green-700: #74cf93; --color-green-800: #93dcab; --color-green-900: #b4eac4;
+  --color-amber-50: #271e10; --color-amber-100: #352711; --color-amber-200: #533e15; --color-amber-300: #715318;
+  --color-amber-800: #eec06a; --color-amber-900: #f5d28c;
+  --color-red-50: #2a1416; --color-red-100: #3a191c; --color-red-300: #773036;
+  --color-red-700: #ee8686; --color-red-800: #f2a0a0; --color-red-900: #f7baba;
+  --color-sky-50: #0f212d; --color-sky-800: #8bcef2; --color-sky-900: #addcf9;
+  --color-emerald-50: #0f261e; --color-emerald-900: #a6ebce;
 }
 /* Links and text in the brand colour need a lighter shade on dark; buttons keep the solid brand fill. */
 .dark .text-brand { color: var(--color-brand); }

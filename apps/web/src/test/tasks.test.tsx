@@ -5,6 +5,13 @@ import { istDate } from '@arna/business-logic'
 import { DEMO_ACCOUNTS } from '@arna/services'
 import { renderApp } from './render'
 
+/** Dates in these tests follow today, so a passing date never turns a green test red. */
+function addDaysIso(iso: string, n: number) {
+  const d = new Date(`${iso}T00:00:00Z`)
+  d.setUTCDate(d.getUTCDate() + n)
+  return d.toISOString().slice(0, 10)
+}
+
 const NOW = Date.parse('2026-12-16T09:05:00+05:30')
 const DAY = 86_400_000
 
@@ -237,7 +244,7 @@ describe('Tasks page: follow-ups and links', () => {
     const { services: s } = renderApp({ requireMfa: false, now: () => NOW })
     await s.auth.signIn(DEMO_ACCOUNTS.superUser.phone, DEMO_ACCOUNTS.superUser.password)
     const empId = (await s.employees.list()).find((p) => p.role === 'employee')!.id
-    await s.assigned.create({ kind: 'task', title: 'Order paint', assigneeIds: [empId], dueDate: '2026-12-18' })
+    await s.assigned.create({ kind: 'task', title: 'Order paint', assigneeIds: [empId], dueDate: istDate() })
     await s.auth.signOut()
     const user = userEvent.setup()
     await signInManager(user)
@@ -258,11 +265,12 @@ describe('Tasks page: follow-ups and links', () => {
     const add = within(card).getByRole('button', { name: 'Add follow-up' }) as HTMLButtonElement
     expect(add.disabled).toBe(true) // needs a title
     await user.type(within(card).getByLabelText('Follow-up title'), 'Check paint arrived')
-    fireEvent.change(within(card).getByLabelText('Follow-up due date'), { target: { value: '2026-12-21' } })
+    const followUpDue = addDaysIso(istDate(), 3)
+    fireEvent.change(within(card).getByLabelText('Follow-up due date'), { target: { value: followUpDue } })
     await user.click(add)
     await waitFor(async () => {
       const all = await s.assigned.list()
-      expect(all.find((x) => x.title === 'Check paint arrived')).toMatchObject({ kind: 'follow_up', dueDate: '2026-12-21', parentItemId: all.find((x) => x.title === 'Order paint')!.id })
+      expect(all.find((x) => x.title === 'Check paint arrived')).toMatchObject({ kind: 'follow_up', dueDate: followUpDue, parentItemId: all.find((x) => x.title === 'Order paint')!.id })
     })
     expect(await within(card).findByText(/Check paint arrived/)).toBeTruthy()
   })

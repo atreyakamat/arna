@@ -10,7 +10,7 @@ import { errorMessage } from '../lib/errors'
 import { useServices } from '../lib/services'
 import { Adjustments, AmountPicker, Rates, Salary, Settings } from './performance/Money'
 
-const selectClass = 'mt-1 block w-full rounded-md border border-slate-300 px-3 py-2 text-sm'
+const selectClass = 'mt-1 block w-full rounded-lg border border-slate-300 bg-surface px-3 py-2 text-sm'
 const longMonth = new Intl.DateTimeFormat('en-IN', { timeZone: 'UTC', month: 'long', year: 'numeric' })
 const weekday = new Intl.DateTimeFormat('en-IN', { timeZone: 'UTC', weekday: 'short', day: 'numeric', month: 'short' })
 const clock = new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', hour: 'numeric', minute: '2-digit' })
@@ -51,7 +51,7 @@ export default function Performance() {
 function Tile({ label, value, sub }: Readonly<{ label: string; value: string; sub?: string }>) {
   return (
     <div role="group" aria-label={`${label}: ${value}`} className="rounded-xl border border-slate-200 bg-surface p-4">
-      <div className="text-xs font-medium uppercase tracking-wide text-slate-500">{label}</div>
+      <div className="text-xs font-medium text-slate-500">{label}</div>
       <div className="mt-1 text-2xl font-extrabold">{value}</div>
       {sub && <div className="mt-1 text-xs text-slate-500">{sub}</div>}
     </div>
@@ -144,7 +144,7 @@ function Overview() {
           </p>
           <Card className="overflow-x-auto p-0">
             <table className="w-full text-left text-sm">
-              <thead className="border-b border-slate-200 text-xs uppercase text-slate-500">
+              <thead className="border-b border-slate-200 bg-surface-sunk text-xs font-medium text-slate-500">
                 <tr>{['Employee', 'Present', 'Absent', 'Leave', 'Late in', 'Late out', 'Hours', 'Overtime', 'Duties done', 'Tasks on time', 'Incentives', 'Penalties', ''].map((h) => <th key={h} scope="col" className="px-3 py-2">{h}</th>)}</tr>
               </thead>
               <tbody>
@@ -295,7 +295,7 @@ function PersonDetail({ r, month }: Readonly<{ r: PersonSummary; month: string }
       </div>
       <div className="overflow-x-auto">
         <table className="w-full text-left text-sm">
-          <thead className="border-b border-slate-200 text-xs uppercase text-slate-500">
+          <thead className="border-b border-slate-200 bg-surface-sunk text-xs font-medium text-slate-500">
             <tr>{['Day', 'In', 'Out', 'Worked', 'Shift hours', ''].map((h) => <th key={h} scope="col" className="px-3 py-2">{h}</th>)}</tr>
           </thead>
           <tbody>

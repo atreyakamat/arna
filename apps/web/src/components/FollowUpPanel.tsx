@@ -50,7 +50,7 @@ export function FollowUpPanel({ item }: { item: AssignedItem }) {
           <p className="text-xs text-slate-500">A heads-up the day before, a message on the day, then reminders while it is overdue. They arrive on the phone during {name}&apos;s working hours only, never at night. {item.dueDate ? '' : 'This task has no deadline, so nothing is sent.'}</p>
           <label className="block">
             <span className="font-medium text-slate-700">Overdue reminders</span>
-            <select value={max} disabled={!enabled} onChange={(e) => setMax(e.target.value)} className="mt-1 block w-40 rounded-md border border-slate-300 bg-surface px-3 py-2 disabled:bg-slate-50">
+            <select value={max} disabled={!enabled} onChange={(e) => setMax(e.target.value)} className="mt-1 block w-40 rounded-lg border border-slate-300 bg-surface px-3 py-2 disabled:bg-slate-100">
               {Array.from({ length: MAX_OVERDUE_REMINDERS + 1 }, (_, n) => <option key={n} value={n}>{n}</option>)}
             </select>
           </label>

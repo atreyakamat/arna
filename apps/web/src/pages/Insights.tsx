@@ -10,7 +10,7 @@ import { useServices } from '../lib/services'
 
 type SortKey = 'name' | 'attendance' | 'punctuality' | 'absent' | 'late' | 'avg' | 'hours' | 'exceptions'
 
-const selectClass = 'mt-1 block w-full rounded-md border border-slate-300 px-3 py-2 text-sm'
+const selectClass = 'mt-1 block w-full rounded-lg border border-slate-300 bg-surface px-3 py-2 text-sm'
 
 const presets = insightPresets
 
@@ -18,7 +18,7 @@ function Tile({ label, value, sub, tone = 'slate' }: { label: string; value: str
   const cls = { slate: 'bg-surface', green: 'bg-green-50 text-green-900', red: 'bg-red-50 text-red-900', amber: 'bg-amber-50 text-amber-900', blue: 'bg-brand-soft text-brand-ink' }[tone]
   return (
     <div role="group" aria-label={`${label}: ${value}`} className={`rounded-xl border border-slate-200 p-4 ${cls}`}>
-      <div className="text-xs font-medium uppercase tracking-wide opacity-70">{label}</div>
+      <div className="text-xs font-medium opacity-70">{label}</div>
       <div className="mt-1 text-3xl font-extrabold">{value}</div>
       {sub && <div className="mt-1 text-xs opacity-70">{sub}</div>}
     </div>

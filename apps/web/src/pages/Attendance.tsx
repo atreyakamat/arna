@@ -14,7 +14,7 @@ const LABEL = VERIFICATION_LABEL
 const TONE: Record<AttendanceVerification, 'green' | 'red' | 'amber' | 'slate'> = {
   verified: 'green', outside_geofence: 'red', unverified_gps_unavailable: 'amber', permission_denied: 'amber', manual_correction: 'slate',
 }
-const selectClass = 'mt-1 block w-full rounded-md border border-slate-300 px-3 py-2 text-sm'
+const selectClass = 'mt-1 block w-full rounded-lg border border-slate-300 bg-surface px-3 py-2 text-sm'
 
 const STATUS_TEXT: Record<TeamStatus, string> = { working: 'At work', done: 'Left for the day', not_in: 'Not in yet', off: 'Day off', on_leave: 'On leave' }
 const STATUS_TONE: Record<TeamStatus, 'green' | 'red' | 'amber' | 'slate'> = { working: 'green', done: 'slate', not_in: 'amber', off: 'slate', on_leave: 'slate' }
@@ -63,7 +63,7 @@ function TodayOverview({ onOpen }: { onOpen: (tab: Tab) => void }) {
             <Card className="overflow-x-auto p-0">
               <table className="w-full text-left text-sm">
                 <caption className="sr-only">Today's attendance</caption>
-                <thead className="border-b border-slate-200 text-xs uppercase text-slate-500">
+                <thead className="border-b border-slate-200 bg-surface-sunk text-xs font-medium text-slate-500">
                   <tr><th className="px-4 py-2">Employee</th><th className="px-4 py-2">Status</th><th className="px-4 py-2">In</th><th className="px-4 py-2">Out</th><th className="px-4 py-2">Worked</th><th className="px-4 py-2">Flags</th></tr>
                 </thead>
                 <tbody>
@@ -129,7 +129,7 @@ function Records() {
       {rows.isSuccess && rows.data.length > 0 && (
         <Card className="overflow-x-auto p-0">
           <table className="w-full text-left text-sm">
-            <thead className="border-b border-slate-200 text-xs uppercase text-slate-500">
+            <thead className="border-b border-slate-200 bg-surface-sunk text-xs font-medium text-slate-500">
               <tr><th className="px-4 py-2">When (IST)</th><th className="px-4 py-2">Employee</th><th className="px-4 py-2">Event</th><th className="px-4 py-2">Workplace</th><th className="px-4 py-2">Outcome</th><th className="px-4 py-2">Employee's reason</th></tr>
             </thead>
             <tbody>
@@ -249,7 +249,7 @@ function Flagged() {
         <Card className="overflow-x-auto p-0">
           <table className="w-full text-left text-sm">
             <caption className="sr-only">Flagged attendance</caption>
-            <thead className="border-b border-slate-200 text-xs uppercase text-slate-500">
+            <thead className="border-b border-slate-200 bg-surface-sunk text-xs font-medium text-slate-500">
               <tr><th className="px-4 py-2">When (IST)</th><th className="px-4 py-2">Employee</th><th className="px-4 py-2">Event</th><th className="px-4 py-2">Flags</th><th className="px-4 py-2">Employee's reason</th><th className="px-4 py-2">Counts?</th></tr>
             </thead>
             <tbody>

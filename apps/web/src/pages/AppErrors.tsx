@@ -22,7 +22,7 @@ export default function AppErrors() {
       {list.isSuccess && list.data.length > 0 && (
         <Card className="overflow-x-auto p-0">
           <table className="w-full text-left text-sm">
-            <thead className="border-b border-slate-200 text-xs uppercase text-slate-500">
+            <thead className="border-b border-slate-200 bg-surface-sunk text-xs font-medium text-slate-500">
               <tr><th className="px-4 py-2">Last seen</th><th className="px-4 py-2">App</th><th className="px-4 py-2">Who and where</th><th className="px-4 py-2">Error</th></tr>
             </thead>
             <tbody>

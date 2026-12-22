@@ -91,7 +91,7 @@ export function AddEmployeeDialog({ onCancel, onCreated }: { onCancel(): void; o
               <PhoneField label="Phone number" hint="10-digit Indian mobile number; +91 is added for you" value={phone} onChange={setPhone} required />
               <label className="block text-sm">
                 <span className="font-medium text-slate-700">Role</span>
-                <select value={role} onChange={(e) => setRole(e.target.value as AppRole)} className="mt-1 block w-full rounded-md border border-slate-300 px-3 py-2">
+                <select value={role} onChange={(e) => setRole(e.target.value as AppRole)} className="mt-1 block w-full rounded-lg border border-slate-300 bg-surface px-3 py-2">
                   <option value="employee">Employee</option>
                   {isAdmin && <option value="super_user">Super User</option>}
                 </select>
@@ -144,7 +144,7 @@ export function AddEmployeeDialog({ onCancel, onCreated }: { onCancel(): void; o
                     </div>
                     <label className="mt-3 block max-w-xs text-sm">
                       <span className="font-medium text-slate-700">Shift</span>
-                      <select aria-label="Shift" value={shiftId} onChange={(e) => setShiftId(e.target.value)} className="mt-1 block w-full rounded-md border border-slate-300 px-3 py-2">
+                      <select aria-label="Shift" value={shiftId} onChange={(e) => setShiftId(e.target.value)} className="mt-1 block w-full rounded-lg border border-slate-300 bg-surface px-3 py-2">
                         {shiftList.map((s) => <option key={s.id} value={s.id}>{s.name} ({s.startTime}–{s.endTime})</option>)}
                       </select>
                     </label>

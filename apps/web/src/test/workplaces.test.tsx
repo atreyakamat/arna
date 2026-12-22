@@ -18,7 +18,7 @@ async function open() {
 describe('Workplaces page', () => {
   it('shows the seeded workplace with default radius and assigned count', async () => {
     await open()
-    const card = (await screen.findByText(/Demo Shop/)).closest('div.rounded-lg')! as HTMLElement
+    const card = (await screen.findByText(/Demo Shop/)).closest('[data-card]')! as HTMLElement
     expect(card.textContent).toContain('geofence 200 m')
     await waitFor(() => expect(card.textContent).toContain('1 employee(s) assigned'))
   })
@@ -29,7 +29,7 @@ describe('Workplaces page', () => {
     await user.type(screen.getByLabelText('Name'), 'Mapusa Kiosk')
     await user.type(screen.getByLabelText('Coordinates'), '15.5917, 73.8087')
     await user.click(screen.getByRole('button', { name: 'Save workplace' }))
-    const card = (await screen.findByText('Mapusa Kiosk')).closest('div.rounded-lg')! as HTMLElement
+    const card = (await screen.findByText('Mapusa Kiosk')).closest('[data-card]')! as HTMLElement
     expect(card.textContent).toContain('15.5917, 73.8087')
     expect(card.textContent).toContain('geofence 200 m')
   })
@@ -51,7 +51,7 @@ describe('Workplaces page', () => {
 
   it('assigns and unassigns an employee; supports a custom radius via edit', async () => {
     const { user } = await open()
-    const card = (await screen.findByText(/Demo Shop/)).closest('div.rounded-lg')! as HTMLElement
+    const card = (await screen.findByText(/Demo Shop/)).closest('[data-card]')! as HTMLElement
     await user.click(within(card).getByRole('button', { name: 'Assign staff' }))
     const box = await within(card).findByRole('checkbox', { name: 'Demo Employee' })
     expect((box as HTMLInputElement).checked).toBe(true)

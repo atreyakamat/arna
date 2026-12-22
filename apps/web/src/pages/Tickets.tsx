@@ -7,7 +7,7 @@ import { errorMessage } from '../lib/errors'
 import { useServices } from '../lib/services'
 
 const fmt = new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short' })
-const areaClass = 'block w-full rounded-md border border-slate-300 px-3 py-2 text-sm'
+const areaClass = 'block w-full rounded-lg border border-slate-300 bg-surface px-3 py-2 text-sm'
 
 function Thread({ t }: Readonly<{ t: Ticket }>) {
   const { tickets } = useServices()

@@ -24,7 +24,7 @@ export default function EmployeeSchedule() {
     <div className="space-y-4">
       <label className="block max-w-xs text-sm">
         <span className="font-medium text-slate-700">Employee</span>
-        <select value={selected} onChange={(e) => setEmployeeId(e.target.value)} className="mt-1 block w-full rounded-md border border-slate-300 px-3 py-2">
+        <select value={selected} onChange={(e) => setEmployeeId(e.target.value)} className="mt-1 block w-full rounded-lg border border-slate-300 bg-surface px-3 py-2">
           {staff.map((p) => <option key={p.id} value={p.id}>{p.fullName}</option>)}
         </select>
       </label>
@@ -74,7 +74,7 @@ function Weekly({ employeeId, shifts }: { employeeId: string; shifts: Shift[] })
         {WEEKDAY_DISPLAY_ORDER.map((d) => (
           <label key={d} className="flex items-center justify-between gap-3 text-sm">
             <span className="w-24">{WEEKDAY_NAMES[d]}</span>
-            <select aria-label={WEEKDAY_NAMES[d]} value={grid[d] ?? ''} className="w-full rounded-md border border-slate-300 px-2 py-1.5"
+            <select aria-label={WEEKDAY_NAMES[d]} value={grid[d] ?? ''} className="w-full rounded-lg border border-slate-300 bg-surface px-2 py-1.5"
               onChange={(e) => { setSaved(false); setGrid((g) => ({ ...g, [d]: e.target.value })) }}>
               <option value="">Off</option>
               {shifts.map((s) => <option key={s.id} value={s.id}>{s.name} ({s.startTime}–{s.endTime})</option>)}
@@ -121,7 +121,7 @@ function Overrides({ employeeId, shifts }: { employeeId: string; shifts: Shift[]
         <Field label="Date" type="date" value={date} onChange={(e) => setDate(e.target.value)} required />
         <label className="block text-sm sm:col-span-2">
           <span className="font-medium text-slate-700">Change</span>
-          <select value={choice} onChange={(e) => setChoice(e.target.value)} className="mt-1 block w-full rounded-md border border-slate-300 px-3 py-2">
+          <select value={choice} onChange={(e) => setChoice(e.target.value)} className="mt-1 block w-full rounded-lg border border-slate-300 bg-surface px-3 py-2">
             <option value="off">Day off</option>
             {shifts.map((s) => <option key={s.id} value={s.id}>Work: {s.name}</option>)}
           </select>

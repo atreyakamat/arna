@@ -6,7 +6,6 @@ import '@fontsource-variable/inter'
 import './index.css'
 import App from './App'
 import ErrorBoundary from './components/ErrorBoundary'
-import ThemeChooser from './components/ThemeChooser'
 import { ServicesProvider } from './lib/services'
 import { SessionProvider } from './lib/session'
 import { initTheme } from './lib/theme'
@@ -25,7 +24,6 @@ createRoot(document.getElementById('root')!).render(
           <BrowserRouter>
             <ErrorBoundary>
               <App />
-              <ThemeChooser />
             </ErrorBoundary>
           </BrowserRouter>
         </SessionProvider>

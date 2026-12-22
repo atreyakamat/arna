@@ -45,7 +45,7 @@ export function TaskChat({ itemId, open }: { itemId: string; open: boolean }) {
           <label className="grow text-sm">
             <span className="sr-only">Message</span>
             <textarea aria-label="Message" rows={2} maxLength={1000} value={text} onChange={(e) => setText(e.target.value)} placeholder="Write a message…"
-              className="w-full rounded-md border border-slate-300 px-3 py-2" />
+              className="w-full rounded-lg border border-slate-300 bg-surface px-3 py-2" />
           </label>
           <Button type="submit" disabled={send.isPending || text.trim().length === 0}>{send.isPending ? 'Sending…' : 'Send message'}</Button>
         </form>

@@ -13,6 +13,16 @@ function mockSystem(dark: boolean) {
 beforeEach(() => { localStorage.clear(); html().classList.remove('dark'); mockSystem(false) })
 afterEach(() => { vi.unstubAllGlobals(); localStorage.clear() })
 
+async function signedIn() {
+  const r = renderApp({ requireMfa: false })
+  const user = userEvent.setup()
+  await user.type(screen.getByLabelText('Phone number'), DEMO_ACCOUNTS.superUser.phone)
+  await user.type(screen.getByLabelText('Password'), DEMO_ACCOUNTS.superUser.password)
+  await user.click(screen.getByRole('button', { name: 'Sign in' }))
+  await screen.findByRole('navigation', { name: 'Main' })
+  return { ...r, user }
+}
+
 describe('theme helpers', () => {
   it('reads "system" when nothing, junk or a blocked store is there', () => {
     expect(readThemePreference()).toBe('system')
@@ -54,73 +64,41 @@ describe('theme helpers', () => {
 })
 
 describe('theme switch in the app', () => {
-  async function signedIn() {
-    const r = renderApp({ requireMfa: false })
-    const user = userEvent.setup()
-    await user.type(screen.getByLabelText('Phone number'), DEMO_ACCOUNTS.superUser.phone)
-    await user.type(screen.getByLabelText('Password'), DEMO_ACCOUNTS.superUser.password)
-    await user.click(screen.getByRole('button', { name: 'Sign in' }))
-    await screen.findByRole('navigation', { name: 'Main' })
-    return { ...r, user }
-  }
   it('cycles Match my device → Light → Dark → Match my device, saving each choice and switching the page', async () => {
     const { user } = await signedIn()
     const btn = () => screen.getByRole('button', { name: /^Appearance:/ })
-    expect(btn().textContent).toMatch(/Match my device/)
-    await user.click(btn()); expect(btn().textContent).toMatch(/Light/)
+    const shows = (re: RegExp) => expect(btn().getAttribute('aria-label')).toMatch(re)
+    shows(/Match my device/)
+    await user.click(btn()); shows(/Light/)
     expect(localStorage.getItem(THEME_STORAGE_KEY)).toBe('light'); expect(html().classList.contains('dark')).toBe(false)
-    await user.click(btn()); expect(btn().textContent).toMatch(/Dark/)
+    await user.click(btn()); shows(/Dark/)
     expect(localStorage.getItem(THEME_STORAGE_KEY)).toBe('dark'); expect(html().classList.contains('dark')).toBe(true)
-    await user.click(btn()); expect(btn().textContent).toMatch(/Match my device/)
+    await user.click(btn()); shows(/Match my device/)
     expect(html().classList.contains('dark')).toBe(false)
   })
   it('shows the saved choice after a reload', async () => {
     localStorage.setItem(THEME_STORAGE_KEY, 'dark')
     await signedIn()
-    expect(screen.getByRole('button', { name: /^Appearance:/ }).textContent).toMatch(/Dark/)
+    expect(screen.getByRole('button', { name: /^Appearance:/ }).getAttribute('aria-label')).toMatch(/Dark/)
   })
 })
 
-describe('first-launch theme popup', () => {
-  async function chooser() {
-    const { render } = await import('@testing-library/react')
-    const { default: ThemeChooser } = await import('../components/ThemeChooser')
-    return render(<ThemeChooser />)
-  }
-  it('asks once when nothing is saved, with the three choices', async () => {
-    await chooser()
-    expect(await screen.findByRole('dialog', { name: 'Choose how Arna looks' })).toBeTruthy()
-    for (const n of ['Match my device', 'Light', 'Dark']) expect(screen.getByRole('button', { name: new RegExp(n) })).toBeTruthy()
-  })
-  it('choosing Dark saves it, switches the page and closes the popup', async () => {
-    const user = userEvent.setup()
-    await chooser()
-    await user.click(await screen.findByRole('button', { name: /^Dark/ }))
-    expect(localStorage.getItem(THEME_STORAGE_KEY)).toBe('dark')
+describe('no first-launch popup', () => {
+  it('goes straight to the app and follows the device when nothing is saved', async () => {
+    mockSystem(true)
+    initTheme()
+    await signedIn()
+    expect(screen.queryByRole('dialog')).toBeNull()
     expect(html().classList.contains('dark')).toBe(true)
-    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(localStorage.getItem(THEME_STORAGE_KEY)).toBeNull()
   })
-  it('Escape means "match my device" and still saves, so it never asks again', async () => {
+  it('keeps following the device until someone picks light or dark from the header', async () => {
     const user = userEvent.setup()
-    await chooser()
-    await screen.findByRole('dialog')
-    await user.keyboard('{Escape}')
-    expect(localStorage.getItem(THEME_STORAGE_KEY)).toBe('system')
-    expect(screen.queryByRole('dialog')).toBeNull()
-  })
-  it('does not ask when a choice is already saved (any of the three)', async () => {
-    for (const v of ['light', 'dark', 'system']) {
-      localStorage.setItem(THEME_STORAGE_KEY, v)
-      const { unmount } = await chooser()
-      expect(screen.queryByRole('dialog')).toBeNull()
-      unmount()
-    }
-  })
-  it('asks again if the saved value is junk, and survives a blocked store', async () => {
-    localStorage.setItem(THEME_STORAGE_KEY, 'neon')
-    const a = await chooser(); expect(await screen.findByRole('dialog')).toBeTruthy(); a.unmount()
-    vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => { throw new Error('blocked') })
-    const b = await chooser(); expect(await screen.findByRole('dialog')).toBeTruthy(); b.unmount()
-    vi.restoreAllMocks()
+    mockSystem(true)
+    initTheme()
+    await signedIn()
+    await user.click(screen.getByRole('button', { name: /^Appearance:/ }))
+    expect(localStorage.getItem(THEME_STORAGE_KEY)).toBe('light')
+    expect(html().classList.contains('dark')).toBe(false)
   })
 })
