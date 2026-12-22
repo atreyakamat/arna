@@ -173,6 +173,11 @@ export const emailSchema = z
 /** Email or empty text (= remove it). */
 export const optionalEmailSchema = z.union([emailSchema, z.literal('')]);
 
+/** How a person works. Fixed: follows a shift and is measured against it. Flexible: no schedule; Arna records the hours they work. */
+export const SCHEDULE_MODES = ['fixed', 'flexible'] as const;
+export type ScheduleMode = (typeof SCHEDULE_MODES)[number];
+export const SCHEDULE_MODE_LABEL: Record<ScheduleMode, string> = { fixed: 'Fixed schedule', flexible: 'Flexible hours' };
+
 /** Work details kept per employee. Access is still controlled by is_active, not by this status. */
 export const employeeDetailsSchema = z.object({
   employeeCode: z
@@ -188,6 +193,8 @@ export const employeeDetailsSchema = z.object({
     .transform((v) => (v === '' ? null : v))
     .nullable(),
   employmentStatus: z.enum(EMPLOYMENT_STATUSES),
+  /** Left out = keep what is stored (fixed for a new person). Changing it is the Admin's call once a person has attendance. */
+  scheduleMode: z.enum(SCHEDULE_MODES).optional(),
   /** Optional. Left out (undefined) = keep what is stored; empty text = remove it. */
   contactEmail: z
     .union([emailSchema, z.literal('')])
@@ -200,7 +207,7 @@ export const departmentNameSchema = z.string().trim().min(1, 'Enter a department
 export type EmployeeDetailsInput = z.input<typeof employeeDetailsSchema>;
 export type EmployeeDetails = z.output<typeof employeeDetailsSchema>;
 export const EMPTY_EMPLOYEE_DETAILS: EmployeeDetails = {
-  employeeCode: null, jobTitle: null, department: null, joinedOn: null, employmentStatus: 'working', contactEmail: null,
+  employeeCode: null, jobTitle: null, department: null, joinedOn: null, employmentStatus: 'working', scheduleMode: 'fixed', contactEmail: null,
 };
 
 // ---------- attendance [SOW 3.1-3.5] ----------

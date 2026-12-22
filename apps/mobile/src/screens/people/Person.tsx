@@ -4,7 +4,7 @@ import { Text, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { WEEKDAY_DISPLAY_ORDER, WEEKDAY_NAMES, addDays, istDate } from '@arna/business-logic';
 import { canManageAccount, canManageLogin, isManagement } from '@arna/shared';
-import { EMPLOYMENT_STATUSES, EMPLOYMENT_STATUS_LABEL, type EmployeeDetails } from '@arna/validation';
+import { EMPLOYMENT_STATUSES, EMPLOYMENT_STATUS_LABEL, SCHEDULE_MODES, SCHEDULE_MODE_LABEL, type EmployeeDetails } from '@arna/validation';
 import { Badge, Button, Card, Chip, ChipRow, ErrorBanner, Field, Loading, Page, SectionTitle, Title, colors, mono } from '../../components/ui';
 import { DepartmentPicker } from '../../components/DepartmentPicker';
 import { errorMessage } from '../../errors';
@@ -13,8 +13,8 @@ import { useSession } from '../../session';
 import { useAsync, useReloadOnFocus } from '../../useAsync';
 
 const ROLE = { admin: 'Admin', super_user: 'Super User', employee: 'Employee' } as const;
-type Form = { employeeCode: string; jobTitle: string; department: string; joinedOn: string; employmentStatus: EmployeeDetails['employmentStatus']; contactEmail: string };
-const toForm = (d: EmployeeDetails): Form => ({ employeeCode: d.employeeCode ?? '', jobTitle: d.jobTitle ?? '', department: d.department ?? '', joinedOn: d.joinedOn ?? '', employmentStatus: d.employmentStatus, contactEmail: d.contactEmail ?? '' });
+type Form = { employeeCode: string; jobTitle: string; department: string; joinedOn: string; employmentStatus: EmployeeDetails['employmentStatus']; scheduleMode: NonNullable<EmployeeDetails['scheduleMode']>; contactEmail: string };
+const toForm = (d: EmployeeDetails): Form => ({ employeeCode: d.employeeCode ?? '', jobTitle: d.jobTitle ?? '', department: d.department ?? '', joinedOn: d.joinedOn ?? '', employmentStatus: d.employmentStatus, scheduleMode: d.scheduleMode ?? 'fixed', contactEmail: d.contactEmail ?? '' });
 
 /** Everything about one person, editable on the phone: details, department, workplaces, work days, account. */
 export default function Person() {
@@ -86,6 +86,15 @@ export default function Person() {
       <ChipRow>
         {EMPLOYMENT_STATUSES.map((s) => <Chip key={s} label={EMPLOYMENT_STATUS_LABEL[s]} selected={form.employmentStatus === s} onPress={() => canEdit && set('employmentStatus')(s)} />)}
       </ChipRow>
+      {data?.profile.role === 'employee' ? (
+        <>
+          <Text style={{ fontWeight: '600', color: colors.ink, marginTop: 8 }}>How they work</Text>
+          <ChipRow>
+            {SCHEDULE_MODES.map((m) => <Chip key={m} label={SCHEDULE_MODE_LABEL[m]} selected={form.scheduleMode === m} onPress={() => canEdit && set('scheduleMode')(m)} />)}
+          </ChipRow>
+          <Text style={{ color: colors.muted, fontSize: 12, marginBottom: 8 }}>Flexible: no schedule, Arna records the hours. Once someone has attendance, only the Admin can change this.</Text>
+        </>
+      ) : null}
       {canEdit ? <Button title="Save work details" onPress={() => void run('details', () => services.employees.saveDetails(id, form), 'Work details saved')} busy={busy === 'details'} /> : <Text style={{ color: colors.muted }}>Only the Admin can edit the Admin account.</Text>}
       {result('details')}
 

@@ -33,6 +33,11 @@ export interface StatementContext {
   started: string;
   /** For people marked left or inactive: days after their last check-in stay blank (the app has no leaving date). */
   leftAfter: string | null;
+  /**
+   * No fixed schedule (a manager, reservations): they clock in and out when they like and Arna records the hours. A day with
+   * hours is P; a day without is blank, never absent and never a paid weekly off, because nothing was expected of them.
+   */
+  flexible?: boolean;
 }
 
 export function statementDayCode(day: StatementDay, ctx: StatementContext): StatementCode {
@@ -41,12 +46,13 @@ export function statementDayCode(day: StatementDay, ctx: StatementContext): Stat
   if (day.date > ctx.today) return '';
   if (day.kind === 'leave') return day.leavePaid === false ? 'L' : day.leaveType === 'sick' ? 'SL' : 'CL';
   if (day.firstIn !== null) {
-    const half = day.kind === 'working' && !day.openSession && day.paidMinutes > 0
+    const half = !ctx.flexible && day.kind === 'working' && !day.openSession && day.paidMinutes > 0
       && day.workedMinutes <= day.paidMinutes * STATEMENT_RULES.halfDayUpToShare;
     return half ? 'HD' : 'P';
   }
-  if (day.kind === 'off') return 'WO';
   if (day.kind === 'holiday') return 'H';
+  if (ctx.flexible) return '';
+  if (day.kind === 'off') return 'WO';
   return day.date === ctx.today ? '' : 'A';
 }
 

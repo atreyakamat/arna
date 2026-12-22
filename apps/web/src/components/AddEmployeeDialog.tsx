@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { WEEKDAY_DISPLAY_ORDER, WEEKDAY_NAMES, istDate, parseCoordinates } from '@arna/business-logic'
 import { onboardEmployee } from '@arna/services'
 import type { AppRole } from '@arna/shared'
+import { SCHEDULE_MODES, SCHEDULE_MODE_LABEL, type ScheduleMode } from '@arna/validation'
 import { DepartmentPicker } from './DepartmentPicker'
 import { Button, ErrorBanner, Field, PhoneField } from './ui'
 import { errorMessage } from '../lib/errors'
@@ -38,6 +39,7 @@ export function AddEmployeeDialog({ onCancel, onCreated }: { onCancel(): void; o
   const [placeIds, setPlaceIds] = useState<string[]>([])
   const [days, setDays] = useState<number[]>(DEFAULT_DAYS)
   const [shiftId, setShiftId] = useState('')
+  const [mode, setMode] = useState<ScheduleMode>('fixed')
   const [dutyIds, setDutyIds] = useState<string[]>([])
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -55,7 +57,8 @@ export function AddEmployeeDialog({ onCancel, onCreated }: { onCancel(): void; o
       const r = await onboardEmployee(services, {
         fullName, phone, role, jobTitle, department, joinedOn, email,
         workplaceIds: isEmployee ? placeIds : [],
-        weekly: isEmployee && shiftId ? days.map((weekday) => ({ weekday, shiftId })) : [],
+        scheduleMode: isEmployee ? mode : 'fixed',
+        weekly: isEmployee && mode === 'fixed' && shiftId ? days.map((weekday) => ({ weekday, shiftId })) : [],
         checklistItemIds: isEmployee ? dutyIds : [],
       })
       onCreated({
@@ -129,6 +132,22 @@ export function AddEmployeeDialog({ onCancel, onCreated }: { onCancel(): void; o
               </fieldset>
 
               <fieldset className={fieldset}>
+                <legend className={legend}>How they work</legend>
+                <div className="grid gap-2 sm:grid-cols-2" role="radiogroup" aria-label="How they work">
+                  {SCHEDULE_MODES.map((m) => (
+                    <label key={m} className={`cursor-pointer rounded-lg border px-3 py-2 text-sm ${mode === m ? 'border-brand bg-brand-soft' : 'border-slate-300'}`}>
+                      <input type="radio" name="schedule-mode" className="mr-2" checked={mode === m} onChange={() => setMode(m)} />
+                      <span className="font-medium">{SCHEDULE_MODE_LABEL[m]}</span>
+                      <span className="mt-1 block text-xs text-slate-500">
+                        {m === 'fixed' ? 'Follows a shift on set days. Arna checks they arrive on time and are on track.' : 'No schedule: they check in and out when they work, such as managers and reservations. Arna records the hours. They are never marked late or absent.'}
+                      </span>
+                    </label>
+                  ))}
+                </div>
+              </fieldset>
+
+              {mode === 'fixed' && (
+              <fieldset className={fieldset}>
                 <legend className={legend}>Work days and shift</legend>
                 {shifts.isSuccess && shiftList.length === 0 ? (
                   <p className="text-sm text-slate-500">No shifts yet. Add one here.</p>
@@ -155,6 +174,7 @@ export function AddEmployeeDialog({ onCancel, onCreated }: { onCancel(): void; o
                   ? <QuickShift onCancel={() => setNewShift(false)} onCreated={(id) => { setNewShift(false); setShiftId(id); void qc.invalidateQueries({ queryKey: ['shifts'] }) }} />
                   : <button type="button" className="mt-2 block text-sm text-brand-ink underline" onClick={() => setNewShift(true)}>+ New shift</button>}
               </fieldset>
+              )}
 
               <fieldset className={fieldset}>
                 <legend className={legend}>Daily duties</legend>

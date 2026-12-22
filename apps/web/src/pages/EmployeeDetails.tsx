@@ -4,7 +4,7 @@ import { Link, useParams } from 'react-router'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { canManageAccount, type AppRole } from '@arna/shared'
 import { istDate } from '@arna/business-logic'
-import { EMPLOYMENT_STATUSES, EMPLOYMENT_STATUS_LABEL, type EmployeeDetails as Details } from '@arna/validation'
+import { EMPLOYMENT_STATUSES, EMPLOYMENT_STATUS_LABEL, SCHEDULE_MODES, SCHEDULE_MODE_LABEL, type EmployeeDetails as Details } from '@arna/validation'
 import { DepartmentPicker } from '../components/DepartmentPicker'
 import { Badge, Button, Card, ErrorBanner, Field, Loading, PageHeader } from '../components/ui'
 import { errorMessage } from '../lib/errors'
@@ -13,9 +13,9 @@ import { useSession } from '../lib/session'
 
 const ROLE_LABEL: Record<AppRole, string> = { admin: 'Admin', super_user: 'Super User', employee: 'Employee' }
 
-type Form = { employeeCode: string; jobTitle: string; department: string; joinedOn: string; employmentStatus: Details['employmentStatus']; contactEmail: string }
+type Form = { employeeCode: string; jobTitle: string; department: string; joinedOn: string; employmentStatus: Details['employmentStatus']; scheduleMode: NonNullable<Details['scheduleMode']>; contactEmail: string }
 const toForm = (d: Details): Form => ({
-  employeeCode: d.employeeCode ?? '', jobTitle: d.jobTitle ?? '', department: d.department ?? '', joinedOn: d.joinedOn ?? '', employmentStatus: d.employmentStatus, contactEmail: d.contactEmail ?? '',
+  employeeCode: d.employeeCode ?? '', jobTitle: d.jobTitle ?? '', department: d.department ?? '', joinedOn: d.joinedOn ?? '', employmentStatus: d.employmentStatus, scheduleMode: d.scheduleMode ?? 'fixed', contactEmail: d.contactEmail ?? '',
 })
 
 export default function EmployeeDetails() {
@@ -82,6 +82,16 @@ export default function EmployeeDetails() {
             </select>
             <span className="mt-1 block text-xs text-slate-500">Informational. Sign-in access is controlled by Deactivate on the Employees list.</span>
           </div>
+          {p.role === 'employee' && (
+            <div className="text-sm">
+              <label htmlFor="emp-mode" className="font-medium text-slate-700">How they work</label>
+              <select id="emp-mode" value={form.scheduleMode} onChange={set('scheduleMode')} disabled={!canEdit}
+                className="mt-1 block w-full rounded-lg border border-slate-300 bg-surface px-3 py-2 text-slate-900 disabled:bg-slate-100">
+                {SCHEDULE_MODES.map((m) => <option key={m} value={m}>{SCHEDULE_MODE_LABEL[m]}</option>)}
+              </select>
+              <span className="mt-1 block text-xs text-slate-500">Fixed: follows a shift. Flexible: no schedule; Arna records the hours they work. Once someone has attendance, only the Admin can change this.</span>
+            </div>
+          )}
           {canEdit ? (
             <div className="sm:col-span-2"><Button type="submit" disabled={save.isPending}>{save.isPending ? 'Saving…' : 'Save details'}</Button></div>
           ) : (

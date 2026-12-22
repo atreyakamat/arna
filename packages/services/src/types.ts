@@ -453,6 +453,8 @@ export interface StatementPerson {
   /** Joining date (or the day the account was made). */
   started: string;
   employmentStatus: 'working' | 'on_leave' | 'left';
+  /** Fixed schedule, or flexible hours (no schedule; the days they worked count). */
+  scheduleMode: 'fixed' | 'flexible';
   isActive: boolean;
   /** The last day with a check-in up to the end of the month. */
   lastAttended: string | null;

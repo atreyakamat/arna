@@ -9,8 +9,8 @@ import { errorMessage } from '../../errors';
 import { useServices } from '../../services';
 import { useAsync, useReloadOnFocus } from '../../useAsync';
 
-export const STATUS_TEXT: Record<TeamStatus, string> = { working: 'At work', done: 'Left for the day', not_in: 'Not in yet', off: 'Day off', on_leave: 'On leave' };
-export const STATUS_TONE = { working: 'ok', done: 'info', not_in: 'warn', off: 'neutral', on_leave: 'info' } as const;
+export const STATUS_TEXT: Record<TeamStatus, string> = { working: 'At work', done: 'Left for the day', not_in: 'Not in yet', off: 'Day off', on_leave: 'On leave', flexible: 'Flexible hours' };
+export const STATUS_TONE = { working: 'ok', done: 'info', not_in: 'warn', off: 'neutral', on_leave: 'info', flexible: 'info' } as const;
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 

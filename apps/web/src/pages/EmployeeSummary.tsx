@@ -53,6 +53,7 @@ export default function EmployeeSummary() {
           />
           <p className="text-sm text-slate-500">
             {[person.jobTitle, person.workplaceName, person.employeeCode].filter(Boolean).join(' · ') || 'No job title yet'}
+            {s.flexible && <span className="ml-2"><Badge tone="blue">Flexible hours</Badge></span>}
             {person.employmentStatus !== 'working' && <span className="ml-2"><Badge tone="amber">{person.employmentStatus === 'left' ? 'Left' : 'On leave'}</Badge></span>}
           </p>
         </div>
@@ -76,6 +77,14 @@ export default function EmployeeSummary() {
         </div>
       )}
 
+      {s.flexible ? (
+        <div className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
+          <Stat label="Days worked" value={n(t.presentDays)} note={`of ${t.totalDays} days in the month`} tone="good" />
+          <Stat label="Hours worked" value={stats ? formatDuration(stats.workedMinutes) : '–'} />
+          <Stat label="Average per day worked" value={stats ? formatDuration(stats.avgMinutesPerPresentDay) : '–'} />
+          <Stat label="Leave taken" value={n(t.leavesCL + t.leavesSL + s.unpaidLeaveDays)} />
+        </div>
+      ) : (
       <div className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
         <Stat label="Present days" value={n(t.presentDays)} note={`of ${s.employedDays} on the books`} tone="good" />
         <Stat label="Absent" value={n(t.absentLeaves)} tone={t.absentLeaves > 0 ? 'bad' : 'plain'} />
@@ -84,6 +93,7 @@ export default function EmployeeSummary() {
         <Stat label="Attendance rate" value={formatPercent(stats?.attendanceRate ?? null)} note="of scheduled days" />
         <Stat label="On time" value={formatPercent(stats?.punctualityRate ?? null)} note={stats ? `${stats.lateDays} late` : undefined} />
       </div>
+      )}
 
       <Card className="mb-4">
         <h2 className="mb-3 font-medium">Day by day</h2>
@@ -106,7 +116,7 @@ export default function EmployeeSummary() {
             <dl className="grid grid-cols-2 gap-3 text-sm">
               <div><dt className="text-slate-500">Hours worked</dt><dd className="font-medium">{formatDuration(stats.workedMinutes)}</dd></div>
               <div><dt className="text-slate-500">Average per day</dt><dd className="font-medium">{formatDuration(stats.avgMinutesPerPresentDay)}</dd></div>
-              <div><dt className="text-slate-500">Late arrivals</dt><dd className="font-medium">{stats.lateDays}</dd></div>
+              {!s.flexible && <div><dt className="text-slate-500">Late arrivals</dt><dd className="font-medium">{stats.lateDays}</dd></div>}
               <div><dt className="text-slate-500">Location exceptions</dt><dd className="font-medium">{stats.exceptionDays}</dd></div>
             </dl>
           ) : <p className="text-sm text-slate-500">Nothing to show for a month that has not started.</p>}
