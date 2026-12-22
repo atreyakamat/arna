@@ -6,12 +6,12 @@ export const canUseWeb = (role: AppRole) => isManagement(role);
 export type WebArea = 'today' | 'insights' | 'reports' | 'employees' | 'attendance' | 'checklists' | 'tasks' | 'leave' | 'tickets' | 'performance' | 'workplaces' | 'schedules' | 'audit';
 export const WEB_AREAS: readonly WebArea[] = ['today', 'insights', 'reports', 'employees', 'attendance', 'checklists', 'tasks', 'leave', 'tickets', 'performance', 'workplaces', 'schedules', 'audit'];
 
-export type MobileTab = 'today' | 'history' | 'workplaces' | 'profile' | 'overview' | 'activity' | 'requests' | 'reports' | 'more';
+export type MobileTab = 'today' | 'tasks' | 'history' | 'workplaces' | 'profile' | 'overview' | 'activity' | 'requests' | 'reports' | 'more';
 /** Tabs shown on mobile per role (must match the Tabs in apps/mobile/app/(employee|management)/_layout.tsx). */
 export function mobileTabsFor(role: AppRole): readonly MobileTab[] {
   return isManagement(role)
     ? ['overview', 'activity', 'requests', 'reports', 'more']
-    : ['today', 'history', 'workplaces', 'profile'];
+    : ['today', 'tasks', 'history', 'workplaces', 'profile'];
 }
 
 export function canAccessWebArea(role: AppRole, area: WebArea): boolean {

@@ -22,6 +22,7 @@ export default function Layout() {
       tabBarLabelStyle: { fontSize: 12, fontWeight: '600' }, tabBarStyle: tabBarStyle,
     }}>
       <Tabs.Screen name="today" options={{ title: 'Home', tabBarIcon: icon('home') }} />
+      <Tabs.Screen name="tasks" options={{ title: 'My work', tabBarIcon: icon('checkmark-done') }} />
       <Tabs.Screen name="history" options={{ title: 'Attendance', tabBarIcon: icon('finger-print') }} />
       <Tabs.Screen name="workplaces" options={{ title: 'Workplaces', tabBarIcon: icon('location') }} />
       <Tabs.Screen name="profile" options={{ title: 'Profile', tabBarIcon: icon('person') }} />

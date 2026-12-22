@@ -14,7 +14,7 @@ describe('access', () => {
     expect(canAccessWebArea('employee', 'reports')).toBe(false);
   });
   it('mobile tabs differ by role', () => {
-    expect(mobileTabsFor('employee')).toEqual(['today', 'history', 'workplaces', 'profile']);
+    expect(mobileTabsFor('employee')).toEqual(['today', 'tasks', 'history', 'workplaces', 'profile']);
     expect(mobileTabsFor('admin')).toEqual(['overview', 'activity', 'requests', 'reports', 'more']);
     expect(mobileTabsFor('employee')).not.toContain('activity');
   });

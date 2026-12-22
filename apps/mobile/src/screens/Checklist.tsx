@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
-import type { ChecklistOccurrence } from '@arna/validation';
+import type { ChecklistOccurrence, ChecklistOccurrenceSource } from '@arna/validation';
 import { Card, ErrorBanner, Icon, ProgressBar, colors } from '../components/ui';
 import { errorMessage } from '../errors';
 import { useServices } from '../services';
@@ -12,10 +12,17 @@ function lineDetail(o: ChecklistOccurrence): string {
   return [SOURCE_TAG[o.source], o.isRequired ? 'Required' : 'Optional', o.targetTime ? `by ${o.targetTime}` : null].filter(Boolean).join(' · ');
 }
 
-/** Today's checklist. Tapping toggles done; the server refuses changes after check-out and for waived items. */
-export function Checklist({ version = 0 }: { version?: number }) {
+/**
+ * Today's checklist. Tapping toggles done; the server refuses changes after check-out and for waived items.
+ * `sources` narrows it to one kind of duty (the Tasks tab shows Daily, Monthly and As required separately);
+ * left out, it shows everything, which is what the Home screen wants before check-out.
+ */
+export function Checklist({ version = 0, sources, title = "Today's checklist", emptyHint, comingUp = true }: {
+  version?: number; sources?: readonly ChecklistOccurrenceSource[]; title?: string; emptyHint?: string; comingUp?: boolean;
+}) {
   const { checklists } = useServices();
-  const { data, error, reload } = useAsync(() => checklists.myChecklist(), [version]);
+  const { data: all, error, reload } = useAsync(() => checklists.myChecklist(), [version]);
+  const data = sources ? all?.filter((o) => sources.includes(o.source)) : all;
   const [busyId, setBusyId] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
 
@@ -37,11 +44,11 @@ export function Checklist({ version = 0 }: { version?: number }) {
   if (data && data.length === 0) {
     return (
       <Card>
-        <Text style={{ fontWeight: '700', color: colors.ink, fontSize: 16 }}>Today's checklist</Text>
+        <Text style={{ fontWeight: '700', color: colors.ink, fontSize: 16 }}>{title}</Text>
         <Text style={{ color: colors.muted, marginTop: 4 }}>
-          Nothing to do today. New duties your manager adds start from the next day, so a new joiner sees them tomorrow.
+          {emptyHint ?? 'Nothing to do today. New duties your manager adds start from the next day, so a new joiner sees them tomorrow.'}
         </Text>
-        <ComingUp version={version} />
+        {comingUp ? <ComingUp version={version} /> : null}
       </Card>
     );
   }
@@ -49,7 +56,7 @@ export function Checklist({ version = 0 }: { version?: number }) {
   return (
     <Card>
       <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-        <Text style={{ fontWeight: '700', color: colors.ink, fontSize: 16 }}>Today's checklist</Text>
+        <Text style={{ fontWeight: '700', color: colors.ink, fontSize: 16 }}>{title}</Text>
         <Text style={{ color: colors.accent, fontWeight: '700' }}>{data?.filter((o) => o.status === 'completed').length ?? 0}/{data?.filter((o) => o.status !== 'waived').length ?? 0}</Text>
       </View>
       <Text style={{ color: left > 0 ? colors.warn : colors.ok, marginTop: 2, marginBottom: 10 }}>
@@ -82,7 +89,7 @@ export function Checklist({ version = 0 }: { version?: number }) {
           </Pressable>
         );
       })}
-      <ComingUp version={version} />
+      {comingUp ? <ComingUp version={version} /> : null}
     </Card>
   );
 }
