@@ -26,7 +26,7 @@ describe('Tasks page', () => {
     const { services } = renderApp({ requireMfa: false, now: () => NOW })
     const user = userEvent.setup()
     await signInManager(user)
-    await user.click(await screen.findByRole('link', { name: 'Tasks' }))
+    await user.click(await screen.findByRole('link', { name: /^Tasks/ }))
     await user.click(await screen.findByRole('button', { name: 'Give a task' }))
     const send = await screen.findByRole('button', { name: 'Send' })
     expect((send as HTMLButtonElement).disabled).toBe(true) // nothing typed, nobody chosen
@@ -59,7 +59,7 @@ describe('Tasks page', () => {
 
     const user = userEvent.setup()
     await signInManager(user)
-    await user.click(await screen.findByRole('link', { name: 'Tasks' }))
+    await user.click(await screen.findByRole('link', { name: /^Tasks/ }))
     await user.click(await screen.findByRole('tab', { name: 'To check (1)' }))
     expect(await screen.findByText(/Two coats/)).toBeTruthy()
     await user.click(screen.getByRole('button', { name: 'Send back…' }))
@@ -80,7 +80,7 @@ describe('Tasks page', () => {
     renderApp({ requireMfa: false, now: () => NOW })
     const user = userEvent.setup()
     await signInManager(user, 'admin')
-    await user.click(await screen.findByRole('link', { name: 'Tasks' }))
+    await user.click(await screen.findByRole('link', { name: /^Tasks/ }))
     await user.click(await screen.findByRole('button', { name: 'Give a task' }))
     // The old Task / Follow-up / Information choice is gone: everything given out here is a task.
     expect(screen.queryByLabelText(/^Information/)).toBeNull()
@@ -97,7 +97,7 @@ describe('Tasks page', () => {
     renderApp({ requireMfa: false, now: () => NOW })
     const user = userEvent.setup()
     await signInManager(user)
-    await user.click(await screen.findByRole('link', { name: 'Tasks' }))
+    await user.click(await screen.findByRole('link', { name: /^Tasks/ }))
     await user.click(await screen.findByRole('button', { name: 'Give a task' }))
     await user.type(await screen.findByLabelText('What needs doing?'), 'Fix the sign')
     await user.click(await screen.findByLabelText(/Demo Employee/))
@@ -118,7 +118,7 @@ describe('Tasks page', () => {
     await services.auth.signOut()
     const user = userEvent.setup()
     await signInManager(user)
-    await user.click(await screen.findByRole('link', { name: 'Tasks' }))
+    await user.click(await screen.findByRole('link', { name: /^Tasks/ }))
     await user.click(await screen.findByRole('tab', { name: 'By person' }))
     const card = (await screen.findByText(emp!.fullName)).closest('[data-card]') as HTMLElement
     expect(within(card).getByText(/1 open task/)).toBeTruthy()
@@ -135,7 +135,7 @@ describe('Tasks page', () => {
     await services.auth.signOut()
     const user = userEvent.setup()
     await signInManager(user)
-    await user.click(await screen.findByRole('link', { name: 'Tasks' }))
+    await user.click(await screen.findByRole('link', { name: /^Tasks/ }))
     await user.click(await screen.findByRole('tab', { name: /Raised by employees/ }))
     expect(await screen.findByText(/Which paint code\?/)).toBeTruthy()
     expect(screen.queryByRole('link', { name: 'Tickets' })).toBeNull() // no separate page any more
@@ -145,7 +145,7 @@ describe('Tasks page', () => {
     renderApp({ requireMfa: false, now: () => NOW })
     const user = userEvent.setup()
     await signInManager(user)
-    await user.click(await screen.findByRole('link', { name: 'Tasks' }))
+    await user.click(await screen.findByRole('link', { name: /^Tasks/ }))
     await user.click(await screen.findByRole('button', { name: 'Give a task' }))
     await user.type(await screen.findByLabelText('What needs doing?'), 'Late job')
     await user.click(await screen.findByLabelText(/Demo Employee/))
@@ -214,7 +214,7 @@ describe('Leave page', () => {
     const { services } = renderApp({ requireMfa: false, now: () => NOW })
     const user = userEvent.setup()
     await signInManager(user)
-    await user.click(await screen.findByRole('link', { name: 'Tasks' }))
+    await user.click(await screen.findByRole('link', { name: /^Tasks/ }))
     await user.click(await screen.findByRole('button', { name: 'Give a task' }))
     await user.type(await screen.findByLabelText('What needs doing?'), 'Count the cash box')
     await user.click(await screen.findByLabelText(/Demo Employee/))
@@ -235,7 +235,7 @@ describe('Leave page', () => {
     async function openChat(user: ReturnType<typeof userEvent.setup>) {
       const r = renderApp({ requireMfa: false, now: () => NOW })
       await signInManager(user)
-      await user.click(await screen.findByRole('link', { name: 'Tasks' }))
+      await user.click(await screen.findByRole('link', { name: /^Tasks/ }))
       await user.click(await screen.findByRole('button', { name: 'Give a task' }))
       await user.type(await screen.findByLabelText('What needs doing?'), 'Photograph the shelf')
       await user.click(await screen.findByLabelText(/Demo Employee/))
@@ -287,7 +287,7 @@ describe('Tasks page: follow-ups and links', () => {
     await s.auth.signOut()
     const user = userEvent.setup()
     await signInManager(user)
-    await user.click(await screen.findByRole('link', { name: 'Tasks' }))
+    await user.click(await screen.findByRole('link', { name: /^Tasks/ }))
     const card = (await screen.findByText('Order paint')).closest('div.p-4') as HTMLElement
     await user.click(within(card).getByRole('button', { name: 'Follow-up' }))
     // reminder settings: on by default, 3 overdue reminders
@@ -323,7 +323,7 @@ describe('Tasks page: follow-ups and links', () => {
     await s.auth.signOut()
     const user = userEvent.setup()
     await signInManager(user)
-    await user.click(await screen.findByRole('link', { name: 'Tasks' }))
+    await user.click(await screen.findByRole('link', { name: /^Tasks/ }))
     const card = (await screen.findByText('Check paint arrived')).closest('div.p-4') as HTMLElement
     await user.click(within(card).getByRole('button', { name: 'Follow-up' }))
     expect(await within(card).findByText(/Follows up: Order paint/)).toBeTruthy()
