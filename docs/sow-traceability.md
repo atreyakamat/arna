@@ -25,7 +25,7 @@ the database side exists. Not started = nothing yet. "Sprint" = SOW cycle that d
 | 6.2 | Approvals: Super User primary, Admin oversight, comments, notifications | Not started | `approval_requests/history` | 2 |
 | 7.1 | Management dashboard on web and mobile | Partial | Web: employees, workplaces, schedules, audit. Mobile: employees, workplaces | 1-2 |
 | 7.2 | Monthly report metrics | Not started | `monthly_report()` + reconciliation tests | 2 |
-| 8.1 | Stack | Done | Matches; mobile navigation → Expo Router (ADR-003); host Cloudflare Pages (moved from Netlify 21 Dec) | 0 |
+| 8.1 | Stack | Done | Matches; mobile navigation → Expo Router (ADR-003); host Cloudflare Workers (moved from Netlify 21 Dec) | 0 |
 | 8.2 | Monorepo layout incl. validation and business-logic packages | Partial | Split per ADR-005 | 1 |
 | 8.3 | Entity list | Partial | ADR-007 | 1-2 |
 | 8.4 | Security list (RLS incl. storage, no service key in clients, MFA, no background GPS, audit) | Partial | DB done and tested on staging; storage policies, real MFA pending | 1-2 |

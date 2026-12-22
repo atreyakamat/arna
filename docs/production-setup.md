@@ -17,7 +17,7 @@ Nothing secret goes in the repo or in chat. The publishable (anon) key and proje
 | Supabase plan for production | **Pro (check the current price on supabase.com; paid by Arpan's company)**. Free is possible (ADR-010 chose zero cost) if Gym Billing moves to its own organisation or is paused. | Pro gives daily backups kept 7 days, no pausing after a quiet week, and the leaked-password check (ADR-010: switch it on). The organisation's free plan already has two active projects (Arna Workforce staging and Gym Billing), and the free plan allows two. |
 | Region | **ap-south-1 (Mumbai)** | Closest to Goa: faster check-ins. Staging is in Ireland. |
 | Mail sender (SMTP) | **Not needed for 1 Jan** | Logins are phone numbers, accounts are created by managers, and "forgot password" goes to the Admin inside the app. No email is ever sent. Needed only if email password reset is added later (future scope). |
-| Web address | the Cloudflare Pages address now, a company sub-domain later | Works on day one; the domain can follow. |
+| Web address | the Cloudflare Workers address (ends .workers.dev, or a custom domain) now, a company sub-domain later | Works on day one; the domain can follow. |
 | Extra backup | Turn on the nightly encrypted backup (step 7) | A second copy outside Supabase, free. |
 
 ## 1. Create the production project (owner)
@@ -70,31 +70,35 @@ As in `supabase/functions/README.md` → *First Admin*: Authentication → Users
 matching `profiles` row with role `admin` and `must_change_password = true`. Arpan signs in, changes the password and
 enrols two-factor. From then on he creates Super Users and staff from the app.
 
-## 6. Web dashboard on Cloudflare Pages (owner)
+## 6. Web dashboard on Cloudflare Workers (owner)
 
-The web dashboard moved from Netlify to Cloudflare Pages on 21 Dec 2026 (Netlify credits ran out; Cloudflare's free plan
-needs no card and has no per-seat or non-commercial rule that I know of: read the current terms before go-live). The
-security headers live in `apps/web/public/_headers`; a missing file under `/assets` returns a real 404 instead of the app.
+The web dashboard moved from Netlify to Cloudflare on 21-22 Dec 2026 (Netlify credits ran out; Vercel Hobby is
+non-commercial). Cloudflare's current dashboard creates a **Workers** project by default for a new "Workers & Pages"
+import, not the older Pages product, so the site is served by `wrangler.jsonc` (repo root) rather than a Pages
+"build output directory" setting. `apps/web/public/_headers` still carries the security headers and CSP (Workers
+reads `_headers` the same way Pages did).
 
-1. dash.cloudflare.com → **Workers & Pages** → **Create** → **Pages** → **Connect to Git** → authorise GitHub for the repo
-   `atreyakamat/arna` only → select it.
-2. Project name `arna-one` (the address becomes `arna-one.pages.dev`). Production branch `main`. Framework preset **None**.
-3. Build settings (type these exactly):
-   - Build command: `VITE_APP_VERSION=$CF_PAGES_COMMIT_SHA npm run build -w @arna/web`
-   - Build output directory: `apps/web/dist`
-   - Root directory: leave empty (the repo root).
-4. Environment variables (Pages keeps **Production** and **Preview** separate; add each to both):
-   - `NODE_VERSION` = `22`
+1. dash.cloudflare.com → **Workers & Pages** → **Create** → **Import a repository** (or **Workers** → **Deploy from
+   Git**, menu names can vary) → authorise GitHub for the repo `atreyakamat/arna` only → select it.
+2. Build settings (type these exactly):
+   - Build command: `VITE_APP_VERSION=$WORKERS_CI_COMMIT_SHA npm run build -w @arna/web`
+   - Deploy command: leave the default, `npx wrangler deploy` (wrangler is a devDependency in `package.json`,
+     so `npm ci` during the build step installs it; `wrangler.jsonc` tells it what to deploy).
+   - Root directory: leave empty (the repo root — the npm workspace needs it).
+3. Environment variables / build variables (set for both Production and Preview if the dashboard separates them):
    - `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY`: the **existing (staging) project** until the move:
-     `https://ophcgeaqvpsvfsyxauaj.supabase.co` and its publishable key (public values). After the move to production,
-     change only the **Production** values; Preview keeps staging, so test data never mixes with real data.
-5. **Save and Deploy.** Open the site, sign in, and check the map, photos and PDF export load.
+     `https://ophcgeaqvpsvfsyxauaj.supabase.co` and its publishable key (public values). After the move to
+     production, change only the **Production** values; Preview keeps staging, so test data never mixes with real
+     data.
+4. Save and deploy. The address is `<project-name>.<account-subdomain>.workers.dev` (for example
+   `arna-one.tech-cc8.workers.dev`) — note this is a `.workers.dev` address, not `.pages.dev`.
+5. Open the site, sign in, and check the map, photos and PDF export load.
 6. Open `/privacy.html` and `/site.webmanifest`: they must show the policy and a manifest, not the app. That is the
    check that the new colours, icons and files are really deployed.
 7. If sign-in complains, add the new address under Supabase → Authentication → URL Configuration.
-8. Optional: a company domain under the project's Custom domains.
+8. Optional: a company domain under the project's Custom domains / Triggers settings.
 
-`netlify.toml` is still in the repo (unused). Delete it once Cloudflare is confirmed.
+`netlify.toml` is still in the repo (unused). Delete it once Cloudflare is confirmed working.
 
 ## 7. Nightly backup to GitHub (owner, optional but recommended)
 
