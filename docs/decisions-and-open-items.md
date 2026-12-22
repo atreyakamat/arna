@@ -40,3 +40,22 @@ today; monthly duties repeat every month and can be ticked early; a monthly due 
 salary as CSV plus a PDF statement, and employees see their own finalised months; missed tasks never cut pay by themselves.
 
 Open: Arpan's written OK on this change request (payroll is outside SOW v1.1).
+
+## Decided by Atreya on 22 Dec 2026 (monthly statement and the audit log)
+
+- **Half day by hours against their own roster.** A closed working day where the person worked **half their
+  rostered hours or less** is a half day (4 hours of an 8-hour shift). Anything above half counts as a full
+  day. A half day counts 0.5 present and 0.5 absent. This is `STATEMENT_RULES` in
+  `packages/business-logic/src/statement.ts`, so the rule is one edit if Arpan wants it tighter.
+- **Working more than the rostered hours changes nothing on the statement.** A day is a day; the extra hours
+  stay in the existing overtime figures.
+- **`L` means on leave** (leave that is not casual or sick, so unpaid leave).
+- **Public holidays count as a paid day** inside "Working Days Considered".
+- **PL and WFH columns removed.** The app tracks neither, so both were always zero.
+- **People who have left**: not handled for now, by Atreya's instruction. The statement still leaves their days
+  blank after their last check-in, since the app has no leaving date.
+- **The audit log is the Admin's alone** (0049). It records what Super Users did, so a Super User reading it
+  would be reading the record kept on them. Enforced in the database, not only hidden in the menu.
+- **The monthly statement is for both the Admin and Super Users.**
+
+Still open: Arpan's own confirmation of the half-day rule and what `L` should mean on his sheet.

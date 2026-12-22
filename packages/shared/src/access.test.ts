@@ -11,6 +11,10 @@ describe('access', () => {
     expect(canAccessWebArea('super_user', 'schedules')).toBe(true);
     expect(canAccessWebArea('admin', 'reports')).toBe(true);
     expect(canAccessWebArea('super_user', 'reports')).toBe(true);
+    // the audit log is the Admin's record of what everyone did, Super Users included
+    expect(canAccessWebArea('admin', 'audit')).toBe(true);
+    expect(canAccessWebArea('super_user', 'audit')).toBe(false);
+    expect(canAccessWebArea('employee', 'audit')).toBe(false);
     expect(canAccessWebArea('employee', 'reports')).toBe(false);
   });
   it('mobile tabs differ by role', () => {

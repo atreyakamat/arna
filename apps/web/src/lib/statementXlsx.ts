@@ -42,7 +42,7 @@ export const colName = (n: number): string => {
   return s
 }
 
-const TOTAL_HEADERS = ['Present Days', 'Weekly Offs', 'WFH', 'Absent Leaves', 'Leaves CL', 'Leaves SL', 'Leaves PL', 'Total Days', 'Working Days Considered']
+const TOTAL_HEADERS = ['Present Days', 'Weekly Offs', 'Absent Leaves', 'Leaves CL', 'Leaves SL', 'Total Days', 'Working Days Considered']
 const FIRST_DAY_COL = 4
 
 /** Public so the layout can be tested without a browser. */
@@ -92,7 +92,7 @@ export function buildStatementXlsx(statement: MonthlyStatement, monthLabel: stri
       rows.push([
         { v: sr, s: cellStyle }, { v: p.fullName, s: { border: true, align: 'left' } }, { v: p.jobTitle ?? '', s: { border: true, align: 'left' } },
         ...dayCodes.map((c) => ({ v: c === '' ? null : c, s: { ...cellStyle, fill: CODE_FILL[c] } })),
-        ...[t.presentDays, t.weeklyOffs, t.wfh, t.absentLeaves, t.leavesCL, t.leavesSL, t.leavesPL, t.totalDays, t.workingDaysConsidered]
+        ...[t.presentDays, t.weeklyOffs, t.absentLeaves, t.leavesCL, t.leavesSL, t.totalDays, t.workingDaysConsidered]
           .map((v) => ({ v, s: cellStyle })),
       ])
     }

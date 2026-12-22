@@ -14,8 +14,12 @@ export function mobileTabsFor(role: AppRole): readonly MobileTab[] {
     : ['today', 'tasks', 'history', 'workplaces', 'profile'];
 }
 
+/** The audit log is the Admin's own record of who changed what, including what Super Users did, so only the Admin reads it. */
+export const ADMIN_ONLY_WEB_AREAS: readonly WebArea[] = ['audit'];
+
 export function canAccessWebArea(role: AppRole, area: WebArea): boolean {
-  return canUseWeb(role) && WEB_AREAS.includes(area);
+  if (!canUseWeb(role) || !WEB_AREAS.includes(area)) return false;
+  return ADMIN_ONLY_WEB_AREAS.includes(area) ? role === 'admin' : true;
 }
 
 /**
