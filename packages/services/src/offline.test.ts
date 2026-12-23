@@ -101,7 +101,7 @@ describe('offline check-in (in-memory adapter mirrors 0036)', () => {
     expect((await longer.offline('check_in', longer.now() - 25 * 60 * MIN)).recordedOffline).toBe(true);
     await w.punch('check_in');
     w.setTime(w.now() + 60 * MIN);
-    await expect(w.offline('check_out', w.now() - 90 * MIN)).rejects.toMatchObject({ code: 'CONFLICT', message: expect.stringContaining('newer check-in') });
+    await expect(w.offline('check_in', w.now() - 90 * MIN)).rejects.toMatchObject({ code: 'CONFLICT', message: expect.stringContaining('newer check-in') });
   });
   it('needs the phone clock at sending with a phone time', async () => {
     const w = await world();
@@ -116,20 +116,11 @@ describe('offline check-in (in-memory adapter mirrors 0036)', () => {
     expect(b).toEqual(a);
     expect(await w.s.attendance.listMine()).toHaveLength(1);
   });
-  it('an offline check-out with required items left is saved as an exception instead of being stopped', async () => {
-    const w = await world(at('2026-12-15', '09:00'));
-    await w.asAdmin();
-    const item = await w.s.checklists.saveItem({ title: 'Lock the back door', recurrence: { kind: 'daily' } } as never);
-    await w.s.checklists.setAssignment({ itemId: item.id, employeeId: w.empId, assigned: true });
-    w.setTime(at('2026-12-16', '19:00'));
-    await w.asEmployee();
-    await w.offline('check_in', at('2026-12-16', '09:00'));
-    const out = await w.offline('check_out', at('2026-12-16', '18:05'));
-    expect(out.eventType).toBe('check_out');
-    await w.asAdmin();
-    const [ex] = await w.s.checklists.listExceptions();
-    expect(ex).toMatchObject({ attendanceEventId: out.id, reason: 'Checked out while offline (automatic)' });
-    expect(ex!.blockedItems.map((b) => b.title)).toEqual(['Lock the back door']);
+  it('a check-out saved on the phone is refused: checking out needs internet', async () => {
+    const w = await world();
+    await w.punch('check_in');
+    await expect(w.offline('check_out', w.now())).rejects.toMatchObject({ code: 'CONFLICT', message: expect.stringContaining('needs internet') });
+    expect((await w.punch('check_out')).recordedOffline).toBe(false);
   });
   it('the daily report marks the day as sent later', async () => {
     const w = await world(at('2026-12-16', '19:00'));
@@ -199,7 +190,7 @@ describe('offline queue', () => {
     const { q, sent, setTime } = setup();
     await q.add(input('key-a-000001'));
     setTime(T0 + 30 * MIN);
-    await q.add(input('key-b-000002', 'check_out'));
+    await q.add(input('key-b-000002'));
     expect((await q.list()).map((x) => x.input.idempotencyKey)).toEqual(['key-a-000001', 'key-b-000002']);
     setTime(T0 + 90 * MIN);
     const r = await q.sync();
@@ -232,7 +223,7 @@ describe('offline queue', () => {
       return fakeEvent(i);
     });
     await q.add(input('key-bad-00001'));
-    await q.add(input('key-ok-000002', 'check_out'));
+    await q.add(input('key-ok-000002'));
     const r = await q.sync();
     expect(r.sent).toHaveLength(1);
     expect(r.failed.map((f) => [f.item.input.idempotencyKey, f.message])).toEqual([['key-bad-00001', 'A newer check-in or check-out is already recorded.']]);
@@ -240,6 +231,11 @@ describe('offline queue', () => {
     expect((await q.failed()).map((f) => f.item.input.idempotencyKey)).toEqual(['key-bad-00001']);
     await q.dismissFailed('key-bad-00001');
     expect(await q.failed()).toEqual([]);
+  });
+  it('never keeps a check-out on the phone', async () => {
+    const { q } = setup();
+    await expect(q.add(input('key-out-000001', 'check_out'))).rejects.toMatchObject({ code: 'CONFLICT', message: expect.stringContaining('needs internet') });
+    expect(await q.list()).toEqual([]);
   });
   it('keeps at most a few taps and refuses more', async () => {
     const { q } = setup();

@@ -63,6 +63,11 @@ export function CheckIn({ workplaces, plan, onChanged, refreshKey = 0 }: { workp
 
   /** No signal: keep the tap (time and location) on the phone; it is sent with the same key when back online. */
   async function keepOnPhone(input: RecordAttendanceInput) {
+    if (input.eventType === 'check_out') {
+      // the same request key is kept, so tapping Check out again once connected is a safe retry
+      setError('Checking out needs internet. Connect and check out again.');
+      return;
+    }
     await offline.save({ ...input, capturedAt: new Date().toISOString() });
     clearForm();
     setResult(null);

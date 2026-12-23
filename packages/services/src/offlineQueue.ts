@@ -5,6 +5,8 @@ import type { AttendanceEvent, RecordAttendanceInput } from '@arna/validation';
 import { ServiceError } from './types';
 
 /** The same shape as the sign-in storage the phone already uses (SecureStore). */
+/** Only check-ins are kept for later; the server refuses a saved check-out (0054). */
+export const CHECKOUT_NEEDS_INTERNET = 'Checking out needs internet. Connect and check out again.';
 export interface KeyValueStore {
   getItem(key: string): Promise<string | null>;
   setItem(key: string, value: string): Promise<void>;
@@ -102,6 +104,7 @@ export function createOfflineQueue(opts: {
     const id = input.idempotencyKey;
     const current = await ids();
     if (current.includes(id)) return (await list()).find((x) => x.input.idempotencyKey === id)!;
+    if (input.eventType === 'check_out') throw new ServiceError('CONFLICT', CHECKOUT_NEEDS_INTERNET);
     if (current.length >= MAX_QUEUED) {
       throw new ServiceError('CONFLICT', 'Too many check-ins are waiting to be sent. Connect to the internet to send them first.');
     }
