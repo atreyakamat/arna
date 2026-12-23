@@ -1,7 +1,7 @@
 // Arna mobile design system. Tokens follow the Stitch "Workforce" direction: indigo primary, teal for
 // management identity, and status colours that always come with words (colour is never the only signal).
-import { useState, type ComponentProps, type ReactNode } from 'react';
-import { ActivityIndicator, Animated, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type TextInputProps } from 'react-native';
+import { useRef, useState, type ComponentProps, type ComponentRef, type ReactNode } from 'react';
+import { ActivityIndicator, Animated, Keyboard, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type ScrollViewProps, type TextInputProps } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { avatarFor, LIGHT_PALETTE, type Palette } from '@arna/shared';
@@ -42,6 +42,25 @@ export const Screen = ({ children, brand = true }: { children: ReactNode; brand?
   </SafeAreaView>
 );
 
+/**
+ * A scrolling form that stays clear of the keyboard. Tapping empty space or dragging the page closes the keyboard.
+ * Android draws edge to edge, so the window no longer shrinks by itself: the padding here is needed on both platforms.
+ */
+export function KeyboardScroll({ children, contentContainerStyle, centered, ...p }: ScrollViewProps & { centered?: boolean }) {
+  // KeyboardAvoidingView measures from its parent, so a header above it would be missed: measure from the window instead
+  const box = useRef<ComponentRef<typeof View>>(null);
+  const [top, setTop] = useState(0);
+  return (
+    <View ref={box} style={{ flex: 1 }} collapsable={false} onLayout={() => box.current?.measureInWindow((_x, y) => { if (Number.isFinite(y)) setTop(y); })}>
+      <KeyboardAvoidingView behavior="padding" keyboardVerticalOffset={top} style={{ flex: 1 }}>
+        <ScrollView {...p} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" contentContainerStyle={[{ flexGrow: 1 }, contentContainerStyle]}>
+          <Pressable accessible={false} onPress={Keyboard.dismiss} style={{ flexGrow: 1, justifyContent: centered ? 'center' : 'flex-start' }}>{children}</Pressable>
+        </ScrollView>
+      </KeyboardAvoidingView>
+    </View>
+  );
+}
+
 /** Scrolling page with the app header on top. `refresh` adds pull-to-refresh. */
 export function Page({ children, header, refreshControl }: { children: ReactNode; header?: ReactNode; refreshControl?: ComponentProps<typeof ScrollView>['refreshControl'] }) {
   const appear = useFadeIn();
@@ -49,9 +68,9 @@ export function Page({ children, header, refreshControl }: { children: ReactNode
     <SafeAreaView edges={['top']} style={styles.screen}>
       <BrandStrip />
       {header}
-      <ScrollView contentContainerStyle={{ padding: 20, paddingBottom: 40 }} refreshControl={refreshControl} keyboardShouldPersistTaps="handled">
+      <KeyboardScroll contentContainerStyle={{ padding: 20, paddingBottom: 40 }} refreshControl={refreshControl}>
         <Animated.View style={appear}>{children}</Animated.View>
-      </ScrollView>
+      </KeyboardScroll>
     </SafeAreaView>
   );
 }
@@ -103,7 +122,7 @@ export function Button({
       accessibilityRole="button"
       accessibilityLabel={title}
       accessibilityState={{ disabled: !!disabled, busy: !!busy }}
-      onPress={onPress}
+      onPress={() => { Keyboard.dismiss(); onPress(); }}
       onPressIn={press.onPressIn}
       onPressOut={press.onPressOut}
       disabled={disabled || busy}

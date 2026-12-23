@@ -4,6 +4,7 @@ import { istDate } from '@arna/business-logic'
 import { ASSIGNED_ITEM_KIND_LABEL, ASSIGNED_ITEM_STATUS_LABEL, isItemActive, isItemUnfinished, TASK_TYPE_LABEL, taskTypeOfRule, type AssignedItem } from '@arna/validation'
 import { Avatar } from '../components/Avatar'
 import { FollowUpPanel } from '../components/FollowUpPanel'
+import { EditTask } from '../components/EditTask'
 import { TaskChat } from '../components/TaskChat'
 import { Badge, Button, Card, Empty, ErrorBanner, Field, Loading, PageHeader, SegmentedTabs } from '../components/ui'
 import { errorMessage } from '../lib/errors'
@@ -141,6 +142,7 @@ function Track() {
   const [confirming, setConfirming] = useState<string | null>(null)
   const [chatId, setChatId] = useState<string | null>(null)
   const [followId, setFollowId] = useState<string | null>(null)
+  const [editId, setEditId] = useState<string | null>(null)
   const [historyId, setHistoryId] = useState<string | null>(null)
   const [changesFor, setChangesFor] = useState<string | null>(null)
   const [changesNote, setChangesNote] = useState('')
@@ -218,6 +220,9 @@ function Track() {
                   {x.kind !== 'info' && isItemActive(x.status) && (
                     <Button variant="secondary" disabled={decide.isPending} onClick={() => decide.mutate({ id: x.id, approve: true, note: 'Marked done by management' })}>Mark done</Button>
                   )}
+                  {!x.sourceWorkplaceId && isItemActive(x.status) && x.status !== 'submitted' && (
+                    <Button variant="secondary" aria-expanded={editId === x.id} onClick={() => setEditId(editId === x.id ? null : x.id)}>Edit</Button>
+                  )}
                   <Button variant="secondary" aria-expanded={historyId === x.id} onClick={() => setHistoryId(historyId === x.id ? null : x.id)}>History</Button>
                   <Button variant="secondary" aria-expanded={followId === x.id} onClick={() => setFollowId(followId === x.id ? null : x.id)}>Follow-up</Button>
                   <Button variant="secondary" aria-expanded={chatId === x.id} onClick={() => setChatId(chatId === x.id ? null : x.id)}>Messages</Button>
@@ -239,6 +244,7 @@ function Track() {
                   <Button type="submit" disabled={decide.isPending || changesNote.trim().length === 0}>Send back</Button>
                 </form>
               )}
+              {editId === x.id && <EditTask item={x} onDone={() => setEditId(null)} />}
               {followId === x.id && <FollowUpPanel item={x} />}
               {historyId === x.id && <History itemId={x.id} />}
               {chatId === x.id && <TaskChat itemId={x.id} open={x.status !== 'cancelled'} />}

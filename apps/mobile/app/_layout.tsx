@@ -35,6 +35,7 @@ function RootNavigator() {
       </Stack.Protected>
       <Stack.Protected guard={route === 'employee' || route === 'management'}>
         <Stack.Screen name="permissions" />
+        <Stack.Screen name="welcome" />
         <Stack.Screen name="account" />
         <Stack.Screen name="leave" />
         <Stack.Screen name="tickets" />

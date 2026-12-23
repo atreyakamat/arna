@@ -356,5 +356,35 @@ select test.fails('Z1 anon cannot send', $$select public.create_site_request('x'
 select test.fails('Z2 anon cannot list', $$select * from public.site_requests()$$, '42501');
 select test.logout();
 
+-- ---------- 0058: editing a one-time task after giving it ----------
+select test.login('00000000-0000-0000-0000-0000000000a2', 'aal2');
+create temp table e58 as select * from public.create_assigned_items('task', 'Count linen', null,
+  array['00000000-0000-0000-0000-0000000000b3']::uuid[], null, true);
+grant select on e58 to authenticated, anon;
+select test.check('E58-1 management changes the words, date and importance',
+  (select title = 'Count towels' and details = 'Both floors' and due_date = test.day(-2) and priority = 'high' and not is_required
+     from public.update_assigned_item((select id from e58), '  Count towels ', 'Both floors', test.day(-2), 'high', false)));
+select test.fails('E58-2 a title is needed', $$select public.update_assigned_item((select id from e58), '  ', null, null, 'normal', true)$$, '22023');
+select test.fails('E58-3 no deadline in the past', $$select public.update_assigned_item((select id from e58), 'x', null, test.day(1), 'normal', true)$$, '22023');
+select test.logout();
+select test.check('E58-4 the person is told once',
+  (select count(*) = 1 from public.notifications where entity_id = (select id from e58) and title like 'Task changed:%'));
+select test.login('00000000-0000-0000-0000-0000000000a2', 'aal2');
+select public.update_assigned_item((select id from e58), 'Count towels', 'Both floors', test.day(-2), 'high', false);
+select test.logout();
+select test.check('E58-5 saving with nothing changed tells nobody',
+  (select count(*) = 1 from public.notifications where entity_id = (select id from e58) and title like 'Task changed:%'));
+select test.login('00000000-0000-0000-0000-0000000000a3');
+select test.fails('E58-6 an employee cannot edit', $$select public.update_assigned_item((select id from e58), 'x', null, null, 'normal', true)$$, '42501');
+select test.logout();
+select test.anon();
+select test.fails('E58-7 nor can anyone signed out', $$select public.update_assigned_item((select id from e58), 'x', null, null, 'normal', true)$$, '42501');
+select test.logout();
+select test.login('00000000-0000-0000-0000-0000000000a1', 'aal2');
+select public.cancel_assigned_item((select id from e58));
+select test.fails('E58-8 a closed task stays as it was', $$select public.update_assigned_item((select id from e58), 'x', null, null, 'normal', true)$$, '55000');
+select test.fails('E58-9 a site request is the sender''s words', $$select public.update_assigned_item((select id from r59), 'x', null, null, 'normal', true)$$, '55000');
+select test.logout();
+
 \echo ALL ATTENDANCE RULE CHECKS PASSED
 rollback;

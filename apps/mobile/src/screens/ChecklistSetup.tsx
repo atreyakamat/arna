@@ -1,7 +1,7 @@
 import { useState } from 'react';
-import { ScrollView, Switch, Text, View } from 'react-native';
+import { Switch, Text, View } from 'react-native';
 import { type ChecklistAssignment, type ChecklistItem, type ChecklistRecurrence } from '@arna/validation';
-import { Badge, Button, Card, Chip, ChipRow, Empty, ErrorBanner, Field, Loading, Title, colors } from '../components/ui';
+import { Badge, Button, Card, Chip, ChipRow, Empty, ErrorBanner, Field, Loading, Title, colors, KeyboardScroll } from '../components/ui';
 import { errorMessage } from '../errors';
 import { useServices } from '../services';
 import { useAsync } from '../useAsync';
@@ -98,7 +98,7 @@ export default function ChecklistSetup() {
   });
 
   return (
-    <ScrollView contentContainerStyle={{ padding: 20 }}>
+    <KeyboardScroll contentContainerStyle={{ padding: 20 }}>
       <Title>Checklists</Title>
       <ErrorBanner message={fail ?? (error ? errorMessage(error) : null)} />
       <Card>
@@ -152,6 +152,6 @@ export default function ChecklistSetup() {
           })}
         </Card>
       ))}
-    </ScrollView>
+    </KeyboardScroll>
   );
 }

@@ -3,6 +3,7 @@ import { Link } from 'react-router'
 import { useQuery } from '@tanstack/react-query'
 import { formatDateLong, formatDuration, formatTimeIst, istDate } from '@arna/business-logic'
 import { FLAG_LABEL, loadDashboard, type FlagKind, type TeamStatus } from '@arna/services'
+import { GettingStarted } from '../components/GettingStarted'
 import { Badge, Card, Empty, ErrorBanner, Loading, PageHeader } from '../components/ui'
 import { errorMessage } from '../lib/errors'
 import { useServices } from '../lib/services'
@@ -56,6 +57,7 @@ export default function Today() {
   return (
     <>
       <PageHeader title={`Today · ${formatDateLong(istDate())}`} />
+      <GettingStarted />
       <ErrorBanner message={q.isError ? errorMessage(q.error) : null} />
 
       <Card className="mb-5 p-0">

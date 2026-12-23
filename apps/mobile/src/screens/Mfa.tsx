@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
-import { ScrollView, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
 import { mockTotpCode } from '@arna/services';
-import { Button, ErrorBanner, Field, Screen, Title, colors } from '../components/ui';
+import { Button, ErrorBanner, Field, Screen, Title, colors, KeyboardScroll } from '../components/ui';
 import { errorMessage } from '../errors';
 import { useServices, usingSupabase } from '../services';
 import { useSession } from '../session';
@@ -39,7 +39,7 @@ export default function Mfa() {
 
   return (
     <Screen>
-      <ScrollView contentContainerStyle={{ padding: 20 }} keyboardShouldPersistTaps="handled">
+      <KeyboardScroll contentContainerStyle={{ padding: 20 }}>
         <Title>{enrolling ? 'Set up two-factor sign-in' : 'Enter your code'}</Title>
         <Text style={{ color: colors.muted, marginBottom: 16 }}>
           {enrolling
@@ -60,7 +60,7 @@ export default function Mfa() {
           onChangeText={(t) => setCode(t.replace(/\D/g, ''))} />
         <Button title={enrolling ? 'Confirm and continue' : 'Verify'} onPress={() => void submit()} disabled={busy || code.length !== 6} />
         <Button title="Sign out" variant="secondary" onPress={() => void signOut()} />
-      </ScrollView>
+      </KeyboardScroll>
     </Screen>
   );
 }

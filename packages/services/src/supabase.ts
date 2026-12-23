@@ -27,6 +27,7 @@ import {
   type EmployeeDetails,
   checklistItemInputSchema,
   assignedItemInputSchema,
+  assignedItemEditSchema,
   setFollowUpSchema,
   followUpTaskSchema,
   assignmentOptionsSchema,
@@ -1213,6 +1214,13 @@ export function createSupabaseServices(client: SupabaseClient, opts: SupabaseSer
           : null;
         const kids = check<AssignedRow[]>((await client.from('assigned_items').select(sel).eq('parent_item_id', itemId).order('created_at', { ascending: true })) as never);
         return { parent: parent ? toAssignedItem(parent) : null, followUps: kids.map(toAssignedItem) };
+      },
+      async update(input) {
+        requireManagement();
+        const v = parse(() => assignedItemEditSchema.parse(input));
+        const res = await client.rpc('update_assigned_item', { p_id: v.id, p_title: v.title, p_details: v.details, p_due_date: v.dueDate, p_priority: v.priority, p_required: v.isRequired });
+        if (res.error) throw mapAttendanceError(res.error);
+        return toAssignedItem(res.data as AssignedRow);
       },
       async cancel(id) {
         requireManagement();

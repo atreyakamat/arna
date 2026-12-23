@@ -44,7 +44,7 @@ import type {
   LeaveRequest,
   LeaveRequestInput,
   LeaveStatus,
-  AssignedItemInput,
+  AssignedItemInput, AssignedItemEdit,
   AssignmentOptionsInput,
   CheckoutException,
   BlockedItem,
@@ -385,6 +385,8 @@ export interface AssignedItemService {
   createFollowUp(input: FollowUpTaskInput): Promise<AssignedItem>;
   /** The task this one follows up and the follow-ups made from it (management, or the assignee for their own). */
   links(itemId: string): Promise<AssignedItemLinks>;
+  /** Management only. Change a task that is not finished, waiting for approval or a property request. The person is told. */
+  update(input: AssignedItemEdit): Promise<AssignedItem>;
   /** Management only. Closes any unfinished item ("closed by management"). */
   cancel(id: string): Promise<AssignedItem>;
   /** The giver or any manager, and the assignee. Oldest first. Stays readable after the item is finished. */

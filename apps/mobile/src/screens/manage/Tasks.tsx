@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { useLocalSearchParams } from 'expo-router';
 import { Switch, Text, View } from 'react-native';
 import { istDate, splitTaskText } from '@arna/business-logic';
+import { EditTask } from '../../components/EditTask';
 import { FollowUpPanel } from '../../components/FollowUpPanel';
 import { TaskChat } from '../../components/TaskChat';
 import { ASSIGNED_ITEM_KIND_LABEL, ASSIGNED_ITEM_STATUS_LABEL, isItemActive, isItemUnfinished, type AssignedItem, type AssignedItemKind } from '@arna/validation';
@@ -52,6 +53,7 @@ export default function Tasks() {
   const [sent, setSent] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<string | null>(null);
   const [followId, setFollowId] = useState<string | null>(null);
+  const [editId, setEditId] = useState<string | null>(null);
   const [chatId, setChatId] = useState<string | null>(params.item ?? null);
   useEffect(() => { if (params.item) setChatId(params.item); }, [params.item]);
 
@@ -168,6 +170,11 @@ export default function Tasks() {
                   <Button title="Ask for changes" variant="secondary" onPress={() => { setChangesFor(x.id); setChangesNote(''); }} />
                 </View>
               )
+            ) : null}
+            {!x.sourceWorkplaceId && isItemActive(x.status) && x.status !== 'submitted' ? (
+              editId === x.id
+                ? <EditTask item={x} onDone={(saved) => { setEditId(null); if (saved) void reload({ silent: true }); }} />
+                : <View style={{ marginTop: 8 }}><Button title="Edit" icon="create-outline" variant="secondary" onPress={() => setEditId(x.id)} /></View>
             ) : null}
             {x.kind !== 'info' && isItemActive(x.status) ? (
               <View style={{ marginTop: 8 }}><Button title="Mark done myself" variant="secondary" busy={busy} onPress={() => void decide(x, true, 'Marked done by management')} /></View>
