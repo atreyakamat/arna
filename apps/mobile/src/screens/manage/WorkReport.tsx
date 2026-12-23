@@ -9,6 +9,7 @@ import { DateField } from '../../components/DateField';
 import { Badge, Button, Card, Empty, ErrorBanner, Grid, Loading, SectionTitle, Segmented, StatCard, colors, type Tone } from '../../components/ui';
 import { errorMessage } from '../../errors';
 import { useServices } from '../../services';
+import { FlagReport } from './FlagReport';
 import { useAsync } from '../../useAsync';
 
 const TONE: Record<WorkDayStatus, Tone> = {
@@ -22,11 +23,11 @@ const shiftMonth = (m: string, by: number) => {
 
 /** Daily and monthly work reports for Admin and Super User, with Share as text (WhatsApp, mail). */
 export function WorkReport() {
-  const [view, setView] = useState<'daily' | 'monthly'>('daily');
+  const [view, setView] = useState<'daily' | 'flags' | 'monthly'>('daily');
   return (
     <>
-      <Segmented value={view} onChange={setView} options={[{ value: 'daily', label: 'Daily' }, { value: 'monthly', label: 'Monthly' }]} />
-      {view === 'daily' ? <Daily /> : <Monthly />}
+      <Segmented value={view} onChange={setView} options={[{ value: 'daily', label: 'Daily' }, { value: 'flags', label: 'Flags' }, { value: 'monthly', label: 'Monthly' }]} />
+      {view === 'daily' ? <Daily /> : view === 'flags' ? <FlagReport /> : <Monthly />}
     </>
   );
 }

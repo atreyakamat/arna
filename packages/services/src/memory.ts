@@ -1480,9 +1480,9 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
         }
         return toUpcoming({ ...u, occ: o });
       },
-      async listExceptions() {
+      async listExceptions(range) {
         requireManagement();
-        return clone([...exceptions].reverse());
+        return clone([...exceptions].reverse().filter((x) => !range || istDate(new Date(x.createdAt)) >= range.from));
       },
       async decideException(input) {
         const s = requireManagement();

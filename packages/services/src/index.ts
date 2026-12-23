@@ -6,6 +6,7 @@ export * from './insights';
 export * from './employeeSummary';
 export * from './reviewQueue';
 export * from './flagged';
+export * from './flagReport';
 export * from './attention';
 export * from './dashboard';
 export * from './pushRoute';
