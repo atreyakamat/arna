@@ -1,6 +1,9 @@
 import { Stack } from 'expo-router';
 import { colors } from '../../../src/components/ui';
 
+// A screen opened from elsewhere (a notification, a link) still has the More list underneath it.
+export const unstable_settings = { initialRouteName: 'index' };
+
 /** A screen under More: no title of its own, and a back button that names where it goes. */
 const sub = (back: string) => ({ title: '', headerBackTitle: back, headerShadowVisible: false });
 

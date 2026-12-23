@@ -28,7 +28,9 @@ function ManagementTabs() {
       <Tabs.Screen name="activity" options={{ title: 'Activity', tabBarIcon: icon('notifications'), tabBarBadge: unread > 0 ? (unread > 99 ? '99+' : unread) : undefined }} />
       <Tabs.Screen name="requests" options={{ title: 'Requests', tabBarIcon: icon('document-text'), tabBarBadge: requests > 0 ? requests : undefined }} />
       <Tabs.Screen name="reports" options={{ title: 'Reports', tabBarIcon: icon('bar-chart') }} />
-      <Tabs.Screen name="more" options={{ title: 'More', tabBarIcon: icon('ellipsis-horizontal-circle') }} />
+      {/* Tapping More always shows the list. Without this the tab reopens on the last screen you were in (for example Tasks). */}
+      <Tabs.Screen name="more" options={{ title: 'More', tabBarIcon: icon('ellipsis-horizontal-circle') }}
+        listeners={{ tabPress: () => router.navigate('/more') }} />
     </Tabs>
   );
 }
