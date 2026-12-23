@@ -36,11 +36,11 @@ describe('loadTeamToday', () => {
     expect(t.rows[0]).toMatchObject({ status: 'done' });
     expect(t.rows[0]!.summary.workedMinutes).toBe(8 * 60);
   });
-  it('Sunday is off, not "not in"; holiday too', async () => {
-    for (const day of ['2026-12-20', '2026-12-19']) {
+  it('Sunday is off, not "not in"; a public holiday is a working day', async () => {
+    for (const [day, counts] of [['2026-12-20', { off: 1, notIn: 0 }], ['2026-12-19', { off: 0, notIn: 1 }]] as const) {
       const w = await world(`${day}T10:00:00+05:30`);
       await w.asAdmin();
-      expect((await loadTeamToday(w.s, w.now())).counts).toMatchObject({ off: 1, notIn: 0 });
+      expect((await loadTeamToday(w.s, w.now())).counts).toMatchObject(counts);
     }
   });
   it('someone who works on a day off is shown by what they did', async () => {
@@ -98,13 +98,13 @@ describe('loadTeamToday', () => {
       w.set('2026-12-29T10:00:00+05:30'); // Tuesday
       expect((await loadTeamToday(w.s, w.now())).rows[0]!.status).toBe('not_in');
     });
-    it('a public holiday inside the leave stays "Day off"', async () => {
+    it('a public holiday inside approved leave counts as leave', async () => {
       const w = await world('2026-12-16T10:00:00+05:30');
       const l = await w.s.leave.request({ startDate: '2026-12-19', endDate: '2026-12-21', reason: 'Short trip' });
       await w.asAdmin();
       await w.s.leave.decide({ id: l.id, approve: true });
       w.set('2026-12-19T10:00:00+05:30'); // Goa Liberation Day
-      expect((await loadTeamToday(w.s, w.now())).rows[0]!.status).toBe('off');
+      expect((await loadTeamToday(w.s, w.now())).rows[0]!.status).toBe('on_leave');
       w.set('2026-12-21T10:00:00+05:30'); // Monday, leave day
       expect((await loadTeamToday(w.s, w.now())).rows[0]!.status).toBe('on_leave');
     });

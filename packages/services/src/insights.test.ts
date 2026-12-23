@@ -34,11 +34,11 @@ describe('loadInsights (in-memory adapter)', () => {
     expect(e.workedMinutes).toBe(9 * 60 + 8 * 60 + 15);
     expect(r.series.map((p) => p.date)).toEqual(['2026-12-14', '2026-12-15', '2026-12-16', '2026-12-17']);
   });
-  it('a holiday and a Sunday inside the range are neither scheduled nor absent', async () => {
+  it('a holiday counts as a working day; a Sunday does not', async () => {
     const w = await world();
     await w.admin();
     const r = await loadInsights(w.s, { from: '2026-12-19', to: '2026-12-20', nowMs: Date.parse('2026-12-21T10:00:00+05:30') });
-    expect(r.perEmployee[0]).toMatchObject({ scheduledDays: 0, absentDays: 0, attendanceRate: null });
+    expect(r.perEmployee[0]).toMatchObject({ scheduledDays: 1, absentDays: 1 });
   });
   it('filters by employee and by workplace', async () => {
     const w = await world();

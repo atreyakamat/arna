@@ -145,7 +145,7 @@ describe('schedules', () => {
     await s.schedules.setOverride({ employeeId: id, date: '2026-01-13', isOff: true, shiftId: null });
     expect(await s.schedules.resolve(id, '2026-01-12')).toMatchObject({ kind: 'working' });
     expect(await s.schedules.resolve(id, '2026-01-13')).toEqual({ kind: 'off', reason: 'override' });
-    expect(await s.schedules.resolve(id, '2026-01-26')).toEqual({ kind: 'off', reason: 'holiday' });
+    expect(await s.schedules.resolve(id, '2026-01-26')).toMatchObject({ kind: 'working' });
     expect(await s.schedules.resolve(id, '2026-01-17')).toEqual({ kind: 'off', reason: 'weekly_off' });
   });
   it('schedule change applies going forward and keeps history', async () => {

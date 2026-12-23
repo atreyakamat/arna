@@ -241,7 +241,7 @@ function Track() {
               )}
               {followId === x.id && <FollowUpPanel item={x} />}
               {historyId === x.id && <History itemId={x.id} />}
-              {chatId === x.id && <TaskChat itemId={x.id} open={unfinished} />}
+              {chatId === x.id && <TaskChat itemId={x.id} open={x.status !== 'cancelled'} />}
             </Card>
           )
         })}

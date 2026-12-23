@@ -280,6 +280,9 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
       ? monthlyEffectiveDue(monthlyNominalOnOrAfter(rule.day, date), (d) => isWorkingDay(employeeId, d)) === date
       : isChecklistDue(rule, date);
   /** Mirrors generate_checklist_occurrences(): only on a scheduled working day, idempotent per assignment and date. */
+  /** An unticked "as required" item is never due and never missed. */
+  const counts = (o: ChecklistOccurrence): boolean => o.source !== 'as_required' || o.status === 'completed';
+
   const generateChecklist = (employeeId: string, date: string): number => {
     const day = resolveDay(date, { employeeId, weekly, holidays: [...holidays.values()], overrides });
     if (day.kind !== 'working') return 0;
@@ -495,7 +498,7 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
         const isLateDay = ins.some((e) => e.isLate);
         const checkoutNote = [...outs].reverse().find((e) => e.note)?.note ?? null;
         const sentLater = ev.some((e) => e.recordedOffline);
-        const occ = occurrences.filter((o) => o.employeeId === p.id && o.date === d && o.status !== 'waived');
+        const occ = occurrences.filter((o) => o.employeeId === p.id && o.date === d && o.status !== 'waived' && counts(o));
         const doneOnDay = (o: ChecklistOccurrence) => o.status === 'completed' && (istDay(o.completedAt) ?? '') <= d;
         const doneLater = (o: ChecklistOccurrence) => o.status === 'completed' && (istDay(o.completedAt) ?? '') > d;
         const cDone = occ.filter(doneOnDay).length;
@@ -1285,6 +1288,8 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
           recurrence: v.recurrence, targetTime: v.targetTime, isRequired: v.isRequired, status: v.status,
           version: (existing?.version ?? 0) + 1,
         };
+        // today's lists keep the old wording; the edit starts tomorrow
+        if (existing) for (const a of checklistAssignments) if (a.itemId === existing.id && a.active) generateChecklist(a.employeeId, istDate(new Date(now())));
         checklistItems.set(item.id, item);
         audit(s.profileId, existing ? 'checklist.item_update' : 'checklist.item_create', 'checklist_item', item.id,
           existing ? `Updated checklist item "${item.title}" (v${item.version}, ${item.status})` : `Created checklist item "${item.title}"`);
@@ -1308,9 +1313,6 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
         } else {
           for (const a of checklistAssignments) {
             if (a.itemId === itemId && a.employeeId === employeeId && a.active) { a.active = false; a.endsOn = today; }
-          }
-          for (const o of occurrences) {
-            if (o.itemId === itemId && o.employeeId === employeeId && o.date === today && o.status === 'pending') o.status = 'waived';
           }
           audit(s.profileId, 'checklist.unassign', 'checklist_item', itemId, `Unassigned "${item.title}" from ${emp.fullName}`);
         }
@@ -1403,7 +1405,7 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
         const today = istDate(new Date(now()));
         for (let d = addDays(today, -7); d < today; d = addDays(d, 1)) generateChecklist(s.profileId, d);
         return clone(occurrences
-          .filter((o) => o.employeeId === s.profileId && o.status === 'pending' && o.date < today && o.date >= addDays(today, -7))
+          .filter((o) => o.employeeId === s.profileId && o.status === 'pending' && counts(o) && o.date < today && o.date >= addDays(today, -7))
           .sort((a, b) => b.date.localeCompare(a.date) || a.title.localeCompare(b.title)));
       },
       async completeMissed(occurrenceId) {
@@ -1440,7 +1442,7 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
           if (occurrences.some((o) => occurrenceAssignment.get(o.id) === assignment.id && o.date === today)) { r.already++; continue; }
           const o: ChecklistOccurrence = {
             id: newId(), itemId, employeeId: e, employeeName: emp.fullName, date: today, title: item.title,
-            isRequired: a.isRequired ?? item.isRequired, targetTime: a.targetTime ?? item.targetTime, status: 'pending', completedAt: null, source: 'as_required',
+            isRequired: false, targetTime: a.targetTime ?? item.targetTime, status: 'pending', completedAt: null, source: 'as_required',
           };
           occurrences.push(o);
           occurrenceAssignment.set(o.id, a.id);
@@ -1685,7 +1687,7 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
         if (!x) throw new ServiceError('NOT_FOUND', 'Task not found');
         if (s.role === 'employee' && x.assigneeId !== s.profileId) throw new ServiceError('FORBIDDEN', 'Not your task');
         const v = parse(() => postItemMessageSchema.parse(input));
-        if (!isItemUnfinished(x.status)) throw new ServiceError('CONFLICT', 'This task is closed');
+        if (x.status === 'cancelled') throw new ServiceError('CONFLICT', 'This task is closed');
         if (itemMessages.filter((m) => m.itemId === x.id).length >= 200) throw new ServiceError('CONFLICT', 'This conversation is full');
         const me = profiles.get(s.profileId);
         const msg: ItemMessage = { id: newId(), itemId: x.id, authorId: s.profileId, authorName: me?.fullName ?? null, body: v.body, createdAt: new Date(now()).toISOString() };
@@ -1709,7 +1711,7 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
         const size = input.data instanceof Blob ? input.data.size : input.data.byteLength;
         const bad = checkPhoto({ size, contentType: input.contentType });
         if (bad) throw new ServiceError('VALIDATION', bad);
-        if (!isItemActive(x.status)) throw new ServiceError('CONFLICT', 'This task is closed');
+        if (x.status === 'cancelled') throw new ServiceError('CONFLICT', 'This task is closed');
         if (taskPhotos.filter((p) => p.itemId === x.id && Date.parse(p.expiresAt) > now()).length >= PHOTO_MAX_PER_TASK) {
           throw new ServiceError('CONFLICT', `At most ${PHOTO_MAX_PER_TASK} photos per task`);
         }
@@ -1720,6 +1722,8 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
           contentType: input.contentType.toLowerCase(), createdAt: new Date(created).toISOString(), expiresAt: new Date(created + PHOTO_KEEP_DAYS * 86_400_000).toISOString(),
         };
         taskPhotos.push(photo);
+        const other = s.profileId === x.assigneeId ? x.assignedById : x.assigneeId;
+        if (other !== s.profileId) addNotice(other, 'item_message', x.id, `${profiles.get(s.profileId)?.fullName ?? 'Someone'} added a photo: ${x.title}`, 'Open the task to see it.');
         return clone(photo);
       },
       async photoUrl(path) {
@@ -2295,7 +2299,7 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
         fillChecklistDays(m0, to);
         const groups = new Map<string, ChecklistOccurrence[]>();
         for (const o of occurrences) {
-          if (o.date < m0 || o.date > to || o.status === 'waived') continue;
+          if (o.date < m0 || o.date > to || o.status === 'waived' || !counts(o)) continue;
           const k = `${o.employeeId}|${o.itemId}`;
           groups.set(k, [...(groups.get(k) ?? []), o]);
         }
@@ -2471,6 +2475,11 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
         // Matches the DB primary key on holiday_date: a second holiday on one date is a conflict.
         if (holidays.has(h.date)) throw new ServiceError('CONFLICT', 'A holiday already exists on that date');
         holidays.set(h.date, h);
+        if (h.date >= istDate(new Date(now()))) {
+          for (const p of profiles.values()) {
+            if (p.role === 'employee' && p.isActive) addNotice(p.id, 'holiday', h.date, `Public holiday: ${h.name} (${h.date})`, 'It is a normal working day. If you want the day off, request leave.');
+          }
+        }
         audit(s.profileId, 'holiday.add', 'holiday', null, `Added holiday ${h.name} on ${h.date}`);
         return clone(h);
       },

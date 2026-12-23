@@ -64,22 +64,22 @@ describe('checklists (in-memory adapter mirrors 0011)', () => {
     const w = await world();
     const a = await w.item();
     await w.assign(a.id, w.empId);
-    await w.item({ id: a.id, title: 'Renamed later' }); // before generation: snapshot takes the new title
+    await w.item({ id: a.id, title: 'Renamed later' }); // an edit starts tomorrow: today keeps the old wording
     await w.asEmployee();
     const first = await w.s.checklists.myChecklist();
     const again = await w.s.checklists.myChecklist();
     expect(first).toHaveLength(1);
     expect(again.map((o) => o.id)).toEqual(first.map((o) => o.id));
-    expect(first[0]).toMatchObject({ title: 'Renamed later', status: 'pending', isRequired: true, date: '2026-12-16' });
+    expect(first[0]).toMatchObject({ title: a.title, status: 'pending', isRequired: true, date: '2026-12-16' });
     // editing afterwards never rewrites the snapshot
     await w.asAdmin();
     await w.item({ id: a.id, title: 'Third name', isRequired: false });
     await w.asEmployee();
-    expect((await w.s.checklists.myChecklist())[0]).toMatchObject({ title: 'Renamed later', isRequired: true });
+    expect((await w.s.checklists.myChecklist())[0]).toMatchObject({ title: a.title, isRequired: true });
   });
 
-  it('nothing is generated on a holiday or a day off, nor for paused items, nor when not due', async () => {
-    for (const [date, label] of [['2026-12-19', 'holiday'], ['2026-12-20', 'sunday']] as const) {
+  it('nothing is generated on a day off, nor for paused items, nor when not due', async () => {
+    for (const [date, label] of [['2026-12-20', 'sunday']] as const) {
       const w = await world(at(date, '10:00'));
       const a = await w.item();
       await w.assign(a.id, w.empId);
@@ -172,7 +172,7 @@ describe('checklists (in-memory adapter mirrors 0011)', () => {
     await expect(w.s.checklists.complete(occ!.id, true)).rejects.toMatchObject({ code: 'CONFLICT' });
   });
 
-  it('unassigning waives today\'s pending item so it no longer blocks; assignment is idempotent', async () => {
+  it('unassigning takes effect from tomorrow: today keeps the item; assignment is idempotent', async () => {
     const w = await world();
     const a = await w.item();
     await w.assign(a.id, w.empId);
@@ -186,8 +186,8 @@ describe('checklists (in-memory adapter mirrors 0011)', () => {
     expect(await w.s.checklists.listAssignments()).toEqual([]);
     await w.asEmployee();
     const [occ] = await w.s.checklists.myChecklist();
-    expect(occ!.status).toBe('waived');
-    await expect(w.s.checklists.complete(occ!.id, true)).rejects.toMatchObject({ code: 'CONFLICT' });
+    expect(occ!.status).toBe('pending');
+    expect((await w.s.checklists.complete(occ!.id, true)).status).toBe('completed');
     expect(await w.punch('check_out')).toMatchObject({ eventType: 'check_out' });
   });
 
