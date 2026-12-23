@@ -179,7 +179,7 @@ export default function Tasks() {
               <Button title={followId === x.id ? 'Hide follow-up' : 'Follow-up and reminders'} icon="alarm-outline" variant="ghost" onPress={() => setFollowId(followId === x.id ? null : x.id)} />
             </View>
             {followId === x.id ? <FollowUpPanel item={x} onChanged={() => void reload({ silent: true })} /> : null}
-            {chatId === x.id ? <TaskChat itemId={x.id} open={unfinished} /> : null}
+            {chatId === x.id ? <TaskChat itemId={x.id} open={x.status !== 'cancelled'} /> : null}
             {unfinished ? (
               confirm === x.id ? (
                 <View style={{ marginTop: 8 }}>

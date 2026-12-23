@@ -70,10 +70,8 @@ export default function Shell() {
   const queue = useQuery({ queryKey: ['review-queue'], queryFn: () => loadReviewQueue(services), refetchInterval: 60_000 })
   const waiting = queue.data?.total ?? 0
   // Things employees raised that are waiting on a manager, shown on the Tasks link.
-  const tickets = useQuery({ queryKey: ['tickets', 'open-count'], queryFn: () => services.tickets.list({ status: 'open' }), refetchInterval: 60_000 })
-  const openTickets = tickets.data?.length ?? 0
   const badge = (a: WebArea) => {
-    const n = a === 'attendance' ? waiting : a === 'tasks' ? openTickets : 0
+    const n = a === 'attendance' ? waiting : 0
     if (n <= 0) return null
     const what = a === 'attendance' ? 'requests to decide' : 'things employees raised'
     return <span className="ml-auto rounded-full bg-red-600 px-1.5 py-0.5 text-xs font-semibold text-white" aria-label={`${n} ${what}`}>{n}</span>

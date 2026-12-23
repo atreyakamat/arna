@@ -9,7 +9,7 @@ import { useAsync } from '../useAsync';
 const SOURCE_TAG = { schedule: null, monthly: 'Monthly', as_required: 'As required' } as const;
 /** "As required · Required · by 10:00" */
 function lineDetail(o: ChecklistOccurrence): string {
-  return [SOURCE_TAG[o.source], o.isRequired ? 'Required' : 'Optional', o.targetTime ? `by ${o.targetTime}` : null].filter(Boolean).join(' · ');
+  return [SOURCE_TAG[o.source], o.source === 'as_required' ? null : o.isRequired ? 'Required' : 'Optional', o.targetTime ? `by ${o.targetTime}` : null].filter(Boolean).join(' · ');
 }
 
 /**
@@ -53,16 +53,19 @@ export function Checklist({ version = 0, sources, title = "Today's checklist", e
     );
   }
   const left = data?.filter((o) => o.isRequired && o.status === 'pending').length ?? 0;
+  // an unticked "as required" line is not counted: it is never something left undone
+  const counted = data?.filter((o) => o.status !== 'waived' && (o.source !== 'as_required' || o.status === 'completed')) ?? [];
+  const ticked = counted.filter((o) => o.status === 'completed').length;
   return (
     <Card>
       <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
         <Text style={{ fontWeight: '700', color: colors.ink, fontSize: 16 }}>{title}</Text>
-        <Text style={{ color: colors.accent, fontWeight: '700' }}>{data?.filter((o) => o.status === 'completed').length ?? 0}/{data?.filter((o) => o.status !== 'waived').length ?? 0}</Text>
+        <Text style={{ color: colors.accent, fontWeight: '700' }}>{ticked}/{counted.length}</Text>
       </View>
       <Text style={{ color: left > 0 ? colors.warn : colors.ok, marginTop: 2, marginBottom: 10 }}>
         {left > 0 ? `${left} required before check-out` : 'Required items done'}
       </Text>
-      <ProgressBar done={data?.filter((o) => o.status === 'completed').length ?? 0} total={data?.filter((o) => o.status !== 'waived').length ?? 0} label="Checklist progress" />
+      <ProgressBar done={ticked} total={counted.length} label="Checklist progress" />
       <View style={{ height: 6 }} />
       <ErrorBanner message={actionError ?? (error ? errorMessage(error) : null)} />
       {data?.map((o) => {

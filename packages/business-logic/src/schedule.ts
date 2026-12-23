@@ -17,9 +17,9 @@ export function weekdayOf(date: string): number {
 }
 
 /**
- * What is the employee's day? Order: employee override, then holiday, then weekly pattern.
- * No weekly row for the weekday means a weekly off. Overrides win even over holidays
- * (management can schedule someone to work on a holiday).
+ * What is the employee's day? Order: employee override, then weekly pattern. A public holiday is an ordinary working day
+ * (people are told about it and request leave if they want it off).
+ * No weekly row for the weekday means a weekly off.
  */
 export function resolveDay(date: string, input: ScheduleInputs): ResolvedDay {
   const override = input.overrides.find((o) => o.employeeId === input.employeeId && o.date === date);
@@ -28,8 +28,6 @@ export function resolveDay(date: string, input: ScheduleInputs): ResolvedDay {
       ? { kind: 'off', reason: 'override' }
       : { kind: 'working', shiftId: override.shiftId as string, source: 'override' };
   }
-  if (input.holidays.some((h) => h.date === date)) return { kind: 'off', reason: 'holiday' };
-
   const weekday = weekdayOf(date);
   const row = input.weekly
     .filter(

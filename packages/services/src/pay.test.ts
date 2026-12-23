@@ -252,7 +252,7 @@ describe('task types (in-memory adapter mirrors 0041)', () => {
     expect(await s.checklists.sendAsRequired({ itemId: item.id, employeeIds: [empId, empId] })).toEqual({ sent: 1, notWorking: 0, already: 0 });
     expect(await s.checklists.sendAsRequired({ itemId: item.id, employeeIds: [empId] })).toEqual({ sent: 0, notWorking: 0, already: 1 });
     await as('employee');
-    expect((await s.checklists.myChecklist()).find((o) => o.title === 'Clean the spill')).toMatchObject({ source: 'as_required', isRequired: true });
+    expect((await s.checklists.myChecklist()).find((o) => o.title === 'Clean the spill')).toMatchObject({ source: 'as_required', isRequired: false });
     setTime(at('2026-12-17', '10:00'));
     expect((await s.checklists.myChecklist()).some((o) => o.title === 'Clean the spill')).toBe(false);
     setTime(at('2026-12-20', '10:00')); // Sunday off
@@ -260,22 +260,22 @@ describe('task types (in-memory adapter mirrors 0041)', () => {
     expect(await s.checklists.sendAsRequired({ itemId: item.id, employeeIds: [empId] })).toEqual({ sent: 0, notWorking: 1, already: 0 });
   });
 
-  it('monthly: due 20 Dec (Sunday, and 19 Dec is a holiday) lands on Fri 18 Dec; reminders and early tick', async () => {
+  it('monthly: due 20 Dec (a Sunday) lands on Sat 19 Dec, a holiday that is a working day; reminders and early tick', async () => {
     const { s, as, empId, setTime } = await world();
     setTime(at('2026-12-16', '10:00'));
     await as('superUser');
     const item = await s.checklists.saveItem({ title: 'Pay the electricity bill', recurrence: { kind: 'monthly', day: 20 } });
     await s.checklists.setAssignment({ itemId: item.id, employeeId: empId, assigned: true });
     await as('employee');
-    expect(await s.checklists.myUpcoming()).toEqual([expect.objectContaining({ title: 'Pay the electricity bill', dueDate: '2026-12-18', status: 'pending' })]);
+    expect(await s.checklists.myUpcoming()).toEqual([expect.objectContaining({ title: 'Pay the electricity bill', dueDate: '2026-12-19', status: 'pending' })]);
     const reminders = (await s.notifications.listMine()).filter((n) => n.kind === 'monthly_due');
     expect(reminders).toHaveLength(1);
-    expect(reminders[0]!.body).toContain('in 2 days');
+    expect(reminders[0]!.body).toContain('in 3 days');
     expect((await s.notifications.listMine()).filter((n) => n.kind === 'monthly_due')).toHaveLength(1); // once a day
-    expect(await s.checklists.completeEarly(item.id, true)).toMatchObject({ status: 'completed', dueDate: '2026-12-18' });
+    expect(await s.checklists.completeEarly(item.id, true)).toMatchObject({ status: 'completed', dueDate: '2026-12-19' });
     setTime(at('2026-12-17', '10:00'));
     expect((await s.notifications.listMine()).filter((n) => n.kind === 'monthly_due')).toHaveLength(1); // ticked: no new one
-    setTime(at('2026-12-18', '10:00'));
+    setTime(at('2026-12-19', '10:00'));
     expect((await s.checklists.myChecklist()).filter((o) => o.title === 'Pay the electricity bill'))
       .toEqual([expect.objectContaining({ status: 'completed', source: 'monthly' })]);
     await expect(s.checklists.completeEarly(item.id, false)).rejects.toMatchObject({ code: 'CONFLICT' }); // today: use the list
@@ -284,8 +284,8 @@ describe('task types (in-memory adapter mirrors 0041)', () => {
 
 describe('row mappers', () => {
   it('map database rows', () => {
-    expect(toUpcoming({ item_id: 'i', title: 'T', due_date: '2026-12-18', is_required: true, target_time: '10:00:00', status: null }))
-      .toEqual({ itemId: 'i', title: 'T', dueDate: '2026-12-18', isRequired: true, targetTime: '10:00', status: 'pending' });
+    expect(toUpcoming({ item_id: 'i', title: 'T', due_date: '2026-12-19', is_required: true, target_time: '10:00:00', status: null }))
+      .toEqual({ itemId: 'i', title: 'T', dueDate: '2026-12-19', isRequired: true, targetTime: '10:00', status: 'pending' });
     expect(toSalaryLine({ employee_id: 'e', full_name: 'A', employee_code: null, basis: 'monthly', amount_paise: 3000000, day_basis: 30, days_present: 1,
       absent_days: 2, paid_leave_days: 0, unpaid_leave_days: 0, unpaid_days: 2, late_days: 1, worked_minutes: 60, overtime_minutes: 0, open_sessions: 0,
       missing_rate_days: 0, rate_changes: 0, deduction_paise: '200000', base_paise: '2800000', incentive_paise: '0', incentives: 0, penalty_paise: '20000',

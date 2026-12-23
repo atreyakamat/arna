@@ -26,9 +26,9 @@ describe('resolveDay', () => {
   it('weekday without a row is a weekly off', () => {
     expect(resolveDay('2026-01-11', base())).toEqual({ kind: 'off', reason: 'weekly_off' });
   });
-  it('holiday beats weekly pattern', () => {
+  it('a public holiday is an ordinary working day', () => {
     const r = resolveDay('2026-01-12', base({ holidays: [{ date: '2026-01-12', name: 'X' }] }));
-    expect(r).toEqual({ kind: 'off', reason: 'holiday' });
+    expect(r).toMatchObject({ kind: 'working', source: 'weekly' });
   });
   it('override day-off beats weekly', () => {
     const r = resolveDay('2026-01-12', base({ overrides: [{ employeeId: 'e1', date: '2026-01-12', isOff: true, shiftId: null }] }));

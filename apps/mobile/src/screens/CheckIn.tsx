@@ -3,9 +3,9 @@ import { Pressable, Text, View } from 'react-native';
 import {
   addMinutesToTime, formatDuration, formatTimeIst, istDate, lateExplanation, summarizeDay,
 } from '@arna/business-logic';
-import { latestTap, ServiceError, type KnownTap } from '@arna/services';
+import { checkoutTally, latestTap, ServiceError, type CheckoutTally, type KnownTap } from '@arna/services';
 import type { AttendanceEvent, RecordAttendanceInput, Shift, Workplace } from '@arna/validation';
-import { Badge, Button, Card, ErrorBanner, Field, Icon, InfoLine, colors, mono } from '../components/ui';
+import { Badge, Button, Card, ErrorBanner, Field, Icon, InfoLine, StatTile, colors, mono } from '../components/ui';
 import { errorMessage } from '../errors';
 import { acquireFix, type Fix } from '../location';
 import { useOfflineCheckIns } from '../offline';
@@ -21,7 +21,7 @@ export interface TodayPlan {
   offReason: keyof typeof OFF_TEXT | null;
 }
 
-/** Check in / out. The location is sent with the tap; what the server makes of it is for management only (0053). */
+/** Check in / out. Nothing about position is ever shown to the employee (0053). */
 export function CheckIn({ workplaces, plan, onChanged, refreshKey = 0 }: { workplaces: Workplace[]; plan: TodayPlan; onChanged?: () => void; refreshKey?: number }) {
   const services = useServices();
   const { attendance } = services;
@@ -47,6 +47,7 @@ export function CheckIn({ workplaces, plan, onChanged, refreshKey = 0 }: { workp
   const [result, setResult] = useState<AttendanceEvent | null>(null);
   const [note, setNote] = useState('');
   const [closing, setClosing] = useState(false);
+  const [tally, setTally] = useState<CheckoutTally | null>(null);
   const attemptKey = useRef<string | null>(null);
 
   const eventType = open ? 'check_out' : 'check_in';
@@ -59,9 +60,20 @@ export function CheckIn({ workplaces, plan, onChanged, refreshKey = 0 }: { workp
     attemptKey.current = null;
     setNote('');
     setClosing(false);
+    setTally(null);
   }
 
-  /** No signal: keep the tap (time and location) on the phone; it is sent with the same key when back online. */
+  /** Show what is done and what is left, then ask to confirm. With no signal the counts are simply left out. */
+  async function review() {
+    setClosing(true);
+    setTally(null);
+    try {
+      const [lines, jobs] = await Promise.all([services.checklists.myChecklist(), services.assigned.listMine()]);
+      setTally(checkoutTally(lines, jobs, today));
+    } catch { /* the check-out itself still works */ }
+  }
+
+  /** No signal: keep the tap on the phone; it is sent with the same key when back online. */
   async function keepOnPhone(input: RecordAttendanceInput) {
     if (input.eventType === 'check_out') {
       // the same request key is kept, so tapping Check out again once connected is a safe retry
@@ -186,7 +198,6 @@ export function CheckIn({ workplaces, plan, onChanged, refreshKey = 0 }: { workp
                 <Icon name={on ? 'radio-button-on' : 'radio-button-off'} color={on ? colors.accent : colors.muted} />
                 <View style={{ flex: 1 }}>
                   <Text style={{ fontWeight: '700', color: colors.ink }}>{w.name}</Text>
-                  <Text style={{ color: colors.muted, fontSize: 12 }}>Check-in area {w.geofenceRadiusM} m</Text>
                 </View>
               </Pressable>
             );
@@ -205,8 +216,8 @@ export function CheckIn({ workplaces, plan, onChanged, refreshKey = 0 }: { workp
             </Text>
           </View>
           <Text style={{ color: colors.muted }}>
-            No internet right now. Your {offline.waiting.length === 1 ? 'tap is' : `${offline.waiting.length} taps are`} kept with the time and
-            location, and sent by itself when you are back online.
+            No internet right now. Your {offline.waiting.length === 1 ? 'tap is' : `${offline.waiting.length} taps are`} kept with the time,
+            and sent by itself when you are back online.
           </Text>
           {offline.waiting.map((w) => (
             <Text key={w.input.idempotencyKey} style={{ color: colors.ink, fontFamily: mono, fontSize: 12 }}>
@@ -230,20 +241,29 @@ export function CheckIn({ workplaces, plan, onChanged, refreshKey = 0 }: { workp
         <Text style={{ color: colors.muted, textAlign: 'center' }}>You are done for today.</Text>
       ) : open && closing ? (
         <View>
-          <Text style={{ color: colors.ink, fontWeight: '700', fontSize: 16, marginBottom: 4 }}>Before you check out</Text>
+          <Text style={{ color: colors.ink, fontWeight: '700', fontSize: 16, marginBottom: 8 }}>Before you check out</Text>
+          {tally ? (
+            <View style={{ marginBottom: 12 }} accessibilityLiveRegion="polite">
+              <View style={{ flexDirection: 'row', gap: 8 }}>
+                <StatTile value={tally.done} label="Tasks done" tone="ok" />
+                <StatTile value={tally.notDone} label="Not done" tone={tally.notDone > 0 ? 'warn' : 'neutral'} />
+              </View>
+              {tally.left.map((title, i) => <Text key={`${i}-${title}`} style={{ color: colors.muted, marginTop: 4 }}>• {title}</Text>)}
+            </View>
+          ) : null}
           <Text style={{ color: colors.muted, marginBottom: 10 }}>
             Anything your manager should know? What is left, something to update, a problem. You can leave this empty.
           </Text>
           <Field label="Note for your manager (optional)" value={note} onChangeText={setNote} maxLength={1000} multiline
             hint={`${note.length}/1000`} />
-          <Button large icon="log-out-outline" variant="danger" title={busy ? 'Finding your location…' : 'Check out now'} busy={busy}
+          <Button large icon="log-out-outline" variant="danger" title={busy ? 'Just a moment…' : 'Check out now'} busy={busy}
             onPress={() => void tap()} />
           <Button title="Not yet" variant="ghost" disabled={busy} onPress={() => setClosing(false)} />
         </View>
       ) : (
         <Button large icon={open ? 'log-out-outline' : 'log-in-outline'} variant={open ? 'danger' : 'primary'}
-          title={busy ? 'Finding your location…' : open ? 'Check out' : 'Check in now'} busy={busy}
-          onPress={() => (open ? setClosing(true) : void tap())} />
+          title={busy ? 'Just a moment…' : open ? 'Check out' : 'Check in now'} busy={busy}
+          onPress={() => void (open ? review() : tap())} />
       )}
       {result ? (
         <Text style={{ color: colors.ok, marginTop: 12, fontWeight: '600' }} accessibilityLiveRegion="polite">

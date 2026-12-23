@@ -16,7 +16,7 @@ const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one :
 
 const ATTENTION_ICON: Record<AttentionKey, Parameters<typeof Banner>[0]['icon']> = {
   corrections: 'document-text-outline', leave: 'calendar-outline', approvals: 'checkmark-done-outline', disputes: 'scale-outline',
-  tickets: 'chatbubbles-outline', reset_requests: 'key-outline', not_in: 'time-outline', overdue: 'alarm-outline', flagged: 'flag-outline',
+  reset_requests: 'key-outline', not_in: 'time-outline', overdue: 'alarm-outline', flagged: 'flag-outline',
 };
 
 /** Management home: a Give a task button, what needs attention (most urgent first), and who is in [SOW 3.5]. */

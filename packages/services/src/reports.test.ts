@@ -100,13 +100,13 @@ describe('work reports (in-memory adapter mirrors 0033)', () => {
     expect(w.me(await w.s.reports.daily('2026-12-16'))).toMatchObject({ status: 'complete', checklistDone: 2, missed: [] });
   });
 
-  it('a day nobody opened still counts: duties are made and shown as missed; a holiday is a holiday', async () => {
+  it('a day nobody opened still counts: duties are made and shown as missed; a holiday is a working day', async () => {
     const w = await world(at('2026-12-21', '10:00'));
     await w.duties();
     const tue = w.me(await w.s.reports.daily('2026-12-15'));
     expect(tue).toMatchObject({ status: 'absent', checklistDue: 2, checklistDone: 0 });
     expect(tue.missed).toEqual(['Count the cash', 'Open the shutters']);
-    expect(w.me(await w.s.reports.daily('2026-12-19'))).toMatchObject({ status: 'holiday', dayKind: 'holiday', checklistDue: 0 });
+    expect(w.me(await w.s.reports.daily('2026-12-19'))).toMatchObject({ status: 'absent', dayKind: 'working', checklistDue: 2 });
     expect(w.me(await w.s.reports.daily('2026-12-20'))).toMatchObject({ status: 'off', dayKind: 'off' });
   });
 
@@ -146,7 +146,7 @@ describe('work reports (in-memory adapter mirrors 0033)', () => {
     await w.duties();
     await w.as('employee');
     const missed = await w.s.checklists.myMissed();
-    expect(new Set(missed.map((m) => m.date))).toEqual(new Set(['2026-12-17', '2026-12-18', '2026-12-21', '2026-12-22', '2026-12-23']));
+    expect(new Set(missed.map((m) => m.date))).toEqual(new Set(['2026-12-17', '2026-12-18', '2026-12-19', '2026-12-21', '2026-12-22', '2026-12-23']));
     w.setTime(at('2026-12-26', '09:10'));
     await expect(w.s.checklists.completeMissed(missed.find((m) => m.date === '2026-12-17')!.id)).rejects.toMatchObject({ code: 'CONFLICT' });
   });

@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { addDays, istDate } from '@arna/business-logic'
 import {
-  describeRecurrence, reportFilesDeletionDay, WORK_DAY_STATUS_LABEL, ASSIGNED_ITEM_STATUS_LABEL,
+  describeRecurrence, WORK_DAY_STATUS_LABEL, ASSIGNED_ITEM_STATUS_LABEL,
   type DailyReportRow, type MonthlyReportRow, type ChecklistBreakdownRow, type MonthlyTaskRow, type WorkDayStatus,
 } from '@arna/validation'
 import { loadFlagReport, type FlagPeriod } from '@arna/services'
@@ -23,71 +23,21 @@ const TONE: Record<WorkDayStatus, 'green' | 'amber' | 'red' | 'slate' | 'blue'> 
 }
 
 export default function Reports() {
-  const [view, setView] = useState<'daily' | 'flags' | 'monthly' | 'written'>('daily')
+  const [view, setView] = useState<'daily' | 'flags' | 'monthly'>('daily')
   return (
     <>
       <PageHeader title="Work reports" actions={
         <Button variant="secondary" className="print:hidden" onClick={() => window.print()}>Save as PDF</Button>
       } />
       <div role="tablist" aria-label="Report" className="mb-4 flex gap-1 print:hidden">
-        {(['daily', 'flags', 'monthly', 'written'] as const).map((v) => (
+        {(['daily', 'flags', 'monthly'] as const).map((v) => (
           <button key={v} role="tab" aria-selected={view === v} onClick={() => setView(v)}
             className={`rounded-md px-3 py-1.5 text-sm ${view === v ? 'bg-brand-soft font-semibold text-brand-ink' : 'text-slate-600 hover:bg-slate-100'}`}>
-            {v === 'daily' ? 'Daily' : v === 'flags' ? 'Flags' : v === 'monthly' ? 'Monthly' : 'Written reports'}
+            {v === 'daily' ? 'Daily' : v === 'flags' ? 'Flags' : 'Monthly'}
           </button>
         ))}
       </div>
-      {view === 'daily' ? <Daily /> : view === 'flags' ? <Flags /> : view === 'monthly' ? <Monthly /> : <Written />}
-    </>
-  )
-}
-
-// ---------------- Written reports from employees (SOW 6.1) ----------------
-function Written() {
-  const { employeeReports } = useServices()
-  const today = istDate()
-  const [date, setDate] = useState(today)
-  const [error, setError] = useState<string | null>(null)
-  const q = useQuery({ queryKey: ['written-reports', date], queryFn: () => employeeReports.listForDate(date) })
-  async function open(path: string) {
-    setError(null)
-    try { window.open(await employeeReports.fileUrl(path), '_blank', 'noopener') } catch (e) { setError(errorMessage(e)) }
-  }
-  return (
-    <>
-      <div className="mb-4 flex flex-wrap items-end gap-2 print:hidden">
-        <Button variant="secondary" aria-label="Previous day" onClick={() => setDate(addDays(date, -1))}>‹</Button>
-        <div className="w-44"><Field label="Report day" type="date" max={today} value={date} onChange={(e) => e.target.value && setDate(e.target.value)} /></div>
-        <Button variant="secondary" aria-label="Next day" disabled={date >= today} onClick={() => setDate(addDays(date, 1))}>›</Button>
-      </div>
-      <ErrorBanner message={error ?? (q.error ? errorMessage(q.error) : null)} />
-      {q.isLoading ? <Loading /> : (q.data ?? []).length === 0 ? (
-        <Empty title="No written reports for this day" hint="Employees write their report from the phone app." />
-      ) : (
-        <ul className="space-y-3">
-          {(q.data ?? []).map((r) => (
-            <li key={r.id}>
-              <Card>
-                <h3 className="font-semibold">{r.employeeName ?? 'Employee'}</h3>
-                <p className="mt-2 text-xs font-semibold text-slate-500">Work done</p>
-                <p className="whitespace-pre-wrap text-sm">{r.workDone}</p>
-                {r.issues && (<><p className="mt-2 text-xs font-semibold text-slate-500">Issues</p><p className="whitespace-pre-wrap text-sm">{r.issues}</p></>)}
-                {r.remarks && (<><p className="mt-2 text-xs font-semibold text-slate-500">Remarks</p><p className="whitespace-pre-wrap text-sm">{r.remarks}</p></>)}
-                {r.attachments.length > 0 && (
-                  <ul className="mt-3 flex flex-wrap gap-2">
-                    {r.attachments.map((f) => (
-                      <li key={f.id}><Button variant="secondary" onClick={() => open(f.path)}>{f.name}</Button></li>
-                    ))}
-                  </ul>
-                )}
-                {r.attachments.length > 0 && (
-                  <p className="mt-2 text-xs text-slate-500">Pictures are deleted on {reportFilesDeletionDay(r.attachments)}. Open and save the ones you need to keep.</p>
-                )}
-              </Card>
-            </li>
-          ))}
-        </ul>
-      )}
+      {view === 'daily' ? <Daily /> : view === 'flags' ? <Flags /> : <Monthly />}
     </>
   )
 }

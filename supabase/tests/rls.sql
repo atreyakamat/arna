@@ -629,14 +629,18 @@ select test.check('editing an item bumps its version and never rewrites existing
      (select id from public.checklist_items where title = 'Open the shop'), 'Open the shop (new)', null, '{"kind":"weekdays","days":[1,2,3,4,5,6]}', '10:00', false, 'active'))
   and (select count(*) from public.checklist_occurrences where title_snapshot = 'Open the shop' and required_snapshot) = 2
   and (select count(*) from public.checklist_occurrences where title_snapshot = 'Open the shop (new)') = 0);
-select test.check('unassigning waives today''s pending occurrence so it cannot block, and records who',
+select test.check('unassigning closes the assignment from tomorrow',
   (select count(*) from (select public.set_checklist_assignment((select id from public.checklist_items where title = 'Wipe counter'),
         '00000000-0000-0000-0000-0000000000b7', false)) x) = 1);
-select test.check('...the pending occurrence is now waived, the assignment closed, and the waiver recorded',
-  (select status from public.checklist_occurrences where title_snapshot = 'Wipe counter' and employee_id = '00000000-0000-0000-0000-0000000000b7') = 'waived'
-  and exists (select 1 from public.checklist_completions where action = 'waive')
-  and (select not is_active and ends_on is not null from public.checklist_assignments
+select test.check('0056 ...today''s occurrence stays on the list, nothing is waived',
+  (select status from public.checklist_occurrences where title_snapshot = 'Wipe counter' and employee_id = '00000000-0000-0000-0000-0000000000b7') = 'pending'
+  and (select not is_active and ends_on = (now() at time zone 'Asia/Kolkata')::date from public.checklist_assignments
         where employee_id = '00000000-0000-0000-0000-0000000000b7' and item_id = (select id from public.checklist_items where title = 'Wipe counter')));
+select test.logout();
+-- a waived occurrence, for the "cannot be completed" check below
+update public.checklist_occurrences set status = 'waived'
+ where title_snapshot = 'Wipe counter' and employee_id = '00000000-0000-0000-0000-0000000000b7';
+select test.login('00000000-0000-0000-0000-0000000000a2', 'aal2');
 select test.check('a paused or inactive item stops generating (check generator directly)',
   (select status = 'paused' from public.save_checklist_item((select id from public.checklist_items where title = 'Wipe counter'), 'Wipe counter', null, '{"kind":"daily"}', null, false, 'paused')));
 -- 0013: deciding early check-outs
@@ -722,8 +726,9 @@ select test.check('...super user rows were not changed by the admin',
   (select count(*) from public.notifications where recipient_id = '00000000-0000-0000-0000-0000000000b2' and read_at is null) = 0
   and (select count(*) from public.notifications where recipient_id = '00000000-0000-0000-0000-0000000000b1' and read_at is null) = 0);
 
+delete from public.notifications where kind = 'holiday'; -- 0056: checked in attendance_rules.sql
 select test.login('00000000-0000-0000-0000-0000000000a3');
-select test.check('employees receive no attendance notifications', (select count(*) from public.notifications) = 0);
+select test.check('employees receive no attendance notifications', (select count(*) from public.notifications ) = 0);
 select test.check('employee can register their own phone', (select count(*) from (select public.register_push_token('ExponentPushToken[employeephone0001]', 'android')) x) = 1);
 select test.check('mark read as employee changes nothing', public.mark_notifications_read(null) = 0);
 select public.unregister_push_token('ExponentPushToken[abcdefghij123456]'); -- someone else's token: no effect
@@ -1114,8 +1119,8 @@ select test.logout();
 -- a finished or cancelled task is closed for chat
 select test.login('00000000-0000-0000-0000-0000000000ab');
 select public.complete_assigned_item((select id from chat_item), null);
-select test.fails('0030 no new messages once the task is done', $$select public.post_item_message((select id from chat_item), 'one more thing')$$, '55000');
-select test.check('0030 the thread stays readable after it is done', (select count(*) = 2 from public.assigned_item_messages where item_id = (select id from chat_item)));
+select test.check('0056 messages stay open once the task is done', (select count(*) from (select public.post_item_message((select id from chat_item), 'one more thing')) x) = 1);
+select test.check('0030 the thread stays readable after it is done', (select count(*) = 3 from public.assigned_item_messages where item_id = (select id from chat_item)));
 select test.logout();
 
 -- ---------- 0029 no-check-in alert to management ----------
@@ -1167,10 +1172,10 @@ select test.check('0029 the person who checked in, the day off, the person witho
 select test.login('00000000-0000-0000-0000-0000000000e2');
 select test.fails('0029 employees cannot run the alert job', $$select public.notify_missing_checkins()$$, '42501');
 select test.logout();
--- a holiday silences the alert for everyone
+-- 0056: a holiday no longer silences the alert
 insert into public.holidays(holiday_date, name) values ('2027-01-02', 'Test holiday');
 set local role service_role;
-select test.check('0029 a holiday sends nothing (Sat 2 Jan 2027 10:30 IST)', public.notify_missing_checkins('2027-01-02 10:30+05:30') = 0);
+select test.check('0056 a holiday is a working day: missing check-ins are still flagged', public.notify_missing_checkins('2027-01-02 10:30+05:30') > 0);
 reset role;
 
 
@@ -1215,11 +1220,11 @@ select test.anon();
 select test.fails('0031 signed-out users cannot use any folder', $$select public.can_use_item_folder(pg_temp.p('99999999-9999-9999-9999-999999999999.jpg'))$$, '42501');
 select test.fails('0031 signed-out users cannot register', $$select public.register_task_photo('00000000-0000-0000-0000-00000000dead', 'x/y.jpg', 1, 'image/jpeg')$$, '42501');
 select test.logout();
--- a finished task takes no more photos but its photos stay for the 30 days
+-- 0056: a finished task still takes photos; the limit of 5 still holds
 select test.login('00000000-0000-0000-0000-0000000000ab');
 select public.complete_assigned_item((select id from photo_item), 'done');
-select test.fails('0031 no new photos once the task is done', $$select public.register_task_photo((select id from photo_item), pg_temp.p('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa.jpg'), 1000, 'image/jpeg')$$, '55000');
-select test.check('0031 no new folder use once the task is done', not public.can_use_item_folder(pg_temp.p('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa.jpg')));
+select test.fails('0056 finished task: the 5-photo limit still holds', $$select public.register_task_photo((select id from photo_item), pg_temp.p('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa.jpg'), 1000, 'image/jpeg')$$, '55000');
+select test.check('0056 the photo folder stays open after the task is done', public.can_use_item_folder(pg_temp.p('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa.jpg')));
 select test.check('0031 the photos are still visible after completion', (select count(*) = 5 from public.task_photos where item_id = (select id from photo_item)));
 select test.logout();
 -- expiry: after 30 days nobody sees the photo or can open its file
@@ -1348,7 +1353,7 @@ select test.check('0032 management sees the full history in order',
 select test.check('0032 the history names who asked for changes and why',
   exists (select 1 from public.assigned_item_events where item_id = (select id from ap_item) and to_status = 'changes_requested'
            and actor_id = '00000000-0000-0000-0000-0000000000b2' and note = 'Missed the left side'));
-select test.fails('0032 a finished task cannot take new messages', $$select public.post_item_message((select id from ap_item), 'hi')$$, '55000');
+select test.check('0056 a finished task still takes messages', (select count(*) from (select public.post_item_message((select id from ap_item), 'hi')) x) = 1);
 select test.logout();
 select test.check('0032 the employee is told it was approved',
   exists (select 1 from public.notifications where entity_id = (select id from ap_item) and kind = 'assigned_item_approved' and recipient_id = '00000000-0000-0000-0000-0000000000bb'));
@@ -1672,9 +1677,8 @@ select test.check('0037 follow-ups switched off, information and undated items a
 select public.notify_task_followups('2026-12-26 11:00+05:30');
 select test.check('0037 running again the same day creates nothing more', pg_temp.fu_count('00000000-0000-0000-0000-00000000f101') = 1 and pg_temp.fu_count('00000000-0000-0000-0000-00000000f103') = 1);
 select public.notify_task_followups('2026-12-26 20:00+05:30');
-select public.notify_task_followups('2027-01-02 10:30+05:30'); -- a holiday: nobody is at work
 select public.notify_task_followups('2026-12-26 20:00+05:30');
-select test.check('0037 nothing after the shift, and nothing on a holiday', pg_temp.fu_count('00000000-0000-0000-0000-00000000f103') = 1);
+select test.check('0037 nothing after the shift', pg_temp.fu_count('00000000-0000-0000-0000-00000000f103') = 1);
 select public.notify_task_followups('2027-01-09 10:30+05:30');
 select public.notify_task_followups('2027-01-16 10:30+05:30');
 select test.check('0037 three overdue reminders', pg_temp.fu_count('00000000-0000-0000-0000-00000000f103', 'overdue') = 3);
@@ -1918,7 +1922,7 @@ select test.logout();
 
 select test.login('00000000-0000-0000-0000-000000000a41');
 select test.check('0041 the sent item is on the person''s list today, tagged "as required"',
-  (select count(*) = 1 and bool_and(source = 'as_required' and required_snapshot) from public.my_checklist() where title_snapshot = 'Clean the spill'));
+  (select count(*) = 1 and bool_and(source = 'as_required' and not required_snapshot) from public.my_checklist() where title_snapshot = 'Clean the spill'));
 select test.check('0041 ...and they were told', exists (select 1 from public.notifications where kind = 'as_required' and title = 'Added to your list today: Clean the spill'));
 select test.check('0041 the monthly duty shows as coming up in 3 days',
   (select due_date = (now() at time zone 'Asia/Kolkata')::date + 3 and status = 'pending' from public.my_upcoming_monthly() where title = 'Pay the electricity bill'));

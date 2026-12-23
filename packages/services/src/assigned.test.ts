@@ -345,13 +345,13 @@ describe('chat on a task (in-memory adapter mirrors 0030)', () => {
     await w.s.auth.signOut();
     await expect(w.s.assigned.postMessage({ itemId: w.item.id, body: 'hi' })).rejects.toMatchObject({ code: 'UNAUTHENTICATED' });
   });
-  it('a finished or cancelled task is closed for new messages but the thread stays readable', async () => {
+  it('a finished task still takes messages; a cancelled one does not', async () => {
     const w = await chatWorld();
     await w.s.assigned.postMessage({ itemId: w.item.id, body: 'before' });
     await w.as('employee');
     await w.s.assigned.complete({ id: w.item.id });
-    await expect(w.s.assigned.postMessage({ itemId: w.item.id, body: 'after' })).rejects.toMatchObject({ code: 'CONFLICT' });
-    expect(await w.s.assigned.messages(w.item.id)).toHaveLength(1);
+    await w.s.assigned.postMessage({ itemId: w.item.id, body: 'after' });
+    expect(await w.s.assigned.messages(w.item.id)).toHaveLength(2);
     const w2 = await chatWorld();
     await w2.s.assigned.cancel(w2.item.id);
     await expect(w2.s.assigned.postMessage({ itemId: w2.item.id, body: 'x' })).rejects.toMatchObject({ code: 'CONFLICT' });
@@ -410,11 +410,11 @@ describe('photos on a task (in-memory adapter mirrors 0031)', () => {
     w.setTime(at('2026-12-16', '09:05') + 31 * DAY);
     await expect(w.s.assigned.addPhoto({ itemId: w.item.id, ...jpeg(1000) })).resolves.toBeTruthy();
   });
-  it('no photos on an unknown, finished or cancelled task; nothing when signed out', async () => {
+  it('a finished task still takes photos; unknown, cancelled and signed out do not', async () => {
     const w = await photoWorld();
     await expect(w.s.assigned.addPhoto({ itemId: 'nope', ...jpeg() })).rejects.toMatchObject({ code: 'NOT_FOUND' });
     await w.s.assigned.complete({ id: w.item.id, note: null });
-    await expect(w.s.assigned.addPhoto({ itemId: w.item.id, ...jpeg() })).rejects.toMatchObject({ code: 'CONFLICT' });
+    await w.s.assigned.addPhoto({ itemId: w.item.id, ...jpeg() });
     await w.s.auth.signOut();
     await expect(w.s.assigned.addPhoto({ itemId: w.item.id, ...jpeg() })).rejects.toMatchObject({ code: 'UNAUTHENTICATED' });
     await expect(w.s.assigned.photos(w.item.id)).rejects.toMatchObject({ code: 'UNAUTHENTICATED' });

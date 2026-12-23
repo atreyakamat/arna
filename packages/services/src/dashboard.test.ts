@@ -21,7 +21,6 @@ describe('loadDashboard', () => {
     const s = createInMemoryServices({ now: () => t, tempPassword: () => 'Temp-Pass-1' });
     await s.auth.signIn(DEMO_ACCOUNTS.employee.phone, DEMO_ACCOUNTS.employee.password);
     await s.leave.request({ startDate: '2026-12-16', endDate: '2026-12-16', reason: 'Fever', leaveType: 'sick' });
-    await s.tickets.raise({ title: 'AC quote to approve' });
     await s.auth.signOut();
     await s.auth.signIn(DEMO_ACCOUNTS.superUser.phone, DEMO_ACCOUNTS.superUser.password);
     const emp = (await s.employees.list()).find((p) => p.role === 'employee')!;
@@ -29,7 +28,7 @@ describe('loadDashboard', () => {
     t = Date.parse('2026-12-18T05:00:00Z');
     const d = await loadDashboard(s, t);
     const keys = d.attention.map((a) => a.key);
-    expect(keys).toEqual(expect.arrayContaining(['leave', 'tickets', 'overdue']));
+    expect(keys).toEqual(expect.arrayContaining(['leave', 'overdue']));
     expect(keys.indexOf('leave')).toBeLessThan(keys.indexOf('overdue'));
     expect(d.attention.find((a) => a.key === 'leave')).toMatchObject({ title: '1 leave request to decide', detail: '1 is sick leave', web: '/leave', tone: 'bad' });
     expect(d.attention.find((a) => a.key === 'overdue')?.mobile).toEqual({ pathname: '/more/tasks', params: { tab: 'open' } });

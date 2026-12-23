@@ -7,7 +7,7 @@ import { TaskPhotos } from './TaskPhotos'
 
 const fmt = new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })
 
-/** The conversation on one task. Writing is only possible while the task is open. */
+/** The conversation on one task. A finished task can still be written on; only a cancelled one is closed. */
 export function TaskChat({ itemId, open }: { itemId: string; open: boolean }) {
   const { assigned } = useServices()
   const qc = useQueryClient()
@@ -49,7 +49,7 @@ export function TaskChat({ itemId, open }: { itemId: string; open: boolean }) {
           </label>
           <Button type="submit" disabled={send.isPending || text.trim().length === 0}>{send.isPending ? 'Sending…' : 'Send message'}</Button>
         </form>
-      ) : <p className="text-xs text-slate-500">This task is closed, so no new messages.</p>}
+      ) : <p className="text-xs text-slate-500">This task was cancelled, so no new messages.</p>}
     </div>
   )
 }
