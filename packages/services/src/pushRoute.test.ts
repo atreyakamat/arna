@@ -48,10 +48,8 @@ describe('where a tapped notification opens', () => {
     expect(routeForNotification('employee', 'monthly_due', 'i-1')).toEqual({ path: '/today' });
     expect(routeForNotification('admin', 'pay_dispute', 'p-1')).toEqual({ path: '/activity' });
   });
-  it('tickets (0044): the employee opens their ticket; management opens it under More', () => {
-    expect(routeForNotification('employee', 'ticket_message', 't-1')).toEqual({ path: '/tickets', params: { item: 't-1' } });
-    expect(routeForNotification('employee', 'ticket_closed', null)).toEqual({ path: '/tickets' });
-    expect(routeForNotification('admin', 'ticket', 't-1')).toEqual({ path: '/more/tickets', params: { item: 't-1' } });
-    expect(routeForNotification('super_user', 'ticket_message', 't-1')).toEqual({ path: '/more/tickets', params: { item: 't-1' } });
+  it('old ticket notices just open the home screen (tickets removed)', () => {
+    expect(routeForNotification('employee', 'ticket_message', 't-1')).toEqual({ path: '/today' });
+    expect(routeForNotification('admin', 'ticket', 't-1')).toEqual({ path: '/activity' });
   });
 });

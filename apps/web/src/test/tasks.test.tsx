@@ -128,17 +128,14 @@ describe('Tasks page', () => {
     expect(within(card).getByText('1 chosen')).toBeTruthy()
   })
 
-  it('tickets and one-time tasks are one place: what an employee raised shows up under Tasks', async () => {
-    const { services } = renderApp({ requireMfa: false, now: () => NOW })
-    await services.auth.signIn(DEMO_ACCOUNTS.employee.phone, DEMO_ACCOUNTS.employee.password)
-    await services.tickets.raise({ title: 'Which paint code?', details: 'I found three tins' })
-    await services.auth.signOut()
+  it('has no tickets: only work that was given out (removed 23 Dec 2026)', async () => {
+    renderApp({ requireMfa: false, now: () => NOW })
     const user = userEvent.setup()
     await signInManager(user)
     await user.click(await screen.findByRole('link', { name: /^Tasks/ }))
-    await user.click(await screen.findByRole('tab', { name: /Raised by employees/ }))
-    expect(await screen.findByText(/Which paint code\?/)).toBeTruthy()
-    expect(screen.queryByRole('link', { name: 'Tickets' })).toBeNull() // no separate page any more
+    expect(await screen.findByRole('tab', { name: 'Given out' })).toBeTruthy()
+    expect(screen.queryByRole('tab', { name: /Raised by employees/ })).toBeNull()
+    expect(screen.queryByRole('link', { name: 'Tickets' })).toBeNull()
   })
 
   it('shows what the service refuses, in plain words', async () => {

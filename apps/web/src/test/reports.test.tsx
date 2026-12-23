@@ -108,31 +108,13 @@ describe('Work reports page', () => {
   })
 })
 
-describe('Reports page: written reports (SOW 6.1)', () => {
-  it('shows what an employee wrote today, with the file name, to a Super User', async () => {
-    const r = renderApp({ requireMfa: false, now: () => NOW })
-    const s = r.services
-    await s.auth.signIn(DEMO_ACCOUNTS.employee.phone, DEMO_ACCOUNTS.employee.password)
-    const rep = await s.employeeReports.submit({ workDone: 'Painted the back wall', issues: 'Ran out of tape', remarks: null })
-    await s.employeeReports.addFile({ reportId: rep.id, name: 'wall.png', data: new Uint8Array([1, 2, 3]).buffer, contentType: 'image/png' })
-    await s.auth.signOut()
-    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
-    await signInManager(user)
-    await user.click(await screen.findByRole('link', { name: 'Reports' }))
-    await user.click(await screen.findByRole('tab', { name: 'Written reports' }))
-    expect(await screen.findByText('Painted the back wall')).toBeTruthy()
-    expect(screen.getByText('Ran out of tape')).toBeTruthy()
-    expect(screen.getByRole('button', { name: 'wall.png' })).toBeTruthy()
-    // pictures follow the task-photo rule: management sees when they will be deleted, so they can save them in time
-    expect(screen.getByText('Pictures are deleted on 16 Jan 2027. Open and save the ones you need to keep.')).toBeTruthy()
-  })
-
-  it('says so when nobody wrote a report that day', async () => {
+describe('Reports page without written reports (removed 23 Dec 2026)', () => {
+  it('has no "Written reports" tab', async () => {
     renderApp({ requireMfa: false, now: () => NOW })
-    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
-    await signInManager(user, 'admin')
-    await user.click(await screen.findByRole('link', { name: 'Reports' }))
-    await user.click(await screen.findByRole('tab', { name: 'Written reports' }))
-    expect(await screen.findByText('No written reports for this day')).toBeTruthy()
+    const user = userEvent.setup()
+    await signInManager(user)
+    await user.click(await screen.findByRole('link', { name: /^Reports/ }))
+    expect(await screen.findByRole('tab', { name: 'Flags' })).toBeTruthy()
+    expect(screen.queryByRole('tab', { name: 'Written reports' })).toBeNull()
   })
 })

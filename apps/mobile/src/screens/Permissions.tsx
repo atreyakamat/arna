@@ -33,7 +33,7 @@ const TEXT: Record<PermState, { badge: string; tone: 'ok' | 'warn' | 'bad' | 'ne
 export default function Permissions() {
   const router = useRouter();
   const { session } = useSession();
-  const items = isManagement(session!.role) ? [LOCATION, NOTIFY] : [LOCATION, NOTIFY_EMPLOYEE];
+  const items = isManagement(session!.role) ? [LOCATION, NOTIFY] : [NOTIFY_EMPLOYEE];
   const [state, setState] = useState<Record<Item['key'], PermState>>({ location: 'ask', notifications: 'ask' });
 
   const refresh = useCallback(async () => {

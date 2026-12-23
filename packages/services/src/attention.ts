@@ -4,7 +4,7 @@ import type { TeamToday } from './teamToday';
 import type { Services } from './types';
 
 export type AttentionKey =
-  | 'corrections' | 'leave' | 'approvals' | 'disputes' | 'tickets' | 'not_in' | 'overdue' | 'flagged' | 'reset_requests';
+  | 'corrections' | 'leave' | 'approvals' | 'disputes' | 'not_in' | 'overdue' | 'flagged' | 'reset_requests';
 
 /** One thing on the management board that is waiting for someone to look at it, with where to open it. */
 export interface AttentionItem {
@@ -29,15 +29,14 @@ async function safe<T>(p: Promise<T>, fallback: T): Promise<T> {
 
 /**
  * What needs the manager's attention now, most urgent first: decisions people are waiting on (corrections, leave,
- * task approvals, penalty disputes, tickets), then today's attendance (not in yet, flagged) and overdue tasks.
+ * task approvals, penalty disputes), then today's attendance (not in yet, flagged) and overdue tasks.
  * Only rows with something in them are returned.
  */
 export async function loadAttention(services: Services, ctx: { team: TeamToday; queue: ReviewQueue; flaggedCount: number }): Promise<AttentionItem[]> {
-  const [leave, items, disputes, tickets, resets] = await Promise.all([
+  const [leave, items, disputes, resets] = await Promise.all([
     safe(services.leave.list({ status: 'pending' }), []),
     safe(services.assigned.list(), []),
     safe(services.pay.listAdjustments({ status: 'disputed' }), []),
-    safe(services.tickets.list({ status: 'open' }), []),
     safe(services.passwordResets.list(), []),
   ]);
   const today = ctx.team.date;
@@ -56,8 +55,6 @@ export async function loadAttention(services: Services, ctx: { team: TeamToday; 
       detail: 'Done and waiting for your OK', web: '/tasks', mobile: { pathname: '/more/tasks', params: { tab: 'approve' } } },
     { key: 'disputes', count: disputes.length, tone: 'bad', title: n(disputes.length, 'disputed penalty', 'disputed penalties'),
       detail: 'The person gave a reason: uphold or cancel', web: '/performance?tab=adjustments', mobile: null },
-    { key: 'tickets', count: tickets.length, tone: 'bad', title: n(tickets.length, 'open ticket', 'open tickets'),
-      detail: 'Raised by staff: reply or close', web: '/tickets', mobile: { pathname: '/more/tickets' } },
     { key: 'reset_requests', count: openResets, tone: 'bad', title: n(openResets, 'password reset request', 'password reset requests'),
       detail: 'Someone cannot sign in', web: '/employees', mobile: { pathname: '/more/password-requests' } },
     { key: 'not_in', count: notIn, tone: 'warn', title: `${n(notIn, 'person', 'people')} not in yet`,

@@ -24,7 +24,7 @@ export default function Layout() {
       <Tabs.Screen name="today" options={{ title: 'Home', tabBarIcon: icon('home') }} />
       <Tabs.Screen name="tasks" options={{ title: 'My work', tabBarIcon: icon('checkmark-done') }} />
       <Tabs.Screen name="history" options={{ title: 'Attendance', tabBarIcon: icon('finger-print') }} />
-      <Tabs.Screen name="workplaces" options={{ title: 'Workplaces', tabBarIcon: icon('location') }} />
+      <Tabs.Screen name="workplaces" options={{ title: 'Workplaces', tabBarIcon: icon('business') }} />
       <Tabs.Screen name="profile" options={{ title: 'Profile', tabBarIcon: icon('person') }} />
     </Tabs>
   );

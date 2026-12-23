@@ -116,9 +116,16 @@ export function AssignedList({ version = 0, onChanged, focusId }: { version?: nu
         </Text>
       ) : null}
       {done.length > 0 ? (
-        <Text style={{ color: colors.muted, fontSize: 12, marginTop: 8 }}>
-          Finished lately: {done.slice(0, 3).map((x) => x.title).join(', ')}{done.length > 3 ? ` and ${done.length - 3} more` : ''}
-        </Text>
+        <View style={{ marginTop: 10 }}>
+          <Text style={{ color: colors.muted, fontWeight: '700', fontSize: 13 }}>Finished lately</Text>
+          {done.slice(0, 5).map((x) => (
+            <View key={x.id} style={{ paddingTop: 8 }}>
+              <Text style={{ color: colors.ink }}>{x.title}</Text>
+              <Button title={chatId === x.id ? 'Hide chat and photos' : 'Message about this'} icon="chatbubble-outline" variant="ghost" onPress={() => setChatId(chatId === x.id ? null : x.id)} />
+              {chatId === x.id ? <TaskChat itemId={x.id} open /> : null}
+            </View>
+          ))}
+        </View>
       ) : null}
     </Card>
   );

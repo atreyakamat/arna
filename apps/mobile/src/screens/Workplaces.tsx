@@ -33,9 +33,11 @@ export default function Workplaces() {
         <Card key={item.id}>
           <Text style={{ fontWeight: '700', fontSize: 16, color: colors.ink }}>{item.name}{item.isActive ? '' : ' (inactive)'}</Text>
           {item.address ? <Text style={{ color: colors.muted, marginTop: 2 }}>{item.address}</Text> : null}
-          <Text style={{ color: colors.muted, marginTop: 6 }}>
-            Check-in works within <Text style={{ fontFamily: mono, color: colors.ink }}>{item.geofenceRadiusM} m</Text> of this place.
-          </Text>
+          {manager ? (
+            <Text style={{ color: colors.muted, marginTop: 6 }}>
+              Check-in works within <Text style={{ fontFamily: mono, color: colors.ink }}>{item.geofenceRadiusM} m</Text> of this place.
+            </Text>
+          ) : null}
           <Button title="Open in Maps" variant="secondary" icon="navigate-outline"
             onPress={() => void Linking.openURL(`https://www.google.com/maps?q=${item.latitude},${item.longitude}`)} />
         </Card>

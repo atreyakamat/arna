@@ -1,13 +1,11 @@
 import { useState } from 'react';
 import { Pressable, RefreshControl, Text, View } from 'react-native';
 import {
-  addDays, dayLabel, formatDateTimeIst, formatDuration, formatPercent, formatTimeIst, groupByDate, istDate,
-  lateExplanation, summarizeDay,
+  addDays, formatDateTimeIst, formatDuration, formatPercent, istDate,
 } from '@arna/business-logic';
-import type { AttendanceEvent } from '@arna/validation';
-import { loadMyInsights } from '@arna/services';
+import { attendanceHeatmap, loadMyInsights, type HeatDay, type HeatState } from '@arna/services';
 import { Header } from '../components/Header';
-import { Badge, Button, Card, Empty, ErrorBanner, Icon, Loading, Page, ProgressBar, SectionTitle, StatTile, Title, colors, mono } from '../components/ui';
+import { Badge, Card, ErrorBanner, Icon, Loading, Page, ProgressBar, SectionTitle, StatTile, Title, colors, mono } from '../components/ui';
 import { CorrectionForm } from './CorrectionForm';
 import { errorMessage } from '../errors';
 import { useServices } from '../services';
@@ -15,19 +13,18 @@ import { useAsync, useReloadOnFocus } from '../useAsync';
 
 const REQUEST = { pending: { text: 'Waiting for manager', tone: 'warn' }, approved: { text: 'Approved', tone: 'ok' }, rejected: { text: 'Rejected', tone: 'bad' } } as const;
 
-/** Employee: this month's summary, the last 30 days one card per day, and correction requests [SOW 3.4, 3.5]. */
+/** Employee: this month's summary, a 12-week heat map and correction requests [SOW 3.4, 3.5]. */
 export default function History() {
   const services = useServices();
   const { attendance } = services;
   const today = istDate();
-  const { data, error, loading, reload } = useAsync(() => attendance.listMine({ from: addDays(today, -30) }));
+  const { data, error, loading, reload } = useAsync(() => attendance.listMine({ from: addDays(today, -84) }));
   const requests = useAsync(() => attendance.listMyCorrections());
   const month = useAsync(() => loadMyInsights(services, { from: `${today.slice(0, 7)}-01`, to: today }));
   const reloadAll = () => { void reload(); void requests.reload(); void month.reload(); };
   useReloadOnFocus(reload);
-  const [form, setForm] = useState<{ event?: AttendanceEvent } | null>(null);
-  const done = () => { setForm(null); reloadAll(); };
-  const days = groupByDate(data ?? []);
+  const [form, setForm] = useState(false);
+  const done = () => { setForm(false); reloadAll(); };
   const m = month.data?.perEmployee[0];
   const recent = (requests.data ?? []).slice(0, 3);
 
@@ -51,8 +48,8 @@ export default function History() {
         </Card>
       ) : null}
 
-      {form ? <CorrectionForm event={form.event} onDone={done} onCancel={() => setForm(null)} /> : (
-        <Pressable accessibilityRole="button" onPress={() => setForm({})}
+      {form ? <CorrectionForm onDone={done} onCancel={() => setForm(false)} /> : (
+        <Pressable accessibilityRole="button" onPress={() => setForm(true)}
           style={{ flexDirection: 'row', alignItems: 'center', gap: 12, padding: 16, borderRadius: 20, backgroundColor: colors.primarySoft, marginBottom: 12 }}>
           <Icon name="create-outline" color={colors.onPrimarySoft} />
           <View style={{ flex: 1 }}>
@@ -80,47 +77,35 @@ export default function History() {
         </>
       ) : null}
 
-      <SectionTitle>Last 30 days</SectionTitle>
+      <SectionTitle>Last 12 weeks</SectionTitle>
       <ErrorBanner message={error ? errorMessage(error) : null} />
-      {loading && !data ? <Loading /> : null}
-      {data && data.length === 0 ? <Empty title="No check-ins yet" hint="Your check-ins and check-outs appear here, one card per day." icon="calendar-outline" /> : null}
-      {days.map((day) => {
-        const sum = summarizeDay(day.events, Date.now());
-        const firstIn = day.events.find((e) => e.eventType === 'check_in');
-        return (
-          <Card key={day.date}>
-            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-              <Text style={{ fontSize: 16, fontWeight: '700', color: colors.ink }}>{dayLabel(day.date, today)}</Text>
-              <Text style={{ color: colors.ink, fontFamily: mono }}>{sum.status === 'working' ? 'At work now' : formatDuration(sum.workedMinutes)}</Text>
-            </View>
-            <View style={{ flexDirection: 'row', gap: 6, marginVertical: 8, flexWrap: 'wrap' }}>
-              {sum.late ? <Badge text="Late" tone="warn" /> : <Badge text="On time" tone="ok" />}
-            </View>
-            {sum.late && firstIn ? <Text style={{ color: colors.muted, fontSize: 13, marginBottom: 6 }}>{lateExplanation(firstIn.shiftStart, firstIn.graceMinutes)}</Text> : null}
-            {day.events.map((e) => (
-              <View key={e.id} style={{ borderTopWidth: 1, borderTopColor: colors.line, paddingVertical: 10 }}>
-                <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-                  <Text style={{ color: colors.ink, fontWeight: '600' }}>
-                    {e.eventType === 'check_in' ? 'In' : 'Out'} <Text style={{ fontFamily: mono }}>{formatTimeIst(e.occurredAt)}</Text>
-                  </Text>
-                  {e.eventType === 'check_out' || e.verification === 'manual_correction' ? (
-                    <Text style={{ color: colors.muted, fontSize: 12, fontWeight: '600' }}>
-                      {e.verification === 'manual_correction' ? 'Corrected by manager' : e.verification === 'automatic' ? 'Automatic' : 'By you'}
-                    </Text>
-                  ) : null}
-                </View>
-                {e.recordedOffline ? <Text style={{ color: colors.muted, marginTop: 2 }}>Saved on your phone without signal, sent at {formatTimeIst(e.receivedAt)}</Text> : null}
-                {e.note ? <Text style={{ color: colors.muted, marginTop: 2 }}>Your note: {e.note}</Text> : null}
-                {e.reviewOutcome === 'rejected' ? <Text style={{ color: colors.warn, marginTop: 2, fontWeight: '600' }}>Not counted by your manager</Text> : null}
-                {e.reviewNote ? <Text style={{ color: colors.muted, marginTop: 2 }}>Manager: “{e.reviewNote}”</Text> : null}
-                {e.verification !== 'manual_correction' && !form ? (
-                  <Button title="Wrong time? Ask for a fix" variant="ghost" onPress={() => setForm({ event: e })} />
-                ) : null}
-              </View>
-            ))}
-          </Card>
-        );
-      })}
+      {loading && !data ? <Loading /> : <Heatmap weeks={attendanceHeatmap(data ?? [], today, 12)} />}
     </Page>
+  );
+}
+
+/** One square per day, one column per week (Monday at the top), like a contribution graph. */
+function Heatmap({ weeks }: Readonly<{ weeks: HeatDay[][] }>) {
+  const all = weeks.flat();
+  const count = (state: HeatState) => all.filter((d) => d.state === state).length;
+  const fill: Record<HeatState, string> = { came: colors.ok, late: colors.warn, none: colors.subtle, future: 'transparent' };
+  return (
+    <Card>
+      <View accessible accessibilityLabel={`Last ${weeks.length} weeks: on time ${count('came')} days, late ${count('late')} days`} style={{ flexDirection: 'row', gap: 4 }}>
+        {weeks.map((week) => (
+          <View key={week[0]!.date} style={{ flex: 1, gap: 4 }}>
+            {week.map((d) => <View key={d.date} style={{ aspectRatio: 1, borderRadius: 4, backgroundColor: fill[d.state] }} />)}
+          </View>
+        ))}
+      </View>
+      <View style={{ flexDirection: 'row', gap: 14, marginTop: 10 }}>
+        {([['came', 'On time'], ['late', 'Late'], ['none', 'No check-in']] as const).map(([state, label]) => (
+          <View key={state} style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+            <View style={{ width: 12, height: 12, borderRadius: 3, backgroundColor: fill[state] }} />
+            <Text style={{ color: colors.muted, fontSize: 12 }}>{label}</Text>
+          </View>
+        ))}
+      </View>
+    </Card>
   );
 }

@@ -1,8 +1,7 @@
 import { useMemo, useState } from 'react'
-import { useSearchParams } from 'react-router'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { istDate } from '@arna/business-logic'
-import { ASSIGNED_ITEM_KIND_LABEL, ASSIGNED_ITEM_STATUS_LABEL, isItemActive, isItemUnfinished, TASK_TYPE_LABEL, taskTypeOfRule, type AssignedItem, type Ticket } from '@arna/validation'
+import { ASSIGNED_ITEM_KIND_LABEL, ASSIGNED_ITEM_STATUS_LABEL, isItemActive, isItemUnfinished, TASK_TYPE_LABEL, taskTypeOfRule, type AssignedItem } from '@arna/validation'
 import { Avatar } from '../components/Avatar'
 import { FollowUpPanel } from '../components/FollowUpPanel'
 import { TaskChat } from '../components/TaskChat'
@@ -250,96 +249,6 @@ function Track() {
   )
 }
 
-/** The reply thread on something an employee raised: write back, or close it with a note. */
-function Thread({ t }: Readonly<{ t: Ticket }>) {
-  const { tickets } = useServices()
-  const qc = useQueryClient()
-  const msgs = useQuery({ queryKey: ['ticket-messages', t.id], queryFn: () => tickets.messages(t.id) })
-  const [text, setText] = useState('')
-  const [closing, setClosing] = useState(false)
-  const [note, setNote] = useState('')
-  const post = useMutation({
-    mutationFn: () => tickets.post({ ticketId: t.id, body: text }),
-    onSuccess: () => { setText(''); void qc.invalidateQueries({ queryKey: ['ticket-messages', t.id] }); void qc.invalidateQueries({ queryKey: ['tickets'] }) },
-  })
-  const close = useMutation({
-    mutationFn: () => tickets.close({ id: t.id, note: note.trim() || null }),
-    onSuccess: () => { setClosing(false); void qc.invalidateQueries({ queryKey: ['tickets'] }) },
-  })
-  const failure = post.isError ? errorMessage(post.error) : close.isError ? errorMessage(close.error) : msgs.isError ? errorMessage(msgs.error) : null
-  return (
-    <div className="mt-3 space-y-3 rounded-lg border border-slate-200 bg-surface-sunk p-3">
-      <ErrorBanner message={failure} />
-      {msgs.isPending && <Loading />}
-      {msgs.data?.length === 0 && <p className="text-sm text-slate-500">No replies yet.</p>}
-      {msgs.data?.map((m) => (
-        <div key={m.id} className="rounded-lg bg-surface px-3 py-2 text-sm">
-          <p className="text-xs text-slate-500">{m.authorName ?? 'Someone'} · {fmt.format(new Date(m.createdAt))}</p>
-          <p className="whitespace-pre-wrap">{m.body}</p>
-        </div>
-      ))}
-      {t.status === 'open' && (
-        <>
-          <label htmlFor={`reply-${t.id}`} className="block text-xs font-medium text-slate-600">Reply (they see it on their phone)</label>
-          <textarea id={`reply-${t.id}`} rows={2} maxLength={1000} value={text} onChange={(e) => setText(e.target.value)} className={areaClass} />
-          <div className="flex flex-wrap gap-2">
-            <Button disabled={text.trim().length === 0 || post.isPending} onClick={() => post.mutate()}>Send reply</Button>
-            {!closing && <Button variant="secondary" onClick={() => setClosing(true)}>Close it…</Button>}
-          </div>
-          {closing && (
-            <div className="space-y-2">
-              <label htmlFor={`close-${t.id}`} className="block text-xs font-medium text-slate-600">Closing note (optional, they see it)</label>
-              <textarea id={`close-${t.id}`} rows={2} maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} className={areaClass} />
-              <div className="flex gap-2">
-                <Button disabled={close.isPending} onClick={() => close.mutate()}>Close it</Button>
-                <Button variant="secondary" onClick={() => setClosing(false)}>Back</Button>
-              </div>
-            </div>
-          )}
-        </>
-      )}
-    </div>
-  )
-}
-
-/** Things employees raised with the office: a question on a job, a quote to approve, something to fix. */
-function Raised() {
-  const { tickets } = useServices()
-  const [params, setParams] = useSearchParams()
-  const filter = params.get('show') === 'closed' ? 'closed' : 'open'
-  const openId = params.get('ticket')
-  const list = useQuery({ queryKey: ['tickets'], queryFn: () => tickets.list() })
-  const rows = (list.data ?? []).filter((t) => t.status === filter)
-  const waiting = (list.data ?? []).filter((t) => t.status === 'open').length
-  const set = (k: string, v: string | null) => { const n = new URLSearchParams(params); if (v) n.set(k, v); else n.delete(k); setParams(n, { replace: true }) }
-  return (
-    <section aria-label="Raised by employees">
-      <div role="tablist" aria-label="Filter" className="mb-4 flex flex-wrap gap-2">
-        <Button role="tab" className="h-8 px-3 text-xs" aria-selected={filter === 'open'} variant={filter === 'open' ? 'primary' : 'secondary'} onClick={() => set('show', null)}>Waiting on you{waiting > 0 ? ` (${waiting})` : ''}</Button>
-        <Button role="tab" className="h-8 px-3 text-xs" aria-selected={filter === 'closed'} variant={filter === 'closed' ? 'primary' : 'secondary'} onClick={() => set('show', 'closed')}>Closed</Button>
-      </div>
-      <ErrorBanner message={list.isError ? errorMessage(list.error) : null} />
-      {list.isPending && <Loading />}
-      {list.isSuccess && rows.length === 0 && <Empty title={filter === 'open' ? 'Nothing waiting on you' : 'Nothing closed yet'} hint={filter === 'open' ? 'When someone needs an answer on a job, it appears here and on your phone.' : undefined} />}
-      <div className="space-y-3">
-        {rows.map((t) => (
-          <Card key={t.id} className="p-4">
-            <button type="button" className="w-full text-left" aria-expanded={openId === t.id} onClick={() => set('ticket', openId === t.id ? null : t.id)}>
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="font-medium text-slate-900">{t.employeeName ?? 'Employee'}: {t.title}</span>
-                <Badge tone={t.status === 'open' ? 'amber' : 'green'}>{t.status === 'open' ? 'Waiting' : 'Closed'}</Badge>
-              </div>
-              {t.details && <p className="mt-1 whitespace-pre-wrap text-sm text-slate-600">{t.details}</p>}
-              <p className="mt-1 text-xs text-slate-500">Raised {fmt.format(new Date(t.createdAt))}{t.closedAt ? ` · closed by ${t.closedByName ?? 'a manager'}${t.closingNote ? `: “${t.closingNote}”` : ''}` : ''}</p>
-            </button>
-            {openId === t.id && <Thread t={t} />}
-          </Card>
-        ))}
-      </div>
-    </section>
-  )
-}
-
 /** One person at a time: the duties that repeat for them, what they are holding right now, and a way to add more. */
 function ByPerson() {
   const { assigned, checklists, employees } = useServices()
@@ -415,26 +324,22 @@ function ByPerson() {
 }
 
 export default function Tasks() {
-  const [tab, setTab] = useState<'given' | 'raised' | 'person'>('given')
+  const [tab, setTab] = useState<'given' | 'person'>('given')
   const [giving, setGiving] = useState(false)
-  const { tickets } = useServices()
-  const open = useQuery({ queryKey: ['tickets'], queryFn: () => tickets.list() })
-  const waiting = (open.data ?? []).filter((t) => t.status === 'open').length
   const tabs = [
     ['given', 'Given out'],
-    ['raised', waiting > 0 ? `Raised by employees (${waiting})` : 'Raised by employees'],
     ['person', 'By person'],
   ] as const
   return (
     <>
       <PageHeader
         title="Tasks"
-        description="One-time jobs for people. They get it on their phone, work on it and mark it done. Repeating duties live under Checklists."
+        description="One-time jobs for people. They get it on their phone, message you on it and mark it done. Repeating duties live under Checklists."
         actions={<Button onClick={() => setGiving((v) => !v)} aria-expanded={giving}>{giving ? 'Cancel' : 'Give a task'}</Button>}
       />
       {giving && <Give />}
       <SegmentedTabs label="Task sections" value={tab} onChange={setTab} options={tabs} />
-      {tab === 'given' ? <Track /> : tab === 'raised' ? <Raised /> : <ByPerson />}
+      {tab === 'given' ? <Track /> : <ByPerson />}
     </>
   )
 }
