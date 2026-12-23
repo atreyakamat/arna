@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Text, View } from 'react-native';
 import { Checklist } from './Checklist';
 import { AssignedList } from '../components/AssignedList';
+import { SiteRequests } from '../components/SiteRequests';
 import { Page, Segmented, colors } from '../components/ui';
 
 type Tab = 'daily' | 'monthly' | 'one_time';
@@ -33,7 +34,12 @@ export default function Tasks() {
         <Checklist version={version} sources={['monthly']}
           title="Monthly" emptyHint="No monthly duty due today. Anything due in the next week shows below." />
       )}
-      {tab === 'one_time' && <AssignedList version={version} onChanged={() => setVersion((v) => v + 1)} />}
+      {tab === 'one_time' && (
+        <>
+          <SiteRequests version={version} />
+          <AssignedList version={version} onChanged={() => setVersion((v) => v + 1)} />
+        </>
+      )}
     </Page>
   );
 }

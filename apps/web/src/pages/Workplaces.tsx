@@ -8,16 +8,18 @@ import { errorMessage } from '../lib/errors'
 import { useServices } from '../lib/services'
 
 export default function Workplaces() {
-  const { workplaces, employees } = useServices()
+  const { workplaces, employees, requests } = useServices()
   const qc = useQueryClient()
   const [editing, setEditing] = useState<Workplace | 'new' | null>(null)
   const [staffFor, setStaffFor] = useState<string | null>(null)
+  const [tagFor, setTagFor] = useState<string | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
 
   const list = useQuery({ queryKey: ['workplaces'], queryFn: () => workplaces.list() })
   const assignments = useQuery({ queryKey: ['assignments'], queryFn: () => workplaces.listAssignments() })
+  const managers = useQuery({ queryKey: ['property-managers'], queryFn: () => requests.managers() })
   const people = useQuery({ queryKey: ['employees'], queryFn: () => employees.list() })
-  const refresh = () => Promise.all([qc.invalidateQueries({ queryKey: ['workplaces'] }), qc.invalidateQueries({ queryKey: ['assignments'] })])
+  const refresh = () => Promise.all([qc.invalidateQueries({ queryKey: ['workplaces'] }), qc.invalidateQueries({ queryKey: ['assignments'] }), qc.invalidateQueries({ queryKey: ['property-managers'] })])
 
   const toggleActive = useMutation({
     mutationFn: (w: Workplace) => workplaces.update(w.id, { isActive: !w.isActive }),
@@ -27,6 +29,13 @@ export default function Workplaces() {
   const setAssigned = useMutation({
     mutationFn: ({ employeeId, workplaceId, on }: { employeeId: string; workplaceId: string; on: boolean }) =>
       on ? workplaces.assign(employeeId, workplaceId) : workplaces.unassign(employeeId, workplaceId),
+    onSuccess: refresh,
+    onError: (e) => setActionError(errorMessage(e)),
+  })
+
+  const setTagged = useMutation({
+    mutationFn: ({ employeeId, workplaceId, on }: { employeeId: string; workplaceId: string; on: boolean }) =>
+      on ? requests.tag(workplaceId, employeeId) : requests.untag(workplaceId, employeeId),
     onSuccess: refresh,
     onError: (e) => setActionError(errorMessage(e)),
   })
@@ -58,15 +67,37 @@ export default function Workplaces() {
                   <a className="underline" target="_blank" rel="noreferrer" href={`https://www.google.com/maps?q=${w.latitude},${w.longitude}`}>Open in Maps</a>
                 </p>
                 <p className="mt-1 text-xs text-slate-500">{countFor(w.id)} employee(s) assigned</p>
+                <p className="mt-1 text-xs text-slate-500">
+                  {w.kind === 'office' ? 'Office' : `Hotel property · requests go to ${staff.filter((p) => (managers.data ?? []).some((m) => m.workplaceId === w.id && m.employeeId === p.id)).map((p) => p.fullName).join(', ') || 'nobody yet'}`}
+                </p>
               </div>
               <div className="flex gap-2">
                 <Button variant="secondary" onClick={() => setStaffFor(staffFor === w.id ? null : w.id)}>{staffFor === w.id ? 'Hide staff' : 'Assign staff'}</Button>
+                {w.kind !== 'office' && <Button variant="secondary" onClick={() => setTagFor(tagFor === w.id ? null : w.id)}>{tagFor === w.id ? 'Hide office people' : 'Office people'}</Button>}
                 <Button variant="secondary" onClick={() => setEditing(w)}>Edit</Button>
                 <Button variant={w.isActive ? 'danger' : 'secondary'} disabled={toggleActive.isPending} onClick={() => { setActionError(null); toggleActive.mutate(w) }}>
                   {w.isActive ? 'Deactivate' : 'Reactivate'}
                 </Button>
               </div>
             </div>
+            {tagFor === w.id && w.kind !== 'office' && (
+              <fieldset className="mt-3 border-t border-slate-100 pt-3">
+                <legend className="text-sm font-medium">Who receives requests from {w.name}</legend>
+                {staff.length === 0 && <p className="text-sm text-slate-500">No active employees to tag.</p>}
+                <div className="mt-2 grid gap-1 sm:grid-cols-2">
+                  {staff.map((p) => {
+                    const on = (managers.data ?? []).some((m) => m.workplaceId === w.id && m.employeeId === p.id)
+                    return (
+                      <label key={p.id} className="flex items-center gap-2 text-sm">
+                        <input type="checkbox" checked={on} disabled={setTagged.isPending}
+                          onChange={(e) => { setActionError(null); setTagged.mutate({ employeeId: p.id, workplaceId: w.id, on: e.target.checked }) }} />
+                        {p.fullName}
+                      </label>
+                    )
+                  })}
+                </div>
+              </fieldset>
+            )}
             {staffFor === w.id && (
               <fieldset className="mt-3 border-t border-slate-100 pt-3">
                 <legend className="text-sm font-medium">Employees at {w.name}</legend>
@@ -96,6 +127,7 @@ const MapPicker = lazy(() => import('../components/MapPicker'))
 
 function WorkplaceForm({ workplace, onCancel, onSaved }: { workplace: Workplace | null; onCancel(): void; onSaved(): void }) {
   const { workplaces } = useServices()
+  const [kind, setKind] = useState<'property' | 'office'>(workplace?.kind ?? 'property')
   const [name, setName] = useState(workplace?.name ?? '')
   const [address, setAddress] = useState(workplace?.address ?? '')
   const [coords, setCoords] = useState(workplace ? `${workplace.latitude}, ${workplace.longitude}` : '')
@@ -122,7 +154,7 @@ function WorkplaceForm({ workplace, onCancel, onSaved }: { workplace: Workplace 
     setCoordError(undefined)
     setBusy(true)
     try {
-      const input = { name, address: address || undefined, ...parsed, geofenceRadiusM: Number(radius), graceMinutes: grace.trim() === '' ? null : Number(grace) }
+      const input = { name, address: address || undefined, ...parsed, geofenceRadiusM: Number(radius), graceMinutes: grace.trim() === '' ? null : Number(grace), kind }
       if (workplace) await workplaces.update(workplace.id, input)
       else await workplaces.create(input)
       onSaved()
@@ -138,6 +170,15 @@ function WorkplaceForm({ workplace, onCancel, onSaved }: { workplace: Workplace 
       <h2 className="mb-3 font-medium">{workplace ? 'Edit workplace' : 'New workplace'}</h2>
       <ErrorBanner message={error} />
       <form onSubmit={submit} className="grid gap-3 sm:grid-cols-2">
+        <fieldset className="flex gap-4 text-sm sm:col-span-2">
+          <legend className="font-medium">This place is a</legend>
+          {([['property', 'Hotel property'], ['office', 'Office']] as const).map(([value, label]) => (
+            <label key={value} className="mt-1 flex items-center gap-2">
+              <input type="radio" name="kind" checked={kind === value} onChange={() => setKind(value)} />
+              {label}
+            </label>
+          ))}
+        </fieldset>
         <Field label="Name" value={name} onChange={(e) => setName(e.target.value)} required />
         <Field label="Address" value={address} onChange={(e) => setAddress(e.target.value)} />
         <Field label="Coordinates" placeholder="15.5937, 73.8081" hint="Click the map below, use your current location, or paste coordinates." error={coordError}

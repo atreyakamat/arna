@@ -151,7 +151,7 @@ export default function Tasks() {
               {overdue ? <Badge text="Overdue" tone="bad" icon={null} /> : null}
             </View>
             <Text style={{ color: colors.ink, fontWeight: '700', fontSize: 16 }}>{x.title}</Text>
-            <Text style={{ color: colors.muted }}>For {x.assigneeName ?? 'employee'}{x.dueDate ? ` · due ${x.dueDate}` : ''}</Text>
+            <Text style={{ color: colors.muted }}>For {x.sourceWorkplaceId && x.status === 'open' ? 'the office people' : (x.assigneeName ?? 'employee')}{x.dueDate ? ` · due ${x.dueDate}` : ''}{x.sourceWorkplaceId ? ` · site request from ${x.assignedByName ?? 'staff'}` : ''}</Text>
             {x.details ? <Text style={{ color: colors.muted, fontSize: 12 }}>{x.details}</Text> : null}
             {(x.status === 'done' || x.status === 'submitted') && x.completedNote ? <Text style={{ color: colors.ink, marginTop: 4 }}>“{x.completedNote}”</Text> : null}
             {x.status === 'changes_requested' && x.decisionNote ? <Text style={{ color: colors.danger, marginTop: 4 }}>Changes asked: “{x.decisionNote}”</Text> : null}

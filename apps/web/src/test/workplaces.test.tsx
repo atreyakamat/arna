@@ -63,4 +63,28 @@ describe('Workplaces page', () => {
     await user.click(screen.getByRole('button', { name: 'Save workplace' }))
     await waitFor(() => expect(screen.getByText(/geofence 350 m/)).toBeTruthy())
   })
+
+  it('tags the office people who receive a property\'s requests', async () => {
+    const { user } = await open()
+    const card = (await screen.findByText(/Demo Shop/)).closest('[data-card]')! as HTMLElement
+    expect(card.textContent).toContain('Hotel property · requests go to nobody yet')
+    await user.click(within(card).getByRole('button', { name: 'Office people' }))
+    const box = await within(card).findByRole('checkbox', { name: 'Demo Employee' })
+    await user.click(box)
+    await waitFor(() => expect(card.textContent).toContain('requests go to Demo Employee'))
+    await user.click(box)
+    await waitFor(() => expect(card.textContent).toContain('requests go to nobody yet'))
+  })
+
+  it('creates an office, which has no office people to tag', async () => {
+    const { user } = await open()
+    await user.click(screen.getByRole('button', { name: 'Add workplace' }))
+    await user.click(screen.getByRole('radio', { name: 'Office' }))
+    await user.type(screen.getByLabelText('Name'), 'Head Office')
+    await user.type(screen.getByLabelText('Coordinates'), '15.5, 73.8')
+    await user.click(screen.getByRole('button', { name: 'Save workplace' }))
+    const card = (await screen.findByText('Head Office')).closest('[data-card]')! as HTMLElement
+    expect(card.textContent).toContain('Office')
+    expect(within(card).queryByRole('button', { name: 'Office people' })).toBeNull()
+  })
 })

@@ -4,6 +4,7 @@ import { isManagement } from '@arna/shared';
 import { type Workplace } from '@arna/validation';
 import { Header } from '../components/Header';
 import { NewWorkplace } from '../components/NewWorkplace';
+import { PropertySettings } from '../components/PropertySettings';
 import { Button, Card, Empty, ErrorBanner, Loading, Page, Title, colors, mono } from '../components/ui';
 import { errorMessage } from '../errors';
 import { useServices } from '../services';
@@ -33,6 +34,7 @@ export default function Workplaces() {
         <Card key={item.id}>
           <Text style={{ fontWeight: '700', fontSize: 16, color: colors.ink }}>{item.name}{item.isActive ? '' : ' (inactive)'}</Text>
           {item.address ? <Text style={{ color: colors.muted, marginTop: 2 }}>{item.address}</Text> : null}
+          {manager ? <PropertySettings workplace={item} onChanged={() => void reload({ silent: true })} /> : null}
           {manager ? (
             <Text style={{ color: colors.muted, marginTop: 6 }}>
               Check-in works within <Text style={{ fontFamily: mono, color: colors.ink }}>{item.geofenceRadiusM} m</Text> of this place.
