@@ -25,6 +25,7 @@ import type {
   ChecklistOccurrence,
   ChecklistAssignment,
   AssignedItem,
+  SiteRequest,
   AssignedItemEvent,
   DailyReportInput,
   EmployeeReport,
@@ -347,6 +348,19 @@ export interface ChecklistService {
 }
 
 /** One-time tasks, follow-ups and information given to people by an Admin or Super User (0022). */
+export interface SiteRequestService {
+  /** The property the caller is checked in at now, if someone is tagged for it. Null otherwise. */
+  site(): Promise<{ id: string; name: string } | null>;
+  /** Send a request from that property. Returns the task it created. */
+  send(note: string): Promise<{ id: string }>;
+  /** Requests the caller sent, and those waiting for or held by them. Open ones first. */
+  list(): Promise<SiteRequest[]>;
+  /** Management: who is tagged for which property. */
+  managers(): Promise<{ workplaceId: string; employeeId: string }[]>;
+  tag(workplaceId: string, employeeId: string): Promise<void>;
+  untag(workplaceId: string, employeeId: string): Promise<void>;
+}
+
 export interface AssignedItemService {
   /** Management only. One item per person chosen. Returns the created items. */
   create(input: AssignedItemInput): Promise<AssignedItem[]>;
@@ -537,6 +551,7 @@ export interface Services {
   attendance: AttendanceService;
   checklists: ChecklistService;
   assigned: AssignedItemService;
+  requests: SiteRequestService;
   leave: LeaveService;
   pay: PayService;
   tickets: TicketService;

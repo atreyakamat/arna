@@ -92,6 +92,8 @@ export const workplaceInputSchema = z.object({
   geofenceRadiusM: z.number().int().positive().max(MAX_GEOFENCE_RADIUS_M, 'Radius can be at most 1000 m').default(DEFAULT_GEOFENCE_RADIUS_M),
   /** Minutes after the shift start before a check-in here is late (0043). Null = use the shift's grace. */
   graceMinutes: z.number().int().min(0, 'Grace must be 0 to 60 minutes').max(60, 'Grace must be 0 to 60 minutes').nullable().optional(),
+  /** 0057: staff at a property send requests; an office does not. Missing = property. */
+  kind: z.enum(['property', 'office']).optional(),
 });
 export type WorkplaceInput = z.input<typeof workplaceInputSchema>;
 export const workplaceSchema = workplaceInputSchema.extend({
@@ -546,7 +548,24 @@ export const assignedItemInputSchema = z.object({
 });
 export type AssignedItemInput = z.input<typeof assignedItemInputSchema>;
 
+/** A request from staff at a property to the office people tagged for it (0057). It is a one-time task underneath. */
+export interface SiteRequest {
+  id: string;
+  box: 'sent' | 'received';
+  title: string;
+  details: string | null;
+  status: AssignedItemStatus;
+  createdAt: string;
+  completedAt: string | null;
+  site: string;
+  requester: string;
+  /** Null while nobody has taken it. */
+  holder: string | null;
+}
+
 export interface AssignedItem {
+  /** Set on a property request: the property it came from (0057). */
+  sourceWorkplaceId?: string | null;
   id: string;
   kind: AssignedItemKind;
   title: string;

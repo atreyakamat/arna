@@ -3,7 +3,7 @@ import { Text } from 'react-native';
 import * as Location from 'expo-location';
 import { parseCoordinates } from '@arna/business-logic';
 import type { Workplace } from '@arna/validation';
-import { Button, Card, ErrorBanner, Field, colors, mono } from './ui';
+import { Button, Card, ErrorBanner, Field, Segmented, colors, mono } from './ui';
 import { errorMessage } from '../errors';
 import { useServices } from '../services';
 
@@ -13,6 +13,7 @@ import { useServices } from '../services';
  */
 export function NewWorkplace({ onCreated, onCancel }: { onCreated: (w: Workplace) => void; onCancel?: () => void }) {
   const { workplaces } = useServices();
+  const [kind, setKind] = useState<'property' | 'office'>('property');
   const [name, setName] = useState('');
   const [address, setAddress] = useState('');
   const [coords, setCoords] = useState('');
@@ -39,7 +40,7 @@ export function NewWorkplace({ onCreated, onCancel }: { onCreated: (w: Workplace
     if (!Number.isInteger(r) || r <= 0 || r > 1000) return setError('The radius must be a whole number of metres, at most 1000');
     setBusy('save'); setError(null);
     try {
-      const w = await workplaces.create({ name, ...(address.trim() ? { address: address.trim() } : {}), ...parsed, geofenceRadiusM: r });
+      const w = await workplaces.create({ name, ...(address.trim() ? { address: address.trim() } : {}), ...parsed, geofenceRadiusM: r, kind });
       setName(''); setAddress(''); setCoords('');
       onCreated(w);
     } catch (e) { setError(errorMessage(e)); } finally { setBusy(null); }
@@ -49,6 +50,7 @@ export function NewWorkplace({ onCreated, onCancel }: { onCreated: (w: Workplace
     <Card>
       <Text style={{ fontWeight: '700', color: colors.ink, marginBottom: 6 }}>New workplace</Text>
       <ErrorBanner message={error} />
+      <Segmented value={kind} options={[{ value: 'property', label: 'Hotel property' }, { value: 'office', label: 'Office' }]} onChange={setKind} />
       <Field label="Name" value={name} onChangeText={setName} maxLength={80} />
       <Field label="Address (optional)" value={address} onChangeText={setAddress} multiline />
       <Button title={busy === 'gps' ? 'Finding you…' : 'Use my location here'} icon="locate-outline" variant="secondary" onPress={() => void useHere()} busy={busy === 'gps'} />

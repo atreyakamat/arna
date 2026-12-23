@@ -187,6 +187,7 @@ function Track() {
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="font-medium text-slate-900">{x.title}</span>
                     {x.kind !== 'task' && <Badge>{ASSIGNED_ITEM_KIND_LABEL[x.kind]}</Badge>}
+                    {x.sourceWorkplaceId && <Badge tone="blue">Site request</Badge>}
                     <Badge tone={statusTone[x.status]}>{ASSIGNED_ITEM_STATUS_LABEL[x.status]}</Badge>
                     {x.isRequired && unfinished && <Badge tone="red">Required</Badge>}
                     {x.priority === 'high' && unfinished && <Badge tone="red">Top priority</Badge>}
@@ -194,7 +195,7 @@ function Track() {
                     {overdue && <Badge tone="red">Overdue</Badge>}
                   </div>
                   <p className="mt-1 text-sm text-slate-600">
-                    For {x.assigneeName ?? 'employee'}{x.dueDate ? ` · due ${x.dueDate}` : ''} · given by {x.assignedByName ?? 'management'}
+                    For {x.sourceWorkplaceId && x.status === 'open' ? 'the office people' : (x.assigneeName ?? 'employee')}{x.dueDate ? ` · due ${x.dueDate}` : ''} · given by {x.assignedByName ?? 'management'}
                   </p>
                   {x.details && <p className="mt-0.5 text-sm text-slate-500">{x.details}</p>}
                   {x.status === 'submitted' && (

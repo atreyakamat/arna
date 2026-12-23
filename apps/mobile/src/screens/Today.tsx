@@ -13,6 +13,7 @@ import { CheckIn, type TodayPlan } from './CheckIn';
 import { Checklist } from './Checklist';
 import { MissedDuties } from './MissedDuties';
 import { AssignedList } from '../components/AssignedList';
+import { SiteRequests } from '../components/SiteRequests';
 
 const DAYS = 7;
 const OFF = { override: 'Day off', holiday: 'Holiday', weekly_off: 'Weekly off' } as const;
@@ -49,6 +50,7 @@ export default function Today() {
       {data ? (
         <>
           <CheckIn refreshKey={refreshKey} workplaces={data.workplaces} plan={planFor(data.rows[0]!.day, data.shifts)} onChanged={() => setVersion((v) => v + 1)} />
+          <SiteRequests version={version} focusId={focusItem} />
           <Checklist version={version} />
           <MissedDuties version={version} />
           <AssignedList focusId={focusItem} version={version} onChanged={() => setVersion((v) => v + 1)} />
