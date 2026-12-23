@@ -51,8 +51,13 @@ begin
   src := pg_temp.patch(src, $q$  if verif <> 'verified' and (reason is null or length(reason) < 3) then
     raise exception 'A reason is required' using errcode = '23514';
   end if;$q$, $q$  if length(reason) < 3 then reason := null; end if;$q$);
-  -- replace the whole blocking section
-  src := substr(src, 1, position('  -- Checkout blockers' in src) - 1)
+  -- replace the whole blocking section (found by its code, not by a comment: staging's copy has no comments)
+  if position($q$  if p_event_type = 'check_out' then
+    perform public.generate_checklist_occurrences$q$ in src) = 0 then
+    raise exception '0053: the blocking section was not found';
+  end if;
+  src := substr(src, 1, position($q$  if p_event_type = 'check_out' then
+    perform public.generate_checklist_occurrences$q$ in src) - 1)
          || $q$  if p_event_type = 'check_out' then
     blocked := public.open_required_items(emp, today);
     if exc is null or length(exc) < 3 then
