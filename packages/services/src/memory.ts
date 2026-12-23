@@ -1,3 +1,4 @@
+import { CHECKOUT_NEEDS_INTERNET } from './offlineQueue';
 import {
   employeeScheduleRowSchema,
   holidaySchema,
@@ -1043,6 +1044,7 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
         const serverMs = now();
         // Offline (mirrors 0036): move the phone time onto the server clock by the gap seen at sending; flag what looks odd.
         const offline = v.capturedAt !== null;
+        if (offline && v.eventType === 'check_out') throw new ServiceError('CONFLICT', CHECKOUT_NEEDS_INTERNET);
         let nowMs = serverMs;
         let offsetS: number | null = null;
         const clockNotes: string[] = [];
