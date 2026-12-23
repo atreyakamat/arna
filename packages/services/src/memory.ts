@@ -203,10 +203,34 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
   const ownTask = (id: string): AssignedItem => {
     const s = requireSession();
     if (s.role !== 'employee') throw new ServiceError('FORBIDDEN', 'Only employees work on tasks');
-    const x = assignedItems.find((i) => i.id === id && i.assigneeId === s.profileId);
+    const found = assignedItems.find((i) => i.id === id);
+    if (found) claim(found, s);
+    const x = found?.assigneeId === s.profileId ? found : undefined;
     if (!x) throw new ServiceError('NOT_FOUND', 'Item not found');
     if (x.kind === 'info') throw new ServiceError('VALIDATION', 'Information is only read');
     return x;
+  };
+  // property requests (0057)
+  const managers: { workplaceId: string; employeeId: string }[] = [];
+  const activeManagers = (workplaceId: string) => managers.filter((x) => x.workplaceId === workplaceId && profiles.get(x.employeeId)?.isActive).map((x) => x.employeeId);
+  const isTagged = (x: AssignedItem, profileId: string) => managers.some((p) => p.workplaceId === x.sourceWorkplaceId && p.employeeId === profileId);
+  /** Mirrors can_see_item(): management, the assignee, and for a request its sender and (while untaken) everyone tagged. */
+  const canSee = (x: AssignedItem, s: Session): boolean => isManagement(s.role) || x.assigneeId === s.profileId
+    || (!!x.sourceWorkplaceId && (x.assignedById === s.profileId || (x.status === 'open' && isTagged(x, s.profileId))));
+  /** A tagged person acting on an untaken request makes it theirs. */
+  const claim = (x: AssignedItem, s: Session): void => {
+    if (!x.sourceWorkplaceId || x.status !== 'open' || x.assignedById === s.profileId || !isTagged(x, s.profileId)) return;
+    x.assigneeId = s.profileId; x.assigneeName = profiles.get(s.profileId)?.fullName ?? null; x.status = 'accepted';
+    logItem(x, 'open', s.profileId, null);
+    addNotice(x.assignedById, 'site_request_taken', x.id, `${x.assigneeName} is on it: ${x.title}`, 'Open the request to see replies.');
+  };
+  /** The property this person is checked in at now, when someone is tagged for it. */
+  const requestSite = (profileId: string): Workplace | null => {
+    const today = istDate(new Date(now()));
+    const last = attendance.filter((e) => e.employeeId === profileId && e.istDate === today)
+      .sort((a, b) => b.occurredAt.localeCompare(a.occurredAt))[0];
+    const w = last?.eventType === 'check_in' && last.workplaceId ? workplaces.get(last.workplaceId) : undefined;
+    return w && (w.kind ?? 'property') === 'property' && activeManagers(w.id).length > 0 ? w : null;
   };
   const taskPhotos: TaskPhoto[] = [];
   const employeeReports: EmployeeReport[] = [];
@@ -358,7 +382,7 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
   const pendingThings = (employeeId: string, today: string): string[] => [
     ...occurrences.filter((o) => o.employeeId === employeeId && o.date === today && o.status === 'pending').map((o) => o.title).sort((a, b) => a.localeCompare(b)),
     ...assignedItems
-      .filter((x) => x.assigneeId === employeeId && isItemActive(x.status) && (x.dueDate === null || x.dueDate <= today))
+      .filter((x) => x.assigneeId === employeeId && !x.sourceWorkplaceId && isItemActive(x.status) && (x.dueDate === null || x.dueDate <= today))
       .sort((a, b) => Number(a.kind === 'info') - Number(b.kind === 'info') || a.title.localeCompare(b.title))
       .map((x) => x.title),
   ];
@@ -504,7 +528,7 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
         const cDone = occ.filter(doneOnDay).length;
         const cLate = occ.filter(doneLater).length;
         const cOnTime = occ.filter((o) => doneOnDay(o) && (o.targetTime === null || istHhmm(o.completedAt!) <= o.targetTime)).length;
-        const tasks = assignedItems.filter((i) => i.assigneeId === p.id && i.kind !== 'info' && i.status !== 'cancelled' && i.dueDate === d);
+        const tasks = assignedItems.filter((i) => i.assigneeId === p.id && !i.sourceWorkplaceId && i.kind !== 'info' && i.status !== 'cancelled' && i.dueDate === d);
         const taskDone = (i: AssignedItem) => (i.status === 'done' && (istDay(i.completedAt) ?? '') <= d) || (i.status === 'submitted' && (istDay(i.submittedAt) ?? '') <= d);
         const tDone = tasks.filter(taskDone).length;
         const missed = [
@@ -1519,6 +1543,71 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
       },
     },
 
+    requests: {
+      async site() {
+        const w = requestSite(requireSession().profileId);
+        return w ? { id: w.id, name: w.name } : null;
+      },
+      async send(note) {
+        const s = requireSession();
+        const n = note.trim();
+        if (n.length === 0 || n.length > 1000) throw new ServiceError('VALIDATION', 'Write 1 to 1000 characters');
+        const w = requestSite(s.profileId);
+        if (!w) throw new ServiceError('CONFLICT', 'Check in at a property to send a request');
+        if (assignedItems.filter((x) => x.sourceWorkplaceId && x.assignedById === s.profileId && isItemActive(x.status)).length >= 10) {
+          throw new ServiceError('CONFLICT', 'You already have 10 requests open');
+        }
+        const [first] = activeManagers(w.id);
+        const me = profiles.get(s.profileId)?.fullName ?? null;
+        const item: AssignedItem = {
+          id: newId(), kind: 'task', title: n.slice(0, 120), details: n.length > 120 ? n : null, assigneeId: first!,
+          assigneeName: profiles.get(first!)?.fullName ?? null, assignedById: s.profileId, assignedByName: me, dueDate: null,
+          isRequired: false, priority: 'normal', status: 'open', completedAt: null, completedNote: null, createdAt: new Date(now()).toISOString(),
+          requiresApproval: false, submittedAt: null, decidedAt: null, decisionNote: null, parentItemId: null,
+          followUpEnabled: false, maxOverdueReminders: 3, sourceWorkplaceId: w.id,
+        };
+        assignedItems.push(item);
+        logItem(item, null, s.profileId, null);
+        for (const id of activeManagers(w.id)) addNotice(id, 'site_request', item.id, `Request from ${w.name}: ${item.title}`, `Sent by ${me}`);
+        return { id: item.id };
+      },
+      async list() {
+        const s = requireSession();
+        return assignedItems
+          .filter((x) => x.sourceWorkplaceId && x.status !== 'cancelled'
+            && (x.assignedById === s.profileId || x.assigneeId === s.profileId || (x.status === 'open' && isTagged(x, s.profileId))))
+          .reverse()
+          .sort((a, b) => Number(isItemActive(b.status)) - Number(isItemActive(a.status)))
+          .map((x) => ({
+            id: x.id, box: x.assignedById === s.profileId ? 'sent' as const : 'received' as const, title: x.title, details: x.details,
+            status: x.status, createdAt: x.createdAt, completedAt: x.completedAt, site: workplaces.get(x.sourceWorkplaceId!)?.name ?? '',
+            requester: x.assignedByName ?? '', holder: x.status === 'open' ? null : x.assigneeName,
+          }));
+      },
+      async managers() {
+        requireManagement();
+        return clone(managers);
+      },
+      async tag(workplaceId, employeeId) {
+        requireManagement();
+        if ((mustFind(workplaces.get(workplaceId), 'Workplace').kind ?? 'property') !== 'property') throw new ServiceError('VALIDATION', 'Only a property has people tagged to it');
+        const p = profiles.get(employeeId);
+        if (!p || p.role !== 'employee' || !p.isActive) throw new ServiceError('VALIDATION', 'Tag an active employee');
+        if (!managers.some((x) => x.workplaceId === workplaceId && x.employeeId === employeeId)) managers.push({ workplaceId, employeeId });
+      },
+      async untag(workplaceId, employeeId) {
+        requireManagement();
+        const i = managers.findIndex((x) => x.workplaceId === workplaceId && x.employeeId === employeeId);
+        if (i < 0) return;
+        managers.splice(i, 1);
+        const [next] = activeManagers(workplaceId);
+        if (!next) return;
+        for (const x of assignedItems) {
+          if (x.sourceWorkplaceId === workplaceId && x.status === 'open' && x.assigneeId === employeeId) { x.assigneeId = next; x.assigneeName = profiles.get(next)?.fullName ?? null; }
+        }
+      },
+    },
+
     assigned: {
       async create(input) {
         const s = requireManagement();
@@ -1565,7 +1654,7 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
         if (s.role !== 'employee') throw new ServiceError('FORBIDDEN', 'Only employees have tasks');
         createDueReminders();
         createTaskFollowups();
-        const mine = assignedItems.filter((x) => x.assigneeId === s.profileId && x.status !== 'cancelled');
+        const mine = assignedItems.filter((x) => x.assigneeId === s.profileId && x.status !== 'cancelled' && !x.sourceWorkplaceId);
         const open = mine.filter((x) => isItemUnfinished(x.status))
           .sort((a, b) => Number(b.priority === 'high') - Number(a.priority === 'high') || (a.dueDate ?? '9999').localeCompare(b.dueDate ?? '9999') || a.createdAt.localeCompare(b.createdAt));
         const done = mine.filter((x) => x.status === 'done').sort((a, b) => (b.completedAt ?? '').localeCompare(a.completedAt ?? '')).slice(0, 20);
@@ -1575,7 +1664,9 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
         const s = requireSession();
         if (s.role !== 'employee') throw new ServiceError('FORBIDDEN', 'Only employees finish tasks');
         const v = parse(() => completeAssignedItemSchema.parse(input));
-        const x = assignedItems.find((i) => i.id === v.id && i.assigneeId === s.profileId);
+        const found = assignedItems.find((i) => i.id === v.id);
+        if (found) claim(found, s);
+        const x = found?.assigneeId === s.profileId ? found : undefined;
         if (!x) throw new ServiceError('NOT_FOUND', 'Item not found');
         if (x.status === 'cancelled') throw new ServiceError('CONFLICT', 'This was cancelled by management');
         if (isItemActive(x.status) && x.requiresApproval) {
@@ -1678,15 +1769,16 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
         const s = requireSession();
         const x = assignedItems.find((i) => i.id === itemId);
         if (!x) throw new ServiceError('NOT_FOUND', 'Task not found');
-        if (s.role === 'employee' && x.assigneeId !== s.profileId) throw new ServiceError('FORBIDDEN', 'Not your task');
+        if (!canSee(x, s)) throw new ServiceError('FORBIDDEN', 'Not your task');
         return clone(itemMessages.filter((m) => m.itemId === itemId));
       },
       async postMessage(input) {
         const s = requireSession();
         const x = assignedItems.find((i) => i.id === input.itemId);
         if (!x) throw new ServiceError('NOT_FOUND', 'Task not found');
-        if (s.role === 'employee' && x.assigneeId !== s.profileId) throw new ServiceError('FORBIDDEN', 'Not your task');
+        if (!canSee(x, s)) throw new ServiceError('FORBIDDEN', 'Not your task');
         const v = parse(() => postItemMessageSchema.parse(input));
+        claim(x, s);
         if (x.status === 'cancelled') throw new ServiceError('CONFLICT', 'This task is closed');
         if (itemMessages.filter((m) => m.itemId === x.id).length >= 200) throw new ServiceError('CONFLICT', 'This conversation is full');
         const me = profiles.get(s.profileId);
@@ -1694,20 +1786,27 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
         itemMessages.push(msg);
         const other = s.profileId === x.assigneeId ? x.assignedById : x.assigneeId;
         if (other !== s.profileId) addNotice(other, 'item_message', x.id, `${me?.fullName ?? 'Someone'} on: ${x.title}`, v.body.slice(0, 200));
+        if (x.sourceWorkplaceId) {
+          const also = s.profileId === x.assignedById
+            ? (x.status === 'open' ? activeManagers(x.sourceWorkplaceId).filter((id) => id !== x.assigneeId) : [])
+            : (s.profileId !== x.assigneeId ? [x.assignedById] : []);
+          for (const id of also) addNotice(id, 'item_message', x.id, `${me?.fullName ?? 'Someone'} on: ${x.title}`, v.body.slice(0, 200));
+        }
         return clone(msg);
       },
       async photos(itemId) {
         const s = requireSession();
         const x = assignedItems.find((i) => i.id === itemId);
         if (!x) throw new ServiceError('NOT_FOUND', 'Task not found');
-        if (s.role === 'employee' && x.assigneeId !== s.profileId) throw new ServiceError('FORBIDDEN', 'Not your task');
+        if (!canSee(x, s)) throw new ServiceError('FORBIDDEN', 'Not your task');
         return clone(taskPhotos.filter((p) => p.itemId === itemId && Date.parse(p.expiresAt) > now()));
       },
       async addPhoto(input) {
         const s = requireSession();
         const x = assignedItems.find((i) => i.id === input.itemId);
         if (!x) throw new ServiceError('NOT_FOUND', 'Task not found');
-        if (s.role === 'employee' && x.assigneeId !== s.profileId) throw new ServiceError('FORBIDDEN', 'Not your task');
+        if (!canSee(x, s)) throw new ServiceError('FORBIDDEN', 'Not your task');
+        claim(x, s);
         const size = input.data instanceof Blob ? input.data.size : input.data.byteLength;
         const bad = checkPhoto({ size, contentType: input.contentType });
         if (bad) throw new ServiceError('VALIDATION', bad);
@@ -1730,7 +1829,7 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
         const s = requireSession();
         const p = taskPhotos.find((x) => x.path === path && Date.parse(x.expiresAt) > now());
         const item = p && assignedItems.find((i) => i.id === p.itemId);
-        if (!p || !item || (s.role === 'employee' && item.assigneeId !== s.profileId)) throw new ServiceError('NOT_FOUND', 'Photo not found');
+        if (!p || !item || !canSee(item, s)) throw new ServiceError('NOT_FOUND', 'Photo not found');
         return `memory://photos/${p.path}`;
       },
       async photoStorage() {

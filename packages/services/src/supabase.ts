@@ -286,20 +286,22 @@ export const toException = (r: ExceptionRow): CheckoutException => ({
 type AssignedRow = {
   id: string; kind: AssignedItem['kind']; title: string; details: string | null; assignee_id: string; assigned_by: string;
   due_date: string | null; is_required: boolean; priority?: 'normal' | 'high'; status: AssignedItem['status']; completed_at: string | null;
-  completed_note: string | null; created_at: string;
+  completed_note: string | null; created_at: string; source_workplace_id?: string | null;
   requires_approval?: boolean; submitted_at?: string | null; decided_at?: string | null; decision_note?: string | null;
   parent_item_id?: string | null; follow_up_enabled?: boolean; max_overdue_reminders?: number;
   assignee?: { full_name: string } | null; giver?: { full_name: string } | null;
 };
-const ASSIGNED_COLS = 'id, kind, title, details, assignee_id, assigned_by, due_date, is_required, priority, status, completed_at, completed_note, created_at, requires_approval, submitted_at, decided_at, decision_note, parent_item_id, follow_up_enabled, max_overdue_reminders';
+const ASSIGNED_COLS = 'id, kind, title, details, assignee_id, assigned_by, due_date, is_required, priority, status, completed_at, completed_note, created_at, requires_approval, submitted_at, decided_at, decision_note, parent_item_id, follow_up_enabled, max_overdue_reminders, source_workplace_id';
 export const toAssignedItem = (r: AssignedRow): AssignedItem => ({
   id: r.id, kind: r.kind, title: r.title, details: r.details, assigneeId: r.assignee_id, assigneeName: r.assignee?.full_name ?? null,
   assignedById: r.assigned_by, assignedByName: r.giver?.full_name ?? null, dueDate: r.due_date, isRequired: r.is_required, priority: r.priority ?? 'normal',
   status: r.status, completedAt: r.completed_at, completedNote: r.completed_note, createdAt: r.created_at,
   requiresApproval: r.requires_approval ?? false, submittedAt: r.submitted_at ?? null, decidedAt: r.decided_at ?? null, decisionNote: r.decision_note ?? null,
   parentItemId: r.parent_item_id ?? null, followUpEnabled: r.follow_up_enabled ?? true, maxOverdueReminders: r.max_overdue_reminders ?? 3,
+  sourceWorkplaceId: r.source_workplace_id ?? null,
 });
 
+type SiteRequestRow = { id: string; box: 'sent' | 'received'; title: string; details: string | null; status: AssignedItem['status']; created_at: string; completed_at: string | null; site: string; requester: string; holder: string | null };
 type ItemEventRow = { id: number; item_id: string; actor_id: string | null; from_status: AssignedItem['status'] | null; to_status: AssignedItem['status']; note: string | null; at: string; actor?: { full_name: string } | null };
 export const toItemEvent = (r: ItemEventRow): AssignedItemEvent => ({
   id: Number(r.id), itemId: r.item_id, actorId: r.actor_id, actorName: r.actor?.full_name ?? null, fromStatus: r.from_status, toStatus: r.to_status, note: r.note, at: r.at,
@@ -440,10 +442,10 @@ interface DetailsRow { employee_code: string | null; job_title: string | null; d
 export const toDetails = (r: DetailsRow): EmployeeDetails => ({
   employeeCode: r.employee_code, jobTitle: r.job_title, department: r.department, joinedOn: r.joined_on, employmentStatus: r.employment_status, scheduleMode: r.schedule_mode ?? 'fixed', contactEmail: r.contact_email ?? null,
 });
-interface WorkplaceRow { id: string; name: string; address: string | null; latitude: number; longitude: number; geofence_radius_m: number; is_active: boolean; grace_minutes: number | null }
+interface WorkplaceRow { id: string; name: string; address: string | null; latitude: number; longitude: number; geofence_radius_m: number; is_active: boolean; grace_minutes: number | null; kind?: 'property' | 'office' }
 export const toWorkplace = (r: WorkplaceRow): Workplace => ({
   id: r.id, name: r.name, ...(r.address ? { address: r.address } : {}),
-  latitude: r.latitude, longitude: r.longitude, geofenceRadiusM: r.geofence_radius_m, isActive: r.is_active, graceMinutes: r.grace_minutes ?? null,
+  latitude: r.latitude, longitude: r.longitude, geofenceRadiusM: r.geofence_radius_m, isActive: r.is_active, graceMinutes: r.grace_minutes ?? null, kind: r.kind ?? 'property',
 });
 interface ShiftRow { id: string; name: string; start_time: string; end_time: string; grace_minutes: number; break_minutes: number }
 export const toShift = (r: ShiftRow): Shift => ({
@@ -460,7 +462,7 @@ export const toOverride = (r: OverrideRow): ScheduleOverride => ({
 });
 
 const PROFILE_COLS = 'id, phone_e164, full_name, role, must_change_password, is_active, created_at';
-const WORKPLACE_COLS = 'id, name, address, latitude, longitude, geofence_radius_m, is_active, grace_minutes';
+const WORKPLACE_COLS = 'id, name, address, latitude, longitude, geofence_radius_m, is_active, grace_minutes, kind';
 const SHIFT_COLS = 'id, name, start_time, end_time, grace_minutes, break_minutes';
 
 /** Tables whose changes should refresh screens. Must match the 0018 publication. */
@@ -482,7 +484,7 @@ export async function allPages<T>(page: (from: number, to: number) => PromiseLik
 }
 
 export const LIVE_TABLES = [
-  'attendance_events', 'attendance_corrections', 'password_reset_requests', 'assigned_item_messages', 'checkout_exceptions', 'notifications', 'checklist_occurrences', 'assigned_items', 'leave_requests', 'pay_adjustments', 'tickets', 'ticket_messages',
+  'property_managers', 'attendance_events', 'attendance_corrections', 'password_reset_requests', 'assigned_item_messages', 'checkout_exceptions', 'notifications', 'checklist_occurrences', 'assigned_items', 'leave_requests', 'pay_adjustments', 'tickets', 'ticket_messages',
   'profiles', 'employee_details', 'departments', 'workplaces', 'employee_workplaces', 'employee_schedules', 'schedule_overrides',
 ] as const;
 
@@ -793,7 +795,7 @@ export function createSupabaseServices(client: SupabaseClient, opts: SupabaseSer
         const p = parse(() => workplaceInputSchema.parse(input));
         const row = check<WorkplaceRow>(
           await client.from('workplaces')
-            .insert({ name: p.name, address: p.address ?? null, latitude: p.latitude, longitude: p.longitude, geofence_radius_m: p.geofenceRadiusM, grace_minutes: p.graceMinutes ?? null })
+            .insert({ name: p.name, address: p.address ?? null, latitude: p.latitude, longitude: p.longitude, geofence_radius_m: p.geofenceRadiusM, grace_minutes: p.graceMinutes ?? null, kind: p.kind ?? 'property' })
             .select(WORKPLACE_COLS).single(),
         );
         return toWorkplace(row);
@@ -807,7 +809,7 @@ export function createSupabaseServices(client: SupabaseClient, opts: SupabaseSer
           await client.from('workplaces')
             .update({
               name: merged.name, address: merged.address ?? null, latitude: merged.latitude, longitude: merged.longitude,
-              geofence_radius_m: merged.geofenceRadiusM, is_active: isActive ?? cur.is_active, grace_minutes: merged.graceMinutes ?? null,
+              geofence_radius_m: merged.geofenceRadiusM, is_active: isActive ?? cur.is_active, grace_minutes: merged.graceMinutes ?? null, kind: merged.kind ?? 'property',
             })
             .eq('id', id).select(WORKPLACE_COLS).single(),
         );
@@ -1045,6 +1047,44 @@ export function createSupabaseServices(client: SupabaseClient, opts: SupabaseSer
       },
     },
 
+    requests: {
+      async site() {
+        requireReady();
+        const res = await client.rpc('my_request_site', {});
+        const row = check<{ workplace_id: string; name: string }[]>(res as never)[0];
+        return row ? { id: row.workplace_id, name: row.name } : null;
+      },
+      async send(note) {
+        requireReady();
+        const res = await client.rpc('create_site_request', { p_note: note });
+        if (res.error) throw mapAttendanceError(res.error);
+        return { id: (res.data as { id: string }).id };
+      },
+      async list() {
+        requireReady();
+        const res = await client.rpc('site_requests', {});
+        return check<SiteRequestRow[]>(res as never).map((r) => ({
+          id: r.id, box: r.box, title: r.title, details: r.details, status: r.status, createdAt: r.created_at,
+          completedAt: r.completed_at, site: r.site, requester: r.requester, holder: r.holder,
+        }));
+      },
+      async managers() {
+        requireManagement();
+        return check<{ workplace_id: string; employee_id: string }[]>(await client.from('property_managers').select('workplace_id, employee_id'))
+          .map((r) => ({ workplaceId: r.workplace_id, employeeId: r.employee_id }));
+      },
+      async tag(workplaceId, employeeId) {
+        requireManagement();
+        const { error } = await client.from('property_managers').insert({ workplace_id: workplaceId, employee_id: employeeId });
+        if (error && error.code !== '23505') throw mapAttendanceError(error);
+      },
+      async untag(workplaceId, employeeId) {
+        requireManagement();
+        const { error } = await client.from('property_managers').delete().eq('workplace_id', workplaceId).eq('employee_id', employeeId);
+        if (error) throw mapDbError(error);
+      },
+    },
+
     assigned: {
       async create(input) {
         requireManagement();
@@ -1069,7 +1109,7 @@ export function createSupabaseServices(client: SupabaseClient, opts: SupabaseSer
         const rows = check<AssignedRow[]>(
           (await client.from('assigned_items')
             .select(`${ASSIGNED_COLS}, giver:profiles!assigned_items_assigned_by_fkey(full_name)`)
-            .neq('status', 'cancelled').order('created_at', { ascending: false }).limit(300)) as never,
+            .neq('status', 'cancelled').is('source_workplace_id', null).order('created_at', { ascending: false }).limit(300)) as never,
         ).map(toAssignedItem);
         const open = rows.filter((x) => isItemUnfinished(x.status))
           .sort((a, b) => Number(b.priority === 'high') - Number(a.priority === 'high') || (a.dueDate ?? '9999').localeCompare(b.dueDate ?? '9999') || a.createdAt.localeCompare(b.createdAt));
