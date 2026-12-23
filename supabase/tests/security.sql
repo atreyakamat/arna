@@ -321,6 +321,80 @@ select test.check('H9 an employee cannot change their own mode', test.cannot_cha
   $$select schedule_mode from public.employee_details where employee_id = '00000000-0000-0000-0000-0000000000b3'$$));
 select test.logout();
 
+-- ================= I. every callable function, hit blind =================
+-- Sections A-H name each attack we thought of. This one does not rely on thinking of them: it takes EVERY function the
+-- API roles may call (so a function added later is covered too), fills the arguments with plausible values that point at
+-- somebody else (the other employee, the Admin), and calls it as an employee, as a stranger, and as a Super User without
+-- the second sign-in step. Anything that comes back with rows, or finishes a change for someone else, is a leak.
+-- A function that only ever acts on the caller's own data returns their own rows, so those are allowed by name.
+create or replace function test.blind_calls(p_role text) returns text language plpgsql as
+$$
+declare
+  f record; args text; n int; got boolean; bad text := '';
+  own_ok text[] := array['my_checklist','my_pay_slip','my_leave','my_work','my_notifications','my_tickets','my_tasks',
+    'my_upcoming','my_report','my_reports','my_hours','my_statement','my_profile','my_today','whoami','my_pay','my_adjustments',
+    'my_penalties','my_balances','my_requests','my_overtime','my_week','my_history',
+    -- pure calculations and the caller's own identity: they hold no one else's data
+    'current_app_role','current_profile_id','is_management','distance_m','gen_random_bytes','gen_random_uuid','is_aal2','is_ready',
+    'monthly_nominal_on_or_after','password_ok','pgp_sym_encrypt',
+    -- act on the caller only (their own notifications, their own report); the test above proves nobody else's changes
+    'mark_notifications_read','submit_daily_report'];
+begin
+  for f in
+    select p.oid, p.proname, p.pronargs, p.proargtypes::oid[] as types, p.proretset, p.prorettype::regtype::text as ret
+      from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+     where n.nspname = 'public' and p.prokind = 'f'
+       and (p_role = 'anon' and has_function_privilege('anon', p.oid, 'execute')
+         or p_role <> 'anon' and has_function_privilege('authenticated', p.oid, 'execute'))
+       and p.prorettype <> 'trigger'::regtype
+     order by p.proname
+  loop
+    continue when f.proname = any(own_ok) or f.proname like 'my\_%';
+    continue when f.proname in ('register_push_token', 'request_password_reset');   -- act only on the caller, by design
+    select string_agg(case format_type(t, null)
+        when 'uuid' then quote_literal('00000000-0000-0000-0000-0000000000b4') || '::uuid'
+        when 'date' then 'current_date'
+        when 'text' then quote_literal('x')
+        when 'integer' then '1' when 'bigint' then '1' when 'smallint' then '1' when 'numeric' then '1'
+        when 'boolean' then 'true'
+        when 'timestamp with time zone' then 'now()'
+        when 'time without time zone' then quote_literal('09:00') || '::time'
+        when 'jsonb' then quote_literal('{}') || '::jsonb'
+        when 'uuid[]' then 'array[' || quote_literal('00000000-0000-0000-0000-0000000000b4') || '::uuid]'
+        when 'text[]' then 'array[' || quote_literal('x') || ']'
+        else 'null' end || '::' || format_type(t, null), ', ' order by o) into args
+      from unnest(f.types) with ordinality as u(t, o);
+    begin
+      if f.proretset or f.ret = 'record' then
+        execute format('select count(*) from public.%I(%s)', f.proname, coalesce(args, '')) into n;
+        got := n > 0;
+      else
+        -- a yes/no answer only matters when it says yes; anything else matters when it is not empty
+        execute format('select case when pg_typeof(public.%I(%s)) = ''boolean''::regtype then coalesce((public.%I(%s))::text = ''true'', false) else public.%I(%s) is not null end',
+          f.proname, coalesce(args, ''), f.proname, coalesce(args, ''), f.proname, coalesce(args, '')) into got;
+      end if;
+      if got then bad := bad || f.proname || ' '; end if;
+    exception when others then null;   -- refused or invalid: what we want
+    end;
+  end loop;
+  if bad <> '' then raise notice 'blind-call hits (%): %', p_role, bad; end if;
+  return bad;
+end $$;
+
+select test.login('00000000-0000-0000-0000-0000000000a3', 'aal2');
+select test.check('I1 an employee gets nothing from any callable function aimed at somebody else',
+  test.blind_calls('employee') = '');
+select test.logout();
+
+select test.anon();
+select test.check('I2 a stranger gets nothing from any callable function', test.blind_calls('anon') = '');
+select test.logout();
+
+select test.login('00000000-0000-0000-0000-0000000000a2', 'aal1');
+select test.check('I3 a Super User who has not done the second sign-in step gets nothing from any function',
+  test.blind_calls('employee') = '');
+select test.logout();
+
 select test.logout();
 do $$ begin raise notice 'ALL SECURITY TESTS PASSED'; end $$;
 rollback;
