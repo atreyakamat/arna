@@ -3,6 +3,8 @@ import { Text, View } from 'react-native';
 import { LEAVE_TYPE_LABEL, type LeaveStatus } from '@arna/validation';
 import { prettyDate } from '../../components/DateField';
 import { Badge, Button, Card, Chip, ChipRow, Empty, ErrorBanner, Field, Loading, Page, Title, colors } from '../../components/ui';
+import { istDate } from '@arna/business-logic';
+import { leaveSummary } from '@arna/services';
 import { errorMessage } from '../../errors';
 import { useServices } from '../../services';
 import { useAsync, useReloadOnFocus } from '../../useAsync';
@@ -18,6 +20,11 @@ export default function LeaveRequests() {
   const [filter, setFilter] = useState<LeaveStatus | 'all'>('pending');
   const { data, error, loading, reload } = useAsync(() => leave.list());
   useReloadOnFocus(reload);
+  const year = Number(istDate().slice(0, 4));
+  const now = useAsync(() => leave.balances(year));
+  const next = useAsync(() => leave.balances(year + 1));
+  useReloadOnFocus(now.reload);
+  const summaryOf = (l: NonNullable<typeof data>[number]) => leaveSummary(l, data ?? [], (l.startDate.startsWith(String(year + 1)) ? next.data : now.data) ?? []);
   const [saying, setSaying] = useState<string | null>(null);
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState<string | null>(null);
@@ -46,6 +53,16 @@ export default function LeaveRequests() {
           <Text style={{ color: colors.ink, marginTop: 2 }}>{prettyDate(l.startDate)}{l.endDate !== l.startDate ? ` to ${prettyDate(l.endDate)}` : ''}</Text>
           <Text style={{ color: colors.muted }}>“{l.reason}”</Text>
           {l.decisionNote ? <Text style={{ color: colors.muted, fontSize: 12 }}>{l.decidedByName ?? 'Manager'}: “{l.decisionNote}”</Text> : null}
+          {l.status === 'pending' ? (() => {
+            const s = summaryOf(l);
+            return (
+              <View style={{ marginTop: 8, padding: 10, borderRadius: 10, backgroundColor: colors.bg }}>
+                {s.left ? <Text style={{ color: colors.ink, fontWeight: '700' }}>{s.left}</Text> : null}
+                <Text style={{ color: colors.ink }}>{s.taken}</Text>
+                {s.history.map((h) => <Text key={h} style={{ color: colors.muted, fontSize: 12 }}>{h}</Text>)}
+              </View>
+            );
+          })() : null}
           {l.status === 'pending' ? (
             saying === l.id ? (
               <View style={{ marginTop: 8 }}>

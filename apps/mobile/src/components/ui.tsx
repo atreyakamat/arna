@@ -303,18 +303,22 @@ export function Segmented<T extends string>({ value, options, onChange }: { valu
   );
 }
 
-/** Selectable filter pill. */
+/** Selectable pill. The tick shows what is on, so a row of them reads like checkboxes. */
 export function Chip({ label, selected, onPress }: { label: string; selected: boolean; onPress: () => void }) {
+  const press = usePressScale(0.94);
   return (
-    <Pressable accessibilityRole="button" accessibilityState={{ selected }} onPress={onPress}
-      style={{ paddingHorizontal: 14, paddingVertical: 8, borderRadius: 999, borderWidth: 1, borderColor: selected ? colors.primary : colors.outline, backgroundColor: selected ? colors.primary : colors.card }}>
-      <Text style={{ color: selected ? colors.onPrimary : colors.ink, fontWeight: '600', fontSize: 13 }}>{label}</Text>
-    </Pressable>
+    <Animated.View style={press.style}>
+      <Pressable accessibilityRole="button" accessibilityState={{ selected }} accessibilityLabel={label} onPress={onPress} onPressIn={press.onPressIn} onPressOut={press.onPressOut}
+        style={{ minHeight: 40, justifyContent: 'center', paddingHorizontal: 14, paddingVertical: 8, borderRadius: 999, borderWidth: 1, borderColor: selected ? colors.primary : colors.outline, backgroundColor: selected ? colors.primary : colors.card }}>
+        <Text style={{ color: selected ? colors.onPrimary : colors.ink, fontWeight: '600', fontSize: 13 }}>{selected ? `✓ ${label}` : label}</Text>
+      </Pressable>
+    </Animated.View>
   );
 }
 
+/** Wraps onto more lines, so no choice hides off the side of the screen. */
 export const ChipRow = ({ children }: { children: ReactNode }) => (
-  <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingBottom: 12 }}>{children}</ScrollView>
+  <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, paddingBottom: 12 }}>{children}</View>
 );
 
 /** Row in a settings-style list. */

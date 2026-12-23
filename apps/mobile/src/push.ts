@@ -7,7 +7,8 @@ import * as Notifications from 'expo-notifications';
 import type { Services } from '@arna/services';
 
 Notifications.setNotificationHandler({
-  handleNotification: async () => ({ shouldShowBanner: true, shouldShowList: true, shouldPlaySound: true, shouldSetBadge: false }),
+  // while the app is open our own pop-up (LiveToasts) shows it, so the system banner would only repeat it
+  handleNotification: async () => ({ shouldShowBanner: false, shouldShowList: true, shouldPlaySound: true, shouldSetBadge: false }),
 });
 
 let registered: string | null = null;

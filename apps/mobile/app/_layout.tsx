@@ -3,6 +3,7 @@ import { Stack, usePathname } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { appRouteFor } from '@arna/shared';
+import { LiveToasts } from '../src/components/LiveToasts';
 import ErrorBoundary from '../src/components/ErrorBoundary';
 import { installErrorReporting, setErrorScreen } from '../src/errorReporting';
 import { ServicesProvider } from '../src/services';
@@ -23,6 +24,7 @@ function RootNavigator() {
   useEffect(() => setErrorScreen(path), [path]);
 
   return (
+    <>
     <Stack screenOptions={{ headerShown: false }}>
       <Stack.Protected guard={route === 'sign-in'}>
         <Stack.Screen name="(auth)/sign-in" />
@@ -50,6 +52,8 @@ function RootNavigator() {
         <Stack.Screen name="(management)" />
       </Stack.Protected>
     </Stack>
+    {route === 'employee' || route === 'management' ? <LiveToasts /> : null}
+    </>
   );
 }
 
