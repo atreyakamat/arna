@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import {
-  VERIFICATION_LABEL, addMinutesToTime, decideGps, formatDuration, formatTimeIst, istDate, lateExplanation, summarizeDay,
+  addMinutesToTime, formatDuration, formatTimeIst, istDate, lateExplanation, summarizeDay,
 } from '@arna/business-logic';
 import { latestTap, ServiceError, type KnownTap } from '@arna/services';
-import type { AttendanceEvent, BlockedItem, RecordAttendanceInput, Shift, Workplace } from '@arna/validation';
+import type { AttendanceEvent, RecordAttendanceInput, Shift, Workplace } from '@arna/validation';
 import { Badge, Button, Card, ErrorBanner, Field, Icon, InfoLine, colors, mono } from '../components/ui';
 import { errorMessage } from '../errors';
 import { acquireFix, type Fix } from '../location';
@@ -14,31 +14,14 @@ import { useAsync } from '../useAsync';
 
 const newKey = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
 
-const OUTCOME_TEXT: Record<AttendanceEvent['verification'], string> = {
-  verified: 'Location confirmed at your workplace.',
-  outside_geofence: 'Saved and counted. You were outside the work area, so it is flagged and your reason is shared with your manager.',
-  unverified_gps_unavailable: 'Saved and counted without location. It is flagged and your reason is shared with your manager.',
-  permission_denied: 'Saved and counted without location. It is flagged and your reason is shared with your manager.',
-  manual_correction: 'Corrected by your manager.',
-};
 const OFF_TEXT = { override: 'You have the day off', holiday: 'Holiday', weekly_off: 'Weekly day off' } as const;
-
-interface Pending {
-  fix: Fix;
-  why: string;
-  workplaceId: string;
-  eventType: 'check_in' | 'check_out';
-  key: string;
-  /** Set after the server blocked a check-out because required checklist items are pending. */
-  blocked?: BlockedItem[];
-}
 
 export interface TodayPlan {
   shift: Shift | null;
   offReason: keyof typeof OFF_TEXT | null;
 }
 
-/** Check in / out with GPS. The server makes the final decision; this card only gathers the fix and the reason. */
+/** Check in / out. The location is sent with the tap; what the server makes of it is for management only (0053). */
 export function CheckIn({ workplaces, plan, onChanged, refreshKey = 0 }: { workplaces: Workplace[]; plan: TodayPlan; onChanged?: () => void; refreshKey?: number }) {
   const services = useServices();
   const { attendance } = services;
@@ -56,13 +39,12 @@ export function CheckIn({ workplaces, plan, onChanged, refreshKey = 0 }: { workp
   const firstIn = mine ? [...mine].reverse().find((e) => e.eventType === 'check_in') : undefined;
   const summary = mine ? summarizeDay(mine, Date.now()) : null;
   const open = last?.eventType === 'check_in';
+  const done = last?.eventType === 'check_out'; // one check-in a day
   const [savedOnPhone, setSavedOnPhone] = useState(false);
   const [workplaceId, setWorkplaceId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<AttendanceEvent | null>(null);
-  const [pending, setPending] = useState<Pending | null>(null);
-  const [reason, setReason] = useState('');
   const [note, setNote] = useState('');
   const [closing, setClosing] = useState(false);
   const attemptKey = useRef<string | null>(null);
@@ -75,8 +57,6 @@ export function CheckIn({ workplaces, plan, onChanged, refreshKey = 0 }: { workp
 
   function clearForm() {
     attemptKey.current = null;
-    setPending(null);
-    setReason('');
     setNote('');
     setClosing(false);
   }
@@ -89,13 +69,13 @@ export function CheckIn({ workplaces, plan, onChanged, refreshKey = 0 }: { workp
     setSavedOnPhone(true);
   }
 
-  async function submit(fix: Fix, why: string | null, wpId: string, type: 'check_in' | 'check_out', key: string, exceptionReason: string | null = null) {
+  async function submit(fix: Fix, wpId: string, type: 'check_in' | 'check_out', key: string) {
     setBusy(true);
     setError(null);
     setSavedOnPhone(false);
     const input: RecordAttendanceInput = {
       workplaceId: wpId, eventType: type, gpsState: fix.gpsState, latitude: fix.latitude, longitude: fix.longitude,
-      accuracyM: fix.accuracyM, mocked: fix.mocked, reason: why, exceptionReason, idempotencyKey: key,
+      accuracyM: fix.accuracyM, mocked: fix.mocked, reason: null, exceptionReason: null, idempotencyKey: key,
       note: type === 'check_out' && note.trim() ? note.trim() : null,
     };
     try {
@@ -120,13 +100,7 @@ export function CheckIn({ workplaces, plan, onChanged, refreshKey = 0 }: { workp
       await reload();
       onChanged?.();
     } catch (e) {
-      if (e instanceof ServiceError && e.blockedItems.length > 0) {
-        // Not an error to retry: ask the employee to finish the items, or check out early with a reason.
-        setPending({ fix, why: '', workplaceId: wpId, eventType: type, key, blocked: e.blockedItems });
-        setReason('');
-      } else {
-        setError(errorMessage(e)); // the same key is kept, so tapping again is a safe retry
-      }
+      setError(errorMessage(e)); // the same key is kept, so tapping again is a safe retry
     } finally {
       setBusy(false);
     }
@@ -141,17 +115,7 @@ export function CheckIn({ workplaces, plan, onChanged, refreshKey = 0 }: { workp
     const key = attemptKey.current;
     try {
       const fix = await acquireFix();
-      const d = decideGps({ ...fix, workplace: place });
-      if (d.reasonRequired) {
-        const why =
-          fix.gpsState === 'denied' ? 'Location is turned off for this app, so we cannot confirm where you are.'
-          : fix.gpsState === 'unavailable' ? 'Your phone could not find your location.'
-          : `You are about ${Math.round(d.distanceM ?? 0)} m from ${place.name}. Check-in works within ${place.geofenceRadiusM} m.`;
-        setPending({ fix, why, workplaceId: place.id, eventType, key });
-        setBusy(false);
-        return;
-      }
-      await submit(fix, null, place.id, eventType, key);
+      await submit(fix, place.id, eventType, key);
     } catch (e) {
       setError(errorMessage(e));
       setBusy(false);
@@ -207,7 +171,7 @@ export function CheckIn({ workplaces, plan, onChanged, refreshKey = 0 }: { workp
         </View>
       ) : null}
 
-      {!open && !pending && workplaces.length > 1 ? (
+      {!open && !done && workplaces.length > 1 ? (
         <View style={{ marginTop: 12, gap: 8 }} accessibilityRole="radiogroup" accessibilityLabel="Workplace">
           {workplaces.map((w) => {
             const on = w.id === chosen;
@@ -237,7 +201,7 @@ export function CheckIn({ workplaces, plan, onChanged, refreshKey = 0 }: { workp
           </View>
           <Text style={{ color: colors.muted }}>
             No internet right now. Your {offline.waiting.length === 1 ? 'tap is' : `${offline.waiting.length} taps are`} kept with the time and
-            location, and sent by itself when you are back online. Your manager sees it marked as sent later.
+            location, and sent by itself when you are back online.
           </Text>
           {offline.waiting.map((w) => (
             <Text key={w.input.idempotencyKey} style={{ color: colors.ink, fontFamily: mono, fontSize: 12 }}>
@@ -257,26 +221,8 @@ export function CheckIn({ workplaces, plan, onChanged, refreshKey = 0 }: { workp
           <Button title="OK, remove this" variant="ghost" onPress={() => void offline.dismiss(f.item.input.idempotencyKey)} />
         </View>
       ))}
-      {pending?.blocked ? (
-        <View>
-          <Text style={{ color: colors.danger, fontWeight: '700', marginBottom: 4 }}>Finish what is left before checking out</Text>
-          {pending.blocked.map((b) => (
-            <Text key={b.id} style={{ color: colors.ink, marginBottom: 2 }}>• {b.title}{b.type === 'task' ? ' (task from your manager)' : ''}</Text>
-          ))}
-          <Text style={{ color: colors.muted, marginVertical: 8 }}>Can't finish them today? Check out and say why. It still counts; your manager is told.</Text>
-          <Field label="Why are you leaving early?" value={reason} onChangeText={setReason} maxLength={500} multiline />
-          <Button title="Check out and give a reason" variant="danger" busy={busy} disabled={reason.trim().length < 3}
-            onPress={() => void submit(pending.fix, null, pending.workplaceId, pending.eventType, pending.key, reason.trim())} />
-          <Button title="Back to my list" variant="ghost" disabled={busy} onPress={() => { setPending(null); attemptKey.current = null; }} />
-        </View>
-      ) : pending ? (
-        <View>
-          <Text style={{ color: colors.ink, marginBottom: 8 }}>{pending.why}</Text>
-          <Field label="Reason (your manager sees this)" hint="For example: at the supplier, or no signal in the basement." value={reason} onChangeText={setReason} maxLength={500} multiline />
-          <Button title={pending.eventType === 'check_in' ? 'Check in with reason' : 'Check out with reason'} busy={busy} disabled={reason.trim().length < 3}
-            onPress={() => void submit(pending.fix, reason.trim(), pending.workplaceId, pending.eventType, pending.key)} />
-          <Button title="Cancel" variant="ghost" disabled={busy} onPress={() => { setPending(null); attemptKey.current = null; }} />
-        </View>
+      {done ? (
+        <Text style={{ color: colors.muted, textAlign: 'center' }}>You are done for today.</Text>
       ) : open && closing ? (
         <View>
           <Text style={{ color: colors.ink, fontWeight: '700', fontSize: 16, marginBottom: 4 }}>Before you check out</Text>
@@ -295,15 +241,9 @@ export function CheckIn({ workplaces, plan, onChanged, refreshKey = 0 }: { workp
           onPress={() => (open ? setClosing(true) : void tap())} />
       )}
       {result ? (
-        <View style={{ marginTop: 12, gap: 6 }} accessibilityLiveRegion="polite">
-          <Badge text={VERIFICATION_LABEL[result.verification]} tone={result.verification === 'verified' ? 'ok' : 'warn'} />
-          <Text style={{ color: colors.ink }}>{OUTCOME_TEXT[result.verification]}</Text>
-          {result.distanceM !== null ? (
-            <Text style={{ color: colors.muted, fontFamily: mono, fontSize: 12 }}>
-              {Math.round(result.distanceM)} m from {place?.name ?? 'workplace'}{result.accuracyM !== null ? ` · GPS ±${Math.round(result.accuracyM)} m` : ''}
-            </Text>
-          ) : null}
-        </View>
+        <Text style={{ color: colors.ok, marginTop: 12, fontWeight: '600' }} accessibilityLiveRegion="polite">
+          {result.eventType === 'check_in' ? 'Checked in' : 'Checked out'} at {formatTimeIst(result.occurredAt)}
+        </Text>
       ) : null}
     </Card>
   );

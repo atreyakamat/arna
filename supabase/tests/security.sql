@@ -195,6 +195,7 @@ select test.logout();
 -- Sections B-F ask what an employee, a stranger or a forged token can do. This one asks the harder question:
 -- what can someone who is *supposed* to manage people do to cheat? Admin a1/b1, Super User a2/b2, employee b3.
 -- An employee checks in first, so the attendance checks below have a real row to try to rewrite.
+select test.new_day('00000000-0000-0000-0000-0000000000b3');
 select test.login('00000000-0000-0000-0000-0000000000a3');
 select test.check('G0 employee check-in (baseline for the attendance checks)',
   (select (public.record_attendance('00000000-0000-0000-0000-0000000000c1', 'check_in', 'ok', 15.60002, 73.90002, 5, 'Seeded for the Super User checks', 'key-super-0001')).event_type = 'check_in'));

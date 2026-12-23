@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Pressable, RefreshControl, Text, View } from 'react-native';
 import {
-  VERIFICATION_LABEL, addDays, dayLabel, formatDateTimeIst, formatDuration, formatPercent, formatTimeIst, groupByDate, istDate,
+  addDays, dayLabel, formatDateTimeIst, formatDuration, formatPercent, formatTimeIst, groupByDate, istDate,
   lateExplanation, summarizeDay,
 } from '@arna/business-logic';
 import type { AttendanceEvent } from '@arna/validation';
@@ -95,7 +95,6 @@ export default function History() {
             </View>
             <View style={{ flexDirection: 'row', gap: 6, marginVertical: 8, flexWrap: 'wrap' }}>
               {sum.late ? <Badge text="Late" tone="warn" /> : <Badge text="On time" tone="ok" />}
-              {sum.needsReview ? <Badge text="Flagged · counted" tone="info" icon="flag-outline" /> : null}
             </View>
             {sum.late && firstIn ? <Text style={{ color: colors.muted, fontSize: 13, marginBottom: 6 }}>{lateExplanation(firstIn.shiftStart, firstIn.graceMinutes)}</Text> : null}
             {day.events.map((e) => (
@@ -104,12 +103,13 @@ export default function History() {
                   <Text style={{ color: colors.ink, fontWeight: '600' }}>
                     {e.eventType === 'check_in' ? 'In' : 'Out'} <Text style={{ fontFamily: mono }}>{formatTimeIst(e.occurredAt)}</Text>
                   </Text>
-                  <Text style={{ color: e.verification === 'verified' ? colors.ok : e.verification === 'manual_correction' ? colors.accent : colors.warn, fontSize: 12, fontWeight: '600' }}>
-                    {VERIFICATION_LABEL[e.verification]}
-                  </Text>
+                  {e.eventType === 'check_out' || e.verification === 'manual_correction' ? (
+                    <Text style={{ color: colors.muted, fontSize: 12, fontWeight: '600' }}>
+                      {e.verification === 'manual_correction' ? 'Corrected by manager' : e.verification === 'automatic' ? 'Automatic' : 'By you'}
+                    </Text>
+                  ) : null}
                 </View>
                 {e.recordedOffline ? <Text style={{ color: colors.muted, marginTop: 2 }}>Saved on your phone without signal, sent at {formatTimeIst(e.receivedAt)}</Text> : null}
-                {e.reason ? <Text style={{ color: colors.muted, marginTop: 2 }}>Your reason: {e.reason}</Text> : null}
                 {e.note ? <Text style={{ color: colors.muted, marginTop: 2 }}>Your note: {e.note}</Text> : null}
                 {e.reviewOutcome === 'rejected' ? <Text style={{ color: colors.warn, marginTop: 2, fontWeight: '600' }}>Not counted by your manager</Text> : null}
                 {e.reviewNote ? <Text style={{ color: colors.muted, marginTop: 2 }}>Manager: “{e.reviewNote}”</Text> : null}

@@ -11,6 +11,7 @@ export const ATTENDANCE_VERIFICATIONS = [
   'outside_geofence',
   'permission_denied',
   'manual_correction',
+  'automatic',
 ] as const;
 export type AttendanceVerification = (typeof ATTENDANCE_VERIFICATIONS)[number];
 

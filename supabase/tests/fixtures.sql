@@ -107,3 +107,14 @@ begin
   execute 'select (' || probe || ')::text' into after_v;
   return before_v is not distinct from after_v;
 end $$;
+
+-- One check-in a day (0053): to start another session for the same person, move what they did today into the past.
+create sequence test.days_back start 40;
+create function test.new_day(emp uuid) returns void language plpgsql security definer as $$
+declare k int := nextval('test.days_back');
+begin
+  set local session_replication_role = replica;
+  update public.attendance_events set ist_date = ist_date - k, occurred_at = occurred_at - make_interval(days => k)
+   where employee_id = emp and ist_date = (now() at time zone 'Asia/Kolkata')::date;
+  set local session_replication_role = origin;
+end $$;
