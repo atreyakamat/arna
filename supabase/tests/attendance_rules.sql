@@ -159,5 +159,86 @@ insert into public.attendance_events(employee_id, workplace_id, event_type, occu
   values ('00000000-0000-0000-0000-0000000000b4', '00000000-0000-0000-0000-0000000000c1', 'check_out', now(), test.day(0), 'verified', 'flex-out-today');
 select test.check('P4 flexible, checked out: not pushed any more', not public.in_work_window('00000000-0000-0000-0000-0000000000b4'));
 
+-- ---------- 0056: as-required, task chat, next-day removal, holidays ----------
+-- b3 works today: give an explicit day change so the weekday does not matter.
+set local session_replication_role = replica;
+delete from public.schedule_overrides where employee_id = '00000000-0000-0000-0000-0000000000b3' and override_date = test.day(0);
+insert into public.schedule_overrides(employee_id, override_date, is_off, shift_id) values ('00000000-0000-0000-0000-0000000000b3', test.day(0), false, '00000000-0000-0000-0000-0000000000d1');
+delete from public.attendance_events where employee_id = '00000000-0000-0000-0000-0000000000b3' and ist_date = test.day(0);
+delete from public.checklist_occurrences where employee_id = '00000000-0000-0000-0000-0000000000b3' and scheduled_date = test.day(0);
+set local session_replication_role = origin;
+insert into public.checklist_items(id, title, recurrence_rule, is_required, status, created_by)
+  values ('00000000-0000-0000-0000-00000000f956', 'Spill cleanup', '{"kind":"as_required"}', true, 'active', '00000000-0000-0000-0000-0000000000b2'),
+         ('00000000-0000-0000-0000-00000000f957', 'Daily sweep', '{"kind":"daily"}', true, 'active', '00000000-0000-0000-0000-0000000000b2');
+insert into public.checklist_assignments(item_id, employee_id, starts_on) values ('00000000-0000-0000-0000-00000000f957', '00000000-0000-0000-0000-0000000000b3', test.day(0) - 3);
+select test.login('00000000-0000-0000-0000-0000000000a2', 'aal2');
+select public.send_as_required('00000000-0000-0000-0000-00000000f956', array['00000000-0000-0000-0000-0000000000b3']::uuid[]);
+select test.logout();
+select test.check('R1 an as-required item is never required, even when its duty is marked required',
+  (select source = 'as_required' and not required_snapshot from public.checklist_occurrences where item_id = '00000000-0000-0000-0000-00000000f956' and scheduled_date = test.day(0)));
+select test.check('R2 it does not count at check-out',
+  public.open_required_items('00000000-0000-0000-0000-0000000000b3', test.day(0))::text not like '%Spill cleanup%');
+select test.login('00000000-0000-0000-0000-0000000000a2', 'aal2');
+select test.check('R3 it is not in the daily report as due or missed',
+  (select not ('Spill cleanup' = any(missed)) from public.daily_work_report(test.day(0)) where employee_id = '00000000-0000-0000-0000-0000000000b3'));
+select test.check('R4 an unticked one is not missed in the monthly report',
+  not exists (select 1 from public.monthly_checklist_breakdown(date_trunc('month', test.day(0))::date) m where to_jsonb(m)::text like '%Spill cleanup%'));
+
+-- removal and edits start tomorrow
+select public.set_checklist_assignment('00000000-0000-0000-0000-00000000f957', '00000000-0000-0000-0000-0000000000b3', false);
+select test.logout();
+select public.generate_checklist_occurrences('00000000-0000-0000-0000-0000000000b3', test.day(0));
+select test.check('D1 a duty removed today is still on today''s list, not waived',
+  (select status = 'pending' from public.checklist_occurrences where item_id = '00000000-0000-0000-0000-00000000f957' and employee_id = '00000000-0000-0000-0000-0000000000b3' and scheduled_date = test.day(0)));
+select public.generate_checklist_occurrences('00000000-0000-0000-0000-0000000000b3', test.day(-1));
+select test.check('D2 and gone from tomorrow',
+  not exists (select 1 from public.checklist_occurrences where item_id = '00000000-0000-0000-0000-00000000f957' and employee_id = '00000000-0000-0000-0000-0000000000b3' and scheduled_date = test.day(-1)));
+insert into public.checklist_assignments(item_id, employee_id, starts_on) values ('00000000-0000-0000-0000-00000000f957', '00000000-0000-0000-0000-0000000000b4', test.day(0) - 3);
+set local session_replication_role = replica;
+insert into public.schedule_overrides(employee_id, override_date, is_off, shift_id) values ('00000000-0000-0000-0000-0000000000b4', test.day(0), false, '00000000-0000-0000-0000-0000000000d1') on conflict do nothing;
+delete from public.checklist_occurrences where item_id = '00000000-0000-0000-0000-00000000f957' and employee_id = '00000000-0000-0000-0000-0000000000b4';
+set local session_replication_role = origin;
+select test.login('00000000-0000-0000-0000-0000000000a2', 'aal2');
+select public.save_checklist_item('00000000-0000-0000-0000-00000000f957', 'Daily sweep and mop', null, '{"kind":"daily"}', null, true, 'active');
+select test.logout();
+select public.generate_checklist_occurrences('00000000-0000-0000-0000-0000000000b4', test.day(0));
+select test.check('D3 a duty edited today keeps its old wording today',
+  (select title_snapshot = 'Daily sweep' from public.checklist_occurrences where item_id = '00000000-0000-0000-0000-00000000f957' and employee_id = '00000000-0000-0000-0000-0000000000b4' and scheduled_date = test.day(0)));
+
+-- messages and photos stay open after the task is done
+select test.login('00000000-0000-0000-0000-0000000000a2', 'aal2');
+create temp table c56 as select id from public.create_assigned_items('task', 'Check the pump', null, array['00000000-0000-0000-0000-0000000000b3']::uuid[], null, false, 'normal', false);
+select test.logout();
+grant select on c56 to authenticated;
+select test.login('00000000-0000-0000-0000-0000000000a3');
+select public.complete_assigned_item((select id from c56), 'done');
+select test.check('C1 the employee can still message a finished task', (select (public.post_item_message((select id from c56), 'The pump leaks again')).body = 'The pump leaks again'));
+select test.check('C2 and add a photo to it',
+  (select (public.register_task_photo((select id from c56), (select id from c56)::text || '/11111111-1111-1111-1111-111111111111.jpg', 1000, 'image/jpeg')).item_id = (select id from c56)));
+select test.logout();
+select test.check('C3 the manager is notified of the message and of the photo',
+  (select count(*) from public.notifications where entity_id = (select id from c56) and recipient_id = '00000000-0000-0000-0000-0000000000b2' and kind = 'item_message') = 2);
+set local session_replication_role = replica;
+update public.assigned_items set status = 'cancelled', completed_at = null where id = (select id from c56);
+set local session_replication_role = origin;
+select test.login('00000000-0000-0000-0000-0000000000a3');
+select test.fails('C4 a cancelled task takes no messages', $$select public.post_item_message((select id from c56), 'hello')$$, '55000');
+select test.logout();
+
+-- holidays
+delete from public.notifications where kind = 'holiday';
+insert into public.holidays(holiday_date, name) values (test.day(-9), 'Test festival');
+select test.check('H1 people are told about a new holiday',
+  exists (select 1 from public.notifications where recipient_id = '00000000-0000-0000-0000-0000000000b3' and kind = 'holiday' and title like '%Test festival%'));
+set local session_replication_role = replica;
+delete from public.schedule_overrides where employee_id = '00000000-0000-0000-0000-0000000000b3' and override_date = test.day(-9);
+set local session_replication_role = origin;
+delete from public.holidays where holiday_date = test.day(0);
+select test.check('H2 a holiday is a normal working day',
+  public.shift_for('00000000-0000-0000-0000-0000000000b3', test.day(-9)) is not distinct from
+  (select shift_id from public.employee_schedules where employee_id = '00000000-0000-0000-0000-0000000000b3' and weekday = extract(dow from test.day(-9))::int and valid_from <= test.day(-9) and (valid_to is null or valid_to >= test.day(-9)) order by valid_from desc limit 1));
+select test.check('H3 attendance never calls a day a holiday',
+  not exists (select 1 from public.attendance_days('00000000-0000-0000-0000-0000000000b3', test.day(-8), test.day(-10)) where day_kind = 'holiday'));
+
 \echo ALL ATTENDANCE RULE CHECKS PASSED
 rollback;
