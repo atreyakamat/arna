@@ -114,7 +114,7 @@ describe('Attendance page', () => {
     const table = await screen.findByRole('table')
     expect(within(table).getByText('“Delivery to a customer”')).toBeTruthy()
     expect(within(table).getAllByText(/Outside work area/).length).toBeGreaterThan(0)
-    expect(within(table).getByText('Left early')).toBeTruthy()
+    expect(within(table).getByText('Tasks not done')).toBeTruthy()
     expect(within(table).getByText('“Bus leaves early”')).toBeTruthy()
     expect(within(table).getByText('Not done: Lock the back door')).toBeTruthy()
     expect(screen.queryByRole('button', { name: /Accept|Approve|Reject/ })).toBeNull()

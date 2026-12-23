@@ -12,7 +12,7 @@ import { useServices } from '../lib/services'
 const fmt = new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short' })
 const LABEL = VERIFICATION_LABEL
 const TONE: Record<AttendanceVerification, 'green' | 'red' | 'amber' | 'slate'> = {
-  verified: 'green', outside_geofence: 'red', unverified_gps_unavailable: 'amber', permission_denied: 'amber', manual_correction: 'slate',
+  verified: 'green', outside_geofence: 'red', unverified_gps_unavailable: 'amber', permission_denied: 'amber', manual_correction: 'slate', automatic: 'amber',
 }
 const selectClass = 'mt-1 block w-full rounded-lg border border-slate-300 bg-surface px-3 py-2 text-sm'
 
@@ -165,7 +165,7 @@ function Records() {
 
 type Tab = 'today' | 'flagged' | 'requests' | 'records'
 
-const FLAG_TONE: Record<FlagKind, 'red' | 'amber'> = { late: 'amber', outside: 'red', no_location: 'amber', left_early: 'red', check: 'red' }
+const FLAG_TONE: Record<FlagKind, 'red' | 'amber'> = { late: 'amber', outside: 'red', no_location: 'amber', left_early: 'red', check: 'red', auto_out: 'amber' }
 
 /**
  * "Don't count" (0045): for a record that should not count, for example a check-in from home sent with the office's
@@ -244,7 +244,7 @@ function Flagged() {
       <p className="mb-3 text-sm text-slate-600">These still count as attendance. Nothing here needs approval. If one should not count (for example a check-in sent from somewhere else), choose Don't count: its hours and pay are left out and the employee sees your note.</p>
       <ErrorBanner message={q.isError ? errorMessage(q.error) : null} />
       {q.isPending && <Loading />}
-      {q.isSuccess && q.data.length === 0 && <Empty title="Nothing flagged in this range" hint="Late, outside the work area, no location or left early show up here." />}
+      {q.isSuccess && q.data.length === 0 && <Empty title="Nothing flagged in this range" hint="Late, outside the work area, no location or tasks not done show up here." />}
       {q.isSuccess && q.data.length > 0 && (
         <Card className="overflow-x-auto p-0">
           <table className="w-full text-left text-sm">

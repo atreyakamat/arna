@@ -10,8 +10,8 @@ interface Item { key: 'location' | 'notifications'; icon: IconName; title: strin
 
 const LOCATION: Item = {
   key: 'location', icon: 'location-outline', title: 'Location',
-  why: 'Used once, when you check in or out, to confirm you are at your workplace. Never tracked in the background.',
-  whenNo: 'You can still check in. It will be marked "No GPS signal" and your manager will see that.',
+  why: 'Location is recorded at check-in and check-out. It is never tracked in the background.',
+  whenNo: 'You can still check in and out.',
 };
 const NOTIFY: Item = {
   key: 'notifications', icon: 'notifications-outline', title: 'Notifications',

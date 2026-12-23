@@ -2,7 +2,7 @@ import { istDate } from '@arna/business-logic';
 import type { AttendanceEvent } from '@arna/validation';
 import type { Services } from './types';
 
-export type FlagKind = 'late' | 'outside' | 'no_location' | 'left_early' | 'check';
+export type FlagKind = 'late' | 'outside' | 'no_location' | 'left_early' | 'check' | 'auto_out';
 
 /** One flagged check-in or check-out. It still counts as attendance; the flag says why it is worth a look. */
 export interface FlaggedItem {
@@ -22,8 +22,9 @@ export const FLAG_LABEL: Record<FlagKind, string> = {
   late: 'Late',
   outside: 'Outside work area',
   no_location: 'Location not confirmed',
-  left_early: 'Left early',
+  left_early: 'Tasks not done',
   check: 'Needs a look',
+  auto_out: 'No check-out',
 };
 
 const NEW_HIRE_ONLY = 'New to the job (automatic)';
@@ -35,6 +36,7 @@ export function flagsOf(e: AttendanceEvent, leftEarly: boolean): FlagKind[] {
   if (e.verification === 'outside_geofence') f.push('outside');
   if (e.verification === 'unverified_gps_unavailable' || e.verification === 'permission_denied') f.push('no_location');
   if (leftEarly) f.push('left_early');
+  if (e.verification === 'automatic') f.push('auto_out');
   // 0045: the server flagged it by itself (fake position signs, a time saved on the phone, sent late, clock changed)
   if (e.verification === 'verified' && e.reviewRequired && !!e.reason && e.reason.includes('(automatic)') && e.reason !== NEW_HIRE_ONLY) f.push('check');
   return f;

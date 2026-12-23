@@ -64,6 +64,7 @@ export const VERIFICATION_LABEL: Record<AttendanceVerification, string> = {
   unverified_gps_unavailable: 'No GPS signal',
   permission_denied: 'Location turned off',
   manual_correction: 'Corrected by manager',
+  automatic: 'Checked out automatically',
 };
 
 /** Why a check-in was marked late, e.g. "Shift starts 09:00; check-in was allowed until 09:10." */

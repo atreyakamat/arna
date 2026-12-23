@@ -55,7 +55,7 @@ export default function Activity() {
       {loading && !data ? <Loading /> : null}
       {data && data.length === 0 ? (
         <Empty icon="notifications-outline" title={flaggedOnly ? 'Nothing flagged' : 'No activity yet'}
-          hint={flaggedOnly ? 'Late, outside the work area, no location or left early show up here.' : 'Each check-in and check-out appears here.'} />
+          hint={flaggedOnly ? 'Late, outside the work area, no location or tasks not done show up here.' : 'Each check-in and check-out appears here.'} />
       ) : null}
       {groups.map((g) => (
         <View key={g.date}>
