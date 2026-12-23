@@ -92,7 +92,7 @@ export default function Shell() {
               title={online ? 'This page updates by itself' : 'No internet: showing the last information'}>
               <span className={`h-1.5 w-1.5 rounded-full ${online ? 'animate-pulse bg-green-500' : 'bg-amber-500'}`} aria-hidden />
               {online
-                ? <>Live<span className="hidden tabular sm:inline"> {new Date(lastAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Kolkata' })}</span></>
+                ? <span className="sr-only sm:not-sr-only">Live<span className="hidden tabular sm:inline"> {new Date(lastAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Kolkata' })}</span></span>
                 : 'Offline'}
             </span>
             <NavLink to="/account" title="My email and password"

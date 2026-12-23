@@ -6,6 +6,7 @@ import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Ionicons } from '@expo/vector-icons';
 import { avatarFor, LIGHT_PALETTE, type Palette } from '@arna/shared';
 import { tidyLocalPhone } from '@arna/validation';
+import { BrandStrip } from './Logo';
 import { useFadeIn, usePressScale } from './motion';
 
 /** Live colours. `applyPalette` swaps them for light or dark mode; the theme provider then remounts the screens so every component reads the new values. */
@@ -34,8 +35,11 @@ export function useTabBarStyle() {
   return { height: 58 + bottom, paddingTop: 6, paddingBottom: Math.max(bottom, 6), backgroundColor: colors.card, borderTopColor: colors.line };
 }
 
-export const Screen = ({ children }: { children: ReactNode }) => (
-  <SafeAreaView style={styles.screen}>{children}</SafeAreaView>
+export const Screen = ({ children, brand = true }: { children: ReactNode; brand?: boolean }) => (
+  <SafeAreaView style={styles.screen}>
+    {brand ? <BrandStrip /> : null}
+    {children}
+  </SafeAreaView>
 );
 
 /** Scrolling page with the app header on top. `refresh` adds pull-to-refresh. */
@@ -43,6 +47,7 @@ export function Page({ children, header, refreshControl }: { children: ReactNode
   const appear = useFadeIn();
   return (
     <SafeAreaView edges={['top']} style={styles.screen}>
+      <BrandStrip />
       {header}
       <ScrollView contentContainerStyle={{ padding: 20, paddingBottom: 40 }} refreshControl={refreshControl} keyboardShouldPersistTaps="handled">
         <Animated.View style={appear}>{children}</Animated.View>
