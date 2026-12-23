@@ -864,6 +864,7 @@ export function createSupabaseServices(client: SupabaseClient, opts: SupabaseSer
       },
       async list(filter = {}) {
         requireManagement();
+        const build = () => {
         let q = client.from('attendance_events').select(ATTENDANCE_COLS);
         if (filter.employeeId) q = q.eq('employee_id', filter.employeeId);
         if (filter.workplaceId) q = q.eq('workplace_id', filter.workplaceId);
@@ -872,7 +873,13 @@ export function createSupabaseServices(client: SupabaseClient, opts: SupabaseSer
         if (filter.verification) q = q.eq('verification', filter.verification);
         if (filter.lateOnly) q = q.eq('is_late', true);
         if (filter.reviewOnly) q = q.eq('review_required', true);
-        return check<AttendanceRow[]>(await q.order('seq', { ascending: false }).limit(1000)).map(toAttendance);
+        return q.order('seq', { ascending: false });
+        };
+        // a date range is read in full (a month of everyone is more than one page); without one, the latest 1000
+        const rows = filter.from
+          ? await allPages<AttendanceRow>((from, to) => build().range(from, to) as never)
+          : check<AttendanceRow[]>(await build().limit(1000));
+        return rows.map(toAttendance);
       },
 
       async requestCorrection(input) {
@@ -1019,13 +1026,15 @@ export function createSupabaseServices(client: SupabaseClient, opts: SupabaseSer
         const o = toOccurrence(res.data as OccurrenceRow);
         return { itemId: o.itemId, title: o.title, dueDate: o.date, isRequired: o.isRequired, targetTime: o.targetTime, status: o.status };
       },
-      async listExceptions() {
+      async listExceptions(range) {
         requireManagement();
-        return check<ExceptionRow[]>(
-          (await client.from('checkout_exceptions')
-            .select('id, attendance_event_id, employee_id, reason, blocked_items, status, created_at, decision_note, decided_at, employee:profiles!checkout_exceptions_employee_id_fkey(full_name)')
-            .order('created_at', { ascending: false }).limit(200)) as never,
-        ).map(toException);
+        const query = () => client.from('checkout_exceptions')
+          .select('id, attendance_event_id, employee_id, reason, blocked_items, status, created_at, decision_note, decided_at, employee:profiles!checkout_exceptions_employee_id_fkey(full_name)')
+          .order('created_at', { ascending: false });
+        const rows = range
+          ? await allPages<ExceptionRow>((from, to) => query().gte('created_at', `${range.from}T00:00:00+05:30`).order('id').range(from, to) as never)
+          : check<ExceptionRow[]>((await query().limit(200)) as never);
+        return rows.map(toException);
       },
       async decideException(input) {
         requireManagement();

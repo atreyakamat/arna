@@ -340,7 +340,8 @@ export interface ChecklistService {
   /** Employee only (0041). Tick (or untick) a monthly duty early, in the 7 days before it is due. */
   completeEarly(itemId: string, done: boolean): Promise<UpcomingMonthly>;
   /** Management only. Check-outs made with required items still pending, newest first. */
-  listExceptions(): Promise<CheckoutException[]>;
+  /** Latest 200, or everything raised on or after `from` (IST date). */
+  listExceptions(range?: { from: string }): Promise<CheckoutException[]>;
   /** Admin or Super User. Accept or reject an early check-out; rejecting needs a note. Same rules as corrections. */
   decideException(input: { id: string; approve: boolean; note?: string | null }): Promise<CheckoutException>;
 }

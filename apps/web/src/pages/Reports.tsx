@@ -5,6 +5,7 @@ import {
   describeRecurrence, reportFilesDeletionDay, WORK_DAY_STATUS_LABEL, ASSIGNED_ITEM_STATUS_LABEL,
   type DailyReportRow, type MonthlyReportRow, type ChecklistBreakdownRow, type MonthlyTaskRow, type WorkDayStatus,
 } from '@arna/validation'
+import { loadFlagReport, type FlagPeriod } from '@arna/services'
 import { Badge, Button, Card, Empty, ErrorBanner, Field, Loading, PageHeader } from '../components/ui'
 import { errorMessage } from '../lib/errors'
 import { useServices } from '../lib/services'
@@ -22,21 +23,21 @@ const TONE: Record<WorkDayStatus, 'green' | 'amber' | 'red' | 'slate' | 'blue'> 
 }
 
 export default function Reports() {
-  const [view, setView] = useState<'daily' | 'monthly' | 'written'>('daily')
+  const [view, setView] = useState<'daily' | 'flags' | 'monthly' | 'written'>('daily')
   return (
     <>
       <PageHeader title="Work reports" actions={
         <Button variant="secondary" className="print:hidden" onClick={() => window.print()}>Save as PDF</Button>
       } />
       <div role="tablist" aria-label="Report" className="mb-4 flex gap-1 print:hidden">
-        {(['daily', 'monthly', 'written'] as const).map((v) => (
+        {(['daily', 'flags', 'monthly', 'written'] as const).map((v) => (
           <button key={v} role="tab" aria-selected={view === v} onClick={() => setView(v)}
             className={`rounded-md px-3 py-1.5 text-sm ${view === v ? 'bg-brand-soft font-semibold text-brand-ink' : 'text-slate-600 hover:bg-slate-100'}`}>
-            {v === 'daily' ? 'Daily' : v === 'monthly' ? 'Monthly' : 'Written reports'}
+            {v === 'daily' ? 'Daily' : v === 'flags' ? 'Flags' : v === 'monthly' ? 'Monthly' : 'Written reports'}
           </button>
         ))}
       </div>
-      {view === 'daily' ? <Daily /> : view === 'monthly' ? <Monthly /> : <Written />}
+      {view === 'daily' ? <Daily /> : view === 'flags' ? <Flags /> : view === 'monthly' ? <Monthly /> : <Written />}
     </>
   )
 }
@@ -86,6 +87,58 @@ function Written() {
             </li>
           ))}
         </ul>
+      )}
+    </>
+  )
+}
+
+// ---------------- Flags: inside, outside, no location; a day, a week or a month ----------------
+const shortDay = new Intl.DateTimeFormat('en-IN', { timeZone: 'UTC', day: 'numeric', month: 'short' })
+const days = (list: string[]) => list.map((d) => shortDay.format(new Date(`${d}T00:00:00Z`))).join(', ')
+
+function Flags() {
+  const services = useServices()
+  const today = istDate()
+  const [period, setPeriod] = useState<FlagPeriod>('day')
+  const [date, setDate] = useState(today)
+  const q = useQuery({ queryKey: ['report-flags', period, date], queryFn: () => loadFlagReport(services, period, date) })
+  const rows = q.data?.rows ?? []
+  return (
+    <>
+      <div className="mb-4 flex flex-wrap items-end gap-2 print:hidden">
+        {(['day', 'week', 'month'] as const).map((p) => (
+          <Button key={p} variant={period === p ? 'primary' : 'secondary'} aria-pressed={period === p} onClick={() => setPeriod(p)}>
+            {p === 'day' ? 'Day' : p === 'week' ? 'Week' : 'Month'}
+          </Button>
+        ))}
+        <div className="w-44"><Field label="Date" type="date" max={today} value={date} onChange={(e) => e.target.value && setDate(e.target.value)} /></div>
+      </div>
+      {q.data && <h2 className="mb-3 text-lg font-semibold text-slate-900">{q.data.from === q.data.to ? dayTitle(q.data.from) : `${days([q.data.from])} to ${days([q.data.to])}`}</h2>}
+      {q.isPending && <Loading />}
+      {q.isError && <ErrorBanner message={errorMessage(q.error)} />}
+      {q.isSuccess && rows.length === 0 && <Empty title="Nobody checked in" />}
+      {rows.length > 0 && (
+        <Card className="overflow-x-auto p-0 print:border-0 print:shadow-none">
+          <table className="w-full text-left text-sm">
+            <thead className="border-b border-slate-200 bg-surface-sunk text-xs font-medium text-slate-500">
+              <tr>{['Person', 'Days in', 'Inside', 'Outside', 'No location', 'Late', 'No check-out', 'Tasks not done'].map((h) => <th key={h} className="px-3 py-2">{h}</th>)}</tr>
+            </thead>
+            <tbody>
+              {rows.map((r) => (
+                <tr key={r.employeeId} className="break-inside-avoid border-b border-slate-100 align-top last:border-0">
+                  <td className="px-3 py-2 font-medium text-slate-900">{r.name}</td>
+                  <td className="px-3 py-2">{r.daysIn}</td>
+                  <td className="px-3 py-2">{r.inside}</td>
+                  <td className="px-3 py-2">{r.outside > 0 ? <><Badge tone="red">{r.outside}</Badge><div className="text-xs text-slate-500">{days(r.outsideDates)}</div></> : '0'}</td>
+                  <td className="px-3 py-2">{r.noLocation > 0 ? <><Badge tone="amber">{r.noLocation}</Badge><div className="text-xs text-slate-500">{days(r.noLocationDates)}</div></> : '0'}</td>
+                  <td className="px-3 py-2">{r.late}</td>
+                  <td className="px-3 py-2">{r.autoOut}</td>
+                  <td className="px-3 py-2 text-xs">{r.tasksNotDone.length === 0 ? '0' : r.tasksNotDone.map((t) => <div key={t.date}>{days([t.date])}: {t.titles.join(', ')}</div>)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </Card>
       )}
     </>
   )
