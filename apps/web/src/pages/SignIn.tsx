@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import { Button, Card, ErrorBanner, Field, PhoneField } from '../components/ui'
-import Logo from '../components/Logo'
+import { CompanyLogo } from '../components/Logo'
 import { errorMessage } from '../lib/errors'
 import { usingSupabase } from '../lib/services'
 import { useServices } from '../lib/services'
@@ -47,7 +47,8 @@ export default function SignIn() {
   return (
     <div className="flex min-h-screen items-center justify-center bg-slate-50 p-4">
       <Card className="w-full max-w-sm">
-        <h1 className="mb-1"><Logo size={56} descriptor className="text-xl" /></h1>
+        <CompanyLogo width={150} className="mx-auto mb-4" />
+        <h1 className="mb-1 text-center text-xl font-semibold">Arna One</h1>
         <p className="mb-4 text-sm text-slate-500">Management sign in</p>
         {!usingSupabase && <p role="status" className="mb-3 rounded bg-amber-50 px-3 py-2 text-xs text-amber-900">Demo mode: not connected to the real system. Nothing here is saved.</p>}
         <ErrorBanner message={error} />
