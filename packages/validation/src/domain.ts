@@ -548,6 +548,12 @@ export const assignedItemInputSchema = z.object({
 });
 export type AssignedItemInput = z.input<typeof assignedItemInputSchema>;
 
+/** What management may change on a task after giving it (0058). */
+export const assignedItemEditSchema = assignedItemInputSchema
+  .pick({ title: true, details: true, dueDate: true, priority: true, isRequired: true })
+  .extend({ id: z.string().min(1) });
+export type AssignedItemEdit = z.input<typeof assignedItemEditSchema>;
+
 /** A request from staff at a property to the office people tagged for it (0057). It is a one-time task underneath. */
 export interface SiteRequest {
   id: string;

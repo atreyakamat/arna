@@ -46,3 +46,15 @@ export async function markSetupDone(): Promise<void> {
   memory = true;
   try { await SecureStore.setItemAsync(KEY, '1'); } catch { /* keep the in-memory flag */ }
 }
+
+/** The welcome guide is shown once for each person on this phone. */
+const welcomeKey = (profileId: string) => `arna.welcome.v1.${profileId.replace(/[^A-Za-z0-9._-]/g, '')}`;
+const welcomed = new Set<string>();
+export async function welcomeSeen(profileId: string): Promise<boolean> {
+  if (welcomed.has(profileId)) return true;
+  try { return (await SecureStore.getItemAsync(welcomeKey(profileId))) === '1'; } catch { return false; }
+}
+export async function markWelcomeSeen(profileId: string): Promise<void> {
+  welcomed.add(profileId);
+  try { await SecureStore.setItemAsync(welcomeKey(profileId), '1'); } catch { /* keep the in-memory flag */ }
+}

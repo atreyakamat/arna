@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { setupDone } from '../src/permissions';
+import { setupDone, welcomeSeen } from '../src/permissions';
 import { useRouter } from 'expo-router';
 import { appRouteFor, type AppRoute } from '@arna/shared';
 import { useSession } from '../src/session';
@@ -27,10 +27,11 @@ export default function Index() {
     const id = setTimeout(async () => {
       // first time on this phone, signed in: ask for everything up front
       const signedIn = target === '/today' || target === '/overview';
-      const next = signedIn && !(await setupDone()) ? '/permissions' : target;
+      // a new person is greeted and shown around first, then asked for permissions
+      const next = !signedIn ? target : !(await welcomeSeen(session!.profileId)) ? '/welcome' : !(await setupDone()) ? '/permissions' : target;
       if (!cancelled) router.replace(next);
     }, 0);
     return () => { cancelled = true; clearTimeout(id); };
-  }, [router, target]);
+  }, [router, target, session]);
   return null;
 }

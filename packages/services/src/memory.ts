@@ -18,7 +18,7 @@ import {
   requestCorrectionSchema,
   decideCorrectionSchema,
   checklistItemInputSchema,
-  assignedItemInputSchema,
+  assignedItemInputSchema, assignedItemEditSchema,
   setFollowUpSchema,
   followUpTaskSchema,
   assignmentOptionsSchema,
@@ -1836,6 +1836,19 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
         requireManagement();
         const live = taskPhotos.filter((p) => Date.parse(p.expiresAt) > now());
         return { usedBytes: live.reduce((a, p) => a + p.sizeBytes, 0), limitBytes: 1_073_741_824, photos: live.length };
+      },
+      async update(input) {
+        const s = requireManagement();
+        const v = parse(() => assignedItemEditSchema.parse(input));
+        const x = mustFind(assignedItems.find((i) => i.id === v.id), 'Item');
+        if (x.sourceWorkplaceId || !['open', 'accepted', 'in_progress', 'changes_requested'].includes(x.status)) throw new ServiceError('CONFLICT', 'This task can no longer be changed');
+        if (v.dueDate !== x.dueDate && v.dueDate !== null && v.dueDate < istDate(new Date(now()))) throw new ServiceError('VALIDATION', 'The deadline cannot be in the past');
+        const next = { title: v.title, details: v.details || null, dueDate: v.dueDate, priority: v.priority, isRequired: x.kind !== 'info' && v.isRequired };
+        if ((Object.keys(next) as (keyof typeof next)[]).every((k) => next[k] === x[k])) return clone(x);
+        Object.assign(x, next);
+        addNotice(x.assigneeId, 'assigned_item', x.id, `Task changed: ${x.title}`, x.details ?? '');
+        audit(s.profileId, 'assigned_item.edit', 'assigned_item', x.id, `Edited "${x.title}"`);
+        return clone(x);
       },
       async cancel(id) {
         const s = requireManagement();

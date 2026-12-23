@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { passwordChecks } from '@arna/validation';
-import { ScrollView, Text } from 'react-native';
-import { Button, ErrorBanner, PasswordField, Screen, Title, colors } from '../components/ui';
+import { Text } from 'react-native';
+import { Button, ErrorBanner, PasswordField, Screen, Title, colors, KeyboardScroll } from '../components/ui';
 import { errorMessage } from '../errors';
 import { useSession } from '../session';
 
@@ -33,7 +33,7 @@ export default function ChangePassword() {
 
   return (
     <Screen>
-      <ScrollView contentContainerStyle={{ padding: 20 }} keyboardShouldPersistTaps="handled">
+      <KeyboardScroll contentContainerStyle={{ padding: 20 }}>
         <Title>Set a new password</Title>
         <Text style={{ color: colors.muted, marginBottom: 16 }}>You must change your temporary password before continuing.</Text>
         <ErrorBanner message={error} />
@@ -48,7 +48,7 @@ export default function ChangePassword() {
         {matches ? <Text style={{ color: colors.good, marginBottom: 8, fontSize: 13 }}>✓ Passwords match</Text> : null}
         <Button title={busy ? 'Saving…' : 'Save password'} onPress={() => void submit()} disabled={busy || !strong || !matches} />
         <Button title="Sign out" variant="secondary" onPress={() => void signOut()} />
-      </ScrollView>
+      </KeyboardScroll>
     </Screen>
   );
 }
