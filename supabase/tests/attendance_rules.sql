@@ -138,5 +138,26 @@ select public.notify_shift_ending(test.at(0, '18:00'));
 select test.check('N4 flexible: no shift-ending reminder',
   not exists (select 1 from public.notifications where title = 'Your shift is ending'));
 
+-- ---------- 0055: flexible people are pushed while checked in, and reminded every 2 hours ----------
+-- b4 is flexible from here on. The check-in is made 3 hours old relative to now, whatever the hour the tests run.
+set local session_replication_role = replica;
+delete from public.attendance_events where employee_id = '00000000-0000-0000-0000-0000000000b4' and ist_date = test.day(0);
+set local session_replication_role = origin;
+insert into public.checklist_assignments(item_id, employee_id, starts_on)
+  values ('00000000-0000-0000-0000-00000000f953', '00000000-0000-0000-0000-0000000000b4', test.day(1));
+select public.generate_checklist_occurrences('00000000-0000-0000-0000-0000000000b4', test.day(0));
+select test.check('P0 flexible: no daily tasks on a day they have not checked in',
+  not exists (select 1 from public.checklist_occurrences where employee_id = '00000000-0000-0000-0000-0000000000b4' and item_id = '00000000-0000-0000-0000-00000000f953' and scheduled_date = test.day(0)));
+select test.check('P1 flexible, not checked in: not pushed now', not public.in_work_window('00000000-0000-0000-0000-0000000000b4'));
+insert into public.attendance_events(employee_id, workplace_id, event_type, occurred_at, ist_date, verification, idempotency_key)
+  values ('00000000-0000-0000-0000-0000000000b4', '00000000-0000-0000-0000-0000000000c1', 'check_in', now() - interval '3 hours', test.day(0), 'verified', 'flex-in-today');
+select test.check('P2 flexible and checked in: pushed', public.in_work_window('00000000-0000-0000-0000-0000000000b4'));
+select public.create_due_reminders();
+select test.check('P3 flexible: reminded of what is left after 2 hours',
+  exists (select 1 from public.notifications where recipient_id = '00000000-0000-0000-0000-0000000000b4' and kind = 'reminder'));
+insert into public.attendance_events(employee_id, workplace_id, event_type, occurred_at, ist_date, verification, idempotency_key)
+  values ('00000000-0000-0000-0000-0000000000b4', '00000000-0000-0000-0000-0000000000c1', 'check_out', now(), test.day(0), 'verified', 'flex-out-today');
+select test.check('P4 flexible, checked out: not pushed any more', not public.in_work_window('00000000-0000-0000-0000-0000000000b4'));
+
 \echo ALL ATTENDANCE RULE CHECKS PASSED
 rollback;
