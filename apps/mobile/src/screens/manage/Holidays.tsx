@@ -1,4 +1,5 @@
 import { DateField } from '../../components/DateField';
+import { istDate } from '@arna/business-logic';
 import { useState } from 'react';
 import { Text, View } from 'react-native';
 import { Button, Card, Chip, ChipRow, Empty, ErrorBanner, Field, Loading, Page, SectionTitle, Title, colors } from '../../components/ui';
@@ -28,6 +29,9 @@ export default function Holidays() {
     try { await fn(); setNote(ok); await reload({ silent: true }); } catch (e) { setFail(errorMessage(e)); } finally { setBusy(null); }
   };
   const person = who || data?.staff[0]?.id || '';
+  const changes = useAsync(async () => (person ? schedules.listOverrides(person) : []), [person]);
+  useReloadOnFocus(changes.reload);
+  const upcoming = (changes.data ?? []).filter((o) => o.date >= istDate()).sort((a, b) => a.date.localeCompare(b.date));
 
   return (
     <Page>
@@ -69,7 +73,13 @@ export default function Holidays() {
             {data.shifts.map((s) => <Chip key={s.id} label={`Works ${s.name}`} selected={choice === s.id} onPress={() => setChoice(s.id)} />)}
           </ChipRow>
           <Button title="Save change" busy={busy === 'o'} disabled={!dayDate.trim() || !person}
-            onPress={() => void run('o', async () => { await schedules.setOverride({ employeeId: person, date: dayDate.trim(), isOff: choice === 'off', shiftId: choice === 'off' ? null : choice }); setDayDate(''); }, 'Change saved')} />
+            onPress={() => void run('o', async () => { await schedules.setOverride({ employeeId: person, date: dayDate.trim(), isOff: choice === 'off', shiftId: choice === 'off' ? null : choice }); setDayDate(''); await changes.reload({ silent: true }); }, 'Change saved')} />
+          {upcoming.map((o) => (
+            <View key={o.date} style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginTop: 8 }}>
+              <Text style={{ color: colors.ink, flex: 1 }}>{o.date}: {o.isOff ? 'Day off' : `Works ${data.shifts.find((s) => s.id === o.shiftId)?.name ?? 'another shift'}`}</Text>
+              <Button title="Undo" variant="secondary" busy={busy === `o${o.date}`} onPress={() => void run(`o${o.date}`, async () => { await schedules.removeOverride(person, o.date); await changes.reload({ silent: true }); }, 'Change removed')} />
+            </View>
+          ))}
         </Card>
       ) : <Empty title="No active employees yet" />}
     </Page>

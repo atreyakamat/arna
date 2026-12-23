@@ -7,6 +7,7 @@ import Logo from './Logo'
 import { WEB_AREAS, canAccessWebArea, type WebArea } from '@arna/shared'
 import { Button } from './ui'
 import { useSession } from '../lib/session'
+import { LiveToasts } from './LiveToasts'
 import ThemeToggle from './ThemeToggle'
 
 const LABELS: Record<WebArea, string> = {
@@ -119,6 +120,7 @@ export default function Shell() {
         </nav>
         <main className="min-w-0 flex-1"><div key={location.pathname} className="arna-page"><Suspense fallback={<p className="text-sm text-slate-500">Loading…</p>}><Outlet /></Suspense></div></main>
       </div>
+      <LiveToasts />
     </div>
   )
 }

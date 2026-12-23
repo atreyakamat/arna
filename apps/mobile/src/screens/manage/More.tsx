@@ -9,9 +9,11 @@ export default function More() {
   return (
     <Page header={<Header />}>
       <Title>More</Title>
+      <ListRow icon="rocket-outline" title="Set up" detail="Everything in order, with ticks for what is done" onPress={() => router.push('/more/setup')} />
       <ListRow icon="people-outline" title="Team" detail="Add and edit people, today's status" onPress={() => router.push('/more/team')} />
       <ListRow icon="clipboard-outline" title="Tasks" detail="Give a one-time task, follow-up or information" onPress={() => router.push('/more/tasks')} />
       <ListRow icon="calendar-number-outline" title="Leave requests" detail="Approve or decline time off" onPress={() => router.push('/more/leave')} />
+      <ListRow icon="cash-outline" title="Pay and leave" detail="Leave allowance, salaries, penalties, month close" onPress={() => router.push('/more/pay')} />
       {session?.role === 'admin' ? <ListRow icon="key-outline" title="Password requests" detail="People who need a new sign-in code (Admin only)" onPress={() => router.push('/more/password-requests')} /> : null}
       <ListRow icon="checkbox-outline" title="Checklists" detail="Daily items employees tick off" onPress={() => router.push('/more/checklists')} />
       <ListRow icon="business-outline" title="Workplaces" detail="Locations and check-in areas" onPress={() => router.push('/more/workplaces')} />
