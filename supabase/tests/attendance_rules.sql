@@ -240,5 +240,121 @@ select test.check('H2 a holiday is a normal working day',
 select test.check('H3 attendance never calls a day a holiday',
   not exists (select 1 from public.attendance_days('00000000-0000-0000-0000-0000000000b3', test.day(-8), test.day(-10)) where day_kind = 'holiday'));
 
+
+-- ---------- 0057: property requests to the office ----------
+-- b3 = on-site staff at property c1; b4 and b7 = office people; b6 is nobody's manager. c2 is an office.
+insert into auth.users(id, email, raw_app_meta_data) values ('00000000-0000-0000-0000-0000000000a7', 'e7@t', '{"arna_provisioned":true}');
+insert into public.profiles(id, auth_user_id, phone_e164, full_name, role, must_change_password, is_active) values
+  ('00000000-0000-0000-0000-0000000000b7', '00000000-0000-0000-0000-0000000000a7', '+919000000007', 'Office Two', 'employee', false, true);
+update public.workplaces set kind = 'office' where id = '00000000-0000-0000-0000-0000000000c2';
+select test.check('P1 a workplace is a property unless said otherwise',
+  (select kind = 'property' from public.workplaces where id = '00000000-0000-0000-0000-0000000000c1'));
+select test.fails('P2 no other kind', $$update public.workplaces set kind = 'villa' where id = '00000000-0000-0000-0000-0000000000c3'$$, '23514');
+
+select test.login('00000000-0000-0000-0000-0000000000a3');
+select test.fails('P3 an employee cannot tag anyone',
+  $$insert into public.property_managers(workplace_id, employee_id) values ('00000000-0000-0000-0000-0000000000c1', '00000000-0000-0000-0000-0000000000b3')$$, '42501');
+select test.logout();
+select test.login('00000000-0000-0000-0000-0000000000a2', 'aal2');
+insert into public.property_managers(workplace_id, employee_id, created_at) values
+  ('00000000-0000-0000-0000-0000000000c1', '00000000-0000-0000-0000-0000000000b4', now() - interval '1 day'),
+  ('00000000-0000-0000-0000-0000000000c1', '00000000-0000-0000-0000-0000000000b7', now());
+select test.check('P4 a Super User tags office people', (select count(*) = 2 from public.property_managers));
+select test.fails('P5 only a property takes a tag',
+  $$insert into public.property_managers(workplace_id, employee_id) values ('00000000-0000-0000-0000-0000000000c2', '00000000-0000-0000-0000-0000000000b4')$$, '22023');
+select test.fails('P6 only an active employee can be tagged',
+  $$insert into public.property_managers(workplace_id, employee_id) values ('00000000-0000-0000-0000-0000000000c1', '00000000-0000-0000-0000-0000000000b5')$$, '22023');
+select test.logout();
+
+set local session_replication_role = replica;
+delete from public.attendance_events where ist_date = test.day(0);
+set local session_replication_role = origin;
+select test.login('00000000-0000-0000-0000-0000000000a3');
+select test.fails('Q1 not checked in, no request', $$select public.create_site_request('Tap is leaking')$$, '55000');
+select test.check('Q1b and no site is offered', not exists (select 1 from public.my_request_site()));
+select test.logout();
+select test.came_in('00000000-0000-0000-0000-0000000000b3', 0, '00:00');
+delete from public.notifications;
+select test.login('00000000-0000-0000-0000-0000000000a3');
+select test.check('Q2 a checked-in person is offered the property', (select name = 'W1' from public.my_request_site()));
+select test.fails('Q3 an empty note is refused', $$select public.create_site_request('  ')$$, '22023');
+create temp table r57 as select * from public.create_site_request('Tap is leaking in room 4');
+select test.check('Q4 it is a one-time task from the sender to the first tagged person, never required',
+  (select assignee_id = '00000000-0000-0000-0000-0000000000b4' and assigned_by = '00000000-0000-0000-0000-0000000000b3'
+      and not is_required and due_date is null and status = 'open' and source_workplace_id = '00000000-0000-0000-0000-0000000000c1' from r57));
+select test.check('Q5 the sender sees it with the site name',
+  (select count(*) = 1 and min(site) = 'W1' and min(box) = 'sent' from public.site_requests()));
+select test.check('Q6 the sender can add a photo',
+  (select (public.register_task_photo((select id from r57), (select id from r57)::text || '/22222222-2222-2222-2222-222222222222.jpg', 1000, 'image/jpeg')).item_id is not null));
+select test.logout();
+select test.check('Q7 both tagged people are notified',
+  (select count(distinct recipient_id) = 2 from public.notifications where kind = 'site_request' and entity_id = (select id from r57)));
+select test.check('Q8 it never counts at the office person''s check-out',
+  public.pending_things('00000000-0000-0000-0000-0000000000b4', test.day(0))::text not like '%Tap is leaking%');
+
+set local session_replication_role = replica;
+update public.profiles set must_change_password = false where id = '00000000-0000-0000-0000-0000000000b6';
+set local session_replication_role = origin;
+select test.login('00000000-0000-0000-0000-0000000000a6');
+select test.check('V1 an untagged employee sees nothing',
+  (select count(*) from public.assigned_items where id = (select id from r57)) = 0
+  and (select count(*) from public.task_photos where item_id = (select id from r57)) = 0
+  and not exists (select 1 from public.site_requests()));
+select test.fails('V2 and cannot write on it', $$select public.post_item_message((select id from r57), 'hi')$$, '42501');
+select test.fails('V3 or take it', $$select public.accept_assigned_item((select id from r57))$$, 'P0002');
+select test.logout();
+select test.login('00000000-0000-0000-0000-0000000000a7');
+select test.check('V4 the second tagged person sees it and its photo while nobody has taken it',
+  (select box = 'received' and requester = 'Emp One' from public.site_requests())
+  and (select count(*) = 1 from public.task_photos where item_id = (select id from r57)));
+select test.check('T1 taking it makes it theirs',
+  (select (public.accept_assigned_item((select id from r57))).assignee_id = '00000000-0000-0000-0000-0000000000b7'));
+select test.logout();
+select test.check('T2 the sender is told who has it',
+  exists (select 1 from public.notifications where recipient_id = '00000000-0000-0000-0000-0000000000b3' and kind = 'site_request_taken' and title like 'Office Two%'));
+select test.login('00000000-0000-0000-0000-0000000000a4');
+select test.check('T3 the other tagged person no longer has it', not exists (select 1 from public.site_requests()));
+select test.fails('T4 and cannot take it over', $$select public.accept_assigned_item((select id from r57))$$, 'P0002');
+select test.logout();
+select test.login('00000000-0000-0000-0000-0000000000a7');
+select test.check('T5 the holder replies', (select (public.post_item_message((select id from r57), 'Plumber at 4')).body is not null));
+select test.check('T6 and marks it done', (select (public.complete_assigned_item((select id from r57), null)).status = 'done'));
+select test.logout();
+select test.check('T7 the sender hears the reply and that it is done',
+  (select count(*) = 2 from public.notifications where recipient_id = '00000000-0000-0000-0000-0000000000b3' and kind in ('item_message', 'assigned_item_done')));
+
+-- replying or finishing an untaken one takes it; late ones go to Admin and Super Users once
+select test.login('00000000-0000-0000-0000-0000000000a3');
+create temp table r58 as select * from public.create_site_request('Gate lock broken');
+select test.fails('E0 an employee cannot run the escalation', $$select public.escalate_site_requests(now())$$, '42501');
+select test.logout();
+select public.escalate_site_requests(now() + interval '1 hour');
+select test.check('E1 nothing before two hours', not exists (select 1 from public.notifications where kind = 'site_request_waiting'));
+select public.escalate_site_requests(now() + interval '3 hours');
+select public.escalate_site_requests(now() + interval '4 hours');
+select test.check('E2 Admin and Super Users are told once',
+  (select count(*) = 2 from public.notifications where kind = 'site_request_waiting' and entity_id = (select id from r58)));
+select test.login('00000000-0000-0000-0000-0000000000a7');
+select test.check('T8 a tagged person can reply to an untaken request', (select (public.post_item_message((select id from r58), 'On my way')).body is not null));
+select test.check('T8b and that takes it',
+  (select assignee_id = '00000000-0000-0000-0000-0000000000b7' from public.assigned_items where id = (select id from r58)));
+select test.logout();
+
+-- untagging the holder of an untaken request passes it on
+select test.login('00000000-0000-0000-0000-0000000000a3');
+create temp table r59 as select * from public.create_site_request('No hot water');
+select test.logout();
+delete from public.property_managers where employee_id = '00000000-0000-0000-0000-0000000000b4';
+select test.check('U1 it moves to another tagged person',
+  (select assignee_id = '00000000-0000-0000-0000-0000000000b7' from public.assigned_items where id = (select id from r59)));
+delete from public.property_managers;
+select test.login('00000000-0000-0000-0000-0000000000a3');
+select test.fails('Q9 a property with nobody tagged takes no requests', $$select public.create_site_request('Anyone?')$$, '55000');
+select test.logout();
+select test.anon();
+select test.fails('Z1 anon cannot send', $$select public.create_site_request('x')$$, '42501');
+select test.fails('Z2 anon cannot list', $$select * from public.site_requests()$$, '42501');
+select test.logout();
+
 \echo ALL ATTENDANCE RULE CHECKS PASSED
 rollback;
