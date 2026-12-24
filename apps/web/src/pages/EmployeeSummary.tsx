@@ -100,7 +100,7 @@ export default function EmployeeSummary() {
         <ol aria-label="Day by day" className="grid grid-cols-[repeat(auto-fill,minmax(2.75rem,1fr))] gap-1.5">
           {strip.map((d) => (
             <li key={d.date} title={`${d.date}: ${CODE_LABEL[d.code]}`} className={`rounded-md border border-slate-200 px-1 py-1.5 text-center text-xs ${CODE_CLASS[d.code]}`}>
-              <span className="block text-[10px] text-slate-400">{weekdayLetter(d.date)} {Number(d.date.slice(8))}</span>
+              <span className="block text-[10px] text-slate-500">{weekdayLetter(d.date)} {Number(d.date.slice(8))}</span>
               <span className="block font-medium">{d.code || '·'}</span>
             </li>
           ))}

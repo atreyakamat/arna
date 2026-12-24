@@ -9,7 +9,7 @@ import { useServices } from '../services';
 
 /**
  * Add a workplace from the phone: stand at the place and tap "Use my location here", or paste the
- * "15.5937, 73.8081" you copied from Google Maps. Check-in works within the radius (default 200 m, at most 1000 m).
+ * "15.5937, 73.8081" you copied from Google Maps. Check-in works within the radius (default 100 m, at most 1000 m).
  */
 export function NewWorkplace({ onCreated, onCancel }: { onCreated: (w: Workplace) => void; onCancel?: () => void }) {
   const { workplaces } = useServices();
@@ -17,7 +17,7 @@ export function NewWorkplace({ onCreated, onCancel }: { onCreated: (w: Workplace
   const [name, setName] = useState('');
   const [address, setAddress] = useState('');
   const [coords, setCoords] = useState('');
-  const [radius, setRadius] = useState('200');
+  const [radius, setRadius] = useState('100');
   const [busy, setBusy] = useState<'gps' | 'save' | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -56,7 +56,7 @@ export function NewWorkplace({ onCreated, onCancel }: { onCreated: (w: Workplace
       <Button title={busy === 'gps' ? 'Finding you…' : 'Use my location here'} icon="locate-outline" variant="secondary" onPress={() => void useHere()} busy={busy === 'gps'} />
       <Field label="Coordinates" value={coords} onChangeText={setCoords} placeholder="15.5937, 73.8081" autoCapitalize="none" hint="Stand at the place and tap the button above, or paste them from Google Maps." />
       {parseCoordinates(coords) ? <Text style={{ color: colors.ok, fontFamily: mono, marginBottom: 8 }}>✓ Location set</Text> : null}
-      <Field label="Check-in radius (metres)" value={radius} onChangeText={setRadius} keyboardType="number-pad" hint="Default 200 m, at most 1000 m." />
+      <Field label="Check-in radius (metres)" value={radius} onChangeText={setRadius} keyboardType="number-pad" hint="Default 100 m, at most 1000 m." />
       <Button title="Add workplace" onPress={() => void save()} busy={busy === 'save'} disabled={!name.trim() || !coords.trim()} />
       {onCancel ? <Button title="Cancel" variant="secondary" onPress={onCancel} /> : null}
     </Card>

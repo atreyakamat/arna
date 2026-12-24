@@ -69,16 +69,17 @@ describe('notifications (in-memory mirrors the 0014 trigger)', () => {
   it('every check-in and out notifies each manager once; flagged ones carry the reason; read state is per person', async () => {
     const w = await busyDay();
     await w.asAdmin();
-    const mine = await w.s.notifications.listMine();
+    const all = await w.s.notifications.listMine();
+    const mine = all.filter((n) => n.kind !== 'correction_request'); // its own test is in auditFixes.test.ts
     expect(mine.map((n) => n.title)).toEqual(['Demo Employee left early', 'Demo Employee checked in']);
     expect(mine.every((n) => n.flagged)).toBe(true);
     expect(mine[1]!.body).toMatch(/^09:30 · .+ · Late \(shift 09:00\) · Outside work area \(\d+ m\) · “At the supplier”$/);
     expect(mine[0]!.body).toContain('Not done: Lock up');
     expect(await w.s.notifications.markRead([mine[0]!.id])).toBe(1);
-    expect(await w.s.notifications.markRead(null)).toBe(1);
+    expect(await w.s.notifications.markRead(null)).toBe(all.length - 1);
     expect((await w.s.notifications.listMine()).every((n) => n.readAt)).toBe(true);
     await w.asSuper();
-    expect((await w.s.notifications.listMine()).filter((n) => !n.readAt)).toHaveLength(2); // the admin's reads are theirs
+    expect((await w.s.notifications.listMine()).filter((n) => !n.readAt)).toHaveLength(all.length); // the admin's reads are theirs
     await w.asEmp();
     expect(await w.s.notifications.listMine()).toEqual([]); // employees are not notified about themselves
   });

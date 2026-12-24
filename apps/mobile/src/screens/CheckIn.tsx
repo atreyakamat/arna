@@ -54,7 +54,7 @@ export function CheckIn({ workplaces, plan, onChanged, refreshKey = 0 }: { workp
   const chosen = open && last?.workplaceId ? last.workplaceId : (workplaceId ?? workplaces[0]?.id ?? null);
   const place = workplaces.find((w) => w.id === chosen);
   const shift = plan.shift;
-  const deadline = shift ? addMinutesToTime(shift.startTime, shift.graceMinutes) : null;
+  const deadline = shift ? addMinutesToTime(shift.startTime, place?.graceMinutes ?? shift.graceMinutes) : null;
 
   function clearForm() {
     attemptKey.current = null;

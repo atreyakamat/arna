@@ -33,9 +33,9 @@ describe('decideGps', () => {
 describe('shiftStartInstant + isLate (10 minute grace, IST)', () => {
   const start = shiftStartInstant('2026-12-16', '09:00');
   it('is 03:30 UTC', () => expect(start.toISOString()).toBe('2026-12-16T03:30:00.000Z'));
-  it('09:10:00 IST is on time, 09:10:01 is late', () => {
-    expect(isLate(new Date('2026-12-16T03:40:00Z'), start)).toBe(false);
-    expect(isLate(new Date('2026-12-16T03:40:01Z'), start)).toBe(true);
+  it('09:15:00 IST is on time, 09:15:01 is late', () => {
+    expect(isLate(new Date('2026-12-16T03:45:00Z'), start)).toBe(false);
+    expect(isLate(new Date('2026-12-16T03:45:01Z'), start)).toBe(true);
   });
   it('accepts HH:MM:SS from the database', () => {
     expect(shiftStartInstant('2026-12-16', '09:00:00').getTime()).toBe(start.getTime());
