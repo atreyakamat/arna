@@ -46,7 +46,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-      - run: npm install -g npm@latest && npm ci
+      - run: npm install -g --ignore-scripts npm@12.2.3 && npm ci --ignore-scripts
       # The build runs on Expo's servers, which do not see this runner's variables: write them into the profile
       # for this run only (nothing is committed).
       - name: Point the build at the production project
@@ -62,7 +62,7 @@ jobs:
           EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
           PROFILE: ${{ inputs.profile }}
         # the profile goes in through the environment, never pasted into the script (script injection)
-        run: npx --yes eas-cli@latest build -p android --profile "$PROFILE" --non-interactive --wait --json > build.json
+        run: npx --yes --ignore-scripts eas-cli@28.5.0 build -p android --profile "$PROFILE" --non-interactive --wait --json > build.json
       - name: Download the APK
         env:
           PROFILE: ${{ inputs.profile }}
