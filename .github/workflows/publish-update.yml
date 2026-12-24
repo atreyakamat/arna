@@ -41,18 +41,18 @@ jobs:
             echo "::error::Production needs the PROD_SUPABASE_URL and PROD_SUPABASE_ANON_KEY repo variables."; exit 1
           fi
           if [ "$CHANNEL" = "production" ]; then
-            case "$EXPO_PUBLIC_SUPABASE_URL" in *ophcgeaqvpsvfsyxauaj*) echo "::error::Production points at staging."; exit 1;; esac
+            case "$EXPO_PUBLIC_SUPABASE_URL" in *ophcgeaqvpsvfsyxauaj*) echo "::error::Production points at staging."; exit 1;; *) ;; esac
             if [ "$GITHUB_REF" != "refs/heads/main" ]; then echo "::error::Publish to production from main only."; exit 1; fi
           fi
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-      - run: npm install -g --ignore-scripts npm@latest && npm ci --ignore-scripts
+      - run: npm install -g --ignore-scripts npm@12.2.3 && npm ci --ignore-scripts
       - run: npm run check:deps
       - name: Build the update
         working-directory: apps/mobile
-        run: npx expo export --platform android --output-dir dist --clear
+        run: npx --no-install expo export --platform android --output-dir dist --clear
       - name: Check it points at the right database
         working-directory: apps/mobile
         run: |
@@ -62,4 +62,4 @@ jobs:
         working-directory: apps/mobile
         env:
           EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
-        run: npx --yes eas-cli@latest update --channel "$CHANNEL" --environment "$CHANNEL" --platform android --skip-bundler --input-dir dist --message "$MESSAGE" --non-interactive
+        run: npx --yes --ignore-scripts eas-cli@28.5.0 update --channel "$CHANNEL" --environment "$CHANNEL" --platform android --skip-bundler --input-dir dist --message "$MESSAGE" --non-interactive

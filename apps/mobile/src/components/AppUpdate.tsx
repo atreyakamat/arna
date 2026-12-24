@@ -13,6 +13,7 @@ export function UpdateReady() {
 }
 
 type State = 'idle' | 'checking' | 'installing' | 'latest';
+const LABEL: Record<State, string> = { idle: 'Check for updates', latest: 'Check for updates', checking: 'Checking…', installing: 'Installing…' };
 
 /** Profile: the version on this phone, and "Check for updates". */
 export function AppUpdate() {
@@ -51,7 +52,7 @@ export function AppUpdate() {
       <ErrorBanner message={fail} />
       {state === 'latest' ? <Text accessibilityLiveRegion="polite" style={{ color: colors.ok, marginBottom: 8 }}>You have the latest version.</Text> : null}
       {Updates.isEnabled ? (
-        <Button title={state === 'installing' ? 'Installing…' : state === 'checking' ? 'Checking…' : 'Check for updates'} variant="secondary" icon="refresh-outline" busy={busy} onPress={() => void check()} />
+        <Button title={LABEL[state]} variant="secondary" icon="refresh-outline" busy={busy} onPress={() => void check()} />
       ) : null}
     </Card>
   );

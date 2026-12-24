@@ -6,6 +6,11 @@ import { errorMessage } from '../errors';
 import { useServices } from '../services';
 import { useAsync } from '../useAsync';
 
+function TickMark({ busy, done }: Readonly<{ busy: boolean; done: boolean }>) {
+  if (busy) return <ActivityIndicator size="small" color={done ? colors.onSolid : colors.accent} />;
+  return done ? <Icon name="checkmark" color={colors.onSolid} size={18} /> : null;
+}
+
 const SOURCE_TAG = { schedule: null, monthly: 'Monthly', as_required: 'As required' } as const;
 /** "As required · Required · by 10:00" */
 function lineDetail(o: ChecklistOccurrence): string {
@@ -89,8 +94,7 @@ export function Checklist({ version = 0, sources, title = "Today's checklist", e
             style={{ flexDirection: 'row', alignItems: 'center', paddingVertical: 12, gap: 12, minHeight: 48, opacity: waived ? 0.5 : 1 }}
           >
             <View style={{ width: 28, height: 28, borderRadius: 8, borderWidth: 2, borderColor: done ? colors.ok : colors.outline, backgroundColor: done ? colors.ok : 'transparent', alignItems: 'center', justifyContent: 'center' }}>
-              {busyId === o.id ? <ActivityIndicator size="small" color={done ? colors.onSolid : colors.accent} />
-                : done ? <Icon name="checkmark" color={colors.onSolid} size={18} /> : null}
+              <TickMark busy={busyId === o.id} done={done} />
             </View>
             <View style={{ flex: 1 }}>
               <Text style={{ color: colors.ink, textDecorationLine: done || waived ? 'line-through' : 'none' }}>{o.title}</Text>

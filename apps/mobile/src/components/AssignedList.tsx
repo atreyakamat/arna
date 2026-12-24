@@ -60,7 +60,7 @@ export function AssignedList({ version = 0, onChanged, focusId, emptyText }: { v
   const waiting = data?.filter((x) => x.status === 'submitted') ?? [];
   const done = data?.filter((x) => x.status === 'done') ?? [];
   // nothing was ever given: stay out of the way on Home, but never leave a whole tab blank
-  if (data && data.length === 0) return emptyText ? <Empty title={emptyText} hint="Tasks your manager sends you appear here." /> : null;
+  if (data?.length === 0) return emptyText ? <Empty title={emptyText} hint="Tasks your manager sends you appear here." /> : null;
   const mustDo = open.filter((x) => itemBlocksCheckout(x, today)).length;
 
   return (

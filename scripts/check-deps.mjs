@@ -36,8 +36,11 @@ if (installed('react') && installed('react-dom') && installed('react') !== insta
   const lock = JSON.parse(readFileSync(join(root, 'package-lock.json'), 'utf8')).packages;
   const native = Object.keys(mobile)
     .filter((n) => /^(expo|react-native)($|-)|^@(expo|react-native)/.test(n) || n === 'react')
-    .sort()
-    .map((n) => `${n}@${(lock[`apps/mobile/node_modules/${n}`] ?? lock[`node_modules/${n}`])?.version}`);
+    .sort((a, b) => a.localeCompare(b))
+    .map((n) => {
+      const entry = lock[`apps/mobile/node_modules/${n}`] ?? lock[`node_modules/${n}`];
+      return `${n}@${entry?.version}`;
+    });
   const config = [expo.plugins, expo.android, expo.ios, expo.icon, expo.splash, expo.scheme, expo.orientation];
   const now = { version: expo.version, hash: createHash('sha256').update(JSON.stringify([native, config])).digest('hex') };
   const file = join(root, 'apps/mobile/native-lock.json');
