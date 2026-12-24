@@ -199,7 +199,7 @@ function QuickWorkplace({ onCreated, onCancel }: { onCreated(id: string): void; 
   const { workplaces } = useServices()
   const [name, setName] = useState('')
   const [coords, setCoords] = useState('')
-  const [radius, setRadius] = useState('200')
+  const [radius, setRadius] = useState('100')
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   async function save() {
@@ -235,7 +235,7 @@ function QuickShift({ onCreated, onCancel }: { onCreated(id: string): void; onCa
   const [busy, setBusy] = useState(false)
   async function save() {
     setBusy(true); setError(null)
-    try { const s = await schedules.createShift({ name, startTime: start, endTime: end, graceMinutes: 10 }); onCreated(s.id) }
+    try { const s = await schedules.createShift({ name, startTime: start, endTime: end, graceMinutes: 15 }); onCreated(s.id) }
     catch (e) { setError(errorMessage(e)) } finally { setBusy(false) }
   }
   return (

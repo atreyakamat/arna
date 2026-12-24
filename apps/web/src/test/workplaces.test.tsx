@@ -31,7 +31,7 @@ describe('Workplaces page', () => {
     await user.click(screen.getByRole('button', { name: 'Save workplace' }))
     const card = (await screen.findByText('Mapusa Kiosk')).closest('[data-card]')! as HTMLElement
     expect(card.textContent).toContain('15.5917, 73.8087')
-    expect(card.textContent).toContain('geofence 200 m')
+    expect(card.textContent).toContain('geofence 100 m')
   })
 
   it('rejects bad coordinates and a zero radius', async () => {

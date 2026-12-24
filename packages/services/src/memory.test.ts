@@ -98,9 +98,9 @@ describe('employees', () => {
 
 describe('workplaces', () => {
   const wp = { name: 'Shop', latitude: 15.49, longitude: 73.83 };
-  it('defaults radius to 200 m and validates coordinates', async () => {
+  it('defaults radius to 100 m and validates coordinates', async () => {
     await asSuper();
-    expect((await s.workplaces.create(wp)).geofenceRadiusM).toBe(200);
+    expect((await s.workplaces.create(wp)).geofenceRadiusM).toBe(100);
     expect(await code(s.workplaces.create({ ...wp, latitude: 95 }))).toBe('VALIDATION');
     expect(await code(s.workplaces.create({ ...wp, geofenceRadiusM: 0 }))).toBe('VALIDATION');
   });

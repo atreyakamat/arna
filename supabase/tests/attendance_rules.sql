@@ -386,5 +386,126 @@ select test.fails('E58-8 a closed task stays as it was', $$select public.update_
 select test.fails('E58-9 a site request is the sender''s words', $$select public.update_assigned_item((select id from r59), 'x', null, null, 'normal', true)$$, '55000');
 select test.logout();
 
+-- ---------- 0061: audit fixes, 25 Dec 2026 ----------
+-- a correction approved after someone left must not reopen their day
+set local session_replication_role = replica;
+update public.employee_details set schedule_mode = 'fixed' where employee_id = '00000000-0000-0000-0000-0000000000b4';
+delete from public.attendance_events where employee_id = '00000000-0000-0000-0000-0000000000b4' and ist_date in (test.day(5), test.day(0));
+delete from public.schedule_overrides where employee_id = '00000000-0000-0000-0000-0000000000b4';
+insert into public.schedule_overrides(employee_id, override_date, is_off, shift_id)
+  select '00000000-0000-0000-0000-0000000000b4', test.day(n), false, '00000000-0000-0000-0000-00000000d953' from generate_series(-5, 5) n;
+insert into public.attendance_events(employee_id, workplace_id, event_type, occurred_at, ist_date, verification, idempotency_key) values
+  ('00000000-0000-0000-0000-0000000000b4', '00000000-0000-0000-0000-0000000000c1', 'check_in', test.at(5, '09:40'), test.day(5), 'verified', 'f61-in5'),
+  ('00000000-0000-0000-0000-0000000000b4', '00000000-0000-0000-0000-0000000000c1', 'check_out', test.at(5, '13:00'), test.day(5), 'verified', 'f61-out5'),
+  ('00000000-0000-0000-0000-0000000000b4', '00000000-0000-0000-0000-0000000000c1', 'check_in', test.at(5, '09:00'), test.day(5), 'manual_correction', 'f61-cor5'),
+  ('00000000-0000-0000-0000-0000000000b4', '00000000-0000-0000-0000-0000000000c1', 'check_in', test.at(0, '00:02'), test.day(0), 'verified', 'f61-in0'),
+  ('00000000-0000-0000-0000-0000000000b4', '00000000-0000-0000-0000-0000000000c1', 'check_out', test.at(0, '00:03'), test.day(0), 'verified', 'f61-out0'),
+  ('00000000-0000-0000-0000-0000000000b4', '00000000-0000-0000-0000-0000000000c1', 'check_in', test.at(0, '00:01'), test.day(0), 'manual_correction', 'f61-cor0');
+set local session_replication_role = origin;
+select public.auto_check_out(test.at(5, '20:30'));
+select test.check('F61-1 a corrected check-in does not add an automatic check-out to a day that was already closed',
+  (select count(*) = 1 from public.attendance_events where employee_id = '00000000-0000-0000-0000-0000000000b4' and ist_date = test.day(5) and event_type = 'check_out'));
+select test.check('F61-1b so the paid time stays 09:00 to 13:00',
+  (select worked_minutes = 240 from public.attendance_days('00000000-0000-0000-0000-0000000000b4', test.day(5), test.day(5))));
+select test.login('00000000-0000-0000-0000-0000000000a4');
+select test.fails('F61-2 nor can the person check out a second time after it',
+  $$select public.record_attendance('00000000-0000-0000-0000-0000000000c1', 'check_out', 'ok', 15.5, 73.8, 5, null, 'f61-again')$$, '55000');
+select test.logout();
+
+-- taking back leave that has started keeps the days already taken
+insert into public.leave_requests(id, employee_id, start_date, end_date, reason, status, leave_type, paid_days, unpaid_days) values
+  ('00000000-0000-0000-0000-000000006101', '00000000-0000-0000-0000-0000000000b4', test.day(3), test.day(-2), 'Trip', 'approved', 'casual', 1, 5);
+update public.schedule_overrides set is_off = true, shift_id = null, leave_request_id = '00000000-0000-0000-0000-000000006101', leave_paid = override_date = test.day(3)
+ where employee_id = '00000000-0000-0000-0000-0000000000b4' and override_date between test.day(3) and test.day(-2);
+select test.login('00000000-0000-0000-0000-0000000000a2', 'aal2');
+select test.check('F61-3 the leave ends on the last day taken and stays approved',
+  (select status = 'approved' and start_date = test.day(3) and end_date = test.day(0) and paid_days = 1 and unpaid_days = 3
+     from public.cancel_leave('00000000-0000-0000-0000-000000006101')));
+select test.logout();
+select test.check('F61-3b unpaid days already taken stay unpaid leave',
+  (select count(*) = 2 from public.attendance_days('00000000-0000-0000-0000-0000000000b4', test.day(2), test.day(1)) where day_kind = 'leave' and not leave_paid));
+select test.check('F61-3c the days ahead are working days again',
+  (select count(*) = 0 from public.schedule_overrides where leave_request_id = '00000000-0000-0000-0000-000000006101' and override_date > test.day(0)));
+select test.check('F61-3d the person is told', exists (select 1 from public.notifications
+  where recipient_id = '00000000-0000-0000-0000-0000000000b4' and kind = 'leave_decision' and title = 'Your casual leave was shortened'));
+insert into public.leave_requests(id, employee_id, start_date, end_date, reason, status, leave_type) values
+  ('00000000-0000-0000-0000-000000006102', '00000000-0000-0000-0000-0000000000b4', test.day(-20), test.day(-21), 'Later', 'approved', 'casual');
+select test.login('00000000-0000-0000-0000-0000000000a2', 'aal2');
+select test.check('F61-4 leave that has not started is cancelled as before',
+  (select status = 'cancelled' from public.cancel_leave('00000000-0000-0000-0000-000000006102')));
+select test.logout();
+select test.check('F61-4b and the person is told', exists (select 1 from public.notifications
+  where recipient_id = '00000000-0000-0000-0000-0000000000b4' and kind = 'leave_decision' and title = 'Your casual leave was taken back'));
+
+-- two-step sign-in guards everything a manager can read or receive
+insert into public.notifications(recipient_id, title, body, kind, idempotency_key)
+  values ('00000000-0000-0000-0000-0000000000b1', 'Emp One checked in', 'x', 'attendance', 'f61-note');
+select test.login('00000000-0000-0000-0000-0000000000a1', 'aal1');
+select test.check('F61-5 a password alone does not open a manager''s notifications', (select count(*) = 0 from public.notifications));
+select test.fails('F61-5b nor sign a phone up for them', $$select public.register_push_token('ExponentPushToken[abcdefghijklmnop]', 'android')$$, '42501');
+select test.logout();
+select test.login('00000000-0000-0000-0000-0000000000a1', 'aal2');
+select test.check('F61-5c with the code they open', (select count(*) > 0 from public.notifications));
+select test.logout();
+select test.login('00000000-0000-0000-0000-0000000000a3');
+select test.check('F61-5d employees have no second step and are not affected', public.is_ready());
+select test.logout();
+
+-- corrections: both sides hear about it, and a finalised month stays closed
+select test.login('00000000-0000-0000-0000-0000000000a3');
+create temp table c61 as select * from public.request_correction(null, 'check_in', now() - interval '3 days', 'Forgot to tap');
+select test.logout();
+grant select on c61 to authenticated;
+select test.check('F61-6 management is told about a correction request',
+  (select count(*) = 2 from public.notifications where kind = 'correction_request' and entity_id = (select id from c61)));
+insert into public.salary_runs(month, finalised_by) values (date_trunc('month', now() at time zone 'Asia/Kolkata' - interval '3 days')::date, '00000000-0000-0000-0000-0000000000b1');
+select test.login('00000000-0000-0000-0000-0000000000a2', 'aal2');
+select test.fails('F61-7 no correction is approved into a finalised month', $$select public.decide_correction((select id from c61), true, null)$$, '55000');
+select test.check('F61-7b it can still be rejected', (select status = 'rejected' from public.decide_correction((select id from c61), false, 'Not that day')));
+select test.logout();
+select test.check('F61-6b the person hears the answer', exists (select 1 from public.notifications
+  where recipient_id = '00000000-0000-0000-0000-0000000000b3' and kind = 'correction_decision' and body like '%Not that day%'));
+
+-- "as required" reaches people with flexible hours
+set local session_replication_role = replica;
+delete from public.schedule_overrides where employee_id = '00000000-0000-0000-0000-0000000000b7';
+delete from public.employee_schedules where employee_id = '00000000-0000-0000-0000-0000000000b7';
+insert into public.employee_details(employee_id, schedule_mode) values ('00000000-0000-0000-0000-0000000000b7', 'flexible')
+  on conflict (employee_id) do update set schedule_mode = 'flexible';
+set local session_replication_role = origin;
+insert into public.checklist_items(id, title, recurrence_rule, is_required, status)
+  values ('00000000-0000-0000-0000-000000006103', 'Check the pool', '{"kind":"as_required"}', false, 'active');
+select test.login('00000000-0000-0000-0000-0000000000a2', 'aal2');
+select test.check('F61-8 a flexible person can be sent an as-required task',
+  (select (public.send_as_required('00000000-0000-0000-0000-000000006103', array['00000000-0000-0000-0000-0000000000b7']::uuid[]) ->> 'sent')::int = 1));
+select test.logout();
+
+-- uploads that were never attached to a task are cleaned up too (storage is imitated here)
+create schema if not exists storage;
+create table if not exists storage.objects(bucket_id text, name text, created_at timestamptz default now());
+insert into storage.objects(bucket_id, name, created_at) values
+  ('task-photos', 'f61/old-orphan.jpg', now() - interval '2 days'), ('task-photos', 'f61/new-orphan.jpg', now()), ('report-files', 'f61/other.jpg', now() - interval '2 days');
+select test.check('F61-9 only a day-old upload that belongs to no task is removed',
+  (select array_agg(path) = array['f61/old-orphan.jpg'] from public.expired_task_photos() where path like 'f61/%'));
+
+-- "has not checked in" waits for the workplace's own grace
+update public.workplaces set grace_minutes = 15 where id = '00000000-0000-0000-0000-0000000000c1';
+set local session_replication_role = replica;
+delete from public.employee_workplaces where employee_id = '00000000-0000-0000-0000-0000000000b4' and workplace_id <> '00000000-0000-0000-0000-0000000000c1';
+delete from public.attendance_events where employee_id = '00000000-0000-0000-0000-0000000000b4' and ist_date = test.day(-4);
+set local session_replication_role = origin;
+select public.notify_missing_checkins(test.at(-4, '09:12'));
+select test.check('F61-11 nobody is reported missing while still inside the workplace''s 15 minutes',
+  not exists (select 1 from public.notifications where kind = 'no_checkin' and entity_id = '00000000-0000-0000-0000-0000000000b4' and idempotency_key like '%' || test.day(-4) || '%'));
+select public.notify_missing_checkins(test.at(-4, '09:15'));
+select test.check('F61-11b and is once they are over',
+  exists (select 1 from public.notifications where kind = 'no_checkin' and entity_id = '00000000-0000-0000-0000-0000000000b4' and idempotency_key like '%' || test.day(-4) || '%'));
+
+-- removed features cannot be used by calling the database directly
+select test.login('00000000-0000-0000-0000-0000000000a3');
+select test.fails('F61-10 no ticket', $$select public.raise_ticket('x')$$, '42501');
+select test.fails('F61-10b no written report', $$select public.submit_daily_report('x', null, null)$$, '42501');
+select test.logout();
+
 \echo ALL ATTENDANCE RULE CHECKS PASSED
 rollback;

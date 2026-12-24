@@ -726,7 +726,7 @@ select test.check('...super user rows were not changed by the admin',
   (select count(*) from public.notifications where recipient_id = '00000000-0000-0000-0000-0000000000b2' and read_at is null) = 0
   and (select count(*) from public.notifications where recipient_id = '00000000-0000-0000-0000-0000000000b1' and read_at is null) = 0);
 
-delete from public.notifications where kind = 'holiday'; -- 0056: checked in attendance_rules.sql
+delete from public.notifications where kind in ('holiday', 'correction_decision'); -- 0056: checked in attendance_rules.sql
 select test.login('00000000-0000-0000-0000-0000000000a3');
 select test.check('employees receive no attendance notifications', (select count(*) from public.notifications ) = 0);
 select test.check('employee can register their own phone', (select count(*) from (select public.register_push_token('ExponentPushToken[employeephone0001]', 'android')) x) = 1);
@@ -1725,6 +1725,11 @@ select test.check('0037 another employee sees neither', (select count(*) from pu
 
 -- ---------- 0038 employee daily work report (SOW 6.1) ----------
 -- Employee "Task Person" (profile bb, auth ab); a second employee (Missing One, profile e2, auth d2); Super User a2; Admin a1.
+-- removed from the apps on 23 Dec and closed in 0061; opened inside this rolled-back test to keep its rules checked
+select test.logout();
+grant execute on function public.raise_ticket(text, text), public.post_ticket_message(uuid, text),
+  public.submit_daily_report(text, text, text), public.register_report_file(uuid, text, text, integer, text),
+  public.remove_report_file(uuid) to authenticated;
 select test.login('00000000-0000-0000-0000-0000000000ab');
 create temp table dr1 as select * from public.submit_daily_report('  Opened the shop  ', 'Fan broken', null);
 grant select on dr1 to authenticated;

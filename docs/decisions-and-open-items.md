@@ -59,3 +59,13 @@ Open: Arpan's written OK on this change request (payroll is outside SOW v1.1).
 - **The monthly statement is for both the Admin and Super Users.**
 
 Still open: Arpan's own confirmation of the half-day rule and what `L` should mean on his sheet.
+
+## Full audit, 25 Dec 2026
+
+- **Defaults follow the owner's rules:** a new workplace starts at 100 m and a new shift at 15 minutes grace (were 200 m
+  and 10, from SOW v1.1). Existing workplaces and shifts keep their own values; managers can change either.
+- **Taking back leave that has started** ends it on the last day already taken. Those days stay leave, paid or unpaid.
+- **A manager needs the authenticator code** before the database returns anything beyond their own profile.
+- **Tickets and written daily reports** can no longer be written through the database either. Old rows are kept.
+- **Production is not used for now** (owner, 25 Dec): the staging project is the live system, on the free plan, so the
+  nightly encrypted backup is the only backup. It needs its two secrets (docs/backup-setup.md).

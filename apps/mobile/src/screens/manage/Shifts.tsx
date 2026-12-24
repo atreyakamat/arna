@@ -13,7 +13,7 @@ export default function Shifts() {
   const [name, setName] = useState('');
   const [start, setStart] = useState('09:00');
   const [end, setEnd] = useState('17:00');
-  const [grace, setGrace] = useState('10');
+  const [grace, setGrace] = useState('15');
   const [editing, setEditing] = useState<string | null>(null);
   const [removing, setRemoving] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
