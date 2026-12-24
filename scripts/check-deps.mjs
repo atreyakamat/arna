@@ -1,6 +1,7 @@
 // Guards against dependency drift that already bit us once: a merge left web on react 19.3.1 and react-dom
 // 19.3.0, which splits React into two copies (broken hooks, failing tests). Run by `npm run check`.
-import { existsSync, readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 const root = new URL('..', import.meta.url).pathname;
@@ -27,6 +28,27 @@ if (installed('react') && installed('react-dom') && installed('react') !== insta
   problems.push(`installed react ${installed('react')} != react-dom ${installed('react-dom')}`);
 }
 
+
+// In-app updates carry JavaScript and pictures only. An installed APK takes an update when both have the same app
+// version (runtimeVersion "appVersion"), so any native change must come with a new version and a new APK.
+{
+  const { expo } = JSON.parse(readFileSync(join(root, 'apps/mobile/app.json'), 'utf8'));
+  const lock = JSON.parse(readFileSync(join(root, 'package-lock.json'), 'utf8')).packages;
+  const native = Object.keys(mobile)
+    .filter((n) => /^(expo|react-native)($|-)|^@(expo|react-native)/.test(n) || n === 'react')
+    .sort()
+    .map((n) => `${n}@${(lock[`apps/mobile/node_modules/${n}`] ?? lock[`node_modules/${n}`])?.version}`);
+  const config = [expo.plugins, expo.android, expo.ios, expo.icon, expo.splash, expo.scheme, expo.orientation];
+  const now = { version: expo.version, hash: createHash('sha256').update(JSON.stringify([native, config])).digest('hex') };
+  const file = join(root, 'apps/mobile/native-lock.json');
+  const saved = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : null;
+  if (process.argv.includes('--update-native')) {
+    if (saved && saved.hash !== now.hash && saved.version === now.version) problems.push('native code changed: raise "version" in apps/mobile/app.json first');
+    else writeFileSync(file, `${JSON.stringify(now, null, 2)}\n`);
+  } else if (saved?.hash !== now.hash || saved?.version !== now.version) {
+    problems.push('the app version or its native code changed: raise "version" in apps/mobile/app.json if native code changed, run `node scripts/check-deps.mjs --update-native`, and build a new APK');
+  }
+}
 
 // Hosting (Cloudflare Workers, static assets): apps/web/public/_headers must keep the security
 // headers and a safe CSP (Workers reads _headers from the assets directory, same as Pages did).

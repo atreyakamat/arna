@@ -1,7 +1,7 @@
 import { useState } from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, Text, View } from 'react-native';
 import type { ChecklistOccurrence, ChecklistOccurrenceSource } from '@arna/validation';
-import { Card, ErrorBanner, Icon, ProgressBar, colors } from '../components/ui';
+import { Card, ErrorBanner, Icon, Loading, ProgressBar, colors } from '../components/ui';
 import { errorMessage } from '../errors';
 import { useServices } from '../services';
 import { useAsync } from '../useAsync';
@@ -41,7 +41,14 @@ export function Checklist({ version = 0, sources, title = "Today's checklist", e
     }
   }
 
-  if (!data && !error) return null;
+  if (!data) {
+    return (
+      <Card>
+        <Text style={{ fontWeight: '700', color: colors.ink, fontSize: 16 }}>{title}</Text>
+        {error ? <ErrorBanner message={errorMessage(error)} onRetry={() => void reload()} /> : <Loading />}
+      </Card>
+    );
+  }
   if (data && data.length === 0) {
     return (
       <Card>
@@ -82,7 +89,8 @@ export function Checklist({ version = 0, sources, title = "Today's checklist", e
             style={{ flexDirection: 'row', alignItems: 'center', paddingVertical: 12, gap: 12, minHeight: 48, opacity: waived ? 0.5 : 1 }}
           >
             <View style={{ width: 28, height: 28, borderRadius: 8, borderWidth: 2, borderColor: done ? colors.ok : colors.outline, backgroundColor: done ? colors.ok : 'transparent', alignItems: 'center', justifyContent: 'center' }}>
-              {done ? <Icon name="checkmark" color={colors.onSolid} size={18} /> : null}
+              {busyId === o.id ? <ActivityIndicator size="small" color={done ? colors.onSolid : colors.accent} />
+                : done ? <Icon name="checkmark" color={colors.onSolid} size={18} /> : null}
             </View>
             <View style={{ flex: 1 }}>
               <Text style={{ color: colors.ink, textDecorationLine: done || waived ? 'line-through' : 'none' }}>{o.title}</Text>

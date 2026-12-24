@@ -22,7 +22,7 @@ export default function Workplaces() {
   return (
     <Page header={manager ? undefined : <Header />} refreshControl={<RefreshControl refreshing={loading && !!data} onRefresh={() => void reload()} />}>
       <Title>{manager ? 'Workplaces' : 'My workplaces'}</Title>
-      <ErrorBanner message={error ? errorMessage(error) : null} />
+      <ErrorBanner message={error ? errorMessage(error) : null} onRetry={() => void reload()} />
       {manager ? (adding
         ? <NewWorkplace onCreated={() => { setAdding(false); void reload({ silent: true }); }} onCancel={() => setAdding(false)} />
         : <Button title="Add a workplace" icon="add-circle-outline" onPress={() => setAdding(true)} />) : null}

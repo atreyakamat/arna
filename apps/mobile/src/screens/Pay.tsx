@@ -4,7 +4,8 @@ import { useRouter } from 'expo-router';
 import { formatHours, formatRupees, istDate } from '@arna/business-logic';
 import { PAY_ADJUSTMENT_STATUS_LABEL, type MySalary, type PayAdjustment, type PayAdjustmentStatus, type PayRate } from '@arna/validation';
 import { prettyDate } from '../components/DateField';
-import { Badge, Button, Card, Empty, ErrorBanner, Field, Loading, Page, SectionTitle, Title, colors } from '../components/ui';
+import { BackLink, Badge, Button, Card, Empty, ErrorBanner, Field, Loading, Page, SectionTitle, Title, colors } from '../components/ui';
+import { confirm } from '../confirm';
 import { errorMessage } from '../errors';
 import { useServices } from '../services';
 import { useAsync } from '../useAsync';
@@ -41,7 +42,7 @@ function Waiting({ a, onDone }: Readonly<{ a: PayAdjustment; onDone: () => Promi
         </>
       ) : (
         <>
-          <Button title="Accept" busy={busy === 'accept'} onPress={() => void answer(true)} />
+          <Button title="Accept" busy={busy === 'accept'} onPress={() => confirm(`Accept ${formatRupees(a.amountPaise)} penalty?`, 'It will count in your salary. You cannot dispute it afterwards.', 'Accept', () => void answer(true))} />
           <Button title="Dispute" variant="secondary" onPress={() => setDisputing(true)} />
         </>
       )}
@@ -112,8 +113,9 @@ export default function Pay() {
   const refresh = () => reload({ silent: true });
   return (
     <Page>
+      <BackLink onPress={() => router.back()} />
       <Title overline="Salary">My pay</Title>
-      <ErrorBanner message={error ? errorMessage(error) : null} />
+      <ErrorBanner message={error ? errorMessage(error) : null} onRetry={() => void reload()} />
       {loading && !data ? <Loading /> : null}
       {data ? (
         <>
@@ -128,7 +130,6 @@ export default function Pay() {
           {salary.map((l) => <StatementCard key={l.month} l={l} />)}
         </>
       ) : null}
-      <Button title="Back" variant="secondary" onPress={() => router.back()} />
     </Page>
   );
 }

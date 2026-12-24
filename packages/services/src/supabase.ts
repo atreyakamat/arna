@@ -503,10 +503,14 @@ export function createSupabaseServices(client: SupabaseClient, opts: SupabaseSer
 
   /** Builds our Session from the Auth session + profile + MFA assurance level. */
   const buildSession = async (): Promise<Session | null> => {
-    const { data } = await client.auth.getSession();
+    const { data, error: authError } = await client.auth.getSession();
+    // No signal while the saved sign-in needs renewing: say so, and keep the person signed in.
+    if (authError?.name === 'AuthRetryableFetchError') throw new ServiceError('OFFLINE', 'No connection');
     const user = data.session?.user;
     if (!user) return (session = null);
-    const { data: p } = await client.from('profiles').select(PROFILE_COLS).eq('auth_user_id', user.id).maybeSingle();
+    const { data: p, error, status } = await client.from('profiles').select(PROFILE_COLS).eq('auth_user_id', user.id).maybeSingle();
+    // A request that failed says nothing about the account: never sign someone out because of it.
+    if (error) throw status === 0 ? new ServiceError('OFFLINE', 'No connection') : mapDbError(error);
     // No active profile = not provisioned (or deactivated): nobody outside the database gets in.
     if (!p || !p.is_active) {
       await client.auth.signOut();

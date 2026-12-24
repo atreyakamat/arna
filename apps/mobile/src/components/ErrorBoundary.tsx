@@ -1,6 +1,6 @@
 import { Component, type ErrorInfo, type ReactNode } from 'react';
 import { Text, View } from 'react-native';
-import { Button } from './ui';
+import { Button, colors } from './ui';
 import { reportError } from '../errorReporting';
 
 /** Last-resort guard so a rendering bug shows a message instead of a crash. */
@@ -16,8 +16,8 @@ export default class ErrorBoundary extends Component<{ children: ReactNode }, { 
   render() {
     if (!this.state.failed) return this.props.children;
     return (
-      <View accessibilityRole="alert" style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 }}>
-        <Text style={{ fontSize: 18, fontWeight: '600', marginBottom: 8 }}>Something went wrong</Text>
+      <View accessibilityRole="alert" style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24, backgroundColor: colors.bg }}>
+        <Text style={{ fontSize: 18, fontWeight: '600', marginBottom: 8, color: colors.ink }}>Something went wrong</Text>
         <Button title="Try again" onPress={() => this.setState({ failed: false })} />
       </View>
     );

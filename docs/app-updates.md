@@ -1,0 +1,33 @@
+# App updates without a new APK
+
+The app uses Expo Updates on the existing Expo project. Free plan: 1,000 phones a month and 100 GiB.
+It does not depend on this repository being public.
+
+## One time
+1. Build one new APK (version 1.1.0) and install it by hand on every phone. Older APKs cannot update themselves.
+   It installs over the old one; nothing is lost.
+2. The repo secret `EXPO_TOKEN` (already used by the APK build) must be set. For staff updates, also the repo
+   variables `PROD_SUPABASE_URL` and `PROD_SUPABASE_ANON_KEY`.
+
+## Publish an update
+1. Merge the change to `main`. Apply any new database migration to that environment first.
+2. GitHub -> Actions -> **Publish app update** -> Run workflow.
+3. Pick `preview` (test app, staging) and type one line about the change. Run.
+4. On a test phone: Profile -> **Check for updates**.
+5. When it is right, run it again with `production` (staff app). Allowed from `main` only.
+
+Phones also fetch updates by themselves when the app opens; Home then shows "An update is ready".
+
+## What an update can and cannot change
+- Can: screens, wording, colours, logic, pictures used inside the app.
+- Cannot: new permissions, new native libraries, Expo upgrades, the app icon, splash screen or app name.
+  These need a new APK: raise `version` in `apps/mobile/app.json`, run
+  `node scripts/check-deps.mjs --update-native`, build and install. CI fails if this is forgotten.
+- A phone only takes an update made for its own version number.
+
+## If an update is bad
+Publish the fix the same way. To go back without a fix: expo.dev -> the project -> Updates -> republish the
+earlier one to the same channel.
+
+## Keep safe
+Anyone holding the Expo token or the Expo account can send code to staff phones.

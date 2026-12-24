@@ -15,6 +15,7 @@ import { MissedDuties } from './MissedDuties';
 import { ComingUpToday } from '../components/ComingUpToday';
 import { AssignedList } from '../components/AssignedList';
 import { SiteRequests } from '../components/SiteRequests';
+import { UpdateReady } from '../components/AppUpdate';
 
 const planFor = (day: ResolvedDay, shifts: Shift[]): TodayPlan =>
   day.kind === 'off' ? { shift: null, offReason: day.reason } : { shift: shifts.find((s) => s.id === day.shiftId) ?? null, offReason: null };
@@ -43,7 +44,8 @@ export default function Today() {
   return (
     <Page header={<Header />} refreshControl={<RefreshControl refreshing={loading && !!data} onRefresh={() => { void reload(); setVersion((v) => v + 1); setRefreshKey((v) => v + 1); }} />}>
       <Title overline={formatDateLong(istDate())}>{greeting(Date.now())}{first ? `, ${first}` : ''}</Title>
-      <ErrorBanner message={error ? errorMessage(error) : null} />
+      <ErrorBanner message={error ? errorMessage(error) : null} onRetry={() => void reload()} />
+      <UpdateReady />
       {loading && !data ? <Loading /> : null}
       {data ? (
         <>

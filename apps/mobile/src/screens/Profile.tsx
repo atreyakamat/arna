@@ -4,8 +4,10 @@ import { addDays, formatDateShort, istDate } from '@arna/business-logic';
 import { isManagement, themeLabel } from '@arna/shared';
 import type { AppRole } from '@arna/shared';
 import type { Profile as ProfileType } from '@arna/validation';
+import { AppUpdate } from '../components/AppUpdate';
 import { Header } from '../components/Header';
 import { Avatar, Button, Card, ErrorBanner, InfoLine, ListRow, Loading, Page, Title, colors } from '../components/ui';
+import { confirm } from '../confirm';
 import { errorMessage } from '../errors';
 import { useServices } from '../services';
 import { useSession } from '../session';
@@ -41,12 +43,12 @@ export default function Profile() {
   const { session, signOut } = useSession();
   const router = useRouter();
   const theme = useTheme();
-  const { data, error, loading } = useAsync<ProfileType>(() => employees.get(session!.profileId));
+  const { data, error, loading, reload } = useAsync<ProfileType>(() => employees.get(session!.profileId));
 
   return (
     <Page header={isManagement(session!.role) ? undefined : <Header />}>
       <Title>Profile</Title>
-      <ErrorBanner message={error ? errorMessage(error) : null} />
+      <ErrorBanner message={error ? errorMessage(error) : null} onRetry={() => void reload()} />
       {loading ? <Loading /> : null}
       {data ? (
         <Card>
@@ -57,13 +59,15 @@ export default function Profile() {
         </Card>
       ) : null}
       {isManagement(session!.role) ? null : <WorkWeek employeeId={session!.profileId} />}
-      {isManagement(session!.role) ? null : <Button title="Leave" variant="secondary" icon="calendar-outline" onPress={() => router.push('/leave')} />}
-      {isManagement(session!.role) ? null : <Button title="My pay" variant="secondary" icon="wallet-outline" onPress={() => router.push('/pay')} />}
-      <Button title="How Arna One works" variant="secondary" icon="help-circle-outline" onPress={() => router.push('/welcome')} />
-      <Button title="Email and password" variant="secondary" icon="key-outline" onPress={() => router.push('/account')} />
-      <Button title="Phone permissions" variant="secondary" icon="shield-checkmark-outline" onPress={() => router.push('/permissions')} />
+      {isManagement(session!.role) ? null : <ListRow title="Leave" detail="Ask for time off" icon="calendar-outline" onPress={() => router.push('/leave')} />}
+      {isManagement(session!.role) ? null : <ListRow title="My pay" detail="Salary, incentives and penalties" icon="wallet-outline" onPress={() => router.push('/pay')} />}
+      <ListRow title="How Arna One works" icon="help-circle-outline" onPress={() => router.push('/welcome')} />
+      <ListRow title="Email and password" icon="key-outline" onPress={() => router.push('/account')} />
+      <ListRow title="Phone permissions" icon="shield-checkmark-outline" onPress={() => router.push('/permissions')} />
       <ListRow icon={theme.mode === 'dark' ? 'moon-outline' : 'sunny-outline'} title="Appearance" detail={`${themeLabel(theme.preference)} · tap to change`} onPress={theme.cycle} />
-      <Button title="Sign out" variant="dangerOutline" icon="log-out-outline" onPress={() => void signOut()} />
+      <AppUpdate />
+      <Button title="Sign out" variant="dangerOutline" icon="log-out-outline"
+        onPress={() => confirm('Sign out?', 'You will need your phone number and password to sign in again.', 'Sign out', () => void signOut())} />
     </Page>
   );
 }
