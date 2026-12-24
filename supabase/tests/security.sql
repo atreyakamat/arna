@@ -18,6 +18,15 @@ select test.check('A1 every public table has RLS enabled',
   not exists (select 1 from pg_class c join pg_namespace n on n.oid = c.relnamespace
               where n.nspname = 'public' and c.relkind = 'r' and not c.relrowsecurity));
 
+-- A rule that calls these bare is re-run for every row read (0059: a year of records then takes tens of seconds).
+select test.check('A1b access rules ask who is signed in once per query, not once per row',
+  not exists (
+    select 1 from pg_policies
+     where schemaname = 'public'
+       and regexp_replace(coalesce(qual, '') || ' ' || coalesce(with_check, ''),
+             'SELECT (auth\.)?(can_manage|current_profile_id|is_ready|password_ok|is_admin|uid)\(\) AS', '', 'g')
+           ~ '\m(can_manage|current_profile_id|is_ready|password_ok|is_admin|uid)\(\)'));
+
 select test.check('A2 every SECURITY DEFINER function pins search_path',
   not exists (select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
               where n.nspname = 'public' and p.prosecdef

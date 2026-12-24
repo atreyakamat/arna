@@ -695,7 +695,7 @@ export function createSupabaseServices(client: SupabaseClient, opts: SupabaseSer
     employees: {
       async list() {
         requireManagement();
-        return check<ProfileRow[]>(await client.from('profiles').select(PROFILE_COLS).order('full_name')).map(toProfile);
+        return (await allPages<ProfileRow>((from, to) => client.from('profiles').select(PROFILE_COLS).order('full_name').order('id').range(from, to) as never)).map(toProfile);
       },
       async get(id) {
         requireReady();
@@ -732,9 +732,8 @@ export function createSupabaseServices(client: SupabaseClient, opts: SupabaseSer
       },
       async listDetails() {
         requireManagement();
-        const rows = check<(DetailsRow & { employee_id: string })[]>(
-          await client.from('employee_details').select('employee_id, employee_code, job_title, department, joined_on, employment_status, schedule_mode, contact_email').limit(2000),
-        );
+        const rows = await allPages<DetailsRow & { employee_id: string }>((from, to) =>
+          client.from('employee_details').select('employee_id, employee_code, job_title, department, joined_on, employment_status, schedule_mode, contact_email').order('employee_id').range(from, to) as never);
         return Object.fromEntries(rows.map((r) => [r.employee_id, toDetails(r)]));
       },
       async saveDetails(id, input) {
@@ -829,8 +828,8 @@ export function createSupabaseServices(client: SupabaseClient, opts: SupabaseSer
       },
       async listAssignments() {
         requireManagement();
-        return check<{ employee_id: string; workplace_id: string }[]>(
-          await client.from('employee_workplaces').select('employee_id, workplace_id'),
+        return (await allPages<{ employee_id: string; workplace_id: string }>((from, to) =>
+          client.from('employee_workplaces').select('employee_id, workplace_id').order('employee_id').order('workplace_id').range(from, to) as never)
         ).map((r) => ({ employeeId: r.employee_id, workplaceId: r.workplace_id }));
       },
       async listForEmployee(employeeId) {
@@ -946,9 +945,10 @@ export function createSupabaseServices(client: SupabaseClient, opts: SupabaseSer
       },
       async listAssignments() {
         requireManagement();
-        return check<{ item_id: string; employee_id: string; recurrence_override: ChecklistRecurrence | null; target_time_override: string | null; required_override: boolean | null }[]>(
-          await client.from('checklist_assignments')
-            .select('item_id, employee_id, recurrence_override, target_time_override, required_override').eq('is_active', true).limit(2000),
+        return (await allPages<{ item_id: string; employee_id: string; recurrence_override: ChecklistRecurrence | null; target_time_override: string | null; required_override: boolean | null }>((from, to) =>
+          client.from('checklist_assignments')
+            .select('item_id, employee_id, recurrence_override, target_time_override, required_override').eq('is_active', true)
+            .order('item_id').order('employee_id').range(from, to) as never)
         ).map((r) => ({
           itemId: r.item_id, employeeId: r.employee_id, recurrence: r.recurrence_override,
           targetTime: r.target_time_override ? r.target_time_override.slice(0, 5) : null, isRequired: r.required_override,
@@ -977,13 +977,18 @@ export function createSupabaseServices(client: SupabaseClient, opts: SupabaseSer
       },
       async listOccurrences(filter = {}) {
         requireManagement();
-        let q = client.from('checklist_occurrences')
-          .select(`${OCCURRENCE_COLS}, employee:profiles!checklist_occurrences_employee_id_fkey(full_name)`);
-        if (filter.date) q = q.eq('scheduled_date', filter.date);
-        if (filter.employeeId) q = q.eq('employee_id', filter.employeeId);
-        return check<OccurrenceRow[]>(
-          (await q.order('scheduled_date', { ascending: false }).order('title_snapshot').limit(1000)) as never,
-        ).map(toOccurrence);
+        const query = () => {
+          let q = client.from('checklist_occurrences')
+            .select(`${OCCURRENCE_COLS}, employee:profiles!checklist_occurrences_employee_id_fkey(full_name)`);
+          if (filter.date) q = q.eq('scheduled_date', filter.date);
+          if (filter.employeeId) q = q.eq('employee_id', filter.employeeId);
+          return q.order('scheduled_date', { ascending: false }).order('title_snapshot').order('id');
+        };
+        // one day is read in full (200 people with 10 duties each is two pages); without a day, the latest 1000
+        const rows = filter.date
+          ? await allPages<OccurrenceRow>((from, to) => query().range(from, to) as never)
+          : check<OccurrenceRow[]>((await query().limit(1000)) as never);
+        return rows.map(toOccurrence);
       },
       async myChecklist() {
         requireReady();
@@ -1099,11 +1104,21 @@ export function createSupabaseServices(client: SupabaseClient, opts: SupabaseSer
       },
       async list(filter = {}) {
         requireManagement();
-        let q = client.from('assigned_items')
-          .select(`${ASSIGNED_COLS}, assignee:profiles!assigned_items_assignee_id_fkey(full_name), giver:profiles!assigned_items_assigned_by_fkey(full_name)`);
-        if (filter.employeeId) q = q.eq('assignee_id', filter.employeeId);
-        if (filter.status) q = q.eq('status', filter.status);
-        return check<AssignedRow[]>((await q.order('created_at', { ascending: false }).limit(1000)) as never).map(toAssignedItem);
+        const query = () => {
+          let q = client.from('assigned_items')
+            .select(`${ASSIGNED_COLS}, assignee:profiles!assigned_items_assignee_id_fkey(full_name), giver:profiles!assigned_items_assigned_by_fkey(full_name)`);
+          if (filter.employeeId) q = q.eq('assignee_id', filter.employeeId);
+          if (filter.status) q = q.eq('status', filter.status);
+          return q.order('created_at', { ascending: false }).order('id');
+        };
+        const latest = check<AssignedRow[]>((await query().limit(1000)) as never);
+        // a full page means older ones exist: unfinished work must never drop off the list because it is old
+        if (latest.length >= 1000 && !filter.status) {
+          const seen = new Set(latest.map((r) => r.id));
+          const open = await allPages<AssignedRow>((from, to) => query().not('status', 'in', '(done,cancelled)').range(from, to) as never);
+          latest.push(...open.filter((r) => !seen.has(r.id)));
+        }
+        return latest.map(toAssignedItem);
       },
       async listMine() {
         requireReady();
@@ -1333,11 +1348,11 @@ export function createSupabaseServices(client: SupabaseClient, opts: SupabaseSer
       async monthlyStatement(month) {
         requireManagement();
         const m0 = parse(() => isoDateSchema.parse(monthStart(month)));
-        const res = await client.rpc('monthly_statement', { p_month: m0 });
-        if (res.error) throw mapAttendanceError(res.error);
+        // one row per person per day, so more than about 30 people is more than one page
+        const rows = await allPages<StatementRow>((from, to) => client.rpc('monthly_statement', { p_month: m0 }).range(from, to) as never);
         const people: StatementPerson[] = [];
         const byId = new Map<string, StatementPerson>();
-        for (const r of (res.data ?? []) as StatementRow[]) {
+        for (const r of rows) {
           let person = byId.get(r.employee_id);
           if (!person) {
             person = {
@@ -1589,15 +1604,15 @@ export function createSupabaseServices(client: SupabaseClient, opts: SupabaseSer
       },
       async checklistBreakdown(month) {
         requireReady();
-        const res = await client.rpc('monthly_checklist_breakdown', { p_month: monthStart(month) });
-        if (res.error) throw mapDbError(res.error);
-        return (res.data as Record<string, unknown>[]).map((r) => camelRow<ChecklistBreakdownRow>(r));
+        const rows = await allPages<Record<string, unknown>>((from, to) =>
+          client.rpc('monthly_checklist_breakdown', { p_month: monthStart(month) }).order('full_name').order('missed', { ascending: false }).order('title').order('employee_id').order('item_id').range(from, to) as never);
+        return rows.map((r) => camelRow<ChecklistBreakdownRow>(r));
       },
       async tasks(month) {
         requireReady();
-        const res = await client.rpc('monthly_task_list', { p_month: monthStart(month) });
-        if (res.error) throw mapDbError(res.error);
-        return (res.data as Record<string, unknown>[]).map((r) => camelRow<MonthlyTaskRow>(r));
+        const rows = await allPages<Record<string, unknown>>((from, to) =>
+          client.rpc('monthly_task_list', { p_month: monthStart(month) }).order('full_name').order('id').range(from, to) as never);
+        return rows.map((r) => camelRow<MonthlyTaskRow>(r));
       },
       async employeeDays(employeeId, from, to) {
         requireReady();
