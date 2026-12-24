@@ -13,7 +13,7 @@ const day = (d: string) => formatDateShort(d);
 
 const SECTIONS = [
   { kind: 'daily', title: 'Daily', hint: 'Every working day' },
-  { kind: 'monthly', title: 'Monthly', hint: 'Once a month, on the day you choose' },
+  { kind: 'monthly', title: 'Monthly', hint: 'Once a month, the 15th unless you change it. That day it is in their daily list' },
   { kind: 'as_required', title: 'As required (optional)', hint: 'Shows only when you press Send today' },
 ] as const;
 type Kind = (typeof SECTIONS)[number]['kind'];
@@ -69,7 +69,7 @@ function TaskForm({ draft, busy, onSave, onCancel }: { draft: Draft; busy: boole
 
 function AddRow({ kind, busy, onAdd }: { kind: Kind; busy: boolean; onAdd: (title: string, recurrence: ChecklistRecurrence, done: () => void) => void }) {
   const [title, setTitle] = useState('');
-  const [monthDay, setMonthDay] = useState('1');
+  const [monthDay, setMonthDay] = useState('15'); // the monthly task day
   const n = Number(monthDay);
   const ok = !!title.trim() && (kind !== 'monthly' || (Number.isInteger(n) && n >= 1 && n <= 31));
   const name = kind === 'as_required' ? 'as required' : kind;
@@ -115,7 +115,7 @@ export function PersonTasks({ employeeId, name }: Readonly<{ employeeId: string;
   return (
     <Card>
       <Text style={{ fontWeight: '700', color: colors.ink, fontSize: 16 }}>{name}&apos;s checklist</Text>
-      <Text style={{ color: colors.muted, fontSize: 12, marginBottom: 8 }}>Changes start tomorrow ({day(addDays(today, 1))}). Today&apos;s list stays the same.</Text>
+      <Text style={{ color: colors.muted, fontSize: 12, marginBottom: 8 }}>Add, edit or delete below. Changes start tomorrow ({day(addDays(today, 1))}); today&apos;s list stays the same.</Text>
       <ErrorBanner message={fail ?? (error ? errorMessage(error) : null)} />
       {note ? <Text accessibilityLiveRegion="polite" style={{ color: colors.ok, marginBottom: 6 }}>{note}</Text> : null}
       {loading && !data ? <Loading /> : null}

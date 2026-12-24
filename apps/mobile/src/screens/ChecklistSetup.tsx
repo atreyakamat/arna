@@ -105,7 +105,7 @@ export default function ChecklistSetup() {
           </>
         );
       })() : null}
-      <Button title={showShared ? 'Hide shared duties' : 'Shared duties (for several people)'} variant="ghost" onPress={() => { setShowShared((v) => !v); void reload({ silent: true }); }} />
+      <Button title={showShared ? 'Hide shared duties' : 'Extra: duties shared by several people'} variant="ghost" onPress={() => { setShowShared((v) => !v); void reload({ silent: true }); }} />
       {showShared ? (<>
       <Card>
         <Text style={{ fontWeight: '700', color: colors.ink, marginBottom: 6 }}>Add a shared daily duty</Text>

@@ -104,7 +104,8 @@ const dueText = (d: string) => shortDay.format(new Date(`${d}T00:00:00Z`));
 /** Monthly duties due in the next 7 days (0041). They can be ticked early; then they show as done on the day. */
 function ComingUp({ version }: Readonly<{ version: number }>) {
   const { checklists } = useServices();
-  const { data, reload } = useAsync(() => checklists.myUpcoming(), [version]);
+  const { data: all, reload } = useAsync(() => checklists.myUpcoming(), [version]);
+  const data = all?.filter((u) => u.status === 'pending'); // only what is still to do
   const [busyId, setBusyId] = useState<string | null>(null);
   const [fail, setFail] = useState<string | null>(null);
   if (!data || data.length === 0) return null;
@@ -116,10 +117,10 @@ function ComingUp({ version }: Readonly<{ version: number }>) {
   return (
     <View style={{ marginTop: 10, borderRadius: 12, borderWidth: 1, borderColor: colors.danger, backgroundColor: colors.dangerBg, padding: 10 }}>
       <Text style={{ fontWeight: '700', color: colors.onDangerBg }}>Coming up soon, please prepare</Text>
-      <Text style={{ color: colors.onDangerBg, fontSize: 12, marginBottom: 4 }}>Monthly tasks due in the next 7 days. Tick one here when it is done; it then shows as done on the day too.</Text>
+      <Text style={{ color: colors.onDangerBg, fontSize: 12, marginBottom: 4 }}>Monthly tasks due in the next 7 days. Tick one here when it is done.</Text>
       <ErrorBanner message={fail} />
       {data.map((u) => {
-        const done = u.status === 'completed';
+        const done = false; // ticked ones leave the list
         return (
           <Pressable key={u.itemId} accessibilityRole="checkbox" accessibilityState={{ checked: done, disabled: busyId === u.itemId }}
             accessibilityLabel={`${u.title}, due ${dueText(u.dueDate)}`}

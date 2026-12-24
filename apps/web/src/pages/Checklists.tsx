@@ -411,12 +411,12 @@ function Exceptions() {
 export default function Checklists() {
   const [tab, setTab] = useState<'people' | 'items' | 'day' | 'exceptions'>('people')
   const [editing, setEditing] = useState<ChecklistItemInput | null>(null)
-  const tabs = [['people', 'By person'], ['items', 'Shared duties'], ['day', 'Daily view'], ['exceptions', 'Early check-outs']] as const
+  const tabs = [['people', 'By employee'], ['day', 'Daily view'], ['exceptions', 'Early check-outs'], ['items', 'Shared duties']] as const
   return (
     <>
       <PageHeader
         title="Checklists"
-        description="Each person's own repeating tasks. One-time tasks and follow-ups are under Tasks."
+        description="Choose an employee to see and change their tasks. One-time tasks are under Tasks."
         actions={tab === 'items' ? <Button onClick={() => setEditing(BLANK)}>New checklist item</Button> : undefined}
       />
       <SegmentedTabs label="Checklist sections" value={tab} onChange={setTab} options={tabs} />

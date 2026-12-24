@@ -27,7 +27,7 @@ export function TaskDrafts({ value, onChange }: Readonly<{ value: Draft[]; onCha
                 style={{ color: colors.accent, textDecorationLine: 'underline', paddingBottom: 10 }}>Remove</Text>
             </View>
           ))}
-          <Button title={g.add} variant="secondary" icon="add-outline" onPress={() => onChange([...value, { key: next, kind: g.kind, title: '', ...(g.kind === 'monthly' ? { day: 1 } : {}) }])} />
+          <Button title={g.add} variant="secondary" icon="add-outline" onPress={() => onChange([...value, { key: next, kind: g.kind, title: '', ...(g.kind === 'monthly' ? { day: 15 } : {}) }])} />
         </View>
       ))}
     </View>

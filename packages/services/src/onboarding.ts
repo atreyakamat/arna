@@ -68,7 +68,7 @@ export async function onboardEmployee(s: Services, input: OnboardInput, today = 
   for (const itemId of input.checklistItemIds ?? []) await attempt('Daily duty', () => s.checklists.setAssignment({ itemId, employeeId: profile.id, assigned: true }));
 
   for (const t of (input.tasks ?? []).filter((x) => x.title.trim())) {
-    const recurrence = t.kind === 'monthly' ? { kind: 'monthly' as const, day: t.day ?? 1 } : { kind: t.kind };
+    const recurrence = t.kind === 'monthly' ? { kind: 'monthly' as const, day: t.day ?? 15 } : { kind: t.kind };
     await attempt(`Task "${t.title.trim()}"`, () => s.checklists.savePersonTask({ employeeId: profile.id, title: t.title, recurrence, first: true }));
   }
 

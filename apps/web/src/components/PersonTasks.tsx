@@ -15,7 +15,7 @@ const fmtAt = new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', day: 
 
 const SECTIONS = [
   { kind: 'daily', title: 'Daily', hint: 'Every working day' },
-  { kind: 'monthly', title: 'Monthly', hint: 'Once a month, on the day you choose' },
+  { kind: 'monthly', title: 'Monthly', hint: 'Once a month, the 15th unless you change it. That day it is in their daily list' },
   { kind: 'as_required', title: 'As required (optional)', hint: 'Shows only when you press Send today' },
 ] as const
 type Kind = (typeof SECTIONS)[number]['kind']
@@ -84,7 +84,7 @@ function TaskForm({ draft, busy, onSave, onCancel }: { draft: Draft; busy: boole
 
 function AddRow({ kind, busy, onAdd }: { kind: Kind; busy: boolean; onAdd: (title: string, recurrence: ChecklistRecurrence, done: () => void) => void }) {
   const [title, setTitle] = useState('')
-  const [monthDay, setMonthDay] = useState('1')
+  const [monthDay, setMonthDay] = useState('15') // the monthly task day
   const n = Number(monthDay)
   const ok = !!title.trim() && (kind !== 'monthly' || (Number.isInteger(n) && n >= 1 && n <= 31))
   const name = kind === 'as_required' ? 'as required' : kind
@@ -96,7 +96,7 @@ function AddRow({ kind, busy, onAdd }: { kind: Kind; busy: boolean; onAdd: (titl
     <form onSubmit={submit} className="flex flex-wrap items-end gap-2" aria-label={`Add ${name} task`} noValidate>
       <div className="min-w-48 grow"><Field label={`New ${name} task`} value={title} maxLength={120} onChange={(e) => setTitle(e.target.value)} /></div>
       {kind === 'monthly' && <div className="w-24"><Field label="Day" type="number" min={1} max={31} value={monthDay} onChange={(e) => setMonthDay(e.target.value)} /></div>}
-      <Button type="submit" disabled={!ok || busy}>Add</Button>
+      <Button type="submit" disabled={!ok || busy}>Add {name} task</Button>
     </form>
   )
 }
@@ -132,7 +132,7 @@ export function PersonTasks({ employeeId, name }: Readonly<{ employeeId: string;
       <section aria-label={`${name}'s checklist`}>
         <div className="space-y-1 p-4">
           <h2 className="font-medium">{name}&apos;s checklist</h2>
-          <p className="text-sm text-slate-500">Changes start tomorrow ({day(tomorrow)}). Today&apos;s list stays the same.</p>
+          <p className="text-sm text-slate-500">Add, edit or delete below. Changes start tomorrow ({day(tomorrow)}); today&apos;s list stays the same.</p>
           <ErrorBanner message={fail ? errorMessage(fail) : null} />
           {sent && <p role="status" className="text-sm text-slate-600">{sent}</p>}
         </div>

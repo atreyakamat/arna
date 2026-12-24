@@ -29,7 +29,7 @@ export default function Tasks() {
       <Segmented value={tab} options={TABS} onChange={setTab} />
     </View>}>
       {tab === 'daily' && (
-        <Checklist version={version} sources={['schedule', 'as_required']} comingUp={false}
+        <Checklist version={version} sources={['schedule', 'as_required', 'monthly']} comingUp={false}
           title="Today" emptyHint="No daily tasks for today." />
       )}
       {tab === 'monthly' && (

@@ -15,7 +15,7 @@ export function TaskDrafts({ value, onChange }: Readonly<{ value: (NewTask & { k
     <div className="space-y-4">
       {GROUPS.map((g) => {
         const rows = value.filter((t) => t.kind === g.kind)
-        const add = () => onChange([...value, { key: next, kind: g.kind, title: '', ...(g.kind === 'monthly' ? { day: 1 } : {}) }])
+        const add = () => onChange([...value, { key: next, kind: g.kind, title: '', ...(g.kind === 'monthly' ? { day: 15 } : {}) }])
         return (
           <div key={g.kind} className="space-y-2">
             <p className="text-sm font-medium text-slate-900">{g.title}</p>
