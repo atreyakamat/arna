@@ -30,6 +30,8 @@ jobs:
       EXPO_PUBLIC_SUPABASE_URL: ${{ inputs.profile != 'preview' && vars.PROD_SUPABASE_URL || 'https://ophcgeaqvpsvfsyxauaj.supabase.co' }}
       EXPO_PUBLIC_SUPABASE_ANON_KEY: ${{ inputs.profile != 'preview' && vars.PROD_SUPABASE_ANON_KEY || 'sb_publishable_eFXgxlOdJHOkS84yc4h4Pw_A_LgxmM7' }}
       IS_PRODUCTION: ${{ inputs.profile != 'preview' }}
+      # the chosen profile, read by the steps as $PROFILE (never pasted into a script)
+      PROFILE: ${{ inputs.profile }}
     steps:
       # The Expo token is given only to the two steps that need it, never to `npm ci`, which runs code from packages.
       - name: Check EXPO_TOKEN is set
@@ -54,18 +56,12 @@ jobs:
         working-directory: apps/mobile
         run: |
           node -e "const fs=require('fs');const c=JSON.parse(fs.readFileSync('eas.json','utf8'));c.build[process.env.PROFILE].env={EXPO_PUBLIC_SUPABASE_URL:process.env.EXPO_PUBLIC_SUPABASE_URL,EXPO_PUBLIC_SUPABASE_ANON_KEY:process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY};fs.writeFileSync('eas.json',JSON.stringify(c,null,2))"
-        env:
-          PROFILE: ${{ inputs.profile }}
       - name: Build APK on EAS and wait
         working-directory: apps/mobile
         env:
           EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
-          PROFILE: ${{ inputs.profile }}
-        # the profile goes in through the environment, never pasted into the script (script injection)
         run: npx --yes --ignore-scripts eas-cli@28.5.0 build -p android --profile "$PROFILE" --non-interactive --wait --json > build.json
       - name: Download the APK
-        env:
-          PROFILE: ${{ inputs.profile }}
         working-directory: apps/mobile
         run: |
           cat build.json
