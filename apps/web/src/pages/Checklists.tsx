@@ -319,20 +319,21 @@ function People() {
   const [params, setParams] = useSearchParams()
   const people = useQuery({ queryKey: ['employees'], queryFn: () => employees.list() })
   const staff = people.data?.filter((p) => p.role === 'employee' && p.isActive) ?? []
-  const chosen = staff.find((p) => p.id === params.get('person')) ?? staff[0]
+  const chosen = staff.find((p) => p.id === params.get('person'))
   return (
     <>
       <ErrorBanner message={people.isError ? errorMessage(people.error) : null} />
       {people.isPending && <Loading />}
-      {people.isSuccess && !chosen && <Empty title="No active employees yet" hint="Add people under Employees, then write their tasks here." />}
-      {chosen && (
+      {people.isSuccess && staff.length === 0 && <Empty title="No active employees yet" hint="Add people under Employees, then write their tasks here." />}
+      {staff.length > 0 && (
         <>
           <label className="mb-4 block max-w-sm text-sm font-medium text-slate-700">Person
-            <select className={selectClass} value={chosen.id} onChange={(e) => setParams({ person: e.target.value }, { replace: true })}>
+            <select className={selectClass} value={chosen?.id ?? ''} onChange={(e) => setParams({ person: e.target.value }, { replace: true })}>
+              <option value="" disabled>Choose an employee</option>
               {staff.map((p) => <option key={p.id} value={p.id}>{p.fullName}</option>)}
             </select>
           </label>
-          <PersonTasks key={chosen.id} employeeId={chosen.id} name={chosen.fullName} />
+          {chosen ? <PersonTasks key={chosen.id} employeeId={chosen.id} name={chosen.fullName} /> : <Empty title="Choose an employee" hint="Then you can see, add, edit and delete their tasks." />}
         </>
       )}
     </>

@@ -76,6 +76,7 @@ import {
   respondPenaltySchema,
   decideDisputeSchema,
   cancelAdjustmentSchema,
+  type TaskSnapshot,
   type UpcomingMonthly,
   type PayAdjustment,
   type PayRate,
@@ -950,23 +951,31 @@ export function createSupabaseServices(client: SupabaseClient, opts: SupabaseSer
         const v = parse(() => personTaskSchema.parse(input));
         const res = await client.rpc('save_person_task', {
           p_employee: v.employeeId, p_item: v.itemId, p_title: v.title, p_instructions: v.instructions, p_recurrence: v.recurrence,
-          p_target_time: v.targetTime, p_required: v.isRequired, p_today: v.today,
+          p_target_time: v.targetTime, p_required: v.isRequired, p_first: v.first,
         });
         if (res.error) throw mapAttendanceError(res.error);
         return res.data as string;
       },
-      async removePersonTask({ employeeId, itemId, today }) {
+      async removePersonTask({ employeeId, itemId }) {
         requireManagement();
-        const res = await client.rpc('remove_person_task', { p_employee: employeeId, p_item: itemId, p_today: today ?? true });
+        const res = await client.rpc('remove_person_task', { p_employee: employeeId, p_item: itemId });
         if (res.error) throw mapAttendanceError(res.error);
+      },
+      async listTaskChanges(employeeId) {
+        requireManagement();
+        return check<{ id: string; at: string; action: 'add' | 'edit' | 'delete'; before: TaskSnapshot | null; after: TaskSnapshot | null; effective_on: string; actor: { full_name: string } | null }[]>(
+          (await client.from('checklist_changes')
+            .select('id, at, action, before, after, effective_on, actor:profiles!checklist_changes_actor_id_fkey(full_name)')
+            .eq('employee_id', employeeId).order('at', { ascending: false }).limit(200)) as never,
+        ).map((r) => ({ id: r.id, at: r.at, action: r.action, before: r.before, after: r.after, effectiveOn: r.effective_on, actorName: r.actor?.full_name ?? 'System' }));
       },
       async listAssignments() {
         requireManagement();
-        return check<{ item_id: string; employee_id: string; recurrence_override: ChecklistRecurrence | null; target_time_override: string | null; required_override: boolean | null }[]>(
+        return check<{ item_id: string; employee_id: string; starts_on: string; recurrence_override: ChecklistRecurrence | null; target_time_override: string | null; required_override: boolean | null }[]>(
           await client.from('checklist_assignments')
-            .select('item_id, employee_id, recurrence_override, target_time_override, required_override').eq('is_active', true).limit(2000),
+            .select('item_id, employee_id, starts_on, recurrence_override, target_time_override, required_override').eq('is_active', true).limit(2000),
         ).map((r) => ({
-          itemId: r.item_id, employeeId: r.employee_id, recurrence: r.recurrence_override,
+          itemId: r.item_id, employeeId: r.employee_id, startsOn: r.starts_on, recurrence: r.recurrence_override,
           targetTime: r.target_time_override ? r.target_time_override.slice(0, 5) : null, isRequired: r.required_override,
         }));
       },

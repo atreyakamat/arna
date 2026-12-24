@@ -409,13 +409,35 @@ export const personTaskSchema = z.object({
   itemId: z.string().min(1).nullable().default(null),
   title: z.string().trim().min(1, 'Please enter a title').max(120),
   instructions: z.string().trim().max(500).nullable().default(null),
-  recurrence: checklistRecurrenceSchema.default({ kind: 'daily' }).refine((r) => r.kind !== 'as_required', 'Choose when it repeats'),
+  recurrence: checklistRecurrenceSchema.default({ kind: 'daily' }),
   targetTime: timeSchema.nullable().default(null),
   isRequired: z.boolean().default(true),
-  /** true: today's list changes too. false: from tomorrow. */
-  today: z.boolean().default(true),
+  /** Only while adding a new person: their first tasks are on from today. Every other change starts tomorrow. */
+  first: z.boolean().default(false),
 });
 export type PersonTaskInput = z.input<typeof personTaskSchema>;
+
+/** What a task said for one person, before or after a change. */
+export interface TaskSnapshot {
+  title: string;
+  instructions: string | null;
+  recurrence: ChecklistRecurrence;
+  targetTime: string | null;
+  isRequired: boolean;
+}
+
+/** One entry in the record of changes to a person's checklist (0060). */
+export interface TaskChange {
+  id: string;
+  /** ISO 8601 UTC instant. */
+  at: string;
+  actorName: string;
+  action: 'add' | 'edit' | 'delete';
+  before: TaskSnapshot | null;
+  after: TaskSnapshot | null;
+  /** First day the change applies (IST). */
+  effectiveOn: string;
+}
 
 export interface ChecklistItem {
   /** Set for a task written for one person; null or absent for a shared duty. */
@@ -492,6 +514,8 @@ export interface CheckoutException {
 }
 
 export interface ChecklistAssignment {
+  /** First day it can show on the person's list. */
+  startsOn?: string;
   itemId: string;
   employeeId: string;
   /** This person's own settings for the item (0022). null = use the item's own setting. Effective from the next day. */

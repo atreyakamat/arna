@@ -96,11 +96,12 @@ export default function ChecklistSetup() {
       <ErrorBanner message={fail ?? (error ? errorMessage(error) : null)} />
       {data && data.staff.length === 0 ? <Empty title="No active employees yet" hint="Add people under Team, then write their tasks here." /> : null}
       {data && data.staff.length > 0 ? (() => {
-        const chosen = data.staff.find((p) => p.id === person) ?? data.staff[0]!;
+        const chosen = data.staff.find((p) => p.id === person);
         return (
           <>
-            <ChipRow>{data.staff.map((p) => <Chip key={p.id} label={p.fullName} selected={chosen.id === p.id} onPress={() => setPerson(p.id)} />)}</ChipRow>
-            <PersonTasks key={chosen.id} employeeId={chosen.id} name={chosen.fullName} />
+            <Text style={{ color: colors.ink, fontWeight: '600', marginBottom: 6 }}>Choose an employee</Text>
+            <ChipRow>{data.staff.map((p) => <Chip key={p.id} label={p.fullName} selected={chosen?.id === p.id} onPress={() => setPerson(p.id)} />)}</ChipRow>
+            {chosen ? <PersonTasks key={chosen.id} employeeId={chosen.id} name={chosen.fullName} /> : null}
           </>
         );
       })() : null}

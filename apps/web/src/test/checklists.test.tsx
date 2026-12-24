@@ -78,12 +78,14 @@ async function vi_waitFor(fn: () => Promise<void>) {
 
 
 describe('One person\'s checklist', () => {
-  it('adds, edits and deletes a task for today', async () => {
+  it('asks for the employee, then adds, edits and deletes, keeping a record', async () => {
     const { services } = renderApp({ requireMfa: false, now: () => NOW })
     const user = userEvent.setup()
     await signInManager(user)
     await user.click(await screen.findByRole('link', { name: 'Checklists' }))
-    await user.type(await screen.findByLabelText('New task'), 'Water the plants{Enter}')
+    expect(screen.queryByLabelText('New daily task')).toBeNull()
+    await user.selectOptions(await screen.findByLabelText('Person'), 'Demo Employee')
+    await user.type(await screen.findByLabelText('New daily task'), 'Water the plants{Enter}')
     await user.click(await screen.findByRole('button', { name: 'Edit Water the plants' }))
     const form = screen.getByRole('form', { name: 'Change task' })
     await user.clear(within(form).getByLabelText('Task'))
@@ -92,6 +94,7 @@ describe('One person\'s checklist', () => {
     await user.click(await screen.findByRole('button', { name: 'Delete Water all plants' }))
     await user.click(screen.getByRole('button', { name: 'Yes, delete' }))
     await vi_waitFor(async () => expect(await services.checklists.listAssignments()).toHaveLength(0))
-    expect((await services.checklists.listOccurrences({ date: '2026-12-16' })).map((o) => [o.title, o.status])).toEqual([['Water all plants', 'waived']])
+    expect(await screen.findByText('Changed "Water the plants": name: "Water the plants" to "Water all plants"')).toBeTruthy()
+    expect(screen.getByText('Deleted "Water all plants"')).toBeTruthy()
   })
 })

@@ -168,7 +168,7 @@ describe('Checklists: per-person settings and copying duties', () => {
     await user.selectOptions(screen.getByLabelText('Required?'), 'optional')
     await user.click(screen.getByRole('button', { name: /^Save for Demo Employee/ }))
     await waitFor(async () =>
-      expect(await services.checklists.listAssignments()).toEqual([
+      expect(await services.checklists.listAssignments()).toMatchObject([
         { itemId: item.id, employeeId: empId, recurrence: null, targetTime: '07:30', isRequired: false },
       ]))
     expect(await screen.findByText('by 07:30 · optional')).toBeTruthy()

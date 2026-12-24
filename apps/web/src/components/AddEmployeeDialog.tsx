@@ -1,10 +1,11 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { WEEKDAY_DISPLAY_ORDER, WEEKDAY_NAMES, istDate, parseCoordinates } from '@arna/business-logic'
-import { onboardEmployee } from '@arna/services'
+import { onboardEmployee, type NewTask } from '@arna/services'
 import type { AppRole } from '@arna/shared'
 import { SCHEDULE_MODES, SCHEDULE_MODE_LABEL, type ScheduleMode } from '@arna/validation'
 import { DepartmentPicker } from './DepartmentPicker'
+import { TaskDrafts } from './TaskDrafts'
 import { Button, ErrorBanner, Field, PhoneField } from './ui'
 import { errorMessage } from '../lib/errors'
 import { useServices } from '../lib/services'
@@ -15,8 +16,8 @@ export interface Issued { name: string; phone: string; password: string; warning
 const DEFAULT_DAYS = [1, 2, 3, 4, 5, 6] // Mon to Sat; Sunday is the weekly off
 
 /**
- * The one place to create a person: account, work details, workplaces, work days and their own daily tasks.
- * The employee ID is assigned automatically. Work days start tomorrow; tasks show from today.
+ * The one place to create a person: account, work details, workplaces, work days and their own tasks.
+ * The employee ID is assigned automatically. Work days start tomorrow.
  */
 export function AddEmployeeDialog({ onCancel, onCreated }: { onCancel(): void; onCreated(i: Issued): void }) {
   const services = useServices()
@@ -39,8 +40,7 @@ export function AddEmployeeDialog({ onCancel, onCreated }: { onCancel(): void; o
   const [days, setDays] = useState<number[]>(DEFAULT_DAYS)
   const [shiftId, setShiftId] = useState('')
   const [mode, setMode] = useState<ScheduleMode>('fixed')
-  const [tasks, setTasks] = useState<string[]>([])
-  const [task, setTask] = useState('')
+  const [tasks, setTasks] = useState<(NewTask & { key: number })[]>([])
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
 
@@ -59,7 +59,7 @@ export function AddEmployeeDialog({ onCancel, onCreated }: { onCancel(): void; o
         workplaceIds: isEmployee ? placeIds : [],
         scheduleMode: isEmployee ? mode : 'fixed',
         weekly: isEmployee && mode === 'fixed' && shiftId ? days.map((weekday) => ({ weekday, shiftId })) : [],
-        tasks: isEmployee ? [...tasks, task] : [],
+        tasks: isEmployee ? tasks : [],
       })
       onCreated({
         name: r.profile.fullName, phone: r.profile.phone, password: r.temporaryPassword,
@@ -177,25 +177,9 @@ export function AddEmployeeDialog({ onCancel, onCreated }: { onCancel(): void; o
               )}
 
               <fieldset className={fieldset}>
-                <legend className={legend}>Their daily tasks</legend>
-                {tasks.length > 0 && (
-                  <ul className="mb-2 space-y-1 text-sm">
-                    {tasks.map((t, n) => (
-                      <li key={`${n}-${t}`} className="flex items-center justify-between gap-2">
-                        <span className="min-w-0 break-words">{t}</span>
-                        <button type="button" className="shrink-0 text-brand-ink underline" aria-label={`Remove ${t}`} onClick={() => setTasks(tasks.filter((_, x) => x !== n))}>Remove</button>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-                <div className="flex flex-wrap items-end gap-2">
-                  <div className="min-w-48 grow">
-                    <Field label="Task" value={task} maxLength={120} onChange={(e) => setTask(e.target.value)}
-                      onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); if (task.trim()) { setTasks([...tasks, task.trim()]); setTask('') } } }} />
-                  </div>
-                  <Button type="button" variant="secondary" disabled={!task.trim()} onClick={() => { setTasks([...tasks, task.trim()]); setTask('') }}>Add to list</Button>
-                </div>
-                <p className="mt-2 text-xs text-slate-500">Only this person gets these. They show from today; edit them any time under Checklists.</p>
+                <legend className={legend}>Their tasks</legend>
+                <TaskDrafts value={tasks} onChange={setTasks} />
+                <p className="mt-2 text-xs text-slate-500">Only this person gets these. They start on the first work day.</p>
               </fieldset>
             </>
           )}

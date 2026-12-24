@@ -23,6 +23,7 @@ import type {
   ChecklistItem,
   ChecklistItemInput,
   PersonTaskInput,
+  TaskChange,
   ChecklistOccurrence,
   ChecklistAssignment,
   AssignedItem,
@@ -313,11 +314,14 @@ export interface ChecklistService {
   listItems(): Promise<ChecklistItem[]>;
   /** Management only. Assigning is effective today; unassigning also waives today's pending occurrence. */
   setAssignment(input: { itemId: string; employeeId: string; assigned: boolean }): Promise<void>;
-  /** Management only (0060). Add (itemId null) or change one task on one person's checklist. Ticked lines and past days
-   *  are never rewritten. Changing a shared duty here gives this person their own copy. Returns the item's id. */
+  /** Management only (0060). Add (itemId null) or change one task on one person's checklist. Applies from tomorrow;
+   *  today's list is never altered. Changing a shared duty here gives this person their own copy. Returns the item's id
+   *  (a change makes a new version with a new id). */
   savePersonTask(input: PersonTaskInput): Promise<string>;
-  /** Management only (0060). Take a task off one person's checklist; today: also remove today's unticked line. */
-  removePersonTask(input: { employeeId: string; itemId: string; today?: boolean }): Promise<void>;
+  /** Management only (0060). Take a task off one person's checklist from tomorrow. */
+  removePersonTask(input: { employeeId: string; itemId: string }): Promise<void>;
+  /** Management only (0060). Who changed this person's checklist, newest first. */
+  listTaskChanges(employeeId: string): Promise<TaskChange[]>;
   /** Management only. Current (active) assignments, with each person's own settings. */
   listAssignments(): Promise<ChecklistAssignment[]>;
   /**

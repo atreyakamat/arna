@@ -1,8 +1,9 @@
 -- 0060 (owner, 24 Dec 2026): each person has their own checklist.
 --  * checklist_items.owner_id: a task written for one person (null = a shared duty). It can never be given to anyone else.
---  * save_person_task / remove_person_task: add, change or delete one person's task at any time. p_today also changes
---    today's list; otherwise the change starts tomorrow. Ticked lines and past days are never rewritten.
---  * editing a shared duty from one person's list gives that person their own copy; the others keep theirs.
+--  * save_person_task / remove_person_task: add, change or delete one person's task. Changes start the next day; today's
+--    list is never altered. p_first (only on the day the account is made) puts a new person's first tasks on from today.
+--  * a changed task becomes a new version from tomorrow; the old one runs out today, so history stays as it was.
+--  * checklist_changes: who changed whose checklist, when, old and new. Management can read it; nobody can edit it.
 --  * deleting a task that has not started yet no longer fails.
 
 alter table public.checklist_items add column owner_id uuid references public.profiles(id);
@@ -21,9 +22,93 @@ revoke all on function public.guard_owned_checklist_item() from public, anon, au
 create trigger checklist_assignments_owner before insert or update of item_id, employee_id on public.checklist_assignments
   for each row execute function public.guard_owned_checklist_item();
 
+create table public.checklist_changes (
+  id uuid primary key default gen_random_uuid(),
+  employee_id uuid not null references public.profiles(id),
+  item_id uuid not null references public.checklist_items(id),
+  actor_id uuid references public.profiles(id),
+  action text not null check (action in ('add', 'edit', 'delete')),
+  before jsonb,
+  after jsonb,
+  effective_on date not null,
+  at timestamptz not null default clock_timestamp()
+);
+create index checklist_changes_employee_idx on public.checklist_changes(employee_id, at desc);
+alter table public.checklist_changes enable row level security;
+revoke all on public.checklist_changes from anon, authenticated;
+grant select on public.checklist_changes to authenticated;
+create policy checklist_changes_select_mgmt on public.checklist_changes for select to authenticated using (public.can_manage());
+create trigger checklist_changes_immutable before update or delete on public.checklist_changes
+  for each row execute function public.forbid_change();
+
+-- what a task says for one person (their own settings win over the item's)
+create or replace function public.checklist_task_snapshot(i public.checklist_items, a public.checklist_assignments) returns jsonb
+language sql immutable set search_path = '' as
+$$
+  select jsonb_build_object('title', i.title, 'instructions', i.instructions,
+    'recurrence', coalesce(a.recurrence_override, i.recurrence_rule),
+    'targetTime', left(coalesce(a.target_time_override, i.target_time)::text, 5),
+    'isRequired', coalesce(a.required_override, i.is_required),
+    'status', i.status)
+$$;
+revoke all on function public.checklist_task_snapshot(public.checklist_items, public.checklist_assignments) from public, anon, authenticated;
+
+create or replace function public.log_checklist_change(
+  p_employee uuid, p_item uuid, p_action text, p_before jsonb, p_after jsonb, p_effective date
+) returns void
+language sql security definer set search_path = '' as
+$$
+  insert into public.checklist_changes(employee_id, item_id, actor_id, action, before, after, effective_on)
+  values (p_employee, p_item, public.current_profile_id(), p_action, p_before, p_after, p_effective)
+$$;
+revoke all on function public.log_checklist_change(uuid, uuid, text, jsonb, jsonb, date) from public, anon, authenticated;
+
+-- changes made the other ways (shared duties, own settings, copying) are recorded too
+create or replace function public.record_assignment_change() returns trigger
+language plpgsql security definer set search_path = '' as
+$$
+declare
+  today date := (now() at time zone 'Asia/Kolkata')::date;
+  i public.checklist_items;
+begin
+  if coalesce(current_setting('arna.task_change', true), '') = '1' then return new; end if;
+  select * into i from public.checklist_items where id = new.item_id;
+  if tg_op = 'INSERT' then
+    perform public.log_checklist_change(new.employee_id, new.item_id, 'add', null, public.checklist_task_snapshot(i, new), new.starts_on);
+  elsif old.is_active and not new.is_active then
+    perform public.log_checklist_change(new.employee_id, new.item_id, 'delete', public.checklist_task_snapshot(i, old), null, today + 1);
+  elsif (old.recurrence_override, old.target_time_override, old.required_override)
+        is distinct from (new.recurrence_override, new.target_time_override, new.required_override) then
+    perform public.log_checklist_change(new.employee_id, new.item_id, 'edit',
+      public.checklist_task_snapshot(i, old), public.checklist_task_snapshot(i, new), today + 1);
+  end if;
+  return new;
+end $$;
+revoke all on function public.record_assignment_change() from public, anon, authenticated;
+create trigger checklist_assignments_record after insert or update on public.checklist_assignments
+  for each row execute function public.record_assignment_change();
+
+create or replace function public.record_item_change() returns trigger
+language plpgsql security definer set search_path = '' as
+$$
+begin
+  if (old.title, old.instructions, old.recurrence_rule, old.target_time, old.is_required, old.status)
+     is not distinct from (new.title, new.instructions, new.recurrence_rule, new.target_time, new.is_required, new.status)
+     or coalesce(current_setting('arna.task_change', true), '') = '1' then
+    return new;
+  end if;
+  perform public.log_checklist_change(a.employee_id, new.id, 'edit', public.checklist_task_snapshot(old, a),
+            public.checklist_task_snapshot(new, a), (now() at time zone 'Asia/Kolkata')::date + 1)
+     from public.checklist_assignments a where a.item_id = new.id and a.is_active;
+  return new;
+end $$;
+revoke all on function public.record_item_change() from public, anon, authenticated;
+create trigger checklist_items_record after update on public.checklist_items
+  for each row execute function public.record_item_change();
+
 create or replace function public.save_person_task(
   p_employee uuid, p_item uuid, p_title text, p_instructions text, p_recurrence jsonb, p_target_time time,
-  p_required boolean, p_today boolean
+  p_required boolean, p_first boolean default false
 ) returns uuid
 language plpgsql security definer set search_path = '' as
 $$
@@ -32,12 +117,13 @@ declare
   today date := (now() at time zone 'Asia/Kolkata')::date;
   emp public.profiles;
   old public.checklist_items;
+  neu public.checklist_items;
   a public.checklist_assignments;
-  v_item uuid;
+  b public.checklist_assignments;
+  before_v jsonb;
+  starts date;
   instr text := nullif(trim(coalesce(p_instructions, '')), '');
-  req boolean := coalesce(p_required, true);
-  now_on boolean := coalesce(p_today, false);
-  due boolean;
+  req boolean;
 begin
   if not public.can_manage() then raise exception 'Management only' using errcode = '42501'; end if;
   select * into emp from public.profiles where id = p_employee and role = 'employee' and is_active;
@@ -46,73 +132,60 @@ begin
     raise exception 'A title of 1-120 characters is required' using errcode = '22023';
   end if;
   if instr is not null and length(instr) > 500 then raise exception 'Instructions are too long' using errcode = '22023'; end if;
-  if p_recurrence is null or not public.checklist_recurrence_valid(p_recurrence) or p_recurrence ->> 'kind' = 'as_required' then
+  if p_recurrence is null or not public.checklist_recurrence_valid(p_recurrence) then
     raise exception 'That repeat rule is not valid' using errcode = '22023';
   end if;
+  -- an "as required" task is never something left undone
+  req := coalesce(p_required, true) and p_recurrence ->> 'kind' <> 'as_required';
+  starts := case when p_item is null and coalesce(p_first, false)
+                  and (emp.created_at at time zone 'Asia/Kolkata')::date = today then today else today + 1 end;
   perform pg_advisory_xact_lock(hashtextextended(p_employee::text, 1));
+  perform set_config('arna.task_change', '1', true);
 
-  if p_item is null then
-    insert into public.checklist_items(title, instructions, recurrence_rule, target_time, is_required, status, created_by, owner_id)
-    values (trim(p_title), instr, p_recurrence, p_target_time, req, 'active', me, p_employee)
-    returning id into v_item;
-    insert into public.checklist_assignments(item_id, employee_id, starts_on)
-    values (v_item, p_employee, case when now_on then today else today + 1 end);
-    if now_on then perform public.generate_checklist_occurrences(p_employee, today); end if;
-    insert into public.audit_logs(actor_id, action, entity_type, entity_id, summary)
-    values (me, 'checklist.person_add', 'checklist_item', v_item, format('Added "%s" to %s', trim(p_title), emp.full_name));
-    return v_item;
+  if p_item is not null then
+    select * into a from public.checklist_assignments
+     where item_id = p_item and employee_id = p_employee and is_active for update;
+    if not found then raise exception 'Item not found' using errcode = 'P0002'; end if;
+    select * into old from public.checklist_items where id = p_item for update;
+    before_v := public.checklist_task_snapshot(old, a);
   end if;
 
-  select * into a from public.checklist_assignments
-   where item_id = p_item and employee_id = p_employee and is_active for update;
-  if not found then raise exception 'Item not found' using errcode = 'P0002'; end if;
-  select * into old from public.checklist_items where id = p_item for update;
-  -- today's list is made with the old wording first, so "from tomorrow" keeps it
-  perform public.generate_checklist_occurrences(p_employee, today);
-
-  if old.owner_id = p_employee then
-    v_item := old.id;
+  if p_item is not null and old.owner_id = p_employee and a.starts_on > today then
+    -- nobody has seen this version yet
     update public.checklist_items set title = trim(p_title), instructions = instr, recurrence_rule = p_recurrence,
            target_time = p_target_time, is_required = req, status = 'active', version = version + 1
-     where id = v_item;
+     where id = old.id returning * into neu;
+    update public.checklist_assignments set recurrence_override = null, target_time_override = null, required_override = null
+     where id = a.id returning * into b;
   else
-    insert into public.checklist_items(title, instructions, recurrence_rule, target_time, is_required, status, created_by, owner_id)
-    values (trim(p_title), instr, p_recurrence, p_target_time, req, 'active', me, p_employee)
-    returning id into v_item;
-  end if;
-  -- the same assignment row is kept, so a day can never hold the task twice
-  update public.checklist_assignments set item_id = v_item, recurrence_override = null, target_time_override = null,
-         required_override = null
-   where id = a.id;
-
-  if now_on then
-    -- "due" follows the repeat rule only: whether they work today is left to generation (flexible hours included)
-    due := case when p_recurrence ->> 'kind' = 'monthly' then public.checklist_due_for(p_employee, p_recurrence, today)
-                else public.checklist_due(p_recurrence, today) end;
-    if due and a.starts_on > today then
-      update public.checklist_assignments set starts_on = today where id = a.id;
+    insert into public.checklist_items(title, instructions, recurrence_rule, target_time, is_required, status, created_by,
+                                       owner_id, version)
+    values (trim(p_title), instr, p_recurrence, p_target_time, req, 'active', me, p_employee, coalesce(old.version, 0) + 1)
+    returning * into neu;
+    if p_item is not null then
+      -- the old version runs to the end of today (one that never started is simply dropped)
+      update public.checklist_assignments set is_active = false,
+             ends_on = case when a.starts_on > today then null else today end
+       where id = a.id;
+      starts := greatest(today + 1, a.starts_on);
     end if;
-    if due then
-      update public.checklist_occurrences set item_id = v_item, title_snapshot = trim(p_title), required_snapshot = req,
-             target_time_snapshot = p_target_time, status = 'pending',
-             source = case when p_recurrence ->> 'kind' = 'monthly' then 'monthly' else 'schedule' end
-       where assignment_id = a.id and employee_id = p_employee and scheduled_date = today and status <> 'completed';
-      perform public.generate_checklist_occurrences(p_employee, today);
-    else
-      with w as (
-        update public.checklist_occurrences set status = 'waived'
-         where assignment_id = a.id and employee_id = p_employee and scheduled_date = today and status = 'pending'
-        returning id)
-      insert into public.checklist_completions(occurrence_id, actor_id, action) select id, me, 'waive' from w;
-    end if;
+    insert into public.checklist_assignments(item_id, employee_id, starts_on) values (neu.id, p_employee, starts)
+    returning * into b;
+    -- a monthly task ticked early stays ticked
+    update public.checklist_occurrences set assignment_id = b.id, item_id = neu.id
+     where assignment_id = a.id and employee_id = p_employee and scheduled_date > today;
   end if;
 
+  perform set_config('arna.task_change', '', true);
+  perform public.log_checklist_change(p_employee, neu.id, case when p_item is null then 'add' else 'edit' end,
+    before_v, public.checklist_task_snapshot(neu, b), case when p_item is null then starts else today + 1 end);
   insert into public.audit_logs(actor_id, action, entity_type, entity_id, summary)
-  values (me, 'checklist.person_edit', 'checklist_item', v_item, format('Changed "%s" for %s', trim(p_title), emp.full_name));
-  return v_item;
+  values (me, case when p_item is null then 'checklist.person_add' else 'checklist.person_edit' end, 'checklist_item', neu.id,
+          format(case when p_item is null then 'Added "%s" to %s' else 'Changed "%s" for %s' end, neu.title, emp.full_name));
+  return neu.id;
 end $$;
 
-create or replace function public.remove_person_task(p_employee uuid, p_item uuid, p_today boolean) returns void
+create or replace function public.remove_person_task(p_employee uuid, p_item uuid) returns void
 language plpgsql security definer set search_path = '' as
 $$
 declare
@@ -130,26 +203,21 @@ begin
    where item_id = p_item and employee_id = p_employee and is_active for update;
   if not found then raise exception 'Item not found' using errcode = 'P0002'; end if;
   select * into it from public.checklist_items where id = p_item;
-  if emp.is_active then perform public.generate_checklist_occurrences(p_employee, today); end if;
-  -- ends_on stays empty for a task that never started, so it is never generated
+  perform set_config('arna.task_change', '1', true);
+  -- it stays on today's list; ends_on stays empty for a task that never started, so it is never generated
   update public.checklist_assignments set is_active = false,
          ends_on = case when a.starts_on > today then null else today end
    where id = a.id;
-  if coalesce(p_today, false) then
-    with w as (
-      update public.checklist_occurrences set status = 'waived'
-       where assignment_id = a.id and employee_id = p_employee and scheduled_date = today and status = 'pending'
-      returning id)
-    insert into public.checklist_completions(occurrence_id, actor_id, action) select id, me, 'waive' from w;
-  end if;
+  perform set_config('arna.task_change', '', true);
+  perform public.log_checklist_change(p_employee, p_item, 'delete', public.checklist_task_snapshot(it, a), null, today + 1);
   insert into public.audit_logs(actor_id, action, entity_type, entity_id, summary)
   values (me, 'checklist.person_remove', 'checklist_item', p_item, format('Deleted "%s" for %s', it.title, emp.full_name));
 end $$;
 
 revoke all on function public.save_person_task(uuid, uuid, text, text, jsonb, time, boolean, boolean),
-  public.remove_person_task(uuid, uuid, boolean) from public, anon;
+  public.remove_person_task(uuid, uuid) from public, anon;
 grant execute on function public.save_person_task(uuid, uuid, text, text, jsonb, time, boolean, boolean),
-  public.remove_person_task(uuid, uuid, boolean) to authenticated;
+  public.remove_person_task(uuid, uuid) to authenticated;
 
 -- copying duties: a person's own task is copied, never shared
 create or replace function public.copy_checklist_assignments(p_from uuid, p_to uuid) returns integer
@@ -205,3 +273,9 @@ begin
 end $$;
 select pg_temp.patch('public.set_checklist_assignment(uuid,uuid,boolean)',
   'is_active = false, ends_on = today', 'is_active = false, ends_on = case when starts_on > today then null else today end');
+-- the "coming up" box for monthly tasks follows the same next-day rule for a person's own tasks
+select pg_temp.patch('public.upcoming_monthly_for(uuid,date)',
+  'and a\.is_active',
+  'and (a.is_active or (i.owner_id is not null and a.ends_on = p_today)) and (i.owner_id is null or a.starts_on <= p_today)');
+select pg_temp.patch('public.upcoming_monthly_for(uuid,date)',
+  'e\.ends_on is null or e\.ends_on >= e\.due', 'e.ends_on is null or e.ends_on >= e.due or e.ends_on = p_today');

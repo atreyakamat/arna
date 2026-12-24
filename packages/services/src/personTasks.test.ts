@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createInMemoryServices, DEMO_ACCOUNTS } from './memory';
+import { describeTaskChange } from './taskChanges';
 
 const NOW = Date.parse('2026-12-16T09:05:00+05:30'); // a working Wednesday for the demo employee
 
@@ -10,35 +11,34 @@ async function setup() {
   const emp = async () => { await s.auth.signOut(); await s.auth.signIn(DEMO_ACCOUNTS.employee.phone, DEMO_ACCOUNTS.employee.password); };
   await boss();
   const id = (await s.employees.list()).find((p) => p.role === 'employee')!.id;
-  return { s, id, boss, emp, later: (days: number) => { clock += days * 86_400_000; } };
+  return { s, id, boss, emp, nextDay: () => { clock += 86_400_000; } };
 }
-const mine = async (s: ReturnType<typeof createInMemoryServices>) => (await s.checklists.myChecklist()).map((o) => [o.title, o.status]);
+const mine = async (s: ReturnType<typeof createInMemoryServices>) => (await s.checklists.myChecklist()).map((o) => o.title).sort();
 
 describe('one person\'s checklist', () => {
-  it('a new task shows today, or tomorrow when asked', async () => {
-    const { s, id, emp } = await setup();
-    await s.checklists.savePersonTask({ employeeId: id, title: 'Now' });
-    await s.checklists.savePersonTask({ employeeId: id, title: 'Later', today: false });
+  it('every change starts the next day and is recorded', async () => {
+    const { s, id, boss, emp, nextDay } = await setup();
+    const a = await s.checklists.savePersonTask({ employeeId: id, title: 'Old' });
     await emp();
-    expect(await mine(s)).toEqual([['Now', 'pending']]);
-  });
-
-  it('edits and deletes change today only when asked, and never a ticked line', async () => {
-    const { s, id, emp, boss } = await setup();
-    const item = await s.checklists.savePersonTask({ employeeId: id, title: 'Old' });
-    await s.checklists.savePersonTask({ employeeId: id, itemId: item, title: 'New', today: false });
-    await emp();
-    expect(await mine(s)).toEqual([['Old', 'pending']]);
+    expect(await mine(s)).toEqual([]);
+    nextDay();
+    expect(await mine(s)).toEqual(['Old']);
     await boss();
-    await s.checklists.savePersonTask({ employeeId: id, itemId: item, title: 'New' });
+    const b = await s.checklists.savePersonTask({ employeeId: id, itemId: a, title: 'New' });
+    await s.checklists.savePersonTask({ employeeId: id, title: 'Extra' });
     await emp();
-    const [line] = await s.checklists.myChecklist();
-    expect(line!.title).toBe('New');
-    await s.checklists.complete(line!.id, true);
+    expect(await mine(s)).toEqual(['Old']);
+    nextDay();
+    expect(await mine(s)).toEqual(['Extra', 'New']);
     await boss();
-    await s.checklists.removePersonTask({ employeeId: id, itemId: item });
+    await s.checklists.removePersonTask({ employeeId: id, itemId: b });
     await emp();
-    expect(await mine(s)).toEqual([['New', 'completed']]);
+    expect(await mine(s)).toEqual(['Extra', 'New']);
+    nextDay();
+    expect(await mine(s)).toEqual(['Extra']);
+    await boss();
+    const changes = await s.checklists.listTaskChanges(id);
+    expect(changes.map(describeTaskChange)).toEqual(['Deleted "New"', 'Added "Extra" (Every working day)', 'Changed "Old": name: "Old" to "New"', 'Added "Old" (Every working day)']);
   });
 
   it('keeps a task to its owner', async () => {

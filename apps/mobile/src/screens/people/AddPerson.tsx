@@ -5,9 +5,10 @@ import { useState } from 'react';
 import { Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { WEEKDAY_DISPLAY_ORDER, WEEKDAY_NAMES, istDate } from '@arna/business-logic';
-import { onboardEmployee } from '@arna/services';
+import { onboardEmployee, type NewTask } from '@arna/services';
 import { SCHEDULE_MODES, SCHEDULE_MODE_LABEL, type ScheduleMode } from '@arna/validation';
 import { Button, Card, Chip, ChipRow, ErrorBanner, Field, Page, PhoneField, SectionTitle, Title, colors, mono } from '../../components/ui';
+import { TaskDrafts } from '../../components/TaskDrafts';
 import { DepartmentPicker } from '../../components/DepartmentPicker';
 import { errorMessage } from '../../errors';
 import { useServices } from '../../services';
@@ -33,8 +34,7 @@ export default function AddPerson() {
   const [days, setDays] = useState<number[]>([1, 2, 3, 4, 5, 6]);
   const [shiftId, setShiftId] = useState('');
   const [mode, setMode] = useState<ScheduleMode>('fixed');
-  const [tasks, setTasks] = useState<string[]>([]);
-  const [task, setTask] = useState('');
+  const [tasks, setTasks] = useState<(NewTask & { key: number })[]>([]);
   const [newPlace, setNewPlace] = useState(false);
   const [newShift, setNewShift] = useState(false);
   const pick = <T,>(l: T[], v: T) => (l.includes(v) ? l.filter((x) => x !== v) : [...l, v]);
@@ -53,7 +53,7 @@ export default function AddPerson() {
         workplaceIds: role === 'employee' ? picked : [],
         scheduleMode: role === 'employee' ? mode : 'fixed',
         weekly: role === 'employee' && mode === 'fixed' && chosenShift ? days.map((weekday) => ({ weekday, shiftId: chosenShift })) : [],
-        tasks: role === 'employee' ? [...tasks, task] : [],
+        tasks: role === 'employee' ? tasks : [],
       });
       setDone({ id: r.profile.id, name: r.profile.fullName, phone: r.profile.phone, password: r.temporaryPassword, code: r.details?.employeeCode ?? '', from: r.effectiveFrom, warnings: r.warnings });
     } catch (e) {
@@ -72,7 +72,7 @@ export default function AddPerson() {
           <Text style={{ color: colors.muted, marginTop: 4 }}>Phone {done.phone}{done.code ? ` · ID ${done.code}` : ''}</Text>
           <Text style={{ color: colors.muted, marginTop: 8 }}>Temporary password (shown once):</Text>
           <Text selectable style={{ fontFamily: mono, fontSize: 22, color: colors.ink, marginTop: 4 }}>{done.password}</Text>
-          <Text style={{ color: colors.muted, marginTop: 8 }}>Work days start on {done.from}; tasks show from today. Share it privately. They must change it at first sign-in.</Text>
+          <Text style={{ color: colors.muted, marginTop: 8 }}>Work days and tasks start on {done.from}. Share it privately. They must change it at first sign-in.</Text>
         </Card>
         {done.warnings.map((w) => <ErrorBanner key={w} message={`${w}. Open the person to fix it.`} />)}
         <Button title="Open their page" onPress={() => router.replace({ pathname: '/more/person', params: { id: done.id } })} />
@@ -142,16 +142,9 @@ export default function AddPerson() {
       ) : null}
       {role === 'employee' ? (
         <>
-          <SectionTitle>Their daily tasks</SectionTitle>
-          {tasks.map((t, n) => (
-            <View key={`${n}-${t}`} style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: 40, gap: 8 }}>
-              <Text style={{ color: colors.ink, flex: 1 }}>{t}</Text>
-              <Text accessibilityRole="button" accessibilityLabel={`Remove ${t}`} onPress={() => setTasks(tasks.filter((_, x) => x !== n))} style={{ color: colors.accent, textDecorationLine: 'underline', padding: 8 }}>Remove</Text>
-            </View>
-          ))}
-          <Field label="Task" value={task} onChangeText={setTask} maxLength={120} />
-          <Button title="Add to list" variant="secondary" disabled={!task.trim()} onPress={() => { setTasks([...tasks, task.trim()]); setTask(''); }} />
-          <Text style={{ color: colors.muted, marginBottom: 8 }}>Only this person gets these. Change them any time on their page.</Text>
+          <SectionTitle>Their tasks</SectionTitle>
+          <TaskDrafts value={tasks} onChange={setTasks} />
+          <Text style={{ color: colors.muted, marginBottom: 8 }}>Only this person gets these. They start on the first work day.</Text>
         </>
       ) : null}
       <Button title="Create account" icon="person-add-outline" onPress={() => void submit()} busy={busy} disabled={!fullName.trim() || !phone.trim()} />

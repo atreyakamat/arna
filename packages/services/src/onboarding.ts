@@ -23,8 +23,15 @@ export interface OnboardInput {
   weekly?: WeeklyEntry[];
   /** Daily duties (checklist items) for this person. They start tomorrow. */
   checklistItemIds?: string[];
-  /** This person's own daily tasks, written while adding them. They are on the list from today. */
-  tasks?: string[];
+  /** This person's own tasks, written while adding them. They start with the person's first work day. */
+  tasks?: NewTask[];
+}
+
+export interface NewTask {
+  title: string;
+  kind: 'daily' | 'monthly' | 'as_required';
+  /** Day of the month, for a monthly task. */
+  day?: number;
 }
 
 export interface OnboardResult {
@@ -60,8 +67,9 @@ export async function onboardEmployee(s: Services, input: OnboardInput, today = 
   if (input.scheduleMode !== 'flexible' && input.weekly?.length) await attempt('Work days', () => s.schedules.setWeekly(profile.id, input.weekly!, effectiveFrom));
   for (const itemId of input.checklistItemIds ?? []) await attempt('Daily duty', () => s.checklists.setAssignment({ itemId, employeeId: profile.id, assigned: true }));
 
-  for (const title of (input.tasks ?? []).map((t) => t.trim()).filter(Boolean)) {
-    await attempt(`Task "${title}"`, () => s.checklists.savePersonTask({ employeeId: profile.id, title }));
+  for (const t of (input.tasks ?? []).filter((x) => x.title.trim())) {
+    const recurrence = t.kind === 'monthly' ? { kind: 'monthly' as const, day: t.day ?? 1 } : { kind: t.kind };
+    await attempt(`Task "${t.title.trim()}"`, () => s.checklists.savePersonTask({ employeeId: profile.id, title: t.title, recurrence, first: true }));
   }
 
   let details: EmployeeDetails | null = null;

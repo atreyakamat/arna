@@ -73,7 +73,7 @@ export default function Employees() {
           <p className="font-medium">{issued.reset ? `New temporary password for ${issued.name}` : `Account created for ${issued.name}`}</p>
           <p className="mt-1 text-sm">Phone: <b>{issued.phone}</b>{issued.employeeCode && <> · ID: <b>{issued.employeeCode}</b></>} · Temporary password: <code className="rounded bg-surface px-1.5 py-0.5 font-mono text-base">{issued.password}</code></p>
           {issued.warning && <p role="alert" className="mt-1 text-sm text-amber-800">{issued.warning}</p>}
-          {issued.effectiveFrom && <p className="mt-1 text-xs text-slate-600">Work days start on {issued.effectiveFrom}. Change their tasks any time under Checklists.</p>}
+          {issued.effectiveFrom && <p className="mt-1 text-xs text-slate-600">Work days and tasks start on {issued.effectiveFrom}. Change their tasks under Checklists.</p>}
           <p className="mt-1 text-xs text-slate-600">Share this securely. It is shown only once and must be changed at first sign-in.</p>
           <Button variant="secondary" className="mt-3" onClick={() => setIssued(null)}>Done</Button>
         </Card>
