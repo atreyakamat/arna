@@ -121,6 +121,11 @@ export interface AuthService {
   signOut(): Promise<void>;
   /** Rebuilds the session from stored credentials (page reload / app start). Null when signed out. */
   restore(): Promise<Session | null>;
+  /**
+   * True when restore() had no signal and used the copy of the session kept on the phone. The app then checks again
+   * once it is back online, which also signs out an account that was deactivated meanwhile. Absent = never.
+   */
+  wasRestoredOffline?(): boolean;
   getSession(): Session | null;
   /** Clears must_change_password. Allowed while the change is still required. */
   changePassword(newPassword: string): Promise<Session>;

@@ -17,3 +17,4 @@ export * from './tally';
 export * from './arrivals';
 export * from './leaveSummary';
 export * from './taskChanges';
+export * from './dayPlanCache';
