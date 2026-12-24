@@ -60,7 +60,9 @@ jobs:
         working-directory: apps/mobile
         env:
           EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
-        run: npx --yes eas-cli@latest build -p android --profile "${{ inputs.profile }}" --non-interactive --wait --json > build.json
+          PROFILE: ${{ inputs.profile }}
+        # the profile goes in through the environment, never pasted into the script (script injection)
+        run: npx --yes eas-cli@latest build -p android --profile "$PROFILE" --non-interactive --wait --json > build.json
       - name: Download the APK
         env:
           PROFILE: ${{ inputs.profile }}
