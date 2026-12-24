@@ -9,7 +9,7 @@ import { useAsync } from '../useAsync';
 const SOURCE_TAG = { schedule: null, monthly: 'Monthly', as_required: 'As required' } as const;
 /** "As required · Required · by 10:00" */
 function lineDetail(o: ChecklistOccurrence): string {
-  return [SOURCE_TAG[o.source], o.source === 'as_required' ? null : o.isRequired ? 'Required' : 'Optional', o.targetTime ? `by ${o.targetTime}` : null].filter(Boolean).join(' · ');
+  return [o.extra ? 'Monthly' : SOURCE_TAG[o.source], o.source === 'as_required' && !o.extra ? null : o.isRequired ? 'Required' : 'Optional', o.targetTime ? `by ${o.targetTime}` : null].filter(Boolean).join(' · ');
 }
 
 /**

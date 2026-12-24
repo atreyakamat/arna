@@ -279,3 +279,70 @@ select pg_temp.patch('public.upcoming_monthly_for(uuid,date)',
   'and (a.is_active or (i.owner_id is not null and a.ends_on = p_today)) and (i.owner_id is null or a.starts_on <= p_today)');
 select pg_temp.patch('public.upcoming_monthly_for(uuid,date)',
   'e\.ends_on is null or e\.ends_on >= e\.due', 'e.ends_on is null or e.ends_on >= e.due or e.ends_on = p_today');
+
+-- ---------- the monthly task day ----------
+-- On the 15th every monthly task shows in the daily list, as well as on its own day. A task whose own day is not the 15th
+-- gets an extra line then: optional, never counted as missed (it is an "as required" line underneath), and not made when
+-- this month's duty is already ticked. Ticked on the 15th, it also covers a due day later the same month.
+alter table public.checklist_occurrences add column extra boolean not null default false;
+
+create or replace function public.generate_checklist_occurrences(p_employee uuid, p_date date)
+returns integer
+language plpgsql security definer set search_path = '' as
+$$
+declare n integer; m integer := 0;
+begin
+  if public.shift_for(p_employee, p_date) is null and not exists (
+       select 1 from public.employee_details d
+         join public.attendance_events a on a.employee_id = d.employee_id and a.ist_date = p_date and a.event_type = 'check_in'
+        where d.employee_id = p_employee and d.schedule_mode = 'flexible') then
+    return 0;
+  end if;
+  insert into public.checklist_occurrences(assignment_id, item_id, employee_id, scheduled_date, title_snapshot,
+                                            required_snapshot, target_time_snapshot, source)
+  select a.id, i.id, a.employee_id, p_date, i.title,
+         coalesce(a.required_override, i.is_required),
+         coalesce(a.target_time_override, i.target_time),
+         case when coalesce(a.recurrence_override, i.recurrence_rule) ->> 'kind' = 'monthly' then 'monthly' else 'schedule' end
+    from public.checklist_assignments a
+    join public.checklist_items i on i.id = a.item_id
+    join public.profiles p on p.id = a.employee_id and p.is_active
+   where a.employee_id = p_employee and (a.is_active or a.ends_on >= p_date) and i.status = 'active'
+     and a.starts_on <= p_date and (a.ends_on is null or a.ends_on >= p_date)
+     and public.checklist_due_for(p_employee, coalesce(a.recurrence_override, i.recurrence_rule), p_date)
+     -- a monthly duty already on another day of the same due window (ticked early, then leave moved the due day), or
+     -- ticked on the monthly task day earlier that month, is not made again
+     and not (coalesce(a.recurrence_override, i.recurrence_rule) ->> 'kind' = 'monthly' and exists (
+           select 1 from public.checklist_occurrences o, lateral (select public.monthly_nominal_on_or_after(
+                    (coalesce(a.recurrence_override, i.recurrence_rule) ->> 'day')::int, p_date) as nominal) n
+            where o.assignment_id = a.id and o.employee_id = a.employee_id and o.scheduled_date <> p_date
+              and (not o.extra or o.status = 'completed')
+              and (o.scheduled_date between n.nominal - 7 and n.nominal
+                   or (o.extra and o.scheduled_date <= n.nominal
+                       and date_trunc('month', o.scheduled_date) = date_trunc('month', n.nominal)))))
+  on conflict (assignment_id, employee_id, scheduled_date) do nothing;
+  get diagnostics n = row_count;
+
+  if extract(day from p_date) = 15 then
+    insert into public.checklist_occurrences(assignment_id, item_id, employee_id, scheduled_date, title_snapshot,
+                                              required_snapshot, target_time_snapshot, source, extra)
+    select a.id, i.id, a.employee_id, p_date, i.title, false, coalesce(a.target_time_override, i.target_time), 'as_required', true
+      from public.checklist_assignments a
+      join public.checklist_items i on i.id = a.item_id
+      join public.profiles p on p.id = a.employee_id and p.is_active
+     where a.employee_id = p_employee and (a.is_active or a.ends_on >= p_date) and i.status = 'active'
+       and a.starts_on <= p_date and (a.ends_on is null or a.ends_on >= p_date)
+       and coalesce(a.recurrence_override, i.recurrence_rule) ->> 'kind' = 'monthly'
+       and not exists (select 1 from public.checklist_occurrences o
+                        where o.assignment_id = a.id and o.status = 'completed'
+                          and date_trunc('month', o.scheduled_date) = date_trunc('month', p_date))
+    on conflict (assignment_id, employee_id, scheduled_date) do nothing;
+    get diagnostics m = row_count;
+  end if;
+  return n + m;
+end $$;
+revoke all on function public.generate_checklist_occurrences(uuid, date) from public, anon, authenticated;
+
+select pg_temp.patch('public.upcoming_monthly_for(uuid,date)',
+  'o2\.scheduled_date between e\.nominal - 7 and e\.nominal',
+  '(not o2.extra or o2.status = ''completed'') and (o2.scheduled_date between e.nominal - 7 and e.nominal or (o2.extra and o2.scheduled_date <= e.nominal and date_trunc(''month'', o2.scheduled_date) = date_trunc(''month'', e.nominal)))');

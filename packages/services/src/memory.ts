@@ -332,7 +332,8 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
       if (rule.kind === 'monthly') {
         // already on another day of the same due window (ticked early, then the due day moved)
         const nominal = monthlyNominalOnOrAfter(rule.day, date);
-        if (occurrences.some((o) => occurrenceAssignment.get(o.id) === a.id && o.date >= addDays(nominal, -7) && o.date <= nominal)) continue;
+        if (occurrences.some((o) => occurrenceAssignment.get(o.id) === a.id && o.date >= addDays(nominal, -7) && o.date <= nominal && (!o.extra || o.status === 'completed'))) continue;
+        if (occurrences.some((o) => occurrenceAssignment.get(o.id) === a.id && o.extra && o.status === 'completed' && o.date <= nominal && o.date.slice(0, 7) === nominal.slice(0, 7))) continue;
       }
       const o: ChecklistOccurrence = {
         id: newId(), itemId: item.id, employeeId, employeeName: profiles.get(employeeId)?.fullName ?? null, date,
@@ -342,6 +343,22 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
       occurrences.push(o);
       occurrenceAssignment.set(o.id, a.id);
       made++;
+    }
+    // the monthly task day: on the 15th every other monthly task gets an optional line too
+    if (date.endsWith('-15')) {
+      for (const a of checklistAssignments) {
+        if (a.employeeId !== employeeId || a.startsOn > date || (a.endsOn !== null && a.endsOn < date) || (!a.active && a.endsOn === null)) continue;
+        const item = checklistItems.get(a.itemId);
+        if (item?.status !== 'active' || (a.recurrence ?? item.recurrence).kind !== 'monthly') continue;
+        if (occurrences.some((o) => occurrenceAssignment.get(o.id) === a.id && (o.date === date || (o.status === 'completed' && o.date.slice(0, 7) === date.slice(0, 7))))) continue;
+        const o: ChecklistOccurrence = {
+          id: newId(), itemId: item.id, employeeId, employeeName: profiles.get(employeeId)?.fullName ?? null, date,
+          title: item.title, isRequired: false, targetTime: a.targetTime ?? item.targetTime, status: 'pending', completedAt: null, source: 'as_required', extra: true,
+        };
+        occurrences.push(o);
+        occurrenceAssignment.set(o.id, a.id);
+        made++;
+      }
     }
     return made;
   };

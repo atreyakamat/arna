@@ -371,7 +371,7 @@ function Day() {
                 <tr key={o.id} className="border-b border-slate-100 last:border-0">
                   <td className="px-4 py-2">{o.employeeName ?? nameOf(o.employeeId)}</td>
                   <td className="px-4 py-2">{o.title} {!o.isRequired && <span className="text-xs text-slate-500">(optional)</span>}{' '}
-                    {o.source !== 'schedule' && <Badge tone="blue">{o.source === 'monthly' ? 'Monthly' : 'As required'}</Badge>}</td>
+                    {o.source !== 'schedule' && <Badge tone="blue">{o.source === 'monthly' || o.extra ? 'Monthly' : 'As required'}</Badge>}</td>
                   <td className="px-4 py-2"><Badge tone={tone[o.status]}>{o.status}</Badge></td>
                   <td className="px-4 py-2 text-xs text-slate-600">{o.completedAt ? fmt.format(new Date(o.completedAt)) : '—'}</td>
                 </tr>

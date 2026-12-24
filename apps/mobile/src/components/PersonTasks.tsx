@@ -13,7 +13,7 @@ const day = (d: string) => formatDateShort(d);
 
 const SECTIONS = [
   { kind: 'daily', title: 'Daily', hint: 'Every working day' },
-  { kind: 'monthly', title: 'Monthly', hint: 'Once a month, the 15th unless you change it. That day it is in their daily list' },
+  { kind: 'monthly', title: 'Monthly', hint: 'Once a month, the 15th unless you change it. All monthly tasks show in their daily list on the 15th' },
   { kind: 'as_required', title: 'As required (optional)', hint: 'Shows only when you press Send today' },
 ] as const;
 type Kind = (typeof SECTIONS)[number]['kind'];

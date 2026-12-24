@@ -202,13 +202,13 @@ export const toChecklistItem = (r: ChecklistItemRow): ChecklistItem => ({
 type OccurrenceRow = {
   id: string; item_id: string; employee_id: string; scheduled_date: string; title_snapshot: string;
   required_snapshot: boolean; target_time_snapshot: string | null; status: ChecklistOccurrence['status'];
-  completed_at: string | null; employee?: { full_name: string } | null; source?: ChecklistOccurrence['source'];
+  completed_at: string | null; employee?: { full_name: string } | null; source?: ChecklistOccurrence['source']; extra?: boolean;
 };
-const OCCURRENCE_COLS = 'id, item_id, employee_id, scheduled_date, title_snapshot, required_snapshot, target_time_snapshot, status, completed_at, source';
+const OCCURRENCE_COLS = 'id, item_id, employee_id, scheduled_date, title_snapshot, required_snapshot, target_time_snapshot, status, completed_at, source, extra';
 export const toOccurrence = (r: OccurrenceRow): ChecklistOccurrence => ({
   id: r.id, itemId: r.item_id, employeeId: r.employee_id, employeeName: r.employee?.full_name ?? null, date: r.scheduled_date,
   title: r.title_snapshot, isRequired: r.required_snapshot, targetTime: hhmm(r.target_time_snapshot), status: r.status, completedAt: r.completed_at,
-  source: r.source ?? 'schedule',
+  source: r.source ?? 'schedule', ...(r.extra ? { extra: true } : {}),
 });
 type UpcomingRow = { item_id: string; title: string; due_date: string; is_required: boolean; target_time: string | null; status: UpcomingMonthly['status'] | null };
 export const toUpcoming = (r: UpcomingRow): UpcomingMonthly => ({

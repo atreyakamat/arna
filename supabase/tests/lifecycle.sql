@@ -187,5 +187,32 @@ select test.fails('P9 an employee cannot add or delete their own tasks',
   $$select public.save_person_task('00000000-0000-0000-0000-0000000000b7', null, 'x', null, '{"kind":"daily"}', null, true)$$, '42501');
 select test.check('P11 an employee cannot read the record', (select count(*) from public.checklist_changes) = 0);
 select test.logout();
+-- ================= 7. THE MONTHLY TASK DAY (the 15th) =================
+-- the 15th of next month, a working day for b7
+create temp table md(d date) on commit drop;
+insert into md values ((date_trunc('month', (now() at time zone 'Asia/Kolkata')::date) + interval '1 month 14 days')::date);
+insert into public.schedule_overrides(employee_id, override_date, is_off, shift_id)
+  select '00000000-0000-0000-0000-0000000000b7', d + k, false, '00000000-0000-0000-0000-0000000000d1' from md, generate_series(0, 5) k
+  on conflict (employee_id, override_date) do update set is_off = false, shift_id = excluded.shift_id;
+grant all on pt, md to authenticated;
+select test.login('00000000-0000-0000-0000-0000000000a2', 'aal2');
+insert into pt values ('m3', public.save_person_task('00000000-0000-0000-0000-0000000000b7', null, 'Third', null, '{"kind":"monthly","day":3}', null, true));
+insert into pt values ('m15', public.save_person_task('00000000-0000-0000-0000-0000000000b7', null, 'Fifteenth', null, '{"kind":"monthly","day":15}', null, true));
+insert into pt values ('m20', public.save_person_task('00000000-0000-0000-0000-0000000000b7', null, 'Twentieth', null, '{"kind":"monthly","day":20}', null, true));
+select test.logout();
+select public.generate_checklist_occurrences('00000000-0000-0000-0000-0000000000b7', d) from md;
+select test.check('M1 on the 15th every monthly task is listed',
+  (select count(*) from public.checklist_occurrences o, md where o.employee_id = '00000000-0000-0000-0000-0000000000b7' and o.scheduled_date = md.d
+    and o.title_snapshot in ('Third', 'Fifteenth', 'Twentieth')) = 3);
+select test.check('M2 the 15th one is required; the others are optional extras',
+  (select bool_and(case when title_snapshot = 'Fifteenth' then required_snapshot and not extra else extra and not required_snapshot end)
+     from public.checklist_occurrences o, md where o.employee_id = '00000000-0000-0000-0000-0000000000b7' and o.scheduled_date = md.d
+      and o.title_snapshot in ('Third', 'Fifteenth', 'Twentieth')));
+update public.checklist_occurrences o set status = 'completed', completed_at = now(), completed_by = '00000000-0000-0000-0000-0000000000b7'
+  from md where o.employee_id = '00000000-0000-0000-0000-0000000000b7' and o.scheduled_date = md.d and o.title_snapshot = 'Twentieth';
+select public.generate_checklist_occurrences('00000000-0000-0000-0000-0000000000b7', d + 5) from md;
+select test.check('M3 ticked on the 15th, it is not listed again on the 20th',
+  not exists (select 1 from public.checklist_occurrences o, md where o.employee_id = '00000000-0000-0000-0000-0000000000b7' and o.scheduled_date = md.d + 5
+               and o.title_snapshot = 'Twentieth'));
 do $$ begin raise notice 'ALL LIFECYCLE TESTS PASSED'; end $$;
 rollback;

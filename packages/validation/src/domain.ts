@@ -470,6 +470,8 @@ export interface ChecklistOccurrence {
   completedAt: string | null;
   /** Where the line came from (0041): the item's schedule, a monthly duty, or sent "as required" by a manager. */
   source: ChecklistOccurrenceSource;
+  /** The monthly task day's optional line (0060): source is 'as_required', so it is never counted as missed. */
+  extra?: boolean;
 }
 export const CHECKLIST_OCCURRENCE_SOURCES = ['schedule', 'monthly', 'as_required'] as const;
 export type ChecklistOccurrenceSource = (typeof CHECKLIST_OCCURRENCE_SOURCES)[number];

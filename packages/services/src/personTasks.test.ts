@@ -51,3 +51,16 @@ describe('one person\'s checklist', () => {
     expect(new Set(copies.map((i) => i.ownerId))).toEqual(new Set([id, other.profile.id]));
   });
 });
+
+describe('the monthly task day', () => {
+  it('lists every monthly task on the 15th; only the one due that day is required', async () => {
+    const { s, id, boss, emp, nextDay } = await setup(); // 16 Dec 2026
+    await s.checklists.savePersonTask({ employeeId: id, title: 'Third', recurrence: { kind: 'monthly', day: 3 } });
+    await s.checklists.savePersonTask({ employeeId: id, title: 'Fifteenth', recurrence: { kind: 'monthly', day: 15 } });
+    for (let i = 0; i < 30; i++) nextDay(); // 15 Jan 2027, a Friday
+    await emp();
+    const lines = (await s.checklists.myChecklist()).map((o) => [o.title, o.isRequired, o.extra ?? false]).sort();
+    expect(lines).toEqual([['Fifteenth', true, false], ['Third', false, true]]);
+    await boss();
+  });
+});
