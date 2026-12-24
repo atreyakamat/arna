@@ -69,7 +69,7 @@ export function AssignedList({ version = 0, onChanged, focusId }: { version?: nu
         <Text style={{ color: colors.accent, fontWeight: '700' }}>{open.length} open</Text>
       </View>
       <Text style={{ color: mustDo > 0 ? colors.warn : colors.ok, marginTop: 2, marginBottom: 6 }}>
-        {open.length === 0 ? 'All done. Nice.' : mustDo > 0 ? `${mustDo} to deal with before check-out` : 'Nothing blocks your check-out'}
+        {open.length === 0 ? 'All done. Nice.' : mustDo > 0 ? `${mustDo} to finish today` : 'Nothing you must finish today'}
       </Text>
       <ErrorBanner message={fail ?? (error ? errorMessage(error) : null)} />
       {open.map((x, i) => {

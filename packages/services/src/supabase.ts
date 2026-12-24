@@ -503,10 +503,13 @@ export function createSupabaseServices(client: SupabaseClient, opts: SupabaseSer
 
   /** Builds our Session from the Auth session + profile + MFA assurance level. */
   const buildSession = async (): Promise<Session | null> => {
-    const { data } = await client.auth.getSession();
+    const { data, error: authError } = await client.auth.getSession();
     const user = data.session?.user;
+    // No answer from the server is not the same as "signed out": the stored sign-in is still good, so say so and let the app try again.
+    if (!user && authError?.name === 'AuthRetryableFetchError') throw new ServiceError('OFFLINE', 'No connection');
     if (!user) return (session = null);
-    const { data: p } = await client.from('profiles').select(PROFILE_COLS).eq('auth_user_id', user.id).maybeSingle();
+    const { data: p, error: profileError } = await client.from('profiles').select(PROFILE_COLS).eq('auth_user_id', user.id).maybeSingle();
+    if (profileError) throw new ServiceError('UNAVAILABLE', 'Could not reach the server. Check your connection and try again.');
     // No active profile = not provisioned (or deactivated): nobody outside the database gets in.
     if (!p || !p.is_active) {
       await client.auth.signOut();

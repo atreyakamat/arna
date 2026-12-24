@@ -25,14 +25,16 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     env:
-      EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
       # Public values (shipped inside the app by design). preview = staging; staff and production = the production project,
       # from the repo variables PROD_SUPABASE_URL and PROD_SUPABASE_ANON_KEY (Settings > Secrets and variables > Variables).
       EXPO_PUBLIC_SUPABASE_URL: ${{ inputs.profile != 'preview' && vars.PROD_SUPABASE_URL || 'https://ophcgeaqvpsvfsyxauaj.supabase.co' }}
       EXPO_PUBLIC_SUPABASE_ANON_KEY: ${{ inputs.profile != 'preview' && vars.PROD_SUPABASE_ANON_KEY || 'sb_publishable_eFXgxlOdJHOkS84yc4h4Pw_A_LgxmM7' }}
       IS_PRODUCTION: ${{ inputs.profile != 'preview' }}
     steps:
+      # The Expo token is given only to the two steps that need it, never to `npm ci`, which runs code from packages.
       - name: Check EXPO_TOKEN is set
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
         run: |
           if [ -z "$EXPO_TOKEN" ]; then
             echo "::error::Add the EXPO_TOKEN repo secret first (Settings -> Secrets and variables -> Actions)."; exit 1
@@ -56,6 +58,8 @@ jobs:
           PROFILE: ${{ inputs.profile }}
       - name: Build APK on EAS and wait
         working-directory: apps/mobile
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
         run: npx --yes eas-cli@latest build -p android --profile "${{ inputs.profile }}" --non-interactive --wait --json > build.json
       - name: Download the APK
         working-directory: apps/mobile

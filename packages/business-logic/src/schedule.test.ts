@@ -60,9 +60,9 @@ describe('domain validation', () => {
     expect(shiftInputSchema.safeParse({ name: 'N', startTime: '22:00', endTime: '06:00' }).success).toBe(false);
     expect(shiftInputSchema.safeParse({ name: 'N', startTime: '09:00', endTime: '09:00' }).success).toBe(false);
   });
-  it('accepts a day shift and defaults grace to 10', () => {
+  it('accepts a day shift and defaults grace to 15', () => {
     const s = shiftInputSchema.parse({ name: 'Day', startTime: '09:00', endTime: '18:00' });
-    expect(s.graceMinutes).toBe(10);
+    expect(s.graceMinutes).toBe(15);
   });
   it('rejects invalid dates', () => {
     expect(isoDateSchema.safeParse('2026-02-30').success).toBe(false);

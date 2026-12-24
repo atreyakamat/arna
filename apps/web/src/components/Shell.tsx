@@ -63,6 +63,9 @@ function useLive() {
 
 export default function Shell() {
   const location = useLocation()
+  const nav = useRef<HTMLElement>(null)
+  // on a phone the menu is one sideways row: bring the page you are on into view
+  useEffect(() => { nav.current?.querySelector('[aria-current="page"]')?.scrollIntoView?.({ block: 'nearest', inline: 'center' }) }, [location.pathname])
   const { lastAt, online } = useLive()
   const { session, signOut } = useSession()
   const role = session!.role
@@ -104,11 +107,11 @@ export default function Shell() {
         </div>
       </header>
       <div className="mx-auto flex max-w-7xl flex-col gap-8 px-4 py-6 lg:flex-row">
-        <nav aria-label="Main"
+        <nav ref={nav} aria-label="Main"
           className="-mx-4 flex gap-1 overflow-x-auto px-4 pb-1 lg:sticky lg:top-[57px] lg:mx-0 lg:w-52 lg:shrink-0 lg:flex-col lg:self-start lg:overflow-visible lg:px-0 lg:py-2">
           {groups.map((g) => (
             <div key={g.title} className="flex gap-1 lg:mb-5 lg:flex-col lg:gap-0.5">
-              <p className="hidden px-3 pb-1.5 text-xs font-medium text-slate-400 lg:block">{g.title}</p>
+              <p className="hidden px-3 pb-1.5 text-xs font-medium text-slate-500 lg:block">{g.title}</p>
               {g.areas.map((a) => (
                 <NavLink key={a} to={`/${a}`} className={linkClass}>
                   {LABELS[a]}

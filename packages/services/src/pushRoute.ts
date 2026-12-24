@@ -1,5 +1,5 @@
 export interface PushRoute {
-  path: '/today' | '/pay' | '/activity' | '/more/tasks' | '/more/password-requests';
+  path: '/today' | '/pay' | '/leave' | '/history' | '/activity' | '/requests' | '/more/tasks' | '/more/leave' | '/more/pay' | '/more/password-requests';
   params?: { item: string };
 }
 
@@ -13,8 +13,13 @@ export function routeForNotification(role: 'admin' | 'super_user' | 'employee', 
   const id = typeof entityId === 'string' && entityId.length > 0 ? entityId : null;
   if (role === 'employee') {
     if (PAY_KINDS.has(k)) return { path: '/pay' };
+    if (k === 'leave_decision') return { path: '/leave' };
+    if (k === 'correction_decision' || k === 'attendance_rejected') return { path: '/history' };
     return TASK_KINDS.has(k) && id ? { path: '/today', params: { item: id } } : { path: '/today' };
   }
+  if (k === 'leave_request') return { path: '/more/leave' };
+  if (k === 'correction_request') return { path: '/requests' };
+  if (k === 'pay_dispute') return { path: '/more/pay' };
   if (k === 'password_reset_request' && role === 'admin') return { path: '/more/password-requests' };
   if (k === 'item_message' || k === 'assigned_item_done' || k === 'assigned_item_submitted' || k === 'task_overdue' || k === 'site_request_waiting') return id ? { path: '/more/tasks', params: { item: id } } : { path: '/more/tasks' };
   return { path: '/activity' };

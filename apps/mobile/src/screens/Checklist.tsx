@@ -64,7 +64,7 @@ export function Checklist({ version = 0, sources, title = "Today's checklist", e
         <Text style={{ color: colors.accent, fontWeight: '700' }}>{ticked}/{counted.length}</Text>
       </View>
       <Text style={{ color: left > 0 ? colors.warn : colors.ok, marginTop: 2, marginBottom: 10 }}>
-        {left > 0 ? `${left} required before check-out` : 'Required items done'}
+        {left > 0 ? `${left} required, not done yet` : 'Required items done'}
       </Text>
       <ProgressBar done={ticked} total={counted.length} label="Checklist progress" />
       <View style={{ height: 6 }} />

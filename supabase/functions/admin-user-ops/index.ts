@@ -28,7 +28,12 @@ Deno.serve((req) =>
       const { data, error } = await admin.from('profiles').update({ is_active: active }).eq('id', id).select(COLS).single();
       if (error || !data) throw new HttpError(500, 'INTERNAL');
       // Ban at the Auth layer too, so refresh tokens stop working, not just RLS.
-      await admin.auth.admin.updateUserById(target.auth_user_id, { ban_duration: active ? 'none' : '876000h' });
+      const { error: banError } = await admin.auth.admin.updateUserById(target.auth_user_id, { ban_duration: active ? 'none' : '876000h' });
+      if (banError) {
+        // half done would look fine and not be: a reactivated person could not sign in. Put it back and say so.
+        await admin.from('profiles').update({ is_active: target.is_active }).eq('id', id);
+        throw new HttpError(500, 'INTERNAL');
+      }
       await audit(caller.profileId, active ? 'employee.reactivate' : 'employee.deactivate', id,
         `${active ? 'Reactivated' : 'Deactivated'} ${target.full_name}`);
       return { profile: profileOut(data) };
@@ -48,18 +53,22 @@ Deno.serve((req) =>
       const password = temporaryPassword();
       const { error } = await admin.auth.admin.updateUserById(target.auth_user_id, { password });
       if (error) throw new HttpError(500, 'INTERNAL');
-      // The password trigger clears the flag when the password changes; a reset must force a new change.
-      const { data } = await admin.from('profiles').update({ must_change_password: true }).eq('id', id).select(COLS).single();
+      // The password trigger clears the flag when the password changes; a reset must force a new change. If that cannot be
+      // saved, the code is not handed out: it would work as a lasting password.
+      const { data, error: flagError } = await admin.from('profiles').update({ must_change_password: true }).eq('id', id).select(COLS).single();
+      if (flagError || !data) throw new HttpError(500, 'INTERNAL');
       await audit(caller.profileId, 'employee.reset_password', id, `Reset password for ${target.full_name}`);
       await admin.from('password_reset_requests').update({ status: 'done', decided_by: caller.profileId, decided_at: new Date().toISOString() })
         .eq('employee_id', id).eq('status', 'pending');
-      return { profile: profileOut(data ?? target), temporaryPassword: password };
+      return { profile: profileOut(data), temporaryPassword: password };
     }
 
     if (action === 'reset_mfa') {
-      const { data: factors } = await admin.auth.admin.mfa.listFactors({ userId: target.auth_user_id });
+      const { data: factors, error: listError } = await admin.auth.admin.mfa.listFactors({ userId: target.auth_user_id });
+      if (listError) throw new HttpError(500, 'INTERNAL');
       for (const f of factors?.factors ?? []) {
-        await admin.auth.admin.mfa.deleteFactor({ id: f.id, userId: target.auth_user_id });
+        const { error } = await admin.auth.admin.mfa.deleteFactor({ id: f.id, userId: target.auth_user_id });
+        if (error) throw new HttpError(500, 'INTERNAL'); // never report a reset that did not happen
       }
       await audit(caller.profileId, 'employee.reset_mfa', id, `Reset two-factor authentication for ${target.full_name}`);
       return { profile: profileOut(target) };

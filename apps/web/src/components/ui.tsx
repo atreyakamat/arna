@@ -26,7 +26,7 @@ export function Button({
   )
 }
 
-const INPUT = `block w-full border border-slate-300 bg-surface px-3 text-slate-900 placeholder:text-slate-400 disabled:bg-slate-100 disabled:text-slate-500 ${CONTROL}`
+const INPUT = `block w-full border border-slate-300 bg-surface px-3 text-slate-900 placeholder:text-slate-500 disabled:bg-slate-100 disabled:text-slate-500 ${CONTROL}`
 
 export function Field({
   label,
@@ -81,7 +81,7 @@ export function PhoneField({
           onBlur={() => onChange(tidyLocalPhone(value))}
           aria-invalid={error ? true : undefined}
           aria-describedby={error || hint ? noteId : undefined}
-          className="block w-full bg-surface px-3 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none"
+          className="block w-full bg-surface px-3 text-sm text-slate-900 placeholder:text-slate-500 focus:outline-none"
         />
       </div>
       {error ? <span id={noteId} role="alert" className="mt-1.5 block text-xs text-red-700">{error}</span>
@@ -112,8 +112,9 @@ export function Select({
   )
 }
 
+/** One that scrolls sideways can be reached and scrolled with the keyboard. */
 export const Card = ({ children, className = '' }: { children: ReactNode; className?: string }) => (
-  <div data-card className={`rounded-xl border border-slate-200 bg-surface p-5 ${className}`}>{children}</div>
+  <div data-card tabIndex={className.includes('overflow-x-auto') ? 0 : undefined} className={`rounded-xl border border-slate-200 bg-surface p-5 ${className}`}>{children}</div>
 )
 
 /** A card's own heading row: a name on the left, the actions for that card on the right. */

@@ -25,7 +25,7 @@ function Tile({ label, value, sub, tone = 'slate', to }: { label: string; value:
   const body = (
     <div role="group" aria-label={`${label}: ${value}`}
       className={`flex h-full flex-col rounded-xl border p-4 ${cls} ${to ? 'hover:border-slate-300' : ''}`}>
-      <div className="text-xs font-medium opacity-70">{label}</div>
+      <div className="text-xs font-medium">{label}</div>
       <div className="mt-1.5 text-2xl font-semibold tracking-tight tabular-nums">{value}</div>
       {sub && <div className="mt-auto pt-1.5 text-xs opacity-65">{sub}</div>}
     </div>
@@ -77,7 +77,7 @@ export default function Today() {
                     <span className="block font-medium">{a.title}</span>
                     <span className="block text-xs text-slate-500">{a.detail}</span>
                   </span>
-                  <span className="text-sm text-slate-400" aria-hidden>Open</span>
+                  <span className="text-sm text-slate-500" aria-hidden>Open</span>
                 </Link>
               </li>
             ))}

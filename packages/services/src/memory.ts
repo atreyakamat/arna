@@ -1271,6 +1271,9 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
           decidedAt: null, createdAt: new Date(nowMs).toISOString(),
         };
         corrections.push(c);
+        for (const p of profiles.values()) {
+          if (p.role !== 'employee' && p.isActive) addNotice(p.id, 'correction_request', c.id, `${c.employeeName ?? 'Employee'} asked for a correction`, `“${c.reason.slice(0, 200)}”`);
+        }
         audit(s.profileId, 'attendance.correction_requested', 'attendance_correction', c.id, `Requested ${v.eventType} at ${c.requestedTime}`);
         return clone(c);
       },
@@ -1290,6 +1293,7 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
         const c = mustFind(corrections.find((x) => x.id === v.id), 'Request');
         if (c.status !== 'pending') throw new ServiceError('CONFLICT', 'Already decided');
         if (v.approve) {
+          payLock(istDate(new Date(c.requestedTime)));
           const src = c.attendanceEventId ? attendance.find((e) => e.id === c.attendanceEventId) : undefined;
           const wp = src?.workplaceId ?? [...assignments].find((k) => k.startsWith(`${c.employeeId}|`))?.split('|')[1] ?? null;
           attendance.push({
@@ -1304,6 +1308,7 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
         c.status = v.approve ? 'approved' : 'rejected';
         c.decisionNote = note;
         c.decidedAt = new Date(now()).toISOString();
+        addNotice(c.employeeId, 'correction_decision', c.id, `Your correction was ${v.approve ? 'approved' : 'not approved'}`, note ?? '');
         audit(s.profileId, v.approve ? 'attendance.correction_approved' : 'attendance.correction_rejected', 'attendance_correction', c.id,
           `${v.approve ? 'Approved' : 'Rejected'} ${c.requestedEventType} correction for ${c.employeeName ?? c.employeeId}`);
         return clone(c);
@@ -1539,7 +1544,7 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
         for (const e of ids) {
           const emp = profiles.get(e);
           if (emp?.role !== 'employee' || !emp.isActive) throw new ServiceError('NOT_FOUND', 'Employee not found or inactive');
-          if (!isWorkingDay(e, today)) { r.notWorking++; continue; }
+          if (!isWorkingDay(e, today) && details.get(e)?.scheduleMode !== 'flexible') { r.notWorking++; continue; }
           let a = checklistAssignments.find((x) => x.itemId === itemId && x.employeeId === e && x.active);
           if (!a) {
             a = { id: newId(), itemId, employeeId: e, startsOn: today, endsOn: null, active: true, recurrence: null, targetTime: null, isRequired: null };
@@ -2245,17 +2250,30 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
         if (l.status !== 'pending' && l.status !== 'approved') throw new ServiceError('CONFLICT', 'This request is already closed');
         const today = istDate(new Date(now()));
         if (!mgmt && l.status === 'approved' && l.startDate <= today) throw new ServiceError('CONFLICT', 'This leave has already started: ask your manager');
-        l.status = 'cancelled';
-        if (mgmt) { l.decidedByName = profiles.get(s.profileId)?.fullName ?? null; l.decidedAt = new Date(now()).toISOString(); }
+        const wasApproved = l.status === 'approved';
+        const kept: string[] = []; // days of this leave already taken: they stay leave (0061)
         for (const key of leaveDays.get(l.id) ?? []) {
           const [emp, date] = key.split('|');
           const worked = attendance.some((e) => e.employeeId === emp && e.eventType === 'check_in' && e.istDate === date);
           if (date! > today || (date === today && !worked)) {
             const i = overrides.findIndex((x) => x.employeeId === emp && x.date === date);
             if (i >= 0) overrides.splice(i, 1);
-          }
+          } else kept.push(key);
         }
-        leaveDays.delete(l.id);
+        if (kept.length > 0 && kept.length === leaveDays.get(l.id)?.length) throw new ServiceError('CONFLICT', 'These days have already been taken');
+        if (kept.length > 0) {
+          leaveDays.set(l.id, kept);
+          l.endDate = kept.map((k) => k.split('|')[1]!).sort().at(-1)!;
+          l.paidDays = kept.filter((k) => leavePaid.get(k)).length;
+          l.unpaidDays = kept.length - l.paidDays;
+        } else {
+          leaveDays.delete(l.id);
+          l.status = 'cancelled';
+        }
+        if (mgmt) {
+          l.decidedByName = profiles.get(s.profileId)?.fullName ?? null; l.decidedAt = new Date(now()).toISOString();
+          if (wasApproved) addNotice(l.employeeId, 'leave_decision', l.id, `Your ${l.leaveType} leave was ${kept.length > 0 ? 'shortened' : 'taken back'}`, kept.length > 0 ? `It now ends on ${l.endDate}` : 'These are working days again.');
+        }
         return clone(l);
       },
       async balance() {

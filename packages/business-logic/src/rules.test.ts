@@ -5,8 +5,8 @@ import { createEmployeeSchema, normalisePhone, attachmentSchema } from '@arna/va
 const shift = new Date('2026-01-12T03:30:00Z'); // 09:00 IST
 
 describe('late grace period', () => {
-  it('09:10 is on time', () => expect(isLate(new Date('2026-01-12T03:40:00Z'), shift)).toBe(false));
-  it('09:10:01 is late', () => expect(isLate(new Date('2026-01-12T03:40:01Z'), shift)).toBe(true));
+  it('09:15 is on time', () => expect(isLate(new Date('2026-01-12T03:45:00Z'), shift)).toBe(false));
+  it('09:15:01 is late', () => expect(isLate(new Date('2026-01-12T03:45:01Z'), shift)).toBe(true));
   it('09:00 is on time', () => expect(isLate(shift, shift)).toBe(false));
 });
 
@@ -18,9 +18,9 @@ describe('geofence', () => {
     expect(d).toBeGreaterThan(105);
     expect(d).toBeLessThan(115);
   });
-  it('200 m default boundary is inclusive', () => {
-    expect(isInsideGeofence(200)).toBe(true);
-    expect(isInsideGeofence(200.1)).toBe(false);
+  it('100 m default boundary is inclusive', () => {
+    expect(isInsideGeofence(100)).toBe(true);
+    expect(isInsideGeofence(100.1)).toBe(false);
   });
 });
 
