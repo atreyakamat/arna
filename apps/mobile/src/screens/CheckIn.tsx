@@ -5,7 +5,7 @@ import {
 } from '@arna/business-logic';
 import { checkoutTally, latestTap, ServiceError, type CheckoutTally, type KnownTap } from '@arna/services';
 import type { AttendanceEvent, RecordAttendanceInput, Shift, Workplace } from '@arna/validation';
-import { Badge, Button, Card, ErrorBanner, Field, Icon, InfoLine, StatTile, colors, mono } from '../components/ui';
+import { Badge, Button, Card, ErrorBanner, Field, Icon, InfoLine, Loading, StatTile, colors, mono } from '../components/ui';
 import { errorMessage } from '../errors';
 import { acquireFix, type Fix } from '../location';
 import { useOfflineCheckIns } from '../offline';
@@ -148,6 +148,11 @@ export function CheckIn({ workplaces, plan, onChanged, refreshKey = 0 }: { workp
     );
   }
 
+  // until today's records arrive (or the phone's copy is read), do not show "Not checked in" with a live button
+  if (!mine && !known && offline.waiting.length === 0 && !loadError) {
+    return <Card><Loading /></Card>;
+  }
+
   const status = open ? { text: 'Checked in', tone: 'ok' as const } : last ? { text: 'Checked out', tone: 'info' as const } : { text: 'Not checked in', tone: 'warn' as const };
 
   return (
@@ -207,6 +212,7 @@ export function CheckIn({ workplaces, plan, onChanged, refreshKey = 0 }: { workp
 
       <View style={{ height: 14 }} />
       <ErrorBanner message={error} />
+      {loadError && !mine ? <ErrorBanner message={errorMessage(loadError)} onRetry={() => void reload()} /> : null}
       {offline.waiting.length > 0 ? (
         <View style={{ backgroundColor: colors.subtle, borderRadius: 12, padding: 12, marginBottom: 12, gap: 4 }} accessibilityLiveRegion="polite">
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>

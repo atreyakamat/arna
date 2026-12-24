@@ -56,7 +56,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     }),
     [auth, session, refresh, queryClient],
   )
-  if (!ready) return waiting ? <p role="status" className="p-8 text-center text-sm">No connection. You are still signed in; this page opens by itself when the internet is back.</p> : null
+  if (!ready) return waiting ? <output className="block p-8 text-center text-sm">No connection. You are still signed in; this page opens by itself when the internet is back.</output> : null
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>
 }
 

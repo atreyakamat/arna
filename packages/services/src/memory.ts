@@ -2112,8 +2112,8 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
           const counts = new Map<string, number>();
           for (const e of inMonth) if (e.workplaceId) counts.set(e.workplaceId, (counts.get(e.workplaceId) ?? 0) + 1);
           const top = [...counts.entries()].map(([id, n]) => ({ name: workplaces.get(id)?.name ?? '', n })).sort((a, b) => b.n - a.n || a.name.localeCompare(b.name))[0];
-          const assigned = [...assignments].filter((k) => k.startsWith(`${p.id}|`)).map((k) => workplaces.get(k.split('|')[1] ?? '')?.name ?? '').sort()[0];
-          const lastDay = own.filter((e) => e.istDate <= m1).map((e) => e.istDate).sort().at(-1) ?? null;
+          const assigned = [...assignments].filter((k) => k.startsWith(`${p.id}|`)).map((k) => workplaces.get(k.split('|')[1] ?? '')?.name ?? '').sort((a, b) => a.localeCompare(b))[0];
+          const lastDay = own.filter((e) => e.istDate <= m1).map((e) => e.istDate).sort((a, b) => a.localeCompare(b)).at(-1) ?? null;
           people.push({
             employeeId: p.id, fullName: p.fullName, employeeCode: d?.employeeCode ?? null, jobTitle: d?.jobTitle ?? null,
             workplaceName: top?.name ?? assigned ?? null, started: d?.joinedOn ?? istDate(new Date(p.createdAt ?? 0)),
@@ -2263,7 +2263,7 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
         if (kept.length > 0 && kept.length === leaveDays.get(l.id)?.length) throw new ServiceError('CONFLICT', 'These days have already been taken');
         if (kept.length > 0) {
           leaveDays.set(l.id, kept);
-          l.endDate = kept.map((k) => k.split('|')[1]!).sort().at(-1)!;
+          l.endDate = kept.map((k) => k.split('|')[1]!).sort((a, b) => a.localeCompare(b)).at(-1)!;
           l.paidDays = kept.filter((k) => leavePaid.get(k)).length;
           l.unpaidDays = kept.length - l.paidDays;
         } else {

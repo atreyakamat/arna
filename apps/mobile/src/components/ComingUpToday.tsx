@@ -1,8 +1,8 @@
 import { useState } from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, Text, View } from 'react-native';
 import { istDate } from '@arna/business-logic';
 import { isItemActive } from '@arna/validation';
-import { Card, ErrorBanner, SectionTitle, colors, mono } from './ui';
+import { Card, ErrorBanner, Loading, SectionTitle, colors, mono } from './ui';
 import { errorMessage } from '../errors';
 import { useServices } from '../services';
 import { useAsync } from '../useAsync';
@@ -36,11 +36,12 @@ export function ComingUpToday({ version, onChanged }: Readonly<{ version: number
     <>
       <SectionTitle>Coming up today</SectionTitle>
       <Card>
-        <ErrorBanner message={fail ?? (error ? errorMessage(error) : null)} />
+        <ErrorBanner message={fail ?? (error ? errorMessage(error) : null)} onRetry={() => void reload()} />
+        {!data && !error ? <Loading /> : null}
         {data && data.lines.length + data.tasks.length === 0 ? <Text style={{ color: colors.muted }}>Nothing left to do today.</Text> : null}
         {data?.lines.map((o) => (
           <Pressable key={o.id} accessibilityRole="checkbox" accessibilityState={{ checked: false, disabled: busyId === o.id }} disabled={busyId === o.id} onPress={() => void tick(o.id)} style={row}>
-            <View style={box} />
+            <View style={[box, { alignItems: 'center', justifyContent: 'center' }]}>{busyId === o.id ? <ActivityIndicator size="small" color={colors.accent} /> : null}</View>
             <Text style={{ color: colors.ink, flex: 1 }}>{o.title}</Text>
             {o.targetTime ? <Text style={{ color: colors.muted, fontFamily: mono }}>{o.targetTime}</Text> : null}
           </Pressable>

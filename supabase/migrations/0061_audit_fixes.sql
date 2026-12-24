@@ -143,9 +143,8 @@ begin
   return query select p.path from public.task_photos p where p.expires_at <= now() order by p.expires_at limit 500;
   if to_regclass('storage.objects') is not null then
     return query execute
-      'select o.name::text from storage.objects o
-        where o.bucket_id = ''task-photos'' and o.created_at < now() - interval ''1 day''
-          and not exists (select 1 from public.task_photos p where p.path = o.name) order by o.created_at limit 200';
+      'select o.name::text from storage.objects o where o.bucket_id = ''task-photos'' and o.created_at < now() - interval ''1 day'' '
+      || 'and not exists (select 1 from public.task_photos p where p.path = o.name) order by o.created_at limit 200';
   end if;
 end $$;
 revoke all on function public.expired_task_photos() from public, anon, authenticated;

@@ -504,12 +504,13 @@ export function createSupabaseServices(client: SupabaseClient, opts: SupabaseSer
   /** Builds our Session from the Auth session + profile + MFA assurance level. */
   const buildSession = async (): Promise<Session | null> => {
     const { data, error: authError } = await client.auth.getSession();
+    // No signal while the saved sign-in needs renewing: say so, and keep the person signed in.
+    if (authError?.name === 'AuthRetryableFetchError') throw new ServiceError('OFFLINE', 'No connection');
     const user = data.session?.user;
-    // No answer from the server is not the same as "signed out": the stored sign-in is still good, so say so and let the app try again.
-    if (!user && authError?.name === 'AuthRetryableFetchError') throw new ServiceError('OFFLINE', 'No connection');
     if (!user) return (session = null);
-    const { data: p, error: profileError } = await client.from('profiles').select(PROFILE_COLS).eq('auth_user_id', user.id).maybeSingle();
-    if (profileError) throw new ServiceError('UNAVAILABLE', 'Could not reach the server. Check your connection and try again.');
+    const { data: p, error, status } = await client.from('profiles').select(PROFILE_COLS).eq('auth_user_id', user.id).maybeSingle();
+    // A request that failed says nothing about the account: never sign someone out because of it.
+    if (error) throw status === 0 ? new ServiceError('OFFLINE', 'No connection') : mapDbError(error);
     // No active profile = not provisioned (or deactivated): nobody outside the database gets in.
     if (!p || !p.is_active) {
       await client.auth.signOut();

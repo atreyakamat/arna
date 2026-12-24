@@ -112,9 +112,9 @@ export function Select({
   )
 }
 
-/** One that scrolls sideways can be reached and scrolled with the keyboard. */
+/** One that scrolls sideways takes keyboard focus so it can be scrolled (WCAG 2.1.1). */
 export const Card = ({ children, className = '' }: { children: ReactNode; className?: string }) => (
-  <div data-card tabIndex={className.includes('overflow-x-auto') ? 0 : undefined} className={`rounded-xl border border-slate-200 bg-surface p-5 ${className}`}>{children}</div>
+  <div data-card tabIndex={className.includes('overflow-x-auto') ? 0 : undefined} className={`rounded-xl border border-slate-200 bg-surface p-5 ${className}`}>{children}</div> // NOSONAR: focus is needed to scroll it by keyboard
 )
 
 /** A card's own heading row: a name on the left, the actions for that card on the right. */

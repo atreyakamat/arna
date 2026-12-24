@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Text, View } from 'react-native';
 import { DEMO_ACCOUNTS } from '@arna/services';
-import { Banner, Button, ErrorBanner, Field, PhoneField, Screen, Title, colors, KeyboardScroll } from '../components/ui';
+import { Banner, Button, ErrorBanner, PasswordField, PhoneField, Screen, Title, colors, KeyboardScroll } from '../components/ui';
 import { CompanyLogo } from '../components/Logo';
 import { errorMessage } from '../errors';
 import { useServices, usingSupabase } from '../services';
@@ -69,8 +69,9 @@ export default function SignIn() {
         ) : (
           <>
             <PhoneField value={phone} onChange={setPhone} />
-            <Field label="Password" secureTextEntry autoComplete="current-password" value={password} onChangeText={setPassword} />
-            <Button title={busy ? 'Signing in…' : 'Sign in'} onPress={() => void submit()} disabled={busy || !phone || !password} />
+            <PasswordField label="Password" autoComplete="current-password" value={password} onChangeText={setPassword}
+              returnKeyType="go" onSubmitEditing={() => { if (!busy && phone && password) void submit(); }} />
+            <Button title={busy ? 'Signing in…' : 'Sign in'} busy={busy} onPress={() => void submit()} disabled={!phone || !password} />
             <View style={{ height: 10 }} />
             <Button title="Forgot your password?" variant="ghost" onPress={() => { setForgot(true); setError(null); }} />
           </>
