@@ -56,9 +56,7 @@ jobs:
           PROFILE: ${{ inputs.profile }}
       - name: Build APK on EAS and wait
         working-directory: apps/mobile
-        env:
-          PROFILE: ${{ inputs.profile }}
-        run: npx --yes eas-cli@latest build -p android --profile "$PROFILE" --non-interactive --wait --json > build.json
+        run: npx --yes eas-cli@latest build -p android --profile "${{ inputs.profile }}" --non-interactive --wait --json > build.json
       - name: Download the APK
         env:
           PROFILE: ${{ inputs.profile }}
