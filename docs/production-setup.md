@@ -130,14 +130,16 @@ dashboard restore (Database → Backups) is simpler and comes first.
    **production**).
 2. GitHub → Settings → Secrets and variables → Actions → **Variables**: `PROD_SUPABASE_URL` and
    `PROD_SUPABASE_ANON_KEY` (production, public values).
-3. Actions → **Android APK** → Run workflow → profile **production**. It refuses to build if those variables are
-   missing or point at staging, and gives a `.aab` (Play Store bundle). The version code goes up by itself.
+3. Actions → **Android APK** → Run workflow → profile **staff** (on `main`, after the change that added it is
+   merged). This gives an `.apk` on the production project: the file to send to staff. It refuses to build if those
+   variables are missing or point at staging. The version code goes up by itself. Profile **production** gives the
+   `.aab` for the Play Store, which a phone cannot install from a file.
 4. Google Play Console (a one-time developer fee; open it as an **organisation** account in the company's name, so it
    belongs to Arpan's company and skips the testing period Google asks of new personal accounts): create app **Arna One**, package `app.arna.workforce`, free, not for children.
 5. Store listing, data safety form (answers below), privacy policy URL (step 9), content rating questionnaire.
 6. Release on the **Internal testing** track first (testers added by email; the whole staff fits), so staff can
    install from the Play Store on 1 Jan without waiting for a public review. Move to Production later. If Play is not
-   ready by 1 Jan, staff install the production APK directly (preview-style build) and move to Play later.
+   ready by 1 Jan, staff install the **staff** APK directly and move to Play later. A later Play install then needs the APK removed first, if Play re-signs the app with its own key.
 
 Data safety answers (from what the app actually does):
 - Collected: name, phone number, email (optional), approximate and precise location (at check-in/out only, not in the

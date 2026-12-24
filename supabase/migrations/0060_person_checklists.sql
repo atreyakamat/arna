@@ -37,7 +37,7 @@ create index checklist_changes_employee_idx on public.checklist_changes(employee
 alter table public.checklist_changes enable row level security;
 revoke all on public.checklist_changes from anon, authenticated;
 grant select on public.checklist_changes to authenticated;
-create policy checklist_changes_select_mgmt on public.checklist_changes for select to authenticated using (public.can_manage());
+create policy checklist_changes_select_mgmt on public.checklist_changes for select to authenticated using ((select public.can_manage()));
 create trigger checklist_changes_immutable before update or delete on public.checklist_changes
   for each row execute function public.forbid_change();
 
