@@ -402,7 +402,24 @@ export const checklistItemInputSchema = z.object({
 });
 export type ChecklistItemInput = z.input<typeof checklistItemInputSchema>;
 
+/** One task on one person's own checklist (0060). */
+export const personTaskSchema = z.object({
+  employeeId: z.string().min(1),
+  /** null = a new task. */
+  itemId: z.string().min(1).nullable().default(null),
+  title: z.string().trim().min(1, 'Please enter a title').max(120),
+  instructions: z.string().trim().max(500).nullable().default(null),
+  recurrence: checklistRecurrenceSchema.default({ kind: 'daily' }).refine((r) => r.kind !== 'as_required', 'Choose when it repeats'),
+  targetTime: timeSchema.nullable().default(null),
+  isRequired: z.boolean().default(true),
+  /** true: today's list changes too. false: from tomorrow. */
+  today: z.boolean().default(true),
+});
+export type PersonTaskInput = z.input<typeof personTaskSchema>;
+
 export interface ChecklistItem {
+  /** Set for a task written for one person; null or absent for a shared duty. */
+  ownerId?: string | null;
   id: string;
   title: string;
   instructions: string | null;

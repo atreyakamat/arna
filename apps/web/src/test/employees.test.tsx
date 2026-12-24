@@ -96,17 +96,18 @@ describe('Employees page', () => {
     await expect(services.auth.signIn(DEMO_ACCOUNTS.employee.phone, DEMO_ACCOUNTS.employee.password)).rejects.toThrow()
   })
 
-  it('the pop-up sets work days, workplace and duties at creation; they start tomorrow and the ID is automatic', async () => {
+  it('the pop-up sets work days, workplace and their own tasks at creation; tasks show from today and the ID is automatic', async () => {
     const { services } = renderApp(opts)
     const user = await signInAs(DEMO_ACCOUNTS.superUser)
     await services.schedules.createShift({ name: 'Day', startTime: '09:00', endTime: '17:00' } as never)
     const shift = (await services.schedules.listShifts())[0]! // the pop-up pre-selects the first shift
-    const item = await services.checklists.saveItem({ title: 'Open the shop', recurrence: { kind: 'daily' } } as never)
+    await services.checklists.saveItem({ title: 'Somebody else\'s duty', recurrence: { kind: 'daily' } } as never)
     await user.click(screen.getByRole('button', { name: 'Add employee' }))
     await user.type(screen.getByLabelText('Full name'), 'Meera Shah')
     await user.type(screen.getByLabelText('Phone number'), '98111 22233')
     expect(screen.getAllByText(/assigned automatically/).length).toBeGreaterThan(0)
-    await user.click(await screen.findByLabelText('Open the shop'))
+    expect(screen.queryByText('Somebody else\'s duty')).toBeNull() // earlier items are never offered to a new person
+    await user.type(screen.getByLabelText('Task'), 'Open the shop{Enter}')
     await user.click(screen.getByLabelText('Sunday')) // work Sundays too
     await user.click(screen.getByRole('button', { name: 'Create account' }))
     expect(await screen.findByText('Account created for Meera Shah')).toBeTruthy()
@@ -116,7 +117,9 @@ describe('Employees page', () => {
     const rows = await services.schedules.listWeekly(meera.id)
     expect(rows.map((r) => r.weekday).sort()).toEqual([0, 1, 2, 3, 4, 5, 6])
     expect(rows.every((r) => r.shiftId === shift.id)).toBe(true)
-    expect((await services.checklists.listAssignments()).some((a) => a.employeeId === meera.id && a.itemId === item.id)).toBe(true)
+    const own = (await services.checklists.listItems()).find((i) => i.ownerId === meera.id)!
+    expect(own.title).toBe('Open the shop')
+    expect((await services.checklists.listAssignments()).some((a) => a.employeeId === meera.id && a.itemId === own.id)).toBe(true)
   })
 
   it('a workplace and a shift can be created inside the pop-up and are picked automatically', async () => {

@@ -31,6 +31,7 @@ describe('Checklists page', () => {
     const user = userEvent.setup()
     await signInManager(user)
     await user.click(await screen.findByRole('link', { name: 'Checklists' }))
+    await user.click(await screen.findByRole('tab', { name: 'Shared duties' }))
     await user.click(await screen.findByRole('button', { name: 'New checklist item' }))
     await user.type(screen.getByLabelText('Title'), 'Open the shutters')
     await user.click(screen.getByRole('button', { name: 'Create item' }))
@@ -74,3 +75,23 @@ async function vi_waitFor(fn: () => Promise<void>) {
   const { waitFor } = await import('@testing-library/react')
   await waitFor(fn)
 }
+
+
+describe('One person\'s checklist', () => {
+  it('adds, edits and deletes a task for today', async () => {
+    const { services } = renderApp({ requireMfa: false, now: () => NOW })
+    const user = userEvent.setup()
+    await signInManager(user)
+    await user.click(await screen.findByRole('link', { name: 'Checklists' }))
+    await user.type(await screen.findByLabelText('New task'), 'Water the plants{Enter}')
+    await user.click(await screen.findByRole('button', { name: 'Edit Water the plants' }))
+    const form = screen.getByRole('form', { name: 'Change task' })
+    await user.clear(within(form).getByLabelText('Task'))
+    await user.type(within(form).getByLabelText('Task'), 'Water all plants')
+    await user.click(within(form).getByRole('button', { name: 'Save changes' }))
+    await user.click(await screen.findByRole('button', { name: 'Delete Water all plants' }))
+    await user.click(screen.getByRole('button', { name: 'Yes, delete' }))
+    await vi_waitFor(async () => expect(await services.checklists.listAssignments()).toHaveLength(0))
+    expect((await services.checklists.listOccurrences({ date: '2026-12-16' })).map((o) => [o.title, o.status])).toEqual([['Water all plants', 'waived']])
+  })
+})

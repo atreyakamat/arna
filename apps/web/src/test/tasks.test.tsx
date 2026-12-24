@@ -162,6 +162,7 @@ describe('Checklists: per-person settings and copying duties', () => {
     const item = await services.checklists.saveItem({ title: 'Sweep the yard', recurrence: { kind: 'daily' }, targetTime: '10:00' })
     const empId = (await services.employees.list()).find((p) => p.role === 'employee')!.id
     await user.click(await screen.findByRole('link', { name: 'Checklists' }))
+    await user.click(await screen.findByRole('tab', { name: 'Shared duties' }))
     await user.click(await screen.findByRole('button', { name: 'Own settings for Demo Employee' }))
     fireEvent.change(await screen.findByLabelText('Target time'), { target: { value: '07:30' } })
     await user.selectOptions(screen.getByLabelText('Required?'), 'optional')

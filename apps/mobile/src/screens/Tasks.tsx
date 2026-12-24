@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Text, View } from 'react-native';
+import { useReloadOnFocus } from '../useAsync';
 import { Checklist } from './Checklist';
 import { AssignedList } from '../components/AssignedList';
 import { SiteRequests } from '../components/SiteRequests';
@@ -21,6 +22,7 @@ const TABS: { value: Tab; label: string }[] = [
 export default function Tasks() {
   const [tab, setTab] = useState<Tab>('daily');
   const [version, setVersion] = useState(0);
+  useReloadOnFocus(() => setVersion((v) => v + 1)); // a manager's change shows without pulling down
   return (
     <Page header={<View style={{ paddingHorizontal: 16, paddingTop: 8, paddingBottom: 12 }}>
       <Text style={{ fontSize: 24, fontWeight: '700', color: colors.ink, marginBottom: 12 }}>My work</Text>

@@ -114,6 +114,7 @@ describe('Checklists: as required', () => {
     const user = userEvent.setup()
     await signIn(user)
     await user.click(await screen.findByRole('link', { name: 'Checklists' }))
+    await user.click(await screen.findByRole('tab', { name: 'Shared duties' }))
     await user.click(await screen.findByRole('button', { name: 'New checklist item' }))
     await user.type(screen.getByLabelText('Title'), 'Clean the spill')
     await user.selectOptions(screen.getByLabelText('Type and repeat'), 'as_required')

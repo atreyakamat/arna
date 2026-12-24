@@ -23,6 +23,8 @@ export interface OnboardInput {
   weekly?: WeeklyEntry[];
   /** Daily duties (checklist items) for this person. They start tomorrow. */
   checklistItemIds?: string[];
+  /** This person's own daily tasks, written while adding them. They are on the list from today. */
+  tasks?: string[];
 }
 
 export interface OnboardResult {
@@ -57,6 +59,10 @@ export async function onboardEmployee(s: Services, input: OnboardInput, today = 
   for (const w of input.workplaceIds ?? []) await attempt('Workplace', () => s.workplaces.assign(profile.id, w));
   if (input.scheduleMode !== 'flexible' && input.weekly?.length) await attempt('Work days', () => s.schedules.setWeekly(profile.id, input.weekly!, effectiveFrom));
   for (const itemId of input.checklistItemIds ?? []) await attempt('Daily duty', () => s.checklists.setAssignment({ itemId, employeeId: profile.id, assigned: true }));
+
+  for (const title of (input.tasks ?? []).map((t) => t.trim()).filter(Boolean)) {
+    await attempt(`Task "${title}"`, () => s.checklists.savePersonTask({ employeeId: profile.id, title }));
+  }
 
   let details: EmployeeDetails | null = null;
   try { details = await s.employees.getDetails(profile.id); } catch { /* shown later on the person's page */ }

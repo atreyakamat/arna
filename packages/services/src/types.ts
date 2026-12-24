@@ -22,6 +22,7 @@ import type {
   DecideCorrectionInput,
   ChecklistItem,
   ChecklistItemInput,
+  PersonTaskInput,
   ChecklistOccurrence,
   ChecklistAssignment,
   AssignedItem,
@@ -312,6 +313,11 @@ export interface ChecklistService {
   listItems(): Promise<ChecklistItem[]>;
   /** Management only. Assigning is effective today; unassigning also waives today's pending occurrence. */
   setAssignment(input: { itemId: string; employeeId: string; assigned: boolean }): Promise<void>;
+  /** Management only (0060). Add (itemId null) or change one task on one person's checklist. Ticked lines and past days
+   *  are never rewritten. Changing a shared duty here gives this person their own copy. Returns the item's id. */
+  savePersonTask(input: PersonTaskInput): Promise<string>;
+  /** Management only (0060). Take a task off one person's checklist; today: also remove today's unticked line. */
+  removePersonTask(input: { employeeId: string; itemId: string; today?: boolean }): Promise<void>;
   /** Management only. Current (active) assignments, with each person's own settings. */
   listAssignments(): Promise<ChecklistAssignment[]>;
   /**

@@ -130,5 +130,55 @@ select test.login('00000000-0000-0000-0000-0000000000a7');
 select test.check('L41 a reactivated person sees their own profile again', (select count(*) from public.profiles) = 1);
 select test.logout();
 
+
+-- ================= 6. ONE PERSON'S OWN CHECKLIST (0060) =================
+delete from public.schedule_overrides where employee_id in ('00000000-0000-0000-0000-0000000000b7', '00000000-0000-0000-0000-0000000000b3') and override_date = (now() at time zone 'Asia/Kolkata')::date;
+insert into public.schedule_overrides(employee_id, override_date, is_off, shift_id)
+  values ('00000000-0000-0000-0000-0000000000b7', (now() at time zone 'Asia/Kolkata')::date, false, '00000000-0000-0000-0000-0000000000d1'),
+         ('00000000-0000-0000-0000-0000000000b3', (now() at time zone 'Asia/Kolkata')::date, false, '00000000-0000-0000-0000-0000000000d1');
+create temp table pt(k text primary key, id uuid) on commit drop;
+grant all on pt to authenticated;
+
+select test.login('00000000-0000-0000-0000-0000000000a2', 'aal2');
+insert into pt values ('mine', public.save_person_task('00000000-0000-0000-0000-0000000000b7', null, 'Water plants', null, '{"kind":"daily"}', null, true, true));
+insert into pt values ('later', public.save_person_task('00000000-0000-0000-0000-0000000000b7', null, 'From tomorrow', null, '{"kind":"daily"}', null, true, false));
+select test.check('P1 a task added for today is on today''s list; one for tomorrow is not',
+  (select count(*) filter (where title_snapshot = 'Water plants') = 1 and count(*) filter (where title_snapshot = 'From tomorrow') = 0
+     from public.checklist_occurrences where employee_id = '00000000-0000-0000-0000-0000000000b7' and scheduled_date = (now() at time zone 'Asia/Kolkata')::date));
+select test.fails('P2 one person''s task cannot be given to someone else',
+  format($$select public.set_checklist_assignment(%L, %L, true)$$, (select id from pt where k = 'mine'), '00000000-0000-0000-0000-0000000000b3'), '55000');
+select public.save_person_task('00000000-0000-0000-0000-0000000000b7', (select id from pt where k = 'mine'), 'Water all plants', null, '{"kind":"daily"}', '10:00', false, false);
+select test.check('P3 an edit from tomorrow keeps today''s line',
+  exists (select 1 from public.checklist_occurrences where item_id = (select id from pt where k = 'mine') and title_snapshot = 'Water plants' and required_snapshot));
+select public.save_person_task('00000000-0000-0000-0000-0000000000b7', (select id from pt where k = 'mine'), 'Water all plants', null, '{"kind":"daily"}', '10:00', false, true);
+select test.check('P4 an edit for today changes today''s line, once',
+  (select count(*) = 1 and bool_and(title_snapshot = 'Water all plants' and not required_snapshot and target_time_snapshot = '10:00')
+     from public.checklist_occurrences where item_id = (select id from pt where k = 'mine') and employee_id = '00000000-0000-0000-0000-0000000000b7'));
+select public.remove_person_task('00000000-0000-0000-0000-0000000000b7', (select id from pt where k = 'later'), true);
+select test.check('P5 deleting a task that has not started works and it never appears',
+  (select not is_active and ends_on is null from public.checklist_assignments where item_id = (select id from pt where k = 'later')));
+select public.remove_person_task('00000000-0000-0000-0000-0000000000b7', (select id from pt where k = 'mine'), true);
+select test.check('P6 deleting for today removes the unticked line',
+  (select status = 'waived' from public.checklist_occurrences where item_id = (select id from pt where k = 'mine') and employee_id = '00000000-0000-0000-0000-0000000000b7'));
+
+-- a shared duty edited for one person leaves the other's alone
+insert into pt select 'shared', (public.save_checklist_item(null, 'Shared duty', null, '{"kind":"daily"}', null, true, 'active')).id;
+select public.set_checklist_assignment((select id from pt where k = 'shared'), '00000000-0000-0000-0000-0000000000b7', true);
+select public.set_checklist_assignment((select id from pt where k = 'shared'), '00000000-0000-0000-0000-0000000000b3', true);
+insert into pt values ('fork', public.save_person_task('00000000-0000-0000-0000-0000000000b7', (select id from pt where k = 'shared'), 'My own duty', null, '{"kind":"daily"}', null, true, false));
+select test.check('P7 editing a shared duty for one person copies it for them only',
+  (select title from public.checklist_items where id = (select id from pt where k = 'shared')) = 'Shared duty'
+  and (select item_id from public.checklist_assignments where employee_id = '00000000-0000-0000-0000-0000000000b3' and is_active and item_id = (select id from pt where k = 'shared')) is not null
+  and (select owner_id from public.checklist_items where id = (select id from pt where k = 'fork')) = '00000000-0000-0000-0000-0000000000b7');
+insert into pt values ('copied', null);
+select public.copy_checklist_assignments('00000000-0000-0000-0000-0000000000b7', '00000000-0000-0000-0000-0000000000b3');
+select test.check('P8 copying duties gives the other person their own copy',
+  exists (select 1 from public.checklist_items where title = 'My own duty' and owner_id = '00000000-0000-0000-0000-0000000000b3'));
+select test.logout();
+
+select test.login('00000000-0000-0000-0000-0000000000a7');
+select test.fails('P9 an employee cannot add or delete their own tasks',
+  $$select public.save_person_task('00000000-0000-0000-0000-0000000000b7', null, 'x', null, '{"kind":"daily"}', null, true, true)$$, '42501');
+select test.logout();
 do $$ begin raise notice 'ALL LIFECYCLE TESTS PASSED'; end $$;
 rollback;

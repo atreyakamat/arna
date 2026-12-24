@@ -17,8 +17,8 @@ function lineDetail(o: ChecklistOccurrence): string {
  * `sources` narrows it to one kind of duty (the Tasks tab shows Daily, Monthly and As required separately);
  * left out, it shows everything, which is what the Home screen wants before check-out.
  */
-export function Checklist({ version = 0, sources, title = "Today's checklist", emptyHint, comingUp = true }: {
-  version?: number; sources?: readonly ChecklistOccurrenceSource[]; title?: string; emptyHint?: string; comingUp?: boolean;
+export function Checklist({ version = 0, sources, title = "Today's checklist", emptyHint, comingUp = true, onChanged }: {
+  onChanged?: () => void; version?: number; sources?: readonly ChecklistOccurrenceSource[]; title?: string; emptyHint?: string; comingUp?: boolean;
 }) {
   const { checklists } = useServices();
   const { data: all, error, reload } = useAsync(() => checklists.myChecklist(), [version]);
@@ -32,6 +32,7 @@ export function Checklist({ version = 0, sources, title = "Today's checklist", e
     try {
       await checklists.complete(id, done);
       await reload();
+      onChanged?.();
     } catch (e) {
       setActionError(errorMessage(e));
       await reload().catch(() => undefined);
@@ -46,7 +47,7 @@ export function Checklist({ version = 0, sources, title = "Today's checklist", e
       <Card>
         <Text style={{ fontWeight: '700', color: colors.ink, fontSize: 16 }}>{title}</Text>
         <Text style={{ color: colors.muted, marginTop: 4 }}>
-          {emptyHint ?? 'Nothing to do today. New duties your manager adds start from the next day, so a new joiner sees them tomorrow.'}
+          {emptyHint ?? 'Nothing to do today. Tasks your manager adds appear here.'}
         </Text>
         {comingUp ? <ComingUp version={version} /> : null}
       </Card>

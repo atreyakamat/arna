@@ -31,6 +31,7 @@ import {
   setFollowUpSchema,
   followUpTaskSchema,
   assignmentOptionsSchema,
+  personTaskSchema,
   completeAssignedItemSchema,
   decideItemSchema,
   isItemUnfinished,
@@ -190,12 +191,12 @@ const CORRECTION_COLS = 'id, employee_id, attendance_event_id, requested_event_t
 
 type ChecklistItemRow = {
   id: string; title: string; instructions: string | null; recurrence_rule: ChecklistRecurrence;
-  target_time: string | null; is_required: boolean; status: ChecklistItemStatus; version: number;
+  target_time: string | null; is_required: boolean; status: ChecklistItemStatus; version: number; owner_id?: string | null;
 };
-const CHECKLIST_ITEM_COLS = 'id, title, instructions, recurrence_rule, target_time, is_required, status, version';
+const CHECKLIST_ITEM_COLS = 'id, title, instructions, recurrence_rule, target_time, is_required, status, version, owner_id';
 export const toChecklistItem = (r: ChecklistItemRow): ChecklistItem => ({
   id: r.id, title: r.title, instructions: r.instructions, recurrence: r.recurrence_rule, targetTime: hhmm(r.target_time),
-  isRequired: r.is_required, status: r.status, version: r.version,
+  isRequired: r.is_required, status: r.status, version: r.version, ownerId: r.owner_id ?? null,
 });
 type OccurrenceRow = {
   id: string; item_id: string; employee_id: string; scheduled_date: string; title_snapshot: string;
@@ -942,6 +943,21 @@ export function createSupabaseServices(client: SupabaseClient, opts: SupabaseSer
       async setAssignment({ itemId, employeeId, assigned }) {
         requireManagement();
         const res = await client.rpc('set_checklist_assignment', { p_item: itemId, p_employee: employeeId, p_assigned: assigned });
+        if (res.error) throw mapAttendanceError(res.error);
+      },
+      async savePersonTask(input) {
+        requireManagement();
+        const v = parse(() => personTaskSchema.parse(input));
+        const res = await client.rpc('save_person_task', {
+          p_employee: v.employeeId, p_item: v.itemId, p_title: v.title, p_instructions: v.instructions, p_recurrence: v.recurrence,
+          p_target_time: v.targetTime, p_required: v.isRequired, p_today: v.today,
+        });
+        if (res.error) throw mapAttendanceError(res.error);
+        return res.data as string;
+      },
+      async removePersonTask({ employeeId, itemId, today }) {
+        requireManagement();
+        const res = await client.rpc('remove_person_task', { p_employee: employeeId, p_item: itemId, p_today: today ?? true });
         if (res.error) throw mapAttendanceError(res.error);
       },
       async listAssignments() {
