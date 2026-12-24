@@ -39,7 +39,7 @@ export default function Tasks() {
       {tab === 'one_time' && (
         <>
           <SiteRequests version={version} />
-          <AssignedList version={version} onChanged={() => setVersion((v) => v + 1)} />
+          <AssignedList emptyText="No one-time tasks" version={version} onChanged={() => setVersion((v) => v + 1)} />
         </>
       )}
     </Page>

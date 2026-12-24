@@ -78,7 +78,7 @@ export default function History() {
       ) : null}
 
       <SectionTitle>Last 12 weeks</SectionTitle>
-      <ErrorBanner message={error ? errorMessage(error) : null} />
+      <ErrorBanner message={error ? errorMessage(error) : null} onRetry={reloadAll} />
       {loading && !data ? <Loading /> : <Heatmap weeks={attendanceHeatmap(data ?? [], today, 12)} />}
     </Page>
   );

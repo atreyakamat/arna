@@ -4,7 +4,8 @@ import { useRouter } from 'expo-router';
 import { addDays, istDate } from '@arna/business-logic';
 import { LEAVE_NOTICE_DAYS, LEAVE_TYPE_LABEL, type LeaveBalance, type LeaveStatus, type LeaveType } from '@arna/validation';
 import { DateField, prettyDate } from '../components/DateField';
-import { Badge, Button, Card, Chip, ChipRow, Empty, ErrorBanner, Field, Loading, Page, SectionTitle, Title, colors } from '../components/ui';
+import { BackLink, Badge, Button, Card, Chip, ChipRow, Empty, ErrorBanner, Field, Loading, Page, SectionTitle, Title, colors } from '../components/ui';
+import { confirm } from '../confirm';
 import { errorMessage } from '../errors';
 import { useServices } from '../services';
 import { useAsync } from '../useAsync';
@@ -41,6 +42,7 @@ export default function Leave() {
 
   return (
     <Page>
+      <BackLink onPress={() => router.back()} />
       <Title overline="Time off">Leave</Title>
       <Card>
         <Text style={{ fontWeight: '700', color: colors.ink, marginBottom: 4 }}>Ask for leave</Text>
@@ -61,7 +63,7 @@ export default function Leave() {
         <Button title="Send request" busy={busy === 'send'} disabled={!from || why.trim().length < 3} onPress={() => void send()} />
       </Card>
       <SectionTitle>Your requests</SectionTitle>
-      <ErrorBanner message={error ? errorMessage(error) : null} />
+      <ErrorBanner message={error ? errorMessage(error) : null} onRetry={() => void reload()} />
       {loading && !data ? <Loading /> : null}
       {data && data.length === 0 ? <Empty title="No leave requests yet" icon="calendar-outline" /> : null}
       {data?.map((l) => (
@@ -75,12 +77,11 @@ export default function Leave() {
           {l.status === 'approved' && l.unpaidDays > 0 ? <Text style={{ color: colors.muted, marginTop: 4 }}>{l.unpaidDays} {l.unpaidDays === 1 ? 'day is' : 'days are'} unpaid (no leave left).</Text> : null}
           {l.status === 'pending' || (l.status === 'approved' && l.startDate > istDate()) ? (
             <View style={{ marginTop: 8 }}>
-              <Button title="Withdraw this request" variant="secondary" busy={busy === l.id} onPress={() => void run(l.id, () => leave.cancel(l.id), 'Withdrawn.')} />
+              <Button title="Withdraw this request" variant="secondary" busy={busy === l.id} onPress={() => confirm('Withdraw this leave request?', 'Your manager will no longer see it as asked.', 'Withdraw', () => void run(l.id, () => leave.cancel(l.id), 'Withdrawn.'))} />
             </View>
           ) : null}
         </Card>
       ))}
-      <Button title="Back" variant="secondary" onPress={() => router.back()} />
     </Page>
   );
 }

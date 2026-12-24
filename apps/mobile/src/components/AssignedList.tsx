@@ -3,7 +3,7 @@ import { Text, View } from 'react-native';
 import { istDate } from '@arna/business-logic';
 import { ASSIGNED_ITEM_KIND_LABEL, ASSIGNED_ITEM_STATUS_LABEL, isItemActive, itemBlocksCheckout, type AssignedItem } from '@arna/validation';
 import { TaskChat } from './TaskChat';
-import { Badge, Button, Card, ErrorBanner, Field, colors } from './ui';
+import { Badge, Button, Card, Empty, ErrorBanner, Field, Loading, colors } from './ui';
 import { errorMessage } from '../errors';
 import { useServices } from '../services';
 import { useAsync } from '../useAsync';
@@ -11,7 +11,7 @@ import { useAsync } from '../useAsync';
 const TONE = { task: 'info', follow_up: 'warn', info: 'neutral' } as const;
 
 /** Tasks, follow-ups and information that a manager gave this person. Finish a task with an optional note; read information with "Got it". */
-export function AssignedList({ version = 0, onChanged, focusId }: { version?: number; onChanged?: () => void; focusId?: string }) {
+export function AssignedList({ version = 0, onChanged, focusId, emptyText }: { version?: number; onChanged?: () => void; focusId?: string; emptyText?: string }) {
   const { assigned } = useServices();
   const { data, error, reload } = useAsync(() => assigned.listMine(), [version]);
   const [openId, setOpenId] = useState<string | null>(null);
@@ -53,13 +53,14 @@ export function AssignedList({ version = 0, onChanged, focusId }: { version?: nu
     }
   }
 
-  if (!data && !error) return null;
+  if (!data && !error) return emptyText ? <Loading /> : null;
   const open = (data?.filter((x) => isItemActive(x.status)) ?? []).sort((a, b) =>
     Number(b.status === 'changes_requested') - Number(a.status === 'changes_requested')
     || Number(b.priority === 'high') - Number(a.priority === 'high') || (a.dueDate ?? '9999').localeCompare(b.dueDate ?? '9999'));
   const waiting = data?.filter((x) => x.status === 'submitted') ?? [];
   const done = data?.filter((x) => x.status === 'done') ?? [];
-  if (data && data.length === 0) return null; // nothing was ever given: stay out of the way
+  // nothing was ever given: stay out of the way on Home, but never leave a whole tab blank
+  if (data?.length === 0) return emptyText ? <Empty title={emptyText} hint="Tasks your manager sends you appear here." /> : null;
   const mustDo = open.filter((x) => itemBlocksCheckout(x, today)).length;
 
   return (

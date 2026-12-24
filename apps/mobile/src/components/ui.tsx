@@ -181,13 +181,27 @@ export function PhoneField({ label = 'Phone number', value, onChange, error, hin
   );
 }
 
-export const ErrorBanner = ({ message }: { message?: string | null }) =>
+export const ErrorBanner = ({ message, onRetry }: { message?: string | null; onRetry?: () => void }) =>
   message ? (
     <View accessibilityRole="alert" style={styles.banner}>
       <Icon name="alert-circle" size={18} color={colors.danger} />
       <Text style={{ color: colors.onDangerBg, flex: 1 }}>{message}</Text>
+      {onRetry ? (
+        <Pressable accessibilityRole="button" accessibilityLabel="Try again" onPress={onRetry} hitSlop={12}>
+          <Text style={{ color: colors.onDangerBg, fontWeight: '700', textDecorationLine: 'underline' }}>Try again</Text>
+        </Pressable>
+      ) : null}
     </View>
   ) : null;
+
+/** Top-left way back for screens that open on top of the tabs. */
+export const BackLink = ({ onPress }: { onPress: () => void }) => (
+  <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={onPress} hitSlop={8}
+    style={{ flexDirection: 'row', alignItems: 'center', gap: 4, alignSelf: 'flex-start', minHeight: 40, paddingRight: 12 }}>
+    <Icon name="chevron-back" color={colors.accent} />
+    <Text style={{ color: colors.accent, fontWeight: '700', fontSize: 16 }}>Back</Text>
+  </Pressable>
+);
 
 export const Loading = () => (
   <View style={styles.center}><ActivityIndicator color={colors.accent} accessibilityLabel="Loading" /></View>

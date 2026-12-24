@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Text } from 'react-native';
 import { useRouter } from 'expo-router';
 import { optionalEmailSchema, passwordChecks, validationMessage } from '@arna/validation';
-import { Button, Card, ErrorBanner, Field, Page, PasswordField, SectionTitle, Title, colors } from '../components/ui';
+import { BackLink, Button, Card, ErrorBanner, Field, Page, PasswordField, SectionTitle, Title, colors } from '../components/ui';
 import { errorMessage } from '../errors';
 import { useServices } from '../services';
 import { useSession } from '../session';
@@ -52,6 +52,7 @@ export default function Account() {
 
   return (
     <Page>
+      <BackLink onPress={() => router.back()} />
       <Title>My account</Title>
       <SectionTitle>Email (for a forgotten password)</SectionTitle>
       <Card>
@@ -73,7 +74,6 @@ export default function Account() {
         <PasswordField label="Confirm new password" value={confirm} onChangeText={setConfirm} error={confirm.length > 0 && !matches ? 'Passwords do not match yet.' : undefined} />
         <Button title="Change password" onPress={() => void savePassword()} busy={busy === 'pw'} disabled={!strong || !matches} />
       </Card>
-      <Button title="Back" variant="secondary" onPress={() => router.back()} />
     </Page>
   );
 }
