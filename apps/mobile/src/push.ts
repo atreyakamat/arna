@@ -19,21 +19,28 @@ const projectId = (): string | undefined =>
 
 export type PushSetup = 'on' | 'denied' | 'unsupported' | 'not_configured' | 'failed';
 
+/**
+ * Android: the two notification channels. Made before any permission question, because some Android versions show no
+ * notification prompt until the app has a channel. Safe to call again: an existing channel is left as the person set it.
+ */
+export async function ensureChannels(): Promise<void> {
+  if (Platform.OS !== 'android') return;
+  await Notifications.setNotificationChannelAsync('attendance', {
+    name: 'Check-ins and check-outs',
+    importance: Notifications.AndroidImportance.HIGH,
+  });
+  await Notifications.setNotificationChannelAsync('reminders', {
+    name: 'Reminders and tasks',
+    importance: Notifications.AndroidImportance.HIGH,
+  });
+}
+
 /** Asks for permission once and saves the token for the signed-in person. Safe to call on every app start. */
 export async function registerForPush(services: Services): Promise<PushSetup> {
   if (Platform.OS !== 'android' && Platform.OS !== 'ios') return 'unsupported';
   if (!Device.isDevice) return 'unsupported';
   try {
-    if (Platform.OS === 'android') {
-      await Notifications.setNotificationChannelAsync('attendance', {
-        name: 'Check-ins and check-outs',
-        importance: Notifications.AndroidImportance.HIGH,
-      });
-      await Notifications.setNotificationChannelAsync('reminders', {
-        name: 'Reminders and tasks',
-        importance: Notifications.AndroidImportance.HIGH,
-      });
-    }
+    await ensureChannels();
     let perm = await Notifications.getPermissionsAsync();
     if (perm.status !== 'granted') perm = await Notifications.requestPermissionsAsync();
     if (perm.status !== 'granted') return 'denied';

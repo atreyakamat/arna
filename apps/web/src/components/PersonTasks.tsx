@@ -72,7 +72,7 @@ function TaskForm({ draft, busy, onSave, onCancel }: { draft: Draft; busy: boole
         </fieldset>
       )}
       {r.kind !== 'as_required' && (
-        <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={v.isRequired} onChange={(e) => setV({ ...v, isRequired: e.target.checked })} /> Must be done before check-out</label>
+        <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={v.isRequired} onChange={(e) => setV({ ...v, isRequired: e.target.checked })} /> Required: managers are told if it is left at check-out</label>
       )}
       <div className="flex flex-wrap gap-2">
         <Button type="submit" disabled={busy || invalid}>Save changes</Button>

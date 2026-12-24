@@ -87,6 +87,7 @@ import {
 import { ADMIN_ONLY_LOGIN, canManageLogin, isManagement, type AppRole } from '@arna/shared';
 import { istDate, resolveDay, type DayHours, type DayKind, type LeaveKind } from '@arna/business-logic';
 import { ServiceError, type AppErrorEntry, type AuditEntry, type ProvisionEmployeeInput, type Services, type Session, type StatementPerson } from './types';
+import type { KeyValueStore } from './offlineQueue';
 
 /**
  * Supabase-backed Services. The browser/app only ever holds the public (publishable) key: every
@@ -494,25 +495,65 @@ export const LIVE_TABLES = [
 export interface SupabaseServicesOptions {
   /** Clock, injectable for tests (ms since epoch). */
   now?: () => number;
+  /**
+   * The phone's secure storage. When given, the last good session is kept there so the app can open with no signal
+   * (offline check-in on a cold start). It only decides which screens show: every request still needs the real sign-in.
+   */
+  offlineStore?: KeyValueStore;
 }
+
+/** Where the last good session is kept on the phone (one per phone: a new sign-in replaces it). */
+export const LAST_SESSION_KEY = 'arna_last_session';
+interface SavedSession { authUserId: string; session: Session }
 
 export function createSupabaseServices(client: SupabaseClient, opts: SupabaseServicesOptions = {}): Services {
   const now = opts.now ?? (() => Date.now());
   let session: Session | null = null;
   let pendingFactorId: string | null = null;
+  /** True while the session in use came from the phone's copy because there was no signal. */
+  let restoredOffline = false;
+  const store = opts.offlineStore;
+
+  const saveLast = async (authUserId: string, s: Session) => {
+    try { await store?.setItem(LAST_SESSION_KEY, JSON.stringify({ authUserId, session: s } satisfies SavedSession)); } catch { /* best effort */ }
+  };
+  const forgetLast = async () => {
+    try { await store?.removeItem(LAST_SESSION_KEY); } catch { /* best effort */ }
+  };
+  const readLast = async (): Promise<SavedSession | null> => {
+    try {
+      const raw = await store?.getItem(LAST_SESSION_KEY);
+      if (!raw) return null;
+      const v = JSON.parse(raw) as Partial<SavedSession>;
+      const s = v.session;
+      const ok = typeof v.authUserId === 'string' && s && typeof s.profileId === 'string' && typeof s.role === 'string'
+        && typeof s.mustChangePassword === 'boolean' && typeof s.mfa === 'string';
+      return ok ? (v as SavedSession) : null;
+    } catch { return null; }
+  };
 
   /** Builds our Session from the Auth session + profile + MFA assurance level. */
+  /** The signed-in auth user seen by the last buildSession, even when its profile could not be read. */
+  let lastAuthUserId: string | null = null;
   const buildSession = async (): Promise<Session | null> => {
+    lastAuthUserId = null;
     const { data, error: authError } = await client.auth.getSession();
     // No signal while the saved sign-in needs renewing: say so, and keep the person signed in.
     if (authError?.name === 'AuthRetryableFetchError') throw new ServiceError('OFFLINE', 'No connection');
     const user = data.session?.user;
-    if (!user) return (session = null);
+    if (!user) {
+      restoredOffline = false;
+      await forgetLast();
+      return (session = null);
+    }
+    lastAuthUserId = user.id;
     const { data: p, error, status } = await client.from('profiles').select(PROFILE_COLS).eq('auth_user_id', user.id).maybeSingle();
     // A request that failed says nothing about the account: never sign someone out because of it.
     if (error) throw status === 0 ? new ServiceError('OFFLINE', 'No connection') : mapDbError(error);
     // No active profile = not provisioned (or deactivated): nobody outside the database gets in.
     if (!p || !p.is_active) {
+      restoredOffline = false;
+      await forgetLast();
       await client.auth.signOut();
       return (session = null);
     }
@@ -521,7 +562,10 @@ export function createSupabaseServices(client: SupabaseClient, opts: SupabaseSer
       const { data: aal } = await client.auth.mfa.getAuthenticatorAssuranceLevel();
       mfa = aal?.currentLevel === 'aal2' ? 'verified' : aal?.nextLevel === 'aal2' ? 'verify_required' : 'enrol_required';
     }
-    return (session = { profileId: p.id, role: p.role as AppRole, mustChangePassword: p.must_change_password, mfa });
+    session = { profileId: p.id, role: p.role as AppRole, mustChangePassword: p.must_change_password, mfa };
+    restoredOffline = false;
+    await saveLast(user.id, session);
+    return session;
   };
 
   /** Calls an Edge Function and turns its JSON error body into a ServiceError. */
@@ -640,12 +684,26 @@ export function createSupabaseServices(client: SupabaseClient, opts: SupabaseSer
       async signOut() {
         session = null;
         pendingFactorId = null;
+        restoredOffline = false;
+        await forgetLast();
         await client.auth.signOut();
       },
       async restore() {
-        const s = await buildSession();
-        return s ? { ...s } : null;
+        try {
+          const s = await buildSession();
+          return s ? { ...s } : null;
+        } catch (e) {
+          // No signal on a cold start: open with the copy kept on the phone, so a check-in can still be saved and sent
+          // later. Only the same person's copy is used, and the server still checks the real sign-in on every request.
+          if (!(e instanceof ServiceError) || e.code !== 'OFFLINE') throw e;
+          const saved = await readLast();
+          if (!saved || (lastAuthUserId && lastAuthUserId !== saved.authUserId)) throw e;
+          session = { ...saved.session };
+          restoredOffline = true;
+          return { ...session };
+        }
       },
+      wasRestoredOffline: () => restoredOffline,
       getSession: () => (session ? { ...session } : null),
       async changePassword(newPassword) {
         if (!session) throw new ServiceError('UNAUTHENTICATED');

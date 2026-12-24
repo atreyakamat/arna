@@ -1,8 +1,9 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
-import type { Session } from '@arna/services';
+import { AppState } from 'react-native';
+import { createDayPlanCache, type Session } from '@arna/services';
 import { StartScreen } from './components/StartScreen';
 import { unregisterPush } from './push';
-import { useServices } from './services';
+import { secureStorage, useServices } from './services';
 
 interface SessionCtx {
   session: Session | null;
@@ -13,6 +14,8 @@ interface SessionCtx {
 }
 
 const Ctx = createContext<SessionCtx | null>(null);
+/** How often to look for a connection while the app runs on the phone's copy of the sign-in. */
+const RECHECK_MS = 30_000;
 
 export function SessionProvider({ children }: { children: ReactNode }) {
   const services = useServices();
@@ -32,6 +35,26 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   }, [auth, ready, attempt])
   const refresh = useCallback(() => setSession(auth.getSession()), [auth]);
 
+  // Opened with no signal from the copy on the phone: check the real sign-in again once there is a connection, so an
+  // account deactivated meanwhile is signed out and a changed role or password rule takes effect.
+  const offlineCopy = ready && session !== null && auth.wasRestoredOffline?.() === true;
+  useEffect(() => {
+    if (!offlineCopy) return;
+    let live = true;
+    let checking = false;
+    const check = () => {
+      if (checking || AppState.currentState !== 'active') return;
+      checking = true;
+      auth.restore()
+        .then((s) => { if (live && !auth.wasRestoredOffline?.()) setSession(s); })
+        .catch(() => undefined) // still no signal: keep going on the phone's copy
+        .finally(() => { checking = false; });
+    };
+    const timer = setInterval(check, RECHECK_MS);
+    const app = AppState.addEventListener('change', (st) => { if (st === 'active') check(); });
+    return () => { live = false; clearInterval(timer); app.remove(); };
+  }, [auth, offlineCopy]);
+
   const value = useMemo<SessionCtx>(
     () => ({
       session,
@@ -43,6 +66,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       },
       async signOut() {
         await unregisterPush(services); // while still signed in, so the server accepts it
+        const me = auth.getSession()?.profileId;
+        if (me) await createDayPlanCache(secureStorage, me).forget(); // nothing of theirs stays on a shared phone
         await auth.signOut();
         setSession(null);
       },

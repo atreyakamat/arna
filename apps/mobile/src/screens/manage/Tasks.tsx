@@ -123,8 +123,8 @@ export default function Tasks() {
           <Segmented value={priority} onChange={setPriority} options={[{ value: 'normal', label: 'Normal' }, { value: 'high', label: 'Urgent' }]} />
           {kind !== 'info' ? (
             <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
-              <Text style={{ color: colors.ink }}>Must be done before check-out</Text>
-              <Switch value={required} onValueChange={setRequired} accessibilityLabel="Required before check-out" />
+              <Text style={{ color: colors.ink }}>Required: managers are told if it is left at check-out</Text>
+              <Switch value={required} onValueChange={setRequired} accessibilityLabel="Required task" />
             </View>
           ) : null}
           {kind !== 'info' ? (

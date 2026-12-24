@@ -30,6 +30,8 @@ jobs:
       EXPO_PUBLIC_SUPABASE_URL: ${{ inputs.profile != 'preview' && vars.PROD_SUPABASE_URL || 'https://ophcgeaqvpsvfsyxauaj.supabase.co' }}
       EXPO_PUBLIC_SUPABASE_ANON_KEY: ${{ inputs.profile != 'preview' && vars.PROD_SUPABASE_ANON_KEY || 'sb_publishable_eFXgxlOdJHOkS84yc4h4Pw_A_LgxmM7' }}
       IS_PRODUCTION: ${{ inputs.profile != 'preview' }}
+      # the chosen profile, read by the steps as $PROFILE (never pasted into a script)
+      PROFILE: ${{ inputs.profile }}
     steps:
       # The Expo token is given only to the two steps that need it, never to `npm ci`, which runs code from packages.
       - name: Check EXPO_TOKEN is set
@@ -46,7 +48,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-      - run: npm install -g npm@latest && npm ci
+      - run: npm install -g --ignore-scripts npm@12.2.3 && npm ci --ignore-scripts
       # The build runs on Expo's servers, which do not see this runner's variables: write them into the profile
       # for this run only (nothing is committed).
       - name: Point the build at the production project
@@ -54,16 +56,12 @@ jobs:
         working-directory: apps/mobile
         run: |
           node -e "const fs=require('fs');const c=JSON.parse(fs.readFileSync('eas.json','utf8'));c.build[process.env.PROFILE].env={EXPO_PUBLIC_SUPABASE_URL:process.env.EXPO_PUBLIC_SUPABASE_URL,EXPO_PUBLIC_SUPABASE_ANON_KEY:process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY};fs.writeFileSync('eas.json',JSON.stringify(c,null,2))"
-        env:
-          PROFILE: ${{ inputs.profile }}
       - name: Build APK on EAS and wait
         working-directory: apps/mobile
         env:
           EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
-        run: npx --yes eas-cli@latest build -p android --profile "${{ inputs.profile }}" --non-interactive --wait --json > build.json
+        run: npx --yes --ignore-scripts eas-cli@28.5.0 build --platform android --profile "$PROFILE" --non-interactive --wait --json > build.json
       - name: Download the APK
-        env:
-          PROFILE: ${{ inputs.profile }}
         working-directory: apps/mobile
         run: |
           cat build.json

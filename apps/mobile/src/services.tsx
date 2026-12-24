@@ -21,6 +21,8 @@ export const defaultServices: Services =
         createClient(url, key, {
           auth: { storage: secureStorage, persistSession: true, autoRefreshToken: true, detectSessionInUrl: false },
         }),
+        // opened with no signal, the app still opens from the last good session, so a check-in can be saved (0036)
+        { offlineStore: secureStorage },
       )
     : createInMemoryServices({ seed: 'full', requireMfa: true });
 
