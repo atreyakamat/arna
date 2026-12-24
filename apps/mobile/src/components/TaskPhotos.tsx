@@ -30,8 +30,8 @@ export function TaskPhotos({ itemId, open }: { itemId: string; open: boolean }) 
   const add = useCallback(async (source: 'camera' | 'gallery') => {
     setFail(null);
     try {
-      const perm = source === 'camera' ? await ImagePicker.requestCameraPermissionsAsync() : await ImagePicker.requestMediaLibraryPermissionsAsync();
-      if (!perm.granted) { setFail(source === 'camera' ? 'Camera is not allowed. You can allow it in your phone settings, or pick from the gallery.' : 'Photos are not allowed. You can allow them in your phone settings, or use the camera.'); return; }
+      const perm = source === 'camera' ? await ImagePicker.requestCameraPermissionsAsync() : null;
+      if (perm && !perm.granted) { setFail('Camera is not allowed. You can allow it in your phone settings, or pick from the gallery.'); return; }
       // quality 0.5 shrinks a typical phone photo to well under 2 MB; the 6 MB limit is still checked below.
       const opts: ImagePicker.ImagePickerOptions = { mediaTypes: ['images'], quality: 0.5, allowsMultipleSelection: false, exif: false };
       const res = source === 'camera' ? await ImagePicker.launchCameraAsync(opts) : await ImagePicker.launchImageLibraryAsync(opts);

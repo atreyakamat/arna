@@ -1,6 +1,7 @@
 // Phone permissions in one place, so the app can ask for everything up front (Set up your phone screen)
 // and every later screen can explain a "no" instead of failing.
 import { Linking, Platform } from 'react-native';
+import * as ImagePicker from 'expo-image-picker';
 import * as Location from 'expo-location';
 import * as Notifications from 'expo-notifications';
 import * as SecureStore from 'expo-secure-store';
@@ -35,9 +36,21 @@ export async function askNotifications(): Promise<PermState> {
   if (Platform.OS === 'web') return 'unsupported';
   try { return toState(await Notifications.requestPermissionsAsync()); } catch { return 'unsupported'; }
 }
+export async function cameraState(): Promise<PermState> {
+  if (Platform.OS === 'web') return 'unsupported';
+  try { return toState(await ImagePicker.getCameraPermissionsAsync()); } catch { return 'unsupported'; }
+}
+export async function askCamera(): Promise<PermState> {
+  if (Platform.OS === 'web') return 'unsupported';
+  try { return toState(await ImagePicker.requestCameraPermissionsAsync()); } catch { return 'unsupported'; }
+}
+/** The phone's own Location switch, which is not on the app's settings page. */
+export const openLocationSettings = () =>
+  void (Platform.OS === 'android' ? Linking.sendIntent('android.settings.LOCATION_SOURCE_SETTINGS') : Linking.openSettings()).catch(() => openPhoneSettings());
 export const openPhoneSettings = () => void Linking.openSettings().catch(() => undefined);
 
-const KEY = 'arna.setup.v1';
+// v2: location and camera were added, so phones set up before see the screen once more
+const KEY = 'arna.setup.v2';
 let memory = false; // fallback when secure storage is not available (browser preview)
 export async function setupDone(): Promise<boolean> {
   try { return (await SecureStore.getItemAsync(KEY)) === '1'; } catch { return memory; }
