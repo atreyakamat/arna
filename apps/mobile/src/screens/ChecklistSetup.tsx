@@ -44,7 +44,7 @@ function PersonSettings({ item, employeeId, name, current, onSaved, onClose }: {
         <ChipRow>{DAYS.map((d, i) => <Chip key={d} label={d} selected={days.includes(i)} onPress={() => toggle(i)} />)}</ChipRow>
       ) : null}
       <Field label="Time (optional, 24-hour like 09:30)" hint={item.targetTime ? `Empty = ${item.targetTime}` : 'Empty = none'} value={time} onChangeText={setTime} maxLength={5} keyboardType="numbers-and-punctuation" />
-      <Text style={{ color: colors.muted, marginBottom: 4 }}>Required before check-out?</Text>
+      <Text style={{ color: colors.muted, marginBottom: 4 }}>Required? Managers are told when a required task is left at check-out.</Text>
       <ChipRow>
         <Chip label={`As item (${item.isRequired ? 'required' : 'optional'})`} selected={req === 'item'} onPress={() => setReq('item')} />
         <Chip label="Required" selected={req === 'required'} onPress={() => setReq('required')} />
@@ -111,8 +111,8 @@ export default function ChecklistSetup() {
         <Text style={{ fontWeight: '700', color: colors.ink, marginBottom: 6 }}>Add a shared daily duty</Text>
         <Field label="What should be done?" value={title} onChangeText={setTitle} maxLength={120} />
         <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
-          <Text style={{ color: colors.ink }}>Must be done before check-out</Text>
-          <Switch value={required} onValueChange={setRequired} accessibilityLabel="Required before check-out" />
+          <Text style={{ color: colors.ink }}>Required: managers are told if it is left at check-out</Text>
+          <Switch value={required} onValueChange={setRequired} accessibilityLabel="Required task" />
         </View>
         <Button title="Add item" disabled={busy || title.trim().length === 0} onPress={() => void add()} />
         <Text style={{ color: colors.muted, fontSize: 12, marginTop: 6 }}>Weekly, monthly and weekday rules are set on the web dashboard.</Text>

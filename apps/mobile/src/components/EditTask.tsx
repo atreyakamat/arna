@@ -35,8 +35,8 @@ export function EditTask({ item, onDone }: { item: AssignedItem; onDone: (saved:
       <Segmented value={priority} onChange={setPriority} options={[{ value: 'normal', label: 'Normal' }, { value: 'high', label: 'Urgent' }]} />
       {item.kind !== 'info' ? (
         <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
-          <Text style={{ color: colors.ink }}>Must be done before check-out</Text>
-          <Switch value={required} onValueChange={setRequired} accessibilityLabel="Required before check-out" />
+          <Text style={{ color: colors.ink }}>Required: managers are told if it is left at check-out</Text>
+          <Switch value={required} onValueChange={setRequired} accessibilityLabel="Required task" />
         </View>
       ) : null}
       <Button title="Save changes" busy={busy} disabled={!title.trim()} onPress={() => void save()} />
