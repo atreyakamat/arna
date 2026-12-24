@@ -1,7 +1,7 @@
 name: Android APK
 
 # Builds the app on Expo's servers (EAS) and attaches it to the run as an artifact: preview = APK on staging,
-# production = Play Store bundle (.aab) on the production project.
+# staff = APK on the production project (the file to send to staff), production = Play Store bundle (.aab).
 # Needs one repo secret: EXPO_TOKEN (expo.dev -> Account settings -> Access tokens).
 # Run it: GitHub -> Actions -> "Android APK" -> Run workflow. Download the APK from the run page.
 on:
@@ -11,7 +11,7 @@ on:
         description: EAS build profile
         default: preview
         type: choice
-        options: [preview, production]
+        options: [preview, staff, production]
 
 permissions:
   contents: read
@@ -26,11 +26,11 @@ jobs:
     timeout-minutes: 60
     env:
       EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
-      # Public values (shipped inside the app by design). preview = staging; production = the production project,
+      # Public values (shipped inside the app by design). preview = staging; staff and production = the production project,
       # from the repo variables PROD_SUPABASE_URL and PROD_SUPABASE_ANON_KEY (Settings > Secrets and variables > Variables).
-      EXPO_PUBLIC_SUPABASE_URL: ${{ inputs.profile == 'production' && vars.PROD_SUPABASE_URL || 'https://ophcgeaqvpsvfsyxauaj.supabase.co' }}
-      EXPO_PUBLIC_SUPABASE_ANON_KEY: ${{ inputs.profile == 'production' && vars.PROD_SUPABASE_ANON_KEY || 'sb_publishable_eFXgxlOdJHOkS84yc4h4Pw_A_LgxmM7' }}
-      IS_PRODUCTION: ${{ inputs.profile == 'production' }}
+      EXPO_PUBLIC_SUPABASE_URL: ${{ inputs.profile != 'preview' && vars.PROD_SUPABASE_URL || 'https://ophcgeaqvpsvfsyxauaj.supabase.co' }}
+      EXPO_PUBLIC_SUPABASE_ANON_KEY: ${{ inputs.profile != 'preview' && vars.PROD_SUPABASE_ANON_KEY || 'sb_publishable_eFXgxlOdJHOkS84yc4h4Pw_A_LgxmM7' }}
+      IS_PRODUCTION: ${{ inputs.profile != 'preview' }}
     steps:
       - name: Check EXPO_TOKEN is set
         run: |
@@ -38,13 +38,22 @@ jobs:
             echo "::error::Add the EXPO_TOKEN repo secret first (Settings -> Secrets and variables -> Actions)."; exit 1
           fi
           if [ "$IS_PRODUCTION" = "true" ] && case "$EXPO_PUBLIC_SUPABASE_URL" in *ophcgeaqvpsvfsyxauaj*|"") true;; *) false;; esac; then
-            echo "::error::A production build needs the PROD_SUPABASE_URL and PROD_SUPABASE_ANON_KEY repo variables (not staging)."; exit 1
+            echo "::error::A staff or production build needs the PROD_SUPABASE_URL and PROD_SUPABASE_ANON_KEY repo variables (not staging)."; exit 1
           fi
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 24
       - run: npm install -g npm@latest && npm ci
+      # The build runs on Expo's servers, which do not see this runner's variables: write them into the profile
+      # for this run only (nothing is committed).
+      - name: Point the build at the production project
+        if: inputs.profile != 'preview'
+        working-directory: apps/mobile
+        run: |
+          node -e "const fs=require('fs');const c=JSON.parse(fs.readFileSync('eas.json','utf8'));c.build[process.env.PROFILE].env={EXPO_PUBLIC_SUPABASE_URL:process.env.EXPO_PUBLIC_SUPABASE_URL,EXPO_PUBLIC_SUPABASE_ANON_KEY:process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY};fs.writeFileSync('eas.json',JSON.stringify(c,null,2))"
+        env:
+          PROFILE: ${{ inputs.profile }}
       - name: Build APK on EAS and wait
         working-directory: apps/mobile
         run: npx --yes eas-cli@latest build -p android --profile "${{ inputs.profile }}" --non-interactive --wait --json > build.json
@@ -55,8 +64,8 @@ jobs:
           URL=$(node -e "const b=JSON.parse(require('fs').readFileSync('build.json','utf8'));const x=Array.isArray(b)?b[0]:b;if(x.status!=='FINISHED')process.exit(2);console.log(x.artifacts.buildUrl)")
           curl -fL "$URL" -o arna-${{ inputs.profile }}.apk
           ls -l arna-*.apk
-          # production is the Play Store bundle (.aab), whatever the downloaded name says
-          if [ "$IS_PRODUCTION" = "true" ]; then mv arna-production.apk arna-production.aab; fi
+          # the production profile is the Play Store bundle (.aab), whatever the downloaded name says
+          if [ "${{ inputs.profile }}" = "production" ]; then mv arna-production.apk arna-production.aab; fi
       - uses: actions/upload-artifact@v4
         with:
           name: arna-android-${{ inputs.profile }}

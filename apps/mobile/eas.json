@@ -35,6 +35,13 @@
       },
       "channel": "production",
       "environment": "production"
+    },
+    "staff": {
+      "extends": "production",
+      "distribution": "internal",
+      "android": {
+        "buildType": "apk"
+      }
     }
   },
   "submit": {
