@@ -60,7 +60,7 @@ jobs:
         working-directory: apps/mobile
         env:
           EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
-        run: npx --yes --ignore-scripts eas-cli@28.5.0 build -p android --profile "$PROFILE" --non-interactive --wait --json > build.json
+        run: npx --yes --ignore-scripts eas-cli@28.5.0 build --platform android --profile "$PROFILE" --non-interactive --wait --json > build.json
       - name: Download the APK
         working-directory: apps/mobile
         run: |
