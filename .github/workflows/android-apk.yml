@@ -56,16 +56,20 @@ jobs:
           PROFILE: ${{ inputs.profile }}
       - name: Build APK on EAS and wait
         working-directory: apps/mobile
-        run: npx --yes eas-cli@latest build -p android --profile "${{ inputs.profile }}" --non-interactive --wait --json > build.json
+        env:
+          PROFILE: ${{ inputs.profile }}
+        run: npx --yes eas-cli@latest build -p android --profile "$PROFILE" --non-interactive --wait --json > build.json
       - name: Download the APK
+        env:
+          PROFILE: ${{ inputs.profile }}
         working-directory: apps/mobile
         run: |
           cat build.json
           URL=$(node -e "const b=JSON.parse(require('fs').readFileSync('build.json','utf8'));const x=Array.isArray(b)?b[0]:b;if(x.status!=='FINISHED')process.exit(2);console.log(x.artifacts.buildUrl)")
-          curl -fL "$URL" -o arna-${{ inputs.profile }}.apk
+          curl --proto '=https' --proto-redir '=https' -fL "$URL" -o "arna-$PROFILE.apk"
           ls -l arna-*.apk
           # the production profile is the Play Store bundle (.aab), whatever the downloaded name says
-          if [ "${{ inputs.profile }}" = "production" ]; then mv arna-production.apk arna-production.aab; fi
+          if [ "$PROFILE" = "production" ]; then mv arna-production.apk arna-production.aab; fi
       - uses: actions/upload-artifact@v4
         with:
           name: arna-android-${{ inputs.profile }}
