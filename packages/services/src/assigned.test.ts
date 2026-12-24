@@ -261,7 +261,7 @@ describe('per-person recurring duties (in-memory adapter mirrors 0022)', () => {
     await w.s.checklists.setAssignmentOptions({
       itemId: item.id, employeeId: w.empId, recurrence: { kind: 'weekdays', days: [1, 3] }, targetTime: '07:30', isRequired: false,
     });
-    expect(await w.s.checklists.listAssignments()).toEqual([
+    expect(await w.s.checklists.listAssignments()).toMatchObject([
       { itemId: item.id, employeeId: w.empId, recurrence: { kind: 'weekdays', days: [1, 3] }, targetTime: '07:30', isRequired: false },
     ]);
     await w.as('employee');

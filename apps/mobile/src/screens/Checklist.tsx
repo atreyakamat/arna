@@ -9,7 +9,7 @@ import { useAsync } from '../useAsync';
 const SOURCE_TAG = { schedule: null, monthly: 'Monthly', as_required: 'As required' } as const;
 /** "As required · Required · by 10:00" */
 function lineDetail(o: ChecklistOccurrence): string {
-  return [SOURCE_TAG[o.source], o.source === 'as_required' ? null : o.isRequired ? 'Required' : 'Optional', o.targetTime ? `by ${o.targetTime}` : null].filter(Boolean).join(' · ');
+  return [o.extra ? 'Monthly' : SOURCE_TAG[o.source], o.source === 'as_required' && !o.extra ? null : o.isRequired ? 'Required' : 'Optional', o.targetTime ? `by ${o.targetTime}` : null].filter(Boolean).join(' · ');
 }
 
 /**
@@ -17,8 +17,8 @@ function lineDetail(o: ChecklistOccurrence): string {
  * `sources` narrows it to one kind of duty (the Tasks tab shows Daily, Monthly and As required separately);
  * left out, it shows everything, which is what the Home screen wants before check-out.
  */
-export function Checklist({ version = 0, sources, title = "Today's checklist", emptyHint, comingUp = true }: {
-  version?: number; sources?: readonly ChecklistOccurrenceSource[]; title?: string; emptyHint?: string; comingUp?: boolean;
+export function Checklist({ version = 0, sources, title = "Today's checklist", emptyHint, comingUp = true, onChanged }: {
+  onChanged?: () => void; version?: number; sources?: readonly ChecklistOccurrenceSource[]; title?: string; emptyHint?: string; comingUp?: boolean;
 }) {
   const { checklists } = useServices();
   const { data: all, error, reload } = useAsync(() => checklists.myChecklist(), [version]);
@@ -32,6 +32,7 @@ export function Checklist({ version = 0, sources, title = "Today's checklist", e
     try {
       await checklists.complete(id, done);
       await reload();
+      onChanged?.();
     } catch (e) {
       setActionError(errorMessage(e));
       await reload().catch(() => undefined);
@@ -46,7 +47,7 @@ export function Checklist({ version = 0, sources, title = "Today's checklist", e
       <Card>
         <Text style={{ fontWeight: '700', color: colors.ink, fontSize: 16 }}>{title}</Text>
         <Text style={{ color: colors.muted, marginTop: 4 }}>
-          {emptyHint ?? 'Nothing to do today. New duties your manager adds start from the next day, so a new joiner sees them tomorrow.'}
+          {emptyHint ?? 'Nothing to do today. Tasks your manager adds appear here.'}
         </Text>
         {comingUp ? <ComingUp version={version} /> : null}
       </Card>
@@ -103,7 +104,8 @@ const dueText = (d: string) => shortDay.format(new Date(`${d}T00:00:00Z`));
 /** Monthly duties due in the next 7 days (0041). They can be ticked early; then they show as done on the day. */
 function ComingUp({ version }: Readonly<{ version: number }>) {
   const { checklists } = useServices();
-  const { data, reload } = useAsync(() => checklists.myUpcoming(), [version]);
+  const { data: all, reload } = useAsync(() => checklists.myUpcoming(), [version]);
+  const data = all?.filter((u) => u.status === 'pending'); // only what is still to do
   const [busyId, setBusyId] = useState<string | null>(null);
   const [fail, setFail] = useState<string | null>(null);
   if (!data || data.length === 0) return null;
@@ -115,10 +117,10 @@ function ComingUp({ version }: Readonly<{ version: number }>) {
   return (
     <View style={{ marginTop: 10, borderRadius: 12, borderWidth: 1, borderColor: colors.danger, backgroundColor: colors.dangerBg, padding: 10 }}>
       <Text style={{ fontWeight: '700', color: colors.onDangerBg }}>Coming up soon, please prepare</Text>
-      <Text style={{ color: colors.onDangerBg, fontSize: 12, marginBottom: 4 }}>Monthly tasks due in the next 7 days. Tick one here when it is done; it then shows as done on the day too.</Text>
+      <Text style={{ color: colors.onDangerBg, fontSize: 12, marginBottom: 4 }}>Monthly tasks due in the next 7 days. Tick one here when it is done.</Text>
       <ErrorBanner message={fail} />
       {data.map((u) => {
-        const done = u.status === 'completed';
+        const done = false; // ticked ones leave the list
         return (
           <Pressable key={u.itemId} accessibilityRole="checkbox" accessibilityState={{ checked: done, disabled: busyId === u.itemId }}
             accessibilityLabel={`${u.title}, due ${dueText(u.dueDate)}`}

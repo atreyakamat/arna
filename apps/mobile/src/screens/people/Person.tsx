@@ -6,6 +6,7 @@ import { WEEKDAY_DISPLAY_ORDER, WEEKDAY_NAMES, addDays, istDate } from '@arna/bu
 import { canManageAccount, canManageLogin, isManagement } from '@arna/shared';
 import { EMPLOYMENT_STATUSES, EMPLOYMENT_STATUS_LABEL, SCHEDULE_MODES, SCHEDULE_MODE_LABEL, type EmployeeDetails } from '@arna/validation';
 import { Badge, Button, Card, Chip, ChipRow, ErrorBanner, Field, Loading, Page, SectionTitle, Title, colors, mono } from '../../components/ui';
+import { PersonTasks } from '../../components/PersonTasks';
 import { DepartmentPicker } from '../../components/DepartmentPicker';
 import { errorMessage } from '../../errors';
 import { useServices } from '../../services';
@@ -23,11 +24,11 @@ export default function Person() {
   const router = useRouter();
   const { session } = useSession();
   const { data, error, loading, reload } = useAsync(async () => {
-    const [profile, details, mine, all, shifts, weekly, items, assigned] = await Promise.all([
+    const [profile, details, mine, all, shifts, weekly] = await Promise.all([
       services.employees.get(id), services.employees.getDetails(id), services.workplaces.listForEmployee(id), services.workplaces.list(),
-      services.schedules.listShifts(), services.schedules.listWeekly(id), services.checklists.listItems(), services.checklists.listAssignments(),
+      services.schedules.listShifts(), services.schedules.listWeekly(id),
     ]);
-    return { profile, details, mine: mine.map((w) => w.id), all, shifts, weekly: weekly.filter((r) => r.validTo === null), items: items.filter((i) => i.status === 'active'), duties: assigned.filter((a) => a.employeeId === id).map((a) => a.itemId) };
+    return { profile, details, mine: mine.map((w) => w.id), all, shifts, weekly: weekly.filter((r) => r.validTo === null) };
   }, [id]);
   useReloadOnFocus(reload);
 
@@ -124,18 +125,8 @@ export default function Person() {
           {canEdit ? <Button title="Save work days (from tomorrow)" onPress={() => void run('days', () => services.schedules.setWeekly(id, Object.entries(days).map(([w, shiftId]) => ({ weekday: Number(w), shiftId })), addDays(istDate(), 1)), 'Work days saved. They apply from tomorrow')} busy={busy === 'days'} /> : null}
           {result('days')}
 
-          <SectionTitle>Daily duties</SectionTitle>
-          <Text style={{ color: colors.muted, marginBottom: 8 }}>Tap to give or take away a duty. Changes made today apply from tomorrow.</Text>
-          {data.items.length === 0 ? <Text style={{ color: colors.muted }}>No duties yet. Create them under Checklists.</Text> : (
-            <ChipRow>
-              {data.items.map((i) => {
-                const on = data.duties.includes(i.id);
-                return <Chip key={i.id} label={i.title} selected={on} onPress={() => canEdit && void run('duty', () => services.checklists.setAssignment({ itemId: i.id, employeeId: id, assigned: !on }), on ? 'Duty removed' : 'Duty added (from tomorrow)')} />;
-              })}
-            </ChipRow>
-          )}
-          {result('duty')}
-          <Button title="Manage checklists" variant="secondary" icon="checkbox-outline" onPress={() => router.push('/more/checklists')} />
+          <SectionTitle>Checklist</SectionTitle>
+          {p.isActive ? <PersonTasks employeeId={id} name={p.fullName} /> : <Text style={{ color: colors.muted }}>Reactivate this person to change their checklist.</Text>}
         </>
       ) : null}
 

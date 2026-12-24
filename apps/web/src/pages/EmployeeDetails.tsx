@@ -5,6 +5,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { canManageAccount, type AppRole } from '@arna/shared'
 import { istDate } from '@arna/business-logic'
 import { EMPLOYMENT_STATUSES, EMPLOYMENT_STATUS_LABEL, SCHEDULE_MODES, SCHEDULE_MODE_LABEL, type EmployeeDetails as Details } from '@arna/validation'
+import { PersonTasks } from '../components/PersonTasks'
 import { DepartmentPicker } from '../components/DepartmentPicker'
 import { Badge, Button, Card, ErrorBanner, Field, Loading, PageHeader } from '../components/ui'
 import { errorMessage } from '../lib/errors'
@@ -63,6 +64,8 @@ export default function EmployeeDetails() {
         </dl>
         <p className="mt-3 text-xs text-slate-500">Name, phone and access are managed from the Employees list.</p>
       </Card>
+
+      {p.role === 'employee' && p.isActive && <div className="mb-4"><PersonTasks employeeId={p.id} name={p.fullName} /></div>}
 
       <Card>
         <h2 className="mb-3 font-medium">Work details</h2>

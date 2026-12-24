@@ -2,22 +2,13 @@ import { useState } from 'react';
 import { Switch, Text, View } from 'react-native';
 import { type ChecklistAssignment, type ChecklistItem, type ChecklistRecurrence } from '@arna/validation';
 import { Badge, Button, Card, Chip, ChipRow, Empty, ErrorBanner, Field, Loading, Title, colors, KeyboardScroll } from '../components/ui';
+import { PersonTasks, describeRule } from '../components/PersonTasks';
 import { errorMessage } from '../errors';
 import { useServices } from '../services';
 import { useAsync } from '../useAsync';
 
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
-
-function describeRule(r: ChecklistRecurrence): string {
-  switch (r.kind) {
-    case 'daily': return 'Every working day';
-    case 'weekdays': return r.days.map((d) => DAYS[d]).join(', ');
-    case 'weekly': return `Every ${DAYS[r.day]}`;
-    case 'as_required': return 'As required (sent from the web)';
-    case 'monthly': return `Monthly, day ${r.day}`;
-  }
-}
 
 /** One person's own repeat days, time and "required" for an item. "As item" = the item's own setting. Starts tomorrow. */
 function PersonSettings({ item, employeeId, name, current, onSaved, onClose }: {
@@ -66,12 +57,12 @@ function PersonSettings({ item, employeeId, name, current, onSaved, onClose }: {
   );
 }
 
-/** Management on the phone: see items, who does them, and add a simple daily item. Weekly/monthly rules are set on the web. */
+/** Management on the phone: pick a person and work on their checklist. Shared duties are kept separately. */
 export default function ChecklistSetup() {
   const { checklists, employees } = useServices();
   const { data, error, loading, reload } = useAsync(async () => {
     const [items, assignments, people] = await Promise.all([checklists.listItems(), checklists.listAssignments(), employees.list()]);
-    return { items, assignments, staff: people.filter((p) => p.role === 'employee' && p.isActive) };
+    return { items: items.filter((i) => !i.ownerId), assignments, staff: people.filter((p) => p.role === 'employee' && p.isActive) };
   });
   const [title, setTitle] = useState('');
   const [required, setRequired] = useState(true);
@@ -81,6 +72,8 @@ export default function ChecklistSetup() {
   const [to, setTo] = useState<string | null>(null);
   const [copied, setCopied] = useState<string | null>(null);
   const [tuning, setTuning] = useState<string | null>(null); // `${itemId}|${employeeId}`
+  const [person, setPerson] = useState<string | null>(null);
+  const [showShared, setShowShared] = useState(false);
 
   async function run(fn: () => Promise<unknown>) {
     setBusy(true);
@@ -101,8 +94,21 @@ export default function ChecklistSetup() {
     <KeyboardScroll contentContainerStyle={{ padding: 20 }}>
       <Title>Checklists</Title>
       <ErrorBanner message={fail ?? (error ? errorMessage(error) : null)} />
+      {data && data.staff.length === 0 ? <Empty title="No active employees yet" hint="Add people under Team, then write their tasks here." /> : null}
+      {data && data.staff.length > 0 ? (() => {
+        const chosen = data.staff.find((p) => p.id === person);
+        return (
+          <>
+            <Text style={{ color: colors.ink, fontWeight: '600', marginBottom: 6 }}>Choose an employee</Text>
+            <ChipRow>{data.staff.map((p) => <Chip key={p.id} label={p.fullName} selected={chosen?.id === p.id} onPress={() => setPerson(p.id)} />)}</ChipRow>
+            {chosen ? <PersonTasks key={chosen.id} employeeId={chosen.id} name={chosen.fullName} /> : null}
+          </>
+        );
+      })() : null}
+      <Button title={showShared ? 'Hide shared duties' : 'Extra: duties shared by several people'} variant="ghost" onPress={() => { setShowShared((v) => !v); void reload({ silent: true }); }} />
+      {showShared ? (<>
       <Card>
-        <Text style={{ fontWeight: '700', color: colors.ink, marginBottom: 6 }}>Add a daily item</Text>
+        <Text style={{ fontWeight: '700', color: colors.ink, marginBottom: 6 }}>Add a shared daily duty</Text>
         <Field label="What should be done?" value={title} onChangeText={setTitle} maxLength={120} />
         <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
           <Text style={{ color: colors.ink }}>Must be done before check-out</Text>
@@ -123,7 +129,7 @@ export default function ChecklistSetup() {
         </Card>
       ) : null}
       {loading && !data ? <Loading /> : null}
-      {data && data.items.length === 0 ? <Empty title="No checklist items yet" hint="Add one above, then choose who does it." /> : null}
+      {data && data.items.length === 0 ? <Empty title="No shared duties" hint="Add one above, then choose who does it." /> : null}
       {data?.items.map((i) => (
         <Card key={i.id}>
           <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
@@ -152,6 +158,7 @@ export default function ChecklistSetup() {
           })}
         </Card>
       ))}
+      </>) : null}
     </KeyboardScroll>
   );
 }

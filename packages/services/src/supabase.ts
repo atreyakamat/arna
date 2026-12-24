@@ -31,6 +31,7 @@ import {
   setFollowUpSchema,
   followUpTaskSchema,
   assignmentOptionsSchema,
+  personTaskSchema,
   completeAssignedItemSchema,
   decideItemSchema,
   isItemUnfinished,
@@ -75,6 +76,7 @@ import {
   respondPenaltySchema,
   decideDisputeSchema,
   cancelAdjustmentSchema,
+  type TaskSnapshot,
   type UpcomingMonthly,
   type PayAdjustment,
   type PayRate,
@@ -190,23 +192,23 @@ const CORRECTION_COLS = 'id, employee_id, attendance_event_id, requested_event_t
 
 type ChecklistItemRow = {
   id: string; title: string; instructions: string | null; recurrence_rule: ChecklistRecurrence;
-  target_time: string | null; is_required: boolean; status: ChecklistItemStatus; version: number;
+  target_time: string | null; is_required: boolean; status: ChecklistItemStatus; version: number; owner_id?: string | null;
 };
-const CHECKLIST_ITEM_COLS = 'id, title, instructions, recurrence_rule, target_time, is_required, status, version';
+const CHECKLIST_ITEM_COLS = 'id, title, instructions, recurrence_rule, target_time, is_required, status, version, owner_id';
 export const toChecklistItem = (r: ChecklistItemRow): ChecklistItem => ({
   id: r.id, title: r.title, instructions: r.instructions, recurrence: r.recurrence_rule, targetTime: hhmm(r.target_time),
-  isRequired: r.is_required, status: r.status, version: r.version,
+  isRequired: r.is_required, status: r.status, version: r.version, ownerId: r.owner_id ?? null,
 });
 type OccurrenceRow = {
   id: string; item_id: string; employee_id: string; scheduled_date: string; title_snapshot: string;
   required_snapshot: boolean; target_time_snapshot: string | null; status: ChecklistOccurrence['status'];
-  completed_at: string | null; employee?: { full_name: string } | null; source?: ChecklistOccurrence['source'];
+  completed_at: string | null; employee?: { full_name: string } | null; source?: ChecklistOccurrence['source']; extra?: boolean;
 };
-const OCCURRENCE_COLS = 'id, item_id, employee_id, scheduled_date, title_snapshot, required_snapshot, target_time_snapshot, status, completed_at, source';
+const OCCURRENCE_COLS = 'id, item_id, employee_id, scheduled_date, title_snapshot, required_snapshot, target_time_snapshot, status, completed_at, source, extra';
 export const toOccurrence = (r: OccurrenceRow): ChecklistOccurrence => ({
   id: r.id, itemId: r.item_id, employeeId: r.employee_id, employeeName: r.employee?.full_name ?? null, date: r.scheduled_date,
   title: r.title_snapshot, isRequired: r.required_snapshot, targetTime: hhmm(r.target_time_snapshot), status: r.status, completedAt: r.completed_at,
-  source: r.source ?? 'schedule',
+  source: r.source ?? 'schedule', ...(r.extra ? { extra: true } : {}),
 });
 type UpcomingRow = { item_id: string; title: string; due_date: string; is_required: boolean; target_time: string | null; status: UpcomingMonthly['status'] | null };
 export const toUpcoming = (r: UpcomingRow): UpcomingMonthly => ({
@@ -934,8 +936,9 @@ export function createSupabaseServices(client: SupabaseClient, opts: SupabaseSer
       },
       async listItems() {
         requireManagement();
-        return check<ChecklistItemRow[]>(
-          await client.from('checklist_items').select(CHECKLIST_ITEM_COLS).order('title').limit(500),
+        // every page: each edit of a person's task keeps the older version, so the list only grows
+        return (await allPages<ChecklistItemRow>((from, to) =>
+          client.from('checklist_items').select(CHECKLIST_ITEM_COLS).order('title').order('id').range(from, to) as never)
         ).map(toChecklistItem);
       },
       async setAssignment({ itemId, employeeId, assigned }) {
@@ -943,14 +946,37 @@ export function createSupabaseServices(client: SupabaseClient, opts: SupabaseSer
         const res = await client.rpc('set_checklist_assignment', { p_item: itemId, p_employee: employeeId, p_assigned: assigned });
         if (res.error) throw mapAttendanceError(res.error);
       },
+      async savePersonTask(input) {
+        requireManagement();
+        const v = parse(() => personTaskSchema.parse(input));
+        const res = await client.rpc('save_person_task', {
+          p_employee: v.employeeId, p_item: v.itemId, p_title: v.title, p_instructions: v.instructions, p_recurrence: v.recurrence,
+          p_target_time: v.targetTime, p_required: v.isRequired, p_first: v.first,
+        });
+        if (res.error) throw mapAttendanceError(res.error);
+        return res.data as string;
+      },
+      async removePersonTask({ employeeId, itemId }) {
+        requireManagement();
+        const res = await client.rpc('remove_person_task', { p_employee: employeeId, p_item: itemId });
+        if (res.error) throw mapAttendanceError(res.error);
+      },
+      async listTaskChanges(employeeId) {
+        requireManagement();
+        return check<{ id: string; at: string; action: 'add' | 'edit' | 'delete'; before: TaskSnapshot | null; after: TaskSnapshot | null; effective_on: string; actor: { full_name: string } | null }[]>(
+          (await client.from('checklist_changes')
+            .select('id, at, action, before, after, effective_on, actor:profiles!checklist_changes_actor_id_fkey(full_name)')
+            .eq('employee_id', employeeId).order('at', { ascending: false }).limit(200)) as never,
+        ).map((r) => ({ id: r.id, at: r.at, action: r.action, before: r.before, after: r.after, effectiveOn: r.effective_on, actorName: r.actor?.full_name ?? 'System' }));
+      },
       async listAssignments() {
         requireManagement();
-        return (await allPages<{ item_id: string; employee_id: string; recurrence_override: ChecklistRecurrence | null; target_time_override: string | null; required_override: boolean | null }>((from, to) =>
+        return (await allPages<{ item_id: string; employee_id: string; starts_on: string; recurrence_override: ChecklistRecurrence | null; target_time_override: string | null; required_override: boolean | null }>((from, to) =>
           client.from('checklist_assignments')
-            .select('item_id, employee_id, recurrence_override, target_time_override, required_override').eq('is_active', true)
+            .select('item_id, employee_id, starts_on, recurrence_override, target_time_override, required_override').eq('is_active', true)
             .order('item_id').order('employee_id').range(from, to) as never)
         ).map((r) => ({
-          itemId: r.item_id, employeeId: r.employee_id, recurrence: r.recurrence_override,
+          itemId: r.item_id, employeeId: r.employee_id, startsOn: r.starts_on, recurrence: r.recurrence_override,
           targetTime: r.target_time_override ? r.target_time_override.slice(0, 5) : null, isRequired: r.required_override,
         }));
       },
