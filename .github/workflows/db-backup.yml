@@ -31,7 +31,7 @@ jobs:
         id: ready
         run: |
           if [ -z "$DB_URL" ] || [ -z "$BACKUP_PASSPHRASE" ]; then
-            echo "::notice::No BACKUP_DATABASE_URL / BACKUP_PASSPHRASE secret yet, so no backup was taken."
+            echo "::warning::No BACKUP_DATABASE_URL / BACKUP_PASSPHRASE secret yet, so no backup was taken."
             echo "go=false" >> "$GITHUB_OUTPUT"
           else
             echo "go=true" >> "$GITHUB_OUTPUT"
