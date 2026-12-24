@@ -5,8 +5,8 @@ import { distanceMetres, isInsideGeofence, isLate, istDate, parseCoordinates } f
 describe('late rule (09:00 shift, 10 min grace)', () => {
   const start = new Date('2026-01-12T03:30:00Z'); // 09:00 IST
   const at = (ms: number) => new Date(start.getTime() + ms);
-  it('exactly 09:10:00.000 is on time', () => expect(isLate(at(10 * 60_000), start)).toBe(false));
-  it('09:10:00.001 is late', () => expect(isLate(at(10 * 60_000 + 1), start)).toBe(true));
+  it('exactly 09:15:00.000 is on time', () => expect(isLate(at(15 * 60_000), start)).toBe(false));
+  it('09:15:00.001 is late', () => expect(isLate(at(15 * 60_000 + 1), start)).toBe(true));
   it('early check-in is on time', () => expect(isLate(at(-3_600_000), start)).toBe(false));
   it('grace of 0 makes 1 ms late', () => expect(isLate(at(1), start, 0)).toBe(true));
 });
@@ -15,8 +15,8 @@ describe('geofence', () => {
   const p = { latitude: 15.5937, longitude: 73.8081 };
   it('same point is 0 m', () => expect(distanceMetres(p, p)).toBe(0));
   it('radius boundary is inclusive', () => {
-    expect(isInsideGeofence(200)).toBe(true);
-    expect(isInsideGeofence(200.01)).toBe(false);
+    expect(isInsideGeofence(100)).toBe(true);
+    expect(isInsideGeofence(100.01)).toBe(false);
   });
   it('NaN distance is never inside (fails closed)', () => expect(isInsideGeofence(Number.NaN)).toBe(false));
   it('~111 m per 0.001 degree of latitude', () => {

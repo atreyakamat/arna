@@ -20,11 +20,17 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session | null>(() => auth.getSession())
   // With a real backend, wait until any stored sign-in has been restored before choosing a screen.
   const [ready, setReady] = useState(!auth.persistsSession)
+  const [waiting, setWaiting] = useState(false)
   useEffect(() => {
     if (ready) return
     let live = true
-    auth.restore().then((s) => live && setSession(s)).catch(() => {}).finally(() => live && setReady(true))
-    return () => { live = false }
+    let again: ReturnType<typeof setTimeout> | undefined
+    // no answer (no internet, server busy) keeps the stored sign-in and tries again; it must never look like being signed out
+    const load = () => void auth.restore()
+      .then((s) => { if (live) { setSession(s); setReady(true) } })
+      .catch(() => { if (live) { setWaiting(true); again = setTimeout(load, 4000) } })
+    load()
+    return () => { live = false; clearTimeout(again) }
   }, [auth, ready])
   const refresh = useCallback(() => setSession(auth.getSession()), [auth])
 
@@ -50,7 +56,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     }),
     [auth, session, refresh, queryClient],
   )
-  if (!ready) return null
+  if (!ready) return waiting ? <output className="block p-8 text-center text-sm">No connection. You are still signed in; this page opens by itself when the internet is back.</output> : null
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>
 }
 

@@ -71,7 +71,7 @@ export default function Workplaces() {
                   {w.kind === 'office' ? 'Office' : `Hotel property · requests go to ${staff.filter((p) => (managers.data ?? []).some((m) => m.workplaceId === w.id && m.employeeId === p.id)).map((p) => p.fullName).join(', ') || 'nobody yet'}`}
                 </p>
               </div>
-              <div className="flex gap-2">
+              <div className="flex flex-wrap gap-2">
                 <Button variant="secondary" onClick={() => setStaffFor(staffFor === w.id ? null : w.id)}>{staffFor === w.id ? 'Hide staff' : 'Assign staff'}</Button>
                 {w.kind !== 'office' && <Button variant="secondary" onClick={() => setTagFor(tagFor === w.id ? null : w.id)}>{tagFor === w.id ? 'Hide office people' : 'Office people'}</Button>}
                 <Button variant="secondary" onClick={() => setEditing(w)}>Edit</Button>

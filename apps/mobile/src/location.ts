@@ -10,6 +10,13 @@ export interface Fix {
   mocked: boolean;
 }
 
+/** Indoors a phone can search for a position for minutes. Nobody should stand at the door that long: give up and send "unavailable". */
+const FIX_MS = 15_000;
+const inTime = <T,>(p: Promise<T>) => {
+  let t: ReturnType<typeof setTimeout> | undefined;
+  return Promise.race([p, new Promise<never>((_ok, no) => { t = setTimeout(() => no(new Error('no position in time')), FIX_MS); })]).finally(() => clearTimeout(t));
+};
+
 const NONE = { latitude: null, longitude: null, accuracyM: null, mocked: false };
 
 /**
@@ -23,7 +30,7 @@ export async function acquireFix(): Promise<Fix> {
 
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
-      const p = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High });
+      const p = await inTime(Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High }));
       return {
         gpsState: 'ok',
         latitude: p.coords.latitude,

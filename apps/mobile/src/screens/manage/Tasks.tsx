@@ -13,7 +13,7 @@ import { useServices } from '../../services';
 import { useAsync, useReloadOnFocus } from '../../useAsync';
 
 const HELP: Record<AssignedItemKind, string> = {
-  task: 'A one-time job. If required, it must be finished (or a reason given) before check-out on the day it is due.',
+  task: 'A one-time job. If required and not finished when they check out on the day it is due, you are told.',
   follow_up: 'Something to chase and report back on. Same rule as a task.',
   info: 'Something to read. The person taps "Got it". Never blocks check-out.',
 };
