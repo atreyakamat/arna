@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Text } from 'react-native';
 import * as Location from 'expo-location';
 import { parseCoordinates } from '@arna/business-logic';
-import type { Workplace } from '@arna/validation';
+import { DEFAULT_WORKPLACE_GRACE_MINUTES, type Workplace } from '@arna/validation';
 import { Button, Card, ErrorBanner, Field, Segmented, colors, mono } from './ui';
 import { errorMessage } from '../errors';
 import { useServices } from '../services';
@@ -40,7 +40,7 @@ export function NewWorkplace({ onCreated, onCancel }: { onCreated: (w: Workplace
     if (!Number.isInteger(r) || r <= 0 || r > 1000) return setError('The radius must be a whole number of metres, at most 1000');
     setBusy('save'); setError(null);
     try {
-      const w = await workplaces.create({ name, ...(address.trim() ? { address: address.trim() } : {}), ...parsed, geofenceRadiusM: r, kind });
+      const w = await workplaces.create({ name, ...(address.trim() ? { address: address.trim() } : {}), ...parsed, geofenceRadiusM: r, graceMinutes: DEFAULT_WORKPLACE_GRACE_MINUTES, kind });
       setName(''); setAddress(''); setCoords('');
       onCreated(w);
     } catch (e) { setError(errorMessage(e)); } finally { setBusy(null); }
