@@ -5,6 +5,7 @@ import * as ImagePicker from 'expo-image-picker';
 import * as Location from 'expo-location';
 import * as Notifications from 'expo-notifications';
 import * as SecureStore from 'expo-secure-store';
+import { ensureChannels } from './push';
 
 /** ok: allowed. ask: not asked yet. blocked: refused and the phone will not ask again (needs Settings). off: allowed for the app but the phone's own location switch is off. */
 export type PermState = 'ok' | 'ask' | 'blocked' | 'off' | 'unsupported';
@@ -34,7 +35,10 @@ export async function notificationState(): Promise<PermState> {
 }
 export async function askNotifications(): Promise<PermState> {
   if (Platform.OS === 'web') return 'unsupported';
-  try { return toState(await Notifications.requestPermissionsAsync()); } catch { return 'unsupported'; }
+  try {
+    await ensureChannels().catch(() => undefined); // some Android versions only ask once a channel exists
+    return toState(await Notifications.requestPermissionsAsync());
+  } catch { return 'unsupported'; }
 }
 export async function cameraState(): Promise<PermState> {
   if (Platform.OS === 'web') return 'unsupported';

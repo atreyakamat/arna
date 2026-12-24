@@ -26,7 +26,7 @@ export function EditTask({ item, onDone }: { item: AssignedItem; onDone: () => v
       <Field label="Deadline" type="date" value={due} min={istDate()} onChange={(e) => setDue(e.target.value)} />
       <div className="sm:col-span-2"><Field label="Details" value={details} maxLength={1000} onChange={(e) => setDetails(e.target.value)} /></div>
       <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={urgent} onChange={(e) => setUrgent(e.target.checked)} />Urgent</label>
-      {item.kind !== 'info' && <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={required} onChange={(e) => setRequired(e.target.checked)} />Must be done before check-out</label>}
+      {item.kind !== 'info' && <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={required} onChange={(e) => setRequired(e.target.checked)} />Required: managers are told if it is left at check-out</label>}
       <div className="flex gap-2 sm:col-span-2">
         <Button type="submit" disabled={save.isPending || !title.trim()}>Save changes</Button>
         <Button type="button" variant="secondary" onClick={onDone}>Cancel</Button>

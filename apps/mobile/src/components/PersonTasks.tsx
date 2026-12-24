@@ -57,8 +57,8 @@ function TaskForm({ draft, busy, onSave, onCancel }: { draft: Draft; busy: boole
       <Field label="Time (optional, 24-hour like 09:30)" value={v.targetTime} onChangeText={(targetTime) => setV({ ...v, targetTime })} maxLength={5} keyboardType="numbers-and-punctuation" />
       {r.kind !== 'as_required' ? (
         <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8, gap: 8 }}>
-          <Text style={{ color: colors.ink, flex: 1 }}>Must be done before check-out</Text>
-          <Switch value={v.isRequired} onValueChange={(isRequired) => setV({ ...v, isRequired })} accessibilityLabel="Required before check-out" />
+          <Text style={{ color: colors.ink, flex: 1 }}>Required: managers are told if it is left at check-out</Text>
+          <Switch value={v.isRequired} onValueChange={(isRequired) => setV({ ...v, isRequired })} accessibilityLabel="Required task" />
         </View>
       ) : null}
       <Button title="Save changes" busy={busy} disabled={invalid} onPress={() => onSave({ ...v, recurrence: r.kind === 'monthly' ? { kind: 'monthly', day } : r })} />
