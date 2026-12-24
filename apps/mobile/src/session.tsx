@@ -1,9 +1,9 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { AppState } from 'react-native';
-import type { Session } from '@arna/services';
+import { createDayPlanCache, type Session } from '@arna/services';
 import { StartScreen } from './components/StartScreen';
 import { unregisterPush } from './push';
-import { useServices } from './services';
+import { secureStorage, useServices } from './services';
 
 interface SessionCtx {
   session: Session | null;
@@ -66,6 +66,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       },
       async signOut() {
         await unregisterPush(services); // while still signed in, so the server accepts it
+        const me = auth.getSession()?.profileId;
+        if (me) await createDayPlanCache(secureStorage, me).forget(); // nothing of theirs stays on a shared phone
         await auth.signOut();
         setSession(null);
       },
