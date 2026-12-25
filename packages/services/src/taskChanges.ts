@@ -17,7 +17,8 @@ const FIELDS: [string, (s: TaskSnapshot) => string][] = [
   ['repeat', (s) => describeTaskRule(s.recurrence)],
   ['time', (s) => s.targetTime ?? 'none'],
   ['before check-out', (s) => (s.isRequired ? 'required' : 'optional')],
-  ['instructions', (s) => s.instructions ?? 'none'],
+  ['description', (s) => s.instructions ?? 'none'],
+  ['subtasks', (s) => s.steps?.join(', ') || 'none'],
 ];
 
 /** One readable line for the record of changes: what was added, deleted, or changed from what to what. */

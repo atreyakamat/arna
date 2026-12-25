@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { ActivityIndicator, Pressable, Text, View } from 'react-native';
 import type { ChecklistOccurrence, ChecklistOccurrenceSource } from '@arna/validation';
+import { SubtaskList } from '../components/Subtasks';
 import { Card, ErrorBanner, Icon, Loading, ProgressBar, colors } from '../components/ui';
 import { errorMessage } from '../errors';
 import { useServices } from '../services';
@@ -32,6 +33,23 @@ export function Checklist({ version = 0, sources, title = "Today's checklist", e
   const data = sources ? shown?.filter((o) => sources.includes(o.source)) : shown;
   const [busyId, setBusyId] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+
+  const [busyStep, setBusyStep] = useState<{ id: string; step: string } | null>(null);
+
+  async function tick(id: string, step: string, done: boolean) {
+    setBusyStep({ id, step });
+    setActionError(null);
+    try {
+      await checklists.tickStep(id, step, done);
+      await reload({ silent: true });
+      onChanged?.();
+    } catch (e) {
+      setActionError(errorMessage(e));
+      await reload({ silent: true }).catch(() => undefined);
+    } finally {
+      setBusyStep(null);
+    }
+  }
 
   async function toggle(id: string, done: boolean) {
     setBusyId(id);
@@ -88,14 +106,19 @@ export function Checklist({ version = 0, sources, title = "Today's checklist", e
       {data?.map((o) => {
         const done = o.status === 'completed';
         const waived = o.status === 'waived';
+        const steps = o.steps ?? [];
+        // with subtasks, the task finishes when each one is ticked, so the big box only unticks
+        const locked = waived || busyId === o.id || (steps.length > 0 && !done);
         return (
+          <View key={o.id} style={{ paddingVertical: 4, opacity: waived ? 0.5 : 1, borderTopWidth: 1, borderTopColor: colors.line }}>
           <Pressable
-            key={o.id}
             accessibilityRole="checkbox"
-            accessibilityState={{ checked: done, disabled: waived || busyId === o.id }}
-            disabled={waived || busyId === o.id}
+            accessibilityLabel={o.title}
+            accessibilityHint={steps.length > 0 && !done ? 'Tick each subtask below to finish this task' : undefined}
+            accessibilityState={{ checked: done, disabled: locked }}
+            disabled={locked}
             onPress={() => void toggle(o.id, !done)}
-            style={{ flexDirection: 'row', alignItems: 'center', paddingVertical: 12, gap: 12, minHeight: 48, opacity: waived ? 0.5 : 1 }}
+            style={{ flexDirection: 'row', alignItems: 'center', paddingVertical: 8, gap: 12, minHeight: 48 }}
           >
             <View style={{ width: 28, height: 28, borderRadius: 8, borderWidth: 2, borderColor: done ? colors.ok : colors.outline, backgroundColor: done ? colors.ok : 'transparent', alignItems: 'center', justifyContent: 'center' }}>
               <TickMark busy={busyId === o.id} done={done} />
@@ -105,8 +128,16 @@ export function Checklist({ version = 0, sources, title = "Today's checklist", e
               <Text style={{ color: colors.muted, fontSize: 12 }}>
                 {waived ? 'Removed by your manager' : lineDetail(o)}
               </Text>
+              {o.instructions ? <Text style={{ color: colors.muted, marginTop: 2 }}>{o.instructions}</Text> : null}
             </View>
           </Pressable>
+          {steps.length > 0 ? (
+            <View style={{ marginLeft: 40 }}>
+              <SubtaskList steps={steps} done={done ? steps : o.stepsDone} disabled={waived} busy={busyStep?.id === o.id ? busyStep.step : null}
+                onTick={(step, v) => void tick(o.id, step, v)} />
+            </View>
+          ) : null}
+          </View>
         );
       })}
       {comingUp ? <ComingUp version={version} /> : null}

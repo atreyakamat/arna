@@ -198,25 +198,26 @@ export const toCorrection = (r: CorrectionRow): AttendanceCorrection => ({
 });
 const CORRECTION_COLS = 'id, employee_id, attendance_event_id, requested_event_type, requested_time, reason, status, decision_note, decided_at, created_at, employee:profiles!attendance_corrections_employee_id_fkey(full_name)';
 
-type ChecklistItemRow = {
+type ChecklistItemRow = { steps?: string[];
   id: string; title: string; instructions: string | null; recurrence_rule: ChecklistRecurrence;
   target_time: string | null; is_required: boolean; status: ChecklistItemStatus; version: number; owner_id?: string | null;
 };
-const CHECKLIST_ITEM_COLS = 'id, title, instructions, recurrence_rule, target_time, is_required, status, version, owner_id';
+const CHECKLIST_ITEM_COLS = 'id, title, instructions, recurrence_rule, target_time, is_required, status, version, owner_id, steps';
 export const toChecklistItem = (r: ChecklistItemRow): ChecklistItem => ({
   id: r.id, title: r.title, instructions: r.instructions, recurrence: r.recurrence_rule, targetTime: hhmm(r.target_time),
-  isRequired: r.is_required, status: r.status, version: r.version, ownerId: r.owner_id ?? null,
+  isRequired: r.is_required, status: r.status, version: r.version, ownerId: r.owner_id ?? null, steps: r.steps ?? [],
 });
 type OccurrenceRow = {
   id: string; item_id: string; employee_id: string; scheduled_date: string; title_snapshot: string;
   required_snapshot: boolean; target_time_snapshot: string | null; status: ChecklistOccurrence['status'];
-  completed_at: string | null; employee?: { full_name: string } | null; source?: ChecklistOccurrence['source']; extra?: boolean;
+  completed_at: string | null; employee?: { full_name: string } | null; source?: ChecklistOccurrence['source']; extra?: boolean; instructions?: string | null; steps?: string[]; steps_done?: string[];
 };
-const OCCURRENCE_COLS = 'id, item_id, employee_id, scheduled_date, title_snapshot, required_snapshot, target_time_snapshot, status, completed_at, source, extra';
+const OCCURRENCE_COLS = 'id, item_id, employee_id, scheduled_date, title_snapshot, required_snapshot, target_time_snapshot, status, completed_at, source, extra, instructions, steps, steps_done';
 export const toOccurrence = (r: OccurrenceRow): ChecklistOccurrence => ({
   id: r.id, itemId: r.item_id, employeeId: r.employee_id, employeeName: r.employee?.full_name ?? null, date: r.scheduled_date,
   title: r.title_snapshot, isRequired: r.required_snapshot, targetTime: hhmm(r.target_time_snapshot), status: r.status, completedAt: r.completed_at,
   source: r.source ?? 'schedule', ...(r.extra ? { extra: true } : {}),
+  instructions: r.instructions ?? null, steps: r.steps ?? [], stepsDone: r.steps_done ?? [],
 });
 type UpcomingRow = { item_id: string; title: string; due_date: string; is_required: boolean; target_time: string | null; status: UpcomingMonthly['status'] | null };
 export const toUpcoming = (r: UpcomingRow): UpcomingMonthly => ({
@@ -294,7 +295,7 @@ export const toException = (r: ExceptionRow): CheckoutException => ({
   decisionNote: r.decision_note ?? null, decidedAt: r.decided_at ?? null,
 });
 
-type AssignedRow = {
+type AssignedRow = { steps?: string[]; steps_done?: string[];
   id: string; kind: AssignedItem['kind']; title: string; details: string | null; assignee_id: string; assigned_by: string;
   due_date: string | null; is_required: boolean; priority?: 'normal' | 'high'; status: AssignedItem['status']; completed_at: string | null;
   completed_note: string | null; created_at: string; source_workplace_id?: string | null;
@@ -302,7 +303,7 @@ type AssignedRow = {
   parent_item_id?: string | null; follow_up_enabled?: boolean; max_overdue_reminders?: number;
   assignee?: { full_name: string } | null; giver?: { full_name: string } | null;
 };
-const ASSIGNED_COLS = 'id, kind, title, details, assignee_id, assigned_by, due_date, is_required, priority, status, completed_at, completed_note, created_at, requires_approval, submitted_at, decided_at, decision_note, parent_item_id, follow_up_enabled, max_overdue_reminders, source_workplace_id';
+const ASSIGNED_COLS = 'id, kind, title, details, assignee_id, assigned_by, due_date, is_required, priority, status, completed_at, completed_note, created_at, requires_approval, submitted_at, decided_at, decision_note, parent_item_id, follow_up_enabled, max_overdue_reminders, source_workplace_id, steps, steps_done';
 export const toAssignedItem = (r: AssignedRow): AssignedItem => ({
   id: r.id, kind: r.kind, title: r.title, details: r.details, assigneeId: r.assignee_id, assigneeName: r.assignee?.full_name ?? null,
   assignedById: r.assigned_by, assignedByName: r.giver?.full_name ?? null, dueDate: r.due_date, isRequired: r.is_required, priority: r.priority ?? 'normal',
@@ -310,6 +311,7 @@ export const toAssignedItem = (r: AssignedRow): AssignedItem => ({
   requiresApproval: r.requires_approval ?? false, submittedAt: r.submitted_at ?? null, decidedAt: r.decided_at ?? null, decisionNote: r.decision_note ?? null,
   parentItemId: r.parent_item_id ?? null, followUpEnabled: r.follow_up_enabled ?? true, maxOverdueReminders: r.max_overdue_reminders ?? 3,
   sourceWorkplaceId: r.source_workplace_id ?? null,
+  steps: r.steps ?? [], stepsDone: r.steps_done ?? [],
 });
 
 type SiteRequestRow = { id: string; box: 'sent' | 'received'; title: string; details: string | null; status: AssignedItem['status']; created_at: string; completed_at: string | null; site: string; requester: string; holder: string | null };
@@ -1019,12 +1021,18 @@ export function createSupabaseServices(client: SupabaseClient, opts: SupabaseSer
         const res = await client.rpc('set_checklist_assignment', { p_item: itemId, p_employee: employeeId, p_assigned: assigned });
         if (res.error) throw mapAttendanceError(res.error);
       },
+      async tickStep(occurrenceId, step, done) {
+        requireReady();
+        const res = await client.rpc('tick_checklist_step', { p_occurrence: occurrenceId, p_step: step, p_done: done });
+        if (res.error) throw mapAttendanceError(res.error);
+        return toOccurrence(res.data as OccurrenceRow);
+      },
       async savePersonTask(input) {
         requireManagement();
         const v = parse(() => personTaskSchema.parse(input));
         const res = await client.rpc('save_person_task', {
           p_employee: v.employeeId, p_item: v.itemId, p_title: v.title, p_instructions: v.instructions, p_recurrence: v.recurrence,
-          p_target_time: v.targetTime, p_required: v.isRequired, p_first: v.first,
+          p_target_time: v.targetTime, p_required: v.isRequired, p_first: v.first, p_steps: v.steps,
         });
         if (res.error) throw rpcError(res); // no answer at all reads as "No internet"
         return res.data as string;
@@ -1205,12 +1213,18 @@ export function createSupabaseServices(client: SupabaseClient, opts: SupabaseSer
     },
 
     assigned: {
+      async tickStep(id, step, done) {
+        requireReady();
+        const res = await client.rpc('tick_assigned_step', { p_id: id, p_step: step, p_done: done });
+        if (res.error) throw mapAttendanceError(res.error);
+        return toAssignedItem(res.data as AssignedRow);
+      },
       async create(input) {
         requireManagement();
         const v = parse(() => assignedItemInputSchema.parse(input));
         const res = await client.rpc('create_assigned_items', {
           p_kind: v.kind, p_title: v.title, p_details: v.details, p_assignees: [...new Set(v.assigneeIds)],
-          p_due: v.dueDate, p_required: v.isRequired, p_priority: v.priority, p_requires_approval: v.requiresApproval,
+          p_due: v.dueDate, p_required: v.isRequired, p_priority: v.priority, p_requires_approval: v.requiresApproval, p_steps: v.steps,
         });
         if (res.error) throw mapAttendanceError(res.error);
         return (res.data as AssignedRow[]).map(toAssignedItem);
@@ -1346,7 +1360,7 @@ export function createSupabaseServices(client: SupabaseClient, opts: SupabaseSer
       async update(input) {
         requireManagement();
         const v = parse(() => assignedItemEditSchema.parse(input));
-        const res = await client.rpc('update_assigned_item', { p_id: v.id, p_title: v.title, p_details: v.details, p_due_date: v.dueDate, p_priority: v.priority, p_required: v.isRequired });
+        const res = await client.rpc('update_assigned_item', { p_id: v.id, p_title: v.title, p_details: v.details, p_due_date: v.dueDate, p_priority: v.priority, p_required: v.isRequired, p_steps: v.steps });
         if (res.error) throw mapAttendanceError(res.error);
         return toAssignedItem(res.data as AssignedRow);
       },

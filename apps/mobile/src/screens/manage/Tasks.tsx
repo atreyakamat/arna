@@ -7,6 +7,7 @@ import { FollowUpPanel } from '../../components/FollowUpPanel';
 import { TaskChat } from '../../components/TaskChat';
 import { ASSIGNED_ITEM_KIND_LABEL, ASSIGNED_ITEM_STATUS_LABEL, isItemActive, isItemUnfinished, type AssignedItem, type AssignedItemKind } from '@arna/validation';
 import { Badge, Button, Card, Chip, ChipRow, Empty, ErrorBanner, Field, Loading, Page, Segmented, Title, colors } from '../../components/ui';
+import { SubtaskEditor, SubtaskList } from '../../components/Subtasks';
 import { DateField } from '../../components/DateField';
 import { errorMessage } from '../../errors';
 import { useServices } from '../../services';
@@ -46,6 +47,7 @@ export default function Tasks() {
   const [text, setText] = useState('');
   const { title, details } = splitTaskText(text);
   const [due, setDue] = useState('');
+  const [steps, setSteps] = useState<string[]>([]);
   const [required, setRequired] = useState(true);
   const [priority, setPriority] = useState<'normal' | 'high'>('normal');
   const [approval, setApproval] = useState(false);
@@ -65,9 +67,9 @@ export default function Tasks() {
   async function send() {
     setBusy(true); setFail(null); setSent(null);
     try {
-      const made = await assigned.create({ kind, title, details, assigneeIds: chosen, dueDate: due || null, isRequired: kind === 'info' ? false : required, priority, requiresApproval: kind !== 'info' && approval });
+      const made = await assigned.create({ kind, title, details, assigneeIds: chosen, dueDate: due || null, isRequired: kind === 'info' ? false : required, priority, requiresApproval: kind !== 'info' && approval, steps: kind === 'info' ? [] : steps });
       setSent(`${ASSIGNED_ITEM_KIND_LABEL[kind]} sent to ${made.length} ${made.length === 1 ? 'person' : 'people'}. They have been notified.`);
-      setText(''); setDue(''); setChosen([]); setPriority('normal'); setApproval(false);
+      setText(''); setSteps([]); setDue(''); setChosen([]); setPriority('normal'); setApproval(false);
       await reload({ silent: true });
     } catch (e) { setFail(errorMessage(e)); } finally { setBusy(false); }
   }
@@ -116,6 +118,7 @@ export default function Tasks() {
           <Field label="What needs doing?" value={text} onChangeText={(t) => { setText(t); setSent(null); }} maxLength={1000} multiline
             hint="Type it, or tap the microphone on your keyboard (or use Wispr Flow) and say it. The first sentence becomes the title." />
           {title ? <Text style={{ color: colors.muted, marginTop: -6, marginBottom: 10 }}>Title: {title}</Text> : null}
+          {kind !== 'info' ? <SubtaskEditor value={steps} onChange={setSteps} /> : null}
           <Text style={{ fontWeight: '700', color: colors.ink, marginBottom: 6 }}>Deadline (optional)</Text>
           <ChipRow>
             {([['Today', 0], ['Tomorrow', 1], ['In 3 days', 3], ['In a week', 7]] as const).map(([label, n]) => {
@@ -160,6 +163,7 @@ export default function Tasks() {
             <Text style={{ color: colors.ink, fontWeight: '700', fontSize: 16 }}>{x.title}</Text>
             <Text style={{ color: colors.muted }}>For {x.sourceWorkplaceId && x.status === 'open' ? 'the office people' : (x.assigneeName ?? 'employee')}{x.dueDate ? ` · due ${x.dueDate}` : ''}{x.sourceWorkplaceId ? ` · site request from ${x.assignedByName ?? 'staff'}` : ''}</Text>
             {x.details ? <Text style={{ color: colors.muted, fontSize: 12 }}>{x.details}</Text> : null}
+            <SubtaskList steps={x.steps ?? []} done={x.stepsDone} />
             {(x.status === 'done' || x.status === 'submitted') && x.completedNote ? <Text style={{ color: colors.ink, marginTop: 4 }}>“{x.completedNote}”</Text> : null}
             {x.status === 'changes_requested' && x.decisionNote ? <Text style={{ color: colors.danger, marginTop: 4 }}>Changes asked: “{x.decisionNote}”</Text> : null}
             {x.status === 'submitted' ? (

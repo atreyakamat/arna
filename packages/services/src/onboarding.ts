@@ -35,6 +35,8 @@ export interface NewTask {
   kind: 'daily' | 'monthly' | 'as_required';
   /** Day of the month, for a monthly task. */
   day?: number;
+  description?: string;
+  steps?: string[];
 }
 
 export interface OnboardResult {
@@ -75,7 +77,7 @@ export async function onboardEmployee(s: Services, input: OnboardInput, today = 
 
   for (const t of (input.tasks ?? []).filter((x) => x.title.trim())) {
     const recurrence = t.kind === 'monthly' ? { kind: 'monthly' as const, day: t.day ?? 15 } : { kind: t.kind };
-    await attempt(`Task "${t.title.trim()}"`, () => s.checklists.savePersonTask({ employeeId: profile.id, title: t.title, recurrence, first: true }));
+    await attempt(`Task "${t.title.trim()}"`, () => s.checklists.savePersonTask({ employeeId: profile.id, title: t.title, instructions: t.description?.trim() || null, steps: t.steps, recurrence, first: true }));
   }
 
   let details: EmployeeDetails | null = null;
