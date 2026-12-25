@@ -402,6 +402,12 @@ export const checklistItemInputSchema = z.object({
 });
 export type ChecklistItemInput = z.input<typeof checklistItemInputSchema>;
 
+/** Subtasks (0066): trimmed, blanks and repeats dropped. The same rules as clean_steps() in the database. */
+export const stepsSchema = z
+  .array(z.string().trim().max(120, 'Keep each subtask under 120 characters'))
+  .transform((v) => [...new Set(v.filter(Boolean))])
+  .refine((v) => v.length <= 30, 'A task can have up to 30 subtasks');
+
 /** One task on one person's own checklist (0060). */
 export const personTaskSchema = z.object({
   employeeId: z.string().min(1),
@@ -409,6 +415,8 @@ export const personTaskSchema = z.object({
   itemId: z.string().min(1).nullable().default(null),
   title: z.string().trim().min(1, 'Please enter a title').max(120),
   instructions: z.string().trim().max(500).nullable().default(null),
+  /** Left out = keep the ones it has. */
+  steps: stepsSchema.optional(),
   recurrence: checklistRecurrenceSchema.default({ kind: 'daily' }),
   targetTime: timeSchema.nullable().default(null),
   isRequired: z.boolean().default(true),
@@ -424,6 +432,7 @@ export interface TaskSnapshot {
   recurrence: ChecklistRecurrence;
   targetTime: string | null;
   isRequired: boolean;
+  steps?: string[];
 }
 
 /** One entry in the record of changes to a person's checklist (0060). */
@@ -445,6 +454,7 @@ export interface ChecklistItem {
   id: string;
   title: string;
   instructions: string | null;
+  steps?: string[];
   recurrence: ChecklistRecurrence;
   targetTime: string | null;
   isRequired: boolean;
@@ -470,6 +480,10 @@ export interface ChecklistOccurrence {
   completedAt: string | null;
   /** Where the line came from (0041): the item's schedule, a monthly duty, or sent "as required" by a manager. */
   source: ChecklistOccurrenceSource;
+  /** The description and subtasks as they were that day (0066); stepsDone holds the ticked ones. */
+  instructions?: string | null;
+  steps?: string[];
+  stepsDone?: string[];
   /** The monthly task day's optional line (0060): source is 'as_required', so it is never counted as missed. */
   extra?: boolean;
 }
@@ -588,12 +602,13 @@ export const assignedItemInputSchema = z.object({
   priority: z.enum(['normal', 'high']).default('normal'),
   /** One-time tasks and follow-ups only: when finished, management approves it or asks for changes. */
   requiresApproval: z.boolean().default(false),
+  steps: stepsSchema.optional(),
 });
 export type AssignedItemInput = z.input<typeof assignedItemInputSchema>;
 
 /** What management may change on a task after giving it (0058). */
 export const assignedItemEditSchema = assignedItemInputSchema
-  .pick({ title: true, details: true, dueDate: true, priority: true, isRequired: true })
+  .pick({ title: true, details: true, dueDate: true, priority: true, isRequired: true, steps: true })
   .extend({ id: z.string().min(1) });
 export type AssignedItemEdit = z.input<typeof assignedItemEditSchema>;
 
@@ -619,6 +634,8 @@ export interface AssignedItem {
   kind: AssignedItemKind;
   title: string;
   details: string | null;
+  steps?: string[];
+  stepsDone?: string[];
   assigneeId: string;
   assigneeName: string | null;
   assignedById: string;

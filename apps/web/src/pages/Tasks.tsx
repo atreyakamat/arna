@@ -7,6 +7,7 @@ import { FollowUpPanel } from '../components/FollowUpPanel'
 import { EditTask } from '../components/EditTask'
 import { TaskChat } from '../components/TaskChat'
 import { Badge, Button, Card, Empty, ErrorBanner, Field, Loading, PageHeader, SegmentedTabs } from '../components/ui'
+import { SubtaskEditor, SubtaskList } from '../components/Subtasks'
 import { errorMessage } from '../lib/errors'
 import { useServices } from '../lib/services'
 
@@ -26,6 +27,7 @@ function Give({ presetAssignee }: { presetAssignee?: string }) {
   const [title, setTitle] = useState('')
   const [details, setDetails] = useState('')
   const [dueDate, setDueDate] = useState('')
+  const [steps, setSteps] = useState<string[]>([])
   const [required, setRequired] = useState(true)
   const [priority, setPriority] = useState<'normal' | 'high'>('normal')
   const [approval, setApproval] = useState(false)
@@ -34,10 +36,10 @@ function Give({ presetAssignee }: { presetAssignee?: string }) {
   const people = useQuery({ queryKey: ['employees'], queryFn: () => employees.list() })
   const staff = useMemo(() => people.data?.filter((p) => p.role === 'employee' && p.isActive) ?? [], [people.data])
   const send = useMutation({
-    mutationFn: () => assigned.create({ kind: 'task', title, details: details.trim() || null, assigneeIds: chosen, dueDate: dueDate || null, isRequired: required, priority, requiresApproval: approval }),
+    mutationFn: () => assigned.create({ kind: 'task', title, details: details.trim() || null, assigneeIds: chosen, dueDate: dueDate || null, isRequired: required, priority, requiresApproval: approval, steps }),
     onSuccess: (made) => {
       setSent(`Sent to ${made.length} ${made.length === 1 ? 'person' : 'people'}. It is on their phone now.`)
-      setTitle(''); setDetails(''); setDueDate(''); setChosen(presetAssignee ? [presetAssignee] : []); setPriority('normal'); setApproval(false)
+      setTitle(''); setDetails(''); setSteps([]); setDueDate(''); setChosen(presetAssignee ? [presetAssignee] : []); setPriority('normal'); setApproval(false)
       void qc.invalidateQueries({ queryKey: ['assigned-items'] })
     },
   })
@@ -47,9 +49,10 @@ function Give({ presetAssignee }: { presetAssignee?: string }) {
       <ErrorBanner message={send.isError ? errorMessage(send.error) : null} />
       <Field label="What needs doing?" value={title} maxLength={120} placeholder="Collect the paint from the shop" onChange={(e) => { setTitle(e.target.value); setSent(null) }} />
       <div className="text-sm">
-        <label htmlFor="task-details" className="mb-1.5 block text-xs font-medium text-slate-600">Anything else they should know (optional)</label>
+        <label htmlFor="task-details" className="mb-1.5 block text-xs font-medium text-slate-600">Description (optional)</label>
         <textarea id="task-details" rows={3} maxLength={1000} value={details} onChange={(e) => setDetails(e.target.value)} className={areaClass} />
       </div>
+      <SubtaskEditor value={steps} onChange={setSteps} />
 
       <fieldset>
         <legend className="mb-2 flex flex-wrap items-center gap-3 text-xs font-medium text-slate-600">
@@ -200,6 +203,7 @@ function Track() {
                     For {x.sourceWorkplaceId && x.status === 'open' ? 'the office people' : (x.assigneeName ?? 'employee')}{x.dueDate ? ` · due ${x.dueDate}` : ''} · given by {x.assignedByName ?? 'management'}
                   </p>
                   {x.details && <p className="mt-0.5 text-sm text-slate-500">{x.details}</p>}
+                  <SubtaskList steps={x.steps} done={x.stepsDone} />
                   {x.status === 'submitted' && (
                     <p className="mt-1 text-sm text-slate-700">Handed in {x.submittedAt ? fmt.format(new Date(x.submittedAt)) : ''}{x.completedNote ? ` · “${x.completedNote}”` : ''}</p>
                   )}

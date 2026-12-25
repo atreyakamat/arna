@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Text, View } from 'react-native';
 import { istDate } from '@arna/business-logic';
 import { ASSIGNED_ITEM_KIND_LABEL, ASSIGNED_ITEM_STATUS_LABEL, isItemActive, itemBlocksCheckout, type AssignedItem } from '@arna/validation';
+import { SubtaskList } from './Subtasks';
 import { TaskChat } from './TaskChat';
 import { Badge, Button, Card, Empty, ErrorBanner, Field, Loading, colors } from './ui';
 import { errorMessage } from '../errors';
@@ -33,6 +34,22 @@ export function AssignedList({ version = 0, onChanged, focusId, emptyText }: { v
       setFail(errorMessage(e));
     } finally {
       setBusyId(null);
+    }
+  }
+
+  const [busyStep, setBusyStep] = useState<{ id: string; step: string } | null>(null);
+
+  async function tick(x: AssignedItem, subtask: string, done: boolean) {
+    setBusyStep({ id: x.id, step: subtask });
+    setFail(null);
+    try {
+      await assigned.tickStep(x.id, subtask, done);
+      await reload({ silent: true });
+    } catch (e) {
+      setFail(errorMessage(e));
+      await reload({ silent: true }).catch(() => undefined);
+    } finally {
+      setBusyStep(null);
     }
   }
 
@@ -77,6 +94,7 @@ export function AssignedList({ version = 0, onChanged, focusId, emptyText }: { v
         const overdue = x.dueDate !== null && x.dueDate < today;
         const carried = x.dueDate === null ? x.createdAt.slice(0, 10) < today && !itemBlocksCheckout(x, today) && x.isRequired : overdue;
         const expanded = openId === x.id;
+        const left = (x.steps?.length ?? 0) - (x.stepsDone?.length ?? 0);
         return (
           <View key={x.id} style={{ paddingVertical: 12, borderTopWidth: i === 0 ? 0 : 1, borderTopColor: colors.line }}>
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginBottom: 4 }}>
@@ -89,6 +107,7 @@ export function AssignedList({ version = 0, onChanged, focusId, emptyText }: { v
             </View>
             <Text style={{ color: colors.ink, fontWeight: '600', fontSize: 16 }}>{x.title}</Text>
             {x.details ? <Text style={{ color: colors.muted, marginTop: 2 }}>{x.details}</Text> : null}
+            <SubtaskList steps={x.steps ?? []} done={x.stepsDone} busy={busyStep?.id === x.id ? busyStep.step : null} onTick={(s, v) => void tick(x, s, v)} />
             {x.assignedByName ? <Text style={{ color: colors.muted, fontSize: 12, marginTop: 2 }}>From {x.assignedByName}</Text> : null}
             {carried && !overdue ? <Text style={{ color: colors.warn, fontSize: 12, marginTop: 2 }}>Carried over: not done yet. Tick it when it is done.</Text> : null}
             {x.status === 'changes_requested' && x.decisionNote ? <Text style={{ color: colors.danger, marginTop: 4 }}>Changes asked: “{x.decisionNote}”</Text> : null}
@@ -105,7 +124,8 @@ export function AssignedList({ version = 0, onChanged, focusId, emptyText }: { v
                 {x.kind === 'info' ? <Button title="Got it" icon="checkmark" busy={busyId === x.id} onPress={() => void finish(x, null)} /> : null}
                 {x.kind !== 'info' && x.status === 'open' ? <Button title="Accept" icon="hand-left-outline" busy={busyId === x.id} onPress={() => void step(x, 'accept')} /> : null}
                 {x.kind !== 'info' && (x.status === 'accepted' || x.status === 'changes_requested') ? <Button title="Start working" icon="play-outline" variant="secondary" busy={busyId === x.id} onPress={() => void step(x, 'start')} /> : null}
-                {x.kind !== 'info' ? <Button title={x.requiresApproval ? 'Done, send for approval…' : 'Done…'} icon="checkmark" variant="secondary" disabled={busyId !== null} onPress={() => { setOpenId(x.id); setNote(''); }} /> : null}
+                {x.kind !== 'info' ? <Button title={x.requiresApproval ? 'Done, send for approval…' : 'Done…'} icon="checkmark" variant="secondary" disabled={busyId !== null || left > 0} onPress={() => { setOpenId(x.id); setNote(''); }} /> : null}
+                {x.kind !== 'info' && left > 0 ? <Text style={{ color: colors.muted, fontSize: 12, textAlign: 'center' }}>Tick {left === 1 ? 'the last subtask' : `all ${left} subtasks left`} to finish.</Text> : null}
               </View>
             )}
           </View>

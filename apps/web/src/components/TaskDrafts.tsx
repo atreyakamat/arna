@@ -1,4 +1,5 @@
 import type { NewTask } from '@arna/services'
+import { SubtaskEditor } from './Subtasks'
 import { Button, Field } from './ui'
 
 const GROUPS = [
@@ -30,6 +31,12 @@ export function TaskDrafts({ value, onChange }: Readonly<{ value: (NewTask & { k
                   <div className="w-24"><Field label="Day" type="number" min={1} max={31} value={t.day ?? ''} onChange={(e) => set(t.key, { day: Number(e.target.value) })} /></div>
                 )}
                 <Button type="button" variant="ghost" aria-label={`Remove ${t.title || 'empty task'}`} onClick={() => onChange(value.filter((x) => x.key !== t.key))}>Remove</Button>
+                {t.title.trim() && (
+                  <div className="w-full space-y-2 pl-3">
+                    <Field label={`Description for task ${i + 1}`} value={t.description ?? ''} maxLength={500} onChange={(e) => set(t.key, { description: e.target.value })} />
+                    <SubtaskEditor value={t.steps ?? []} onChange={(steps) => set(t.key, { steps })} />
+                  </div>
+                )}
               </div>
             ))}
             <Button type="button" variant="secondary" onClick={add}>{g.add}</Button>

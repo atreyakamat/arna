@@ -4,6 +4,7 @@ import { addDays, formatDateShort, istDate } from '@arna/business-logic';
 import { describeTaskChange, describeTaskRule } from '@arna/services';
 import type { ChecklistAssignment, ChecklistItem, ChecklistRecurrence } from '@arna/validation';
 import { Button, Card, Chip, ChipRow, ErrorBanner, Field, Loading, ProgressBar, colors } from './ui';
+import { SubtaskEditor, SubtaskList } from './Subtasks';
 import { errorMessage } from '../errors';
 import { useServices } from '../services';
 import { useAsync, useReloadOnFocus } from '../useAsync';
@@ -21,10 +22,10 @@ const kindOf = (r: ChecklistRecurrence): Kind => (r.kind === 'monthly' || r.kind
 
 export const describeRule = describeTaskRule;
 
-type Draft = { title: string; instructions: string; recurrence: ChecklistRecurrence; targetTime: string; isRequired: boolean };
+type Draft = { title: string; instructions: string; steps: string[]; recurrence: ChecklistRecurrence; targetTime: string; isRequired: boolean };
 /** What this person really gets: their own settings for a task win over the item's. */
 const draftOf = (i: ChecklistItem, a: ChecklistAssignment): Draft => ({
-  title: i.title, instructions: i.instructions ?? '', recurrence: a.recurrence ?? i.recurrence,
+  title: i.title, instructions: i.instructions ?? '', steps: i.steps ?? [], recurrence: a.recurrence ?? i.recurrence,
   targetTime: a.targetTime ?? i.targetTime ?? '', isRequired: a.isRequired ?? i.isRequired,
 });
 
@@ -38,7 +39,8 @@ function TaskForm({ draft, busy, onSave, onCancel }: { draft: Draft; busy: boole
   return (
     <View style={{ backgroundColor: colors.subtle, borderRadius: 12, padding: 12, marginTop: 8 }}>
       <Field label="Task" value={v.title} onChangeText={(title) => setV({ ...v, title })} maxLength={120} />
-      <Field label="Instructions (optional)" value={v.instructions} onChangeText={(instructions) => setV({ ...v, instructions })} maxLength={500} multiline />
+      <Field label="Description" value={v.instructions} onChangeText={(instructions) => setV({ ...v, instructions })} maxLength={500} multiline />
+      <SubtaskEditor value={v.steps} onChange={(steps) => setV({ ...v, steps })} />
       {kindOf(r) === 'daily' ? (
         <>
           <Text style={{ color: colors.muted, marginBottom: 4 }}>Repeats</Text>
@@ -67,8 +69,12 @@ function TaskForm({ draft, busy, onSave, onCancel }: { draft: Draft; busy: boole
   );
 }
 
-function AddRow({ kind, busy, onAdd }: { kind: Kind; busy: boolean; onAdd: (title: string, recurrence: ChecklistRecurrence, done: () => void) => void }) {
+type NewOne = { title: string; instructions: string | null; steps: string[]; recurrence: ChecklistRecurrence };
+
+function AddRow({ kind, busy, onAdd }: { kind: Kind; busy: boolean; onAdd: (task: NewOne, done: () => void) => void }) {
   const [title, setTitle] = useState('');
+  const [description, setDescription] = useState('');
+  const [steps, setSteps] = useState<string[]>([]);
   const [monthDay, setMonthDay] = useState('15'); // the monthly task day
   const n = Number(monthDay);
   const ok = !!title.trim() && (kind !== 'monthly' || (Number.isInteger(n) && n >= 1 && n <= 31));
@@ -76,9 +82,16 @@ function AddRow({ kind, busy, onAdd }: { kind: Kind; busy: boolean; onAdd: (titl
   return (
     <View style={{ marginTop: 8 }}>
       <Field label={`New ${name} task`} value={title} onChangeText={setTitle} maxLength={120} />
+      {title.trim() ? (
+        <>
+          <Field label="Description" value={description} onChangeText={setDescription} maxLength={500} multiline />
+          <SubtaskEditor value={steps} onChange={setSteps} />
+        </>
+      ) : null}
       {kind === 'monthly' ? <Field label="Day of month (1 to 31)" value={monthDay} onChangeText={setMonthDay} keyboardType="number-pad" maxLength={2} /> : null}
       <Button title={`Add ${name} task`} variant="secondary" icon="add-outline" disabled={busy || !ok}
-        onPress={() => onAdd(title, kind === 'monthly' ? { kind, day: n } : { kind }, () => setTitle(''))} />
+        onPress={() => onAdd({ title, instructions: description.trim() || null, steps, recurrence: kind === 'monthly' ? { kind, day: n } : { kind } },
+          () => { setTitle(''); setDescription(''); setSteps([]); })} />
     </View>
   );
 }
@@ -140,7 +153,10 @@ export function PersonTasks({ employeeId, name }: Readonly<{ employeeId: string;
               <View style={{ marginTop: 8 }}><ProgressBar done={doneToday} total={todays.length} label="Done today" /></View>
               <Button title={showToday ? "Hide today's list" : "See today's list"} variant="ghost" onPress={() => setShowToday((v) => !v)} />
               {showToday ? todays.map((o) => (
-                <Text key={o.id} style={{ color: o.status === 'completed' ? colors.ok : colors.ink, paddingVertical: 3 }}>{o.status === 'completed' ? '✓' : '○'} {o.title}</Text>
+                <View key={o.id} style={{ paddingVertical: 3 }}>
+                  <Text style={{ color: o.status === 'completed' ? colors.ok : colors.ink }}>{o.status === 'completed' ? '✓' : '○'} {o.title}</Text>
+                  <SubtaskList steps={o.steps ?? []} done={o.stepsDone} />
+                </View>
               )) : null}
             </>
           ) : null}
@@ -160,9 +176,10 @@ export function PersonTasks({ employeeId, name }: Readonly<{ employeeId: string;
                     d.isRequired || s.kind === 'as_required' ? null : 'optional', a.startsOn && a.startsOn > today ? `from ${day(a.startsOn)}` : null].filter(Boolean).join(' · ')}
                 </Text>
                 {d.instructions ? <Text style={{ color: colors.muted, fontSize: 12 }}>{d.instructions}</Text> : null}
+                {editing !== item.id && d.steps.length > 0 ? <Text style={{ color: colors.muted, fontSize: 12, marginTop: 2 }}>{d.steps.map((x) => `• ${x}`).join('\n')}</Text> : null}
                 {editing === item.id ? (
                   <TaskForm draft={d} busy={busy} onCancel={() => setEditing(null)} onSave={(v) => void run(
-                    () => checklists.savePersonTask({ employeeId, itemId: item.id, title: v.title, instructions: v.instructions || null, recurrence: v.recurrence, targetTime: v.targetTime.trim() || null, isRequired: v.isRequired }),
+                    () => checklists.savePersonTask({ employeeId, itemId: item.id, title: v.title, instructions: v.instructions || null, steps: v.steps, recurrence: v.recurrence, targetTime: v.targetTime.trim() || null, isRequired: v.isRequired }),
                     () => setEditing(null))} />
                 ) : deleting === item.id ? (
                   <View>
@@ -179,7 +196,7 @@ export function PersonTasks({ employeeId, name }: Readonly<{ employeeId: string;
                 )}
               </View>
             ))}
-            <AddRow kind={s.kind} busy={busy} onAdd={(title, recurrence, done) => void run(() => checklists.savePersonTask({ employeeId, title, recurrence }), done)} />
+            <AddRow kind={s.kind} busy={busy} onAdd={(task, done) => void run(() => checklists.savePersonTask({ employeeId, ...task }), done)} />
           </View>
         );
       })}

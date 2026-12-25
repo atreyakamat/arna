@@ -4,6 +4,7 @@ import { addDays, istDate } from '@arna/business-logic'
 import { describeTaskChange, describeTaskRule } from '@arna/services'
 import type { ChecklistAssignment, ChecklistItem, ChecklistRecurrence, PersonTaskInput } from '@arna/validation'
 import { Badge, Button, Card, ErrorBanner, Field, Loading } from './ui'
+import { SubtaskEditor, SubtaskList } from './Subtasks'
 import { errorMessage } from '../lib/errors'
 import { useServices } from '../lib/services'
 import { DAY_NAMES } from '../lib/recurrence'
@@ -21,10 +22,10 @@ const SECTIONS = [
 type Kind = (typeof SECTIONS)[number]['kind']
 const kindOf = (r: ChecklistRecurrence): Kind => (r.kind === 'monthly' || r.kind === 'as_required' ? r.kind : 'daily')
 
-type Draft = { title: string; instructions: string; recurrence: ChecklistRecurrence; targetTime: string; isRequired: boolean }
+type Draft = { title: string; instructions: string; steps: string[]; recurrence: ChecklistRecurrence; targetTime: string; isRequired: boolean }
 /** What this person really gets: their own settings for a task win over the item's. */
 const draftOf = (i: ChecklistItem, a: ChecklistAssignment): Draft => ({
-  title: i.title, instructions: i.instructions ?? '', recurrence: a.recurrence ?? i.recurrence,
+  title: i.title, instructions: i.instructions ?? '', steps: i.steps ?? [], recurrence: a.recurrence ?? i.recurrence,
   targetTime: a.targetTime ?? i.targetTime ?? '', isRequired: a.isRequired ?? i.isRequired,
 })
 
@@ -36,7 +37,8 @@ function TaskForm({ draft, busy, onSave, onCancel }: { draft: Draft; busy: boole
   return (
     <form onSubmit={submit} className="space-y-3 rounded-lg border border-slate-200 bg-slate-50 p-3" aria-label="Change task" noValidate>
       <Field label="Task" value={v.title} maxLength={120} onChange={(e) => setV({ ...v, title: e.target.value })} />
-      <Field label="Instructions (optional)" value={v.instructions} maxLength={500} onChange={(e) => setV({ ...v, instructions: e.target.value })} />
+      <Field label="Description" value={v.instructions} maxLength={500} onChange={(e) => setV({ ...v, instructions: e.target.value })} />
+      <SubtaskEditor value={v.steps} onChange={(steps) => setV({ ...v, steps })} />
       <div className="grid gap-3 sm:grid-cols-3">
         {kindOf(r) === 'daily' && (
           <label className="text-sm font-medium text-slate-700">Repeats
@@ -82,21 +84,32 @@ function TaskForm({ draft, busy, onSave, onCancel }: { draft: Draft; busy: boole
   )
 }
 
-function AddRow({ kind, busy, onAdd }: { kind: Kind; busy: boolean; onAdd: (title: string, recurrence: ChecklistRecurrence, done: () => void) => void }) {
+type NewOne = { title: string; instructions: string | null; steps: string[]; recurrence: ChecklistRecurrence }
+
+function AddRow({ kind, busy, onAdd }: { kind: Kind; busy: boolean; onAdd: (task: NewOne, done: () => void) => void }) {
   const [title, setTitle] = useState('')
+  const [description, setDescription] = useState('')
+  const [steps, setSteps] = useState<string[]>([])
   const [monthDay, setMonthDay] = useState('15') // the monthly task day
   const n = Number(monthDay)
   const ok = !!title.trim() && (kind !== 'monthly' || (Number.isInteger(n) && n >= 1 && n <= 31))
   const name = kind === 'as_required' ? 'as required' : kind
   const submit = (e: FormEvent) => {
     e.preventDefault()
-    if (ok) onAdd(title, kind === 'monthly' ? { kind, day: n } : { kind }, () => setTitle(''))
+    if (ok) onAdd({ title, instructions: description.trim() || null, steps, recurrence: kind === 'monthly' ? { kind, day: n } : { kind } },
+      () => { setTitle(''); setDescription(''); setSteps([]) })
   }
   return (
     <form onSubmit={submit} className="flex flex-wrap items-end gap-2" aria-label={`Add ${name} task`} noValidate>
       <div className="min-w-48 grow"><Field label={`New ${name} task`} value={title} maxLength={120} onChange={(e) => setTitle(e.target.value)} /></div>
       {kind === 'monthly' && <div className="w-24"><Field label="Day" type="number" min={1} max={31} value={monthDay} onChange={(e) => setMonthDay(e.target.value)} /></div>}
       <Button type="submit" disabled={!ok || busy}>Add {name} task</Button>
+      {title.trim() && (
+        <div className="w-full space-y-2">
+          <Field label="Description" value={description} maxLength={500} onChange={(e) => setDescription(e.target.value)} />
+          <SubtaskEditor value={steps} onChange={setSteps} />
+        </div>
+      )}
     </form>
   )
 }
@@ -151,7 +164,7 @@ export function PersonTasks({ employeeId, name }: Readonly<{ employeeId: string;
                   <li key={item.id} className="py-2">
                     {editing === item.id ? (
                       <TaskForm draft={d} busy={save.isPending} onCancel={() => setEditing(null)} onSave={(v) => save.mutate(
-                        { employeeId, itemId: item.id, title: v.title, instructions: v.instructions || null, recurrence: v.recurrence, targetTime: v.targetTime || null, isRequired: v.isRequired },
+                        { employeeId, itemId: item.id, title: v.title, instructions: v.instructions || null, steps: v.steps, recurrence: v.recurrence, targetTime: v.targetTime || null, isRequired: v.isRequired },
                         { onSuccess: () => setEditing(null) })} />
                     ) : (
                       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -161,6 +174,7 @@ export function PersonTasks({ employeeId, name }: Readonly<{ employeeId: string;
                             <p className="text-xs text-slate-500">{describeTaskRule(d.recurrence)}{d.targetTime ? ` · by ${d.targetTime}` : ''}</p>
                           ) : null}
                           {d.instructions && <p className="text-xs text-slate-500">{d.instructions}</p>}
+                {editing !== item.id && <SubtaskList steps={d.steps} />}
                         </div>
                         <div className="flex shrink-0 flex-wrap gap-2">
                           {deleting === item.id ? (
@@ -181,7 +195,7 @@ export function PersonTasks({ employeeId, name }: Readonly<{ employeeId: string;
                   </li>
                 ))}
               </ul>
-              <AddRow kind={s.kind} busy={save.isPending} onAdd={(title, recurrence, done) => save.mutate({ employeeId, title, recurrence }, { onSuccess: done })} />
+              <AddRow kind={s.kind} busy={save.isPending} onAdd={(task, done) => save.mutate({ employeeId, ...task }, { onSuccess: done })} />
             </div>
           )
         })}

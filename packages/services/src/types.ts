@@ -315,6 +315,8 @@ export interface AttendanceService {
 }
 
 export interface ChecklistService {
+  /** Employee only. Tick one subtask of today's line; the last one finishes the task. */
+  tickStep(occurrenceId: string, step: string, done: boolean): Promise<ChecklistOccurrence>;
   /** Management only. Create (id null) or edit. Edits apply from the next generated day; past days keep their snapshot. */
   saveItem(input: ChecklistItemInput): Promise<ChecklistItem>;
   /** Management only. */
@@ -381,6 +383,8 @@ export interface SiteRequestService {
 }
 
 export interface AssignedItemService {
+  /** Employee only, own unfinished item. Tick one subtask. */
+  tickStep(id: string, step: string, done: boolean): Promise<AssignedItem>;
   /** Management only. One item per person chosen. Returns the created items. */
   create(input: AssignedItemInput): Promise<AssignedItem[]>;
   /** Management only. Newest first. */

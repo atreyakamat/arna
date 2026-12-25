@@ -310,9 +310,27 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
   /** An unticked "as required" item is never due and never missed. */
   const counts = (o: ChecklistOccurrence): boolean => o.source !== 'as_required' || o.status === 'completed';
 
+  function completeLine(occurrenceId: string, done: boolean): ChecklistOccurrence {
+    const s = requireSession();
+    if (s.role !== 'employee') throw new ServiceError('FORBIDDEN', 'Only employees complete checklist items');
+    const o = occurrences.find((x) => x.id === occurrenceId && x.employeeId === s.profileId);
+    if (!o) throw new ServiceError('NOT_FOUND', 'Item not found');
+    const today = istDate(new Date(now()));
+    if (o.date !== today) throw new ServiceError('CONFLICT', "Only today's items can be changed");
+    if (o.status === 'waived') throw new ServiceError('CONFLICT', 'This item was waived by management');
+    if (done) {
+      if (o.status !== 'completed') { o.status = 'completed'; o.completedAt = new Date(now()).toISOString(); o.stepsDone = [...(o.steps ?? [])]; }
+    } else if (o.status === 'completed') {
+      const last = attendance.filter((e) => e.employeeId === s.profileId && e.istDate === today).at(-1);
+      if (last && last.eventType === 'check_out') throw new ServiceError('CONFLICT', 'You have already checked out');
+      o.status = 'pending'; o.completedAt = null; o.stepsDone = [];
+    }
+    return clone(o);
+  }
+
   const taskChanges: (TaskChange & { employeeId: string })[] = [];
   const snapshot = (i: ChecklistItem, a: { recurrence: ChecklistItem['recurrence'] | null; targetTime: string | null; isRequired: boolean | null }): TaskSnapshot => ({
-    title: i.title, instructions: i.instructions, recurrence: a.recurrence ?? i.recurrence,
+    title: i.title, instructions: i.instructions, steps: i.steps ?? [], recurrence: a.recurrence ?? i.recurrence,
     targetTime: a.targetTime ?? i.targetTime, isRequired: a.isRequired ?? i.isRequired,
   });
   const recordChange = (employeeId: string, actorId: string, action: TaskChange['action'], before: TaskSnapshot | null, after: TaskSnapshot | null, effectiveOn: string) => {
@@ -338,6 +356,7 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
       const o: ChecklistOccurrence = {
         id: newId(), itemId: item.id, employeeId, employeeName: profiles.get(employeeId)?.fullName ?? null, date,
         title: item.title, isRequired: a.isRequired ?? item.isRequired, targetTime: a.targetTime ?? item.targetTime, status: 'pending', completedAt: null,
+        instructions: item.instructions, steps: [...(item.steps ?? [])], stepsDone: [],
         source: rule.kind === 'monthly' ? 'monthly' : 'schedule',
       };
       occurrences.push(o);
@@ -354,6 +373,7 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
         const o: ChecklistOccurrence = {
           id: newId(), itemId: item.id, employeeId, employeeName: profiles.get(employeeId)?.fullName ?? null, date,
           title: item.title, isRequired: false, targetTime: a.targetTime ?? item.targetTime, status: 'pending', completedAt: null, source: 'as_required', extra: true,
+          instructions: item.instructions, steps: [...(item.steps ?? [])], stepsDone: [],
         };
         occurrences.push(o);
         occurrenceAssignment.set(o.id, a.id);
@@ -1394,6 +1414,18 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
           audit(s.profileId, 'checklist.unassign', 'checklist_item', itemId, `Unassigned "${item.title}" from ${emp.fullName}`);
         }
       },
+      async tickStep(occurrenceId, step, done) {
+        const s = requireSession();
+        const current = occurrences.find((x) => x.id === occurrenceId && x.employeeId === s.profileId);
+        if (!current) throw new ServiceError('NOT_FOUND', 'Item not found');
+        completeLine(occurrenceId, current.status === 'completed'); // the same date and waived checks
+        if (!current.steps?.includes(step)) throw new ServiceError('NOT_FOUND', 'Subtask not found');
+        const ticked = current.steps.filter((x) => (x === step ? done : current.stepsDone?.includes(x)));
+        if (current.status === 'completed' && !done) completeLine(occurrenceId, false);
+        current.stepsDone = ticked;
+        if (current.status === 'pending' && ticked.length === current.steps.length) completeLine(occurrenceId, true);
+        return clone(current);
+      },
       async savePersonTask(input) {
         const s = requireManagement();
         const v = parse(() => personTaskSchema.parse(input));
@@ -1407,6 +1439,7 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
         const item: ChecklistItem = {
           id: newId(), title: v.title, instructions: v.instructions || null, recurrence: v.recurrence, targetTime: v.targetTime,
           isRequired: v.isRequired && v.recurrence.kind !== 'as_required', status: 'active', version: (old?.version ?? 0) + 1, ownerId: v.employeeId,
+          steps: v.steps ?? old?.steps ?? [],
         };
         // the old version runs to the end of today; one that never started is simply dropped
         let startsOn = v.first && v.itemId === null ? today : addDays(today, 1);
@@ -1518,23 +1551,7 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
         generateChecklist(s.profileId, today);
         return clone(occurrences.filter((o) => o.employeeId === s.profileId && o.date === today).sort((a, b) => a.title.localeCompare(b.title)));
       },
-      async complete(occurrenceId, done) {
-        const s = requireSession();
-        if (s.role !== 'employee') throw new ServiceError('FORBIDDEN', 'Only employees complete checklist items');
-        const o = occurrences.find((x) => x.id === occurrenceId && x.employeeId === s.profileId);
-        if (!o) throw new ServiceError('NOT_FOUND', 'Item not found');
-        const today = istDate(new Date(now()));
-        if (o.date !== today) throw new ServiceError('CONFLICT', "Only today's items can be changed");
-        if (o.status === 'waived') throw new ServiceError('CONFLICT', 'This item was waived by management');
-        if (done) {
-          if (o.status !== 'completed') { o.status = 'completed'; o.completedAt = new Date(now()).toISOString(); }
-        } else if (o.status === 'completed') {
-          const last = attendance.filter((e) => e.employeeId === s.profileId && e.istDate === today).at(-1);
-          if (last && last.eventType === 'check_out') throw new ServiceError('CONFLICT', 'You have already checked out');
-          o.status = 'pending'; o.completedAt = null;
-        }
-        return clone(o);
-      },
+      async complete(occurrenceId, done) { return completeLine(occurrenceId, done); },
       async myMissed() {
         const s = requireSession();
         if (s.role !== 'employee') throw new ServiceError('FORBIDDEN', 'Only employees have a checklist');
@@ -1579,6 +1596,7 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
           const o: ChecklistOccurrence = {
             id: newId(), itemId, employeeId: e, employeeName: emp.fullName, date: today, title: item.title,
             isRequired: false, targetTime: a.targetTime ?? item.targetTime, status: 'pending', completedAt: null, source: 'as_required',
+            instructions: item.instructions, steps: [...(item.steps ?? [])], stepsDone: [],
           };
           occurrences.push(o);
           occurrenceAssignment.set(o.id, a.id);
@@ -1606,6 +1624,7 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
             id: newId(), itemId, employeeId: s.profileId, employeeName: profiles.get(s.profileId)?.fullName ?? null, date: u.due, title: u.item.title,
             isRequired: u.a.isRequired ?? u.item.isRequired, targetTime: u.a.targetTime ?? u.item.targetTime, status: 'completed',
             completedAt: new Date(now()).toISOString(), source: 'monthly',
+            instructions: u.item.instructions, steps: [...(u.item.steps ?? [])], stepsDone: [...(u.item.steps ?? [])],
           };
           occurrences.push(o);
           occurrenceAssignment.set(o.id, u.a.id);
@@ -1743,6 +1762,7 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
             createdAt: new Date(now()).toISOString(),
             requiresApproval: v.kind === 'info' ? false : v.requiresApproval, submittedAt: null, decidedAt: null, decisionNote: null,
             parentItemId: null, followUpEnabled: true, maxOverdueReminders: 3,
+            steps: v.kind === 'info' ? [] : [...(v.steps ?? [])], stepsDone: [],
           };
           assignedItems.push(item);
           logItem(item, null, s.profileId, null);
@@ -1772,6 +1792,15 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
         const done = mine.filter((x) => x.status === 'done').sort((a, b) => (b.completedAt ?? '').localeCompare(a.completedAt ?? '')).slice(0, 20);
         return clone([...open, ...done]);
       },
+      async tickStep(id, step, done) {
+        const s = requireSession();
+        if (s.role !== 'employee') throw new ServiceError('FORBIDDEN', 'Only employees finish tasks');
+        const x = assignedItems.find((i) => i.id === id && i.assigneeId === s.profileId);
+        if (!x?.steps?.includes(step)) throw new ServiceError('NOT_FOUND', 'Item not found');
+        if (!isItemActive(x.status)) throw new ServiceError('CONFLICT', 'This task can no longer be changed');
+        x.stepsDone = x.steps.filter((k) => (k === step ? done : x.stepsDone?.includes(k)));
+        return clone(x);
+      },
       async complete(input) {
         const s = requireSession();
         if (s.role !== 'employee') throw new ServiceError('FORBIDDEN', 'Only employees finish tasks');
@@ -1783,12 +1812,14 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
         if (x.status === 'cancelled') throw new ServiceError('CONFLICT', 'This was cancelled by management');
         if (isItemActive(x.status) && x.requiresApproval) {
           const from = x.status;
+          x.stepsDone = [...(x.steps ?? [])];
           x.status = 'submitted'; x.submittedAt = new Date(now()).toISOString(); x.completedNote = v.note && v.note.length > 0 ? v.note : null;
           logItem(x, from, s.profileId, x.completedNote);
           addNotice(x.assignedById, 'assigned_item_submitted', x.id, `${profiles.get(s.profileId)?.fullName ?? 'Employee'} asks for approval: ${x.title}`,
             x.completedNote ? `“${x.completedNote.slice(0, 200)}”` : 'Ready for your approval');
         } else if (isItemActive(x.status)) {
           const from = x.status;
+          x.stepsDone = [...(x.steps ?? [])];
           x.status = 'done'; x.completedAt = new Date(now()).toISOString(); x.completedNote = v.note && v.note.length > 0 ? v.note : null;
           logItem(x, from, s.profileId, x.completedNote);
           if (x.assignedById !== s.profileId) {
@@ -1956,8 +1987,9 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
         if (x.sourceWorkplaceId || !['open', 'accepted', 'in_progress', 'changes_requested'].includes(x.status)) throw new ServiceError('CONFLICT', 'This task can no longer be changed');
         if (v.dueDate !== x.dueDate && v.dueDate !== null && v.dueDate < istDate(new Date(now()))) throw new ServiceError('VALIDATION', 'The deadline cannot be in the past');
         const next = { title: v.title, details: v.details || null, dueDate: v.dueDate, priority: v.priority, isRequired: x.kind !== 'info' && v.isRequired };
-        if ((Object.keys(next) as (keyof typeof next)[]).every((k) => next[k] === x[k])) return clone(x);
-        Object.assign(x, next);
+        const steps = x.kind === 'info' ? [] : (v.steps ?? x.steps ?? []);
+        if (steps.join('\n') === (x.steps ?? []).join('\n') && (Object.keys(next) as (keyof typeof next)[]).every((k) => next[k] === x[k])) return clone(x);
+        Object.assign(x, next, { steps, stepsDone: steps.filter((k) => x.stepsDone?.includes(k)) });
         addNotice(x.assigneeId, 'assigned_item', x.id, `Task changed: ${x.title}`, x.details ?? '');
         audit(s.profileId, 'assigned_item.edit', 'assigned_item', x.id, `Edited "${x.title}"`);
         return clone(x);
