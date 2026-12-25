@@ -2,6 +2,7 @@ import { WEEKDAY_NAMES } from '@arna/business-logic';
 import { createEmployeeSchema, holidaySchema, optionalEmailSchema, type Holiday, type Shift, type Workplace } from '@arna/validation';
 import type { ChecklistItem } from '@arna/validation';
 import { onboardEmployee, type OnboardInput, type OnboardResult } from './onboarding';
+import { checkHours, newWeek, weekHours } from './ownHours';
 import { ServiceError, type Services } from './types';
 
 /** Bulk imports are an Admin-only tool (Super Users do everything else). */
@@ -129,7 +130,7 @@ const strList = (v: unknown): string[] | null => (Array.isArray(v) && v.every((x
 /**
  * JSON: either an array, or { "employees": [ ... ] }. Per person: fullName, phone, role (employee | super_user),
  * jobTitle, department, joinedOn, workplaces (names), workDays (Mon..Sun names or 0-6, default Mon-Sat when a shift is given),
- * shift (name), duties (checklist titles). Unknown keys are rejected so a typo never passes silently. Nothing is written.
+ * shift (hours like "09:00-18:00"), duties (checklist titles). Unknown keys are rejected so a typo never passes silently. Nothing is written.
  */
 export function planEmployeeImport(json: string, ctx: EmployeeImportContext): EmployeePlan {
   let data: unknown;
@@ -185,12 +186,14 @@ export function planEmployeeImport(json: string, ctx: EmployeeImportContext): Em
       else for (const t of titles) { const it = byName(ctx.items, t); if (it) itemIds.push(it.id); else issues.push(`Unknown duty "${t}"`); }
     }
     let weekly: OnboardInput['weekly'];
+    let week: OnboardInput['week'];
     if (o.shift !== undefined || o.workDays !== undefined) {
       let shift: Shift | undefined;
-      if (typeof o.shift === 'string') { shift = byName(ctx.shifts, o.shift); if (!shift) issues.push(`Unknown shift "${o.shift}"`); }
+      const times = typeof o.shift === 'string' ? /^\s*(\d{1,2}:\d{2})\s*(?:-|–|to)\s*(\d{1,2}:\d{2})\s*$/.exec(o.shift) : null;
+      if (typeof o.shift === 'string' && !times) { shift = byName(ctx.shifts, o.shift); if (!shift) issues.push(`Write the hours like "09:00-18:00" (got "${o.shift}")`); }
       else if (o.shift === undefined && ctx.shifts.length === 1) shift = ctx.shifts[0];
-      else if (o.shift !== undefined) issues.push('shift must be a shift name');
-      else issues.push('Say which shift (there is more than one, or none yet)');
+      else if (o.shift !== undefined && !times) issues.push('shift must be hours like "09:00-18:00"');
+      else if (!times) issues.push('Say which hours, like "09:00-18:00"');
       let days: number[] = [1, 2, 3, 4, 5, 6];
       if (o.workDays !== undefined) {
         const raw2 = Array.isArray(o.workDays) ? o.workDays : null;
@@ -198,7 +201,11 @@ export function planEmployeeImport(json: string, ctx: EmployeeImportContext): Em
         if (!parsed || parsed.length === 0 || parsed.some((d) => d === undefined)) issues.push('workDays must be a list like ["Mon","Tue"] or numbers 0-6 (0 = Sunday)');
         else days = [...new Set(parsed as number[])];
       }
-      if (shift) weekly = days.map((weekday) => ({ weekday, shiftId: shift!.id }));
+      if (times) {
+        const usual = newWeek();
+        week = weekHours({ ...usual, days, start: times[1]!.padStart(5, '0'), end: times[2]!.padStart(5, '0') });
+        try { checkHours(week[0]!); } catch (e) { issues.push((e as Error).message); }
+      } else if (shift) weekly = days.map((weekday) => ({ weekday, shiftId: shift!.id }));
     }
 
     if (issues.length) return { row: i + 1, label, input: null, issues };
@@ -207,7 +214,7 @@ export function planEmployeeImport(json: string, ctx: EmployeeImportContext): Em
       input: {
         fullName: base.success ? base.data.fullName : label, phone: base.success ? base.data.phone : '', role: base.success ? base.data.role : 'employee',
         jobTitle: (o.jobTitle as string | undefined)?.trim() ?? '', department: (o.department as string | undefined)?.trim() ?? '', joinedOn, ...(email ? { email } : {}),
-        workplaceIds, weekly, checklistItemIds: itemIds,
+        workplaceIds, weekly, week, checklistItemIds: itemIds,
       },
     };
   });
@@ -239,7 +246,7 @@ export async function runEmployeeImport(s: Services, plan: EmployeePlan): Promis
 export const EMPLOYEE_IMPORT_SAMPLE = JSON.stringify({
   employees: [{
     fullName: 'Asha Naik', phone: '98765 43210', role: 'employee', jobTitle: 'Cashier', department: 'Front desk', joinedOn: '2026-12-01', email: 'asha@example.com',
-    workplaces: ['Demo Shop (sample)'], workDays: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'], shift: 'Day', duties: ['Open the shop'],
+    workplaces: ['Demo Shop (sample)'], workDays: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'], shift: '09:00-18:00', duties: ['Open the shop'],
   }],
 }, null, 2);
 

@@ -11,6 +11,7 @@ import { Badge, Button, Card, ErrorBanner, Field, Loading, PageHeader } from '..
 import { errorMessage } from '../lib/errors'
 import { useServices } from '../lib/services'
 import { useSession } from '../lib/session'
+import EmployeeSchedule from './schedules/EmployeeSchedule'
 
 const ROLE_LABEL: Record<AppRole, string> = { admin: 'Admin', super_user: 'Super User', employee: 'Employee' }
 
@@ -65,6 +66,8 @@ export default function EmployeeDetails() {
         <p className="mt-3 text-xs text-slate-500">Name, phone and access are managed from the Employees list.</p>
       </Card>
 
+      {p.role === 'employee' && p.isActive && details.data?.scheduleMode !== 'flexible' && <div className="mb-4"><EmployeeSchedule employeeId={p.id} /></div>}
+
       {p.role === 'employee' && p.isActive && <div className="mb-4"><PersonTasks employeeId={p.id} name={p.fullName} /></div>}
 
       <Card>
@@ -92,7 +95,7 @@ export default function EmployeeDetails() {
                 className="mt-1 block w-full rounded-lg border border-slate-300 bg-surface px-3 py-2 text-slate-900 disabled:bg-slate-100">
                 {SCHEDULE_MODES.map((m) => <option key={m} value={m}>{SCHEDULE_MODE_LABEL[m]}</option>)}
               </select>
-              <span className="mt-1 block text-xs text-slate-500">Fixed: follows a shift. Flexible: no schedule; Arna records the hours they work. Once someone has attendance, only the Admin can change this.</span>
+              <span className="mt-1 block text-xs text-slate-500">Fixed: has set work hours. Flexible: no schedule; Arna records the hours they work. Once someone has attendance, only the Admin can change this.</span>
             </div>
           )}
           {canEdit ? (

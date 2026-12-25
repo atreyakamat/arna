@@ -103,11 +103,11 @@ describe('employee JSON', () => {
     expect((await s.checklists.listAssignments()).some((a) => a.employeeId === asha.profile.id && a.itemId === item.id)).toBe(true);
     expect(out[2]!.result!.profile.role).toBe('super_user');
   });
-  it('shift is required when there is more than one; the sample file is valid', async () => {
+  it('hours are required when there is more than one; the sample file is valid', async () => {
     await asAdmin();
     await s.schedules.createShift({ name: 'A', startTime: '06:00', endTime: '12:00' } as never);
     await s.schedules.createShift({ name: 'B', startTime: '12:00', endTime: '18:00' } as never);
-    expect(planEmployeeImport(JSON.stringify([{ fullName: 'X', phone: '98111 00020', workDays: ['Mon'] }]), await ctx()).rows[0]!.issues[0]).toMatch(/Say which shift/);
+    expect(planEmployeeImport(JSON.stringify([{ fullName: 'X', phone: '98111 00020', workDays: ['Mon'] }]), await ctx()).rows[0]!.issues[0]).toMatch(/Say which hours/);
     const sample = planEmployeeImport(EMPLOYEE_IMPORT_SAMPLE, await ctx());
     expect(sample.fatal).toBeNull(); // sample parses; its names may not exist in this workspace, which is reported per row
   });

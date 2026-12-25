@@ -1,11 +1,11 @@
 import { DateField } from '../../components/DateField';
-import { NewShift } from '../../components/NewShift';
+import { HoursFields } from '../../components/HoursFields';
 import { NewWorkplace } from '../../components/NewWorkplace';
 import { useState } from 'react';
 import { Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
-import { WEEKDAY_DISPLAY_ORDER, WEEKDAY_NAMES, istDate } from '@arna/business-logic';
-import { onboardEmployee, type NewTask } from '@arna/services';
+import { istDate } from '@arna/business-logic';
+import { newWeek, onboardEmployee, weekHours, type NewTask } from '@arna/services';
 import { SCHEDULE_MODES, SCHEDULE_MODE_LABEL, type ScheduleMode } from '@arna/validation';
 import { Button, Card, Chip, ChipRow, ErrorBanner, Field, Page, PhoneField, SectionTitle, Title, colors, mono } from '../../components/ui';
 import { TaskDrafts } from '../../components/TaskDrafts';
@@ -20,7 +20,6 @@ export default function AddPerson() {
   const services = useServices();
   const router = useRouter();
   const places = useAsync(() => services.workplaces.list());
-  const shifts = useAsync(() => services.schedules.listShifts());
 
   const [fullName, setFullName] = useState('');
   const [phone, setPhone] = useState('');
@@ -31,15 +30,10 @@ export default function AddPerson() {
   const [joinedOn, setJoinedOn] = useState('');
   const [email, setEmail] = useState('');
   const [picked, setPicked] = useState<string[]>([]);
-  const [days, setDays] = useState<number[]>([1, 2, 3, 4, 5, 6]);
-  const [shiftId, setShiftId] = useState('');
+  const [week, setWeek] = useState(newWeek);
   const [mode, setMode] = useState<ScheduleMode>('fixed');
   const [tasks, setTasks] = useState<(NewTask & { key: number })[]>([]);
   const [newPlace, setNewPlace] = useState(false);
-  const [newShift, setNewShift] = useState(false);
-  const pick = <T,>(l: T[], v: T) => (l.includes(v) ? l.filter((x) => x !== v) : [...l, v]);
-  const shiftList = shifts.data ?? [];
-  const chosenShift = shiftId || shiftList[0]?.id || '';
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<{ id: string; name: string; phone: string; password: string; code: string; from: string; warnings: string[] } | null>(null);
@@ -52,7 +46,7 @@ export default function AddPerson() {
         fullName, phone, role, jobTitle, department, joinedOn, email,
         workplaceIds: role === 'employee' ? picked : [],
         scheduleMode: role === 'employee' ? mode : 'fixed',
-        weekly: role === 'employee' && mode === 'fixed' && chosenShift ? days.map((weekday) => ({ weekday, shiftId: chosenShift })) : [],
+        week: role === 'employee' && mode === 'fixed' ? weekHours(week) : [],
         tasks: role === 'employee' ? tasks : [],
       });
       setDone({ id: r.profile.id, name: r.profile.fullName, phone: r.profile.phone, password: r.temporaryPassword, code: r.details?.employeeCode ?? '', from: r.effectiveFrom, warnings: r.warnings });
@@ -122,22 +116,15 @@ export default function AddPerson() {
             {SCHEDULE_MODES.map((m) => <Chip key={m} label={SCHEDULE_MODE_LABEL[m]} selected={mode === m} onPress={() => setMode(m)} />)}
           </ChipRow>
           <Text style={{ color: colors.muted, marginBottom: 8 }}>
-            {mode === 'fixed' ? 'Follows a shift on set days. Arna checks they arrive on time and are on track.' : 'No schedule: they check in and out when they work, such as managers and reservations. Arna records the hours. They are never marked late or absent.'}
+            {mode === 'fixed' ? 'Set work days and hours. Arna checks they arrive on time and are on track.' : 'No schedule: they check in and out when they work, such as managers and reservations. Arna records the hours. They are never marked late or absent.'}
           </Text>
         </>
       ) : null}
       {role === 'employee' && mode === 'fixed' ? (
         <>
-          <SectionTitle>Work days</SectionTitle>
-          <ChipRow>
-            {WEEKDAY_DISPLAY_ORDER.map((d) => <Chip key={d} label={WEEKDAY_NAMES[d]!.slice(0, 3)} selected={days.includes(d)} onPress={() => setDays(pick(days, d))} />)}
-          </ChipRow>
-          <ChipRow>
-            {shiftList.map((s) => <Chip key={s.id} label={`${s.name} ${s.startTime}-${s.endTime}`} selected={chosenShift === s.id} onPress={() => setShiftId(s.id)} />)}
-            <Chip label="+ New shift" selected={newShift} onPress={() => setNewShift((v) => !v)} />
-          </ChipRow>
-          {newShift ? <NewShift onCancel={() => setNewShift(false)} onCreated={(sh) => { setNewShift(false); setShiftId(sh.id); void shifts.reload({ silent: true }); }} /> : null}
-          <Text style={{ color: colors.muted, marginBottom: 8 }}>Starts tomorrow.</Text>
+          <SectionTitle>Their work hours</SectionTitle>
+          <HoursFields value={week} onChange={setWeek} />
+          <Text style={{ color: colors.muted, marginBottom: 8 }}>Starts tomorrow. You can change this later on their page.</Text>
         </>
       ) : null}
       {role === 'employee' ? (

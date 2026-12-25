@@ -17,7 +17,6 @@ export default function More() {
       {session?.role === 'admin' ? <ListRow icon="key-outline" title="Password requests" detail="People who need a new sign-in code (Admin only)" onPress={() => router.push('/more/password-requests')} /> : null}
       <ListRow icon="checkbox-outline" title="Checklists" detail="Daily items employees tick off" onPress={() => router.push('/more/checklists')} />
       <ListRow icon="business-outline" title="Workplaces" detail="Locations and check-in areas" onPress={() => router.push('/more/workplaces')} />
-      <ListRow icon="time-outline" title="Shifts" detail="Start and end times, late grace" onPress={() => router.push('/more/shifts')} />
       <ListRow icon="calendar-outline" title="Holidays and day changes" detail="Days off for everyone or one person" onPress={() => router.push('/more/holidays')} />
       {session?.role === 'admin' ? <ListRow icon="document-text-outline" title="Audit log" detail="Who changed what, and when (Admin only)" onPress={() => router.push('/more/audit')} /> : null}
       <ListRow icon="help-circle-outline" title="How Arna One works" detail="A short guide to everything here" onPress={() => router.push('/welcome')} />

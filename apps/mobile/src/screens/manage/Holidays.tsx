@@ -1,5 +1,7 @@
 import { DateField } from '../../components/DateField';
 import { istDate } from '@arna/business-logic';
+import { hoursLabel, newWeek, shiftForHours, weekFromSchedule } from '@arna/services';
+import { TimeField } from '../../components/HoursFields';
 import { useState } from 'react';
 import { Text, View } from 'react-native';
 import { Button, Card, Chip, ChipRow, Empty, ErrorBanner, Field, Loading, Page, SectionTitle, Title, colors } from '../../components/ui';
@@ -7,7 +9,7 @@ import { errorMessage } from '../../errors';
 import { useServices } from '../../services';
 import { useAsync, useReloadOnFocus } from '../../useAsync';
 
-/** Holidays for everyone, and one-off day changes (day off or a different shift) for one person. */
+/** Holidays for everyone, and one-off day changes (day off or different hours) for one person. */
 export default function Holidays() {
   const { schedules, employees } = useServices();
   const { data, error, loading, reload } = useAsync(async () => {
@@ -20,7 +22,9 @@ export default function Holidays() {
   const [who, setWho] = useState('');
   const [editing, setEditing] = useState<string | null>(null);
   const [dayDate, setDayDate] = useState('');
-  const [choice, setChoice] = useState('off');
+  const [choice, setChoice] = useState<'off' | 'hours'>('off');
+  const [start, setStart] = useState(newWeek().start);
+  const [end, setEnd] = useState(newWeek().end);
   const [busy, setBusy] = useState<string | null>(null);
   const [fail, setFail] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
@@ -32,6 +36,8 @@ export default function Holidays() {
   const changes = useAsync(async () => (person ? schedules.listOverrides(person) : []), [person]);
   useReloadOnFocus(changes.reload);
   const upcoming = (changes.data ?? []).filter((o) => o.date >= istDate()).sort((a, b) => a.date.localeCompare(b.date));
+
+  const hours = (id: string | null) => { const s = data?.shifts.find((x) => x.id === id); return s ? hoursLabel(s) : 'other hours'; };
 
   return (
     <Page>
@@ -70,13 +76,29 @@ export default function Holidays() {
           <DateField label="Date" value={dayDate} onChange={setDayDate} />
           <ChipRow>
             <Chip label="Day off" selected={choice === 'off'} onPress={() => setChoice('off')} />
-            {data.shifts.map((s) => <Chip key={s.id} label={`Works ${s.name}`} selected={choice === s.id} onPress={() => setChoice(s.id)} />)}
+            <Chip label="Different hours" selected={choice === 'hours'} onPress={() => setChoice('hours')} />
           </ChipRow>
+          {choice === 'hours' ? (
+            <>
+              <TimeField label="From" value={start} onChange={setStart} />
+              <TimeField label="To" value={end} onChange={setEnd} />
+            </>
+          ) : null}
           <Button title="Save change" busy={busy === 'o'} disabled={!dayDate.trim() || !person}
-            onPress={() => void run('o', async () => { await schedules.setOverride({ employeeId: person, date: dayDate.trim(), isOff: choice === 'off', shiftId: choice === 'off' ? null : choice }); setDayDate(''); await changes.reload({ silent: true }); }, 'Change saved')} />
+            onPress={() => void run('o', async () => {
+              let shiftId: string | null = null;
+              if (choice === 'hours') {
+                // the same unpaid break and late minutes as their usual week
+                const usual = weekFromSchedule(await schedules.listWeekly(person), data.shifts);
+                shiftId = await shiftForHours(schedules, { startTime: start, endTime: end, breakMinutes: Number(usual.breakMinutes), graceMinutes: Number(usual.graceMinutes) });
+              }
+              await schedules.setOverride({ employeeId: person, date: dayDate.trim(), isOff: choice === 'off', shiftId });
+              setDayDate('');
+              await changes.reload({ silent: true });
+            }, 'Change saved')} />
           {upcoming.map((o) => (
             <View key={o.date} style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginTop: 8 }}>
-              <Text style={{ color: colors.ink, flex: 1 }}>{o.date}: {o.isOff ? 'Day off' : `Works ${data.shifts.find((s) => s.id === o.shiftId)?.name ?? 'another shift'}`}</Text>
+              <Text style={{ color: colors.ink, flex: 1 }}>{o.date}: {o.isOff ? 'Day off' : `Works ${hours(o.shiftId)}`}</Text>
               <Button title="Undo" variant="secondary" busy={busy === `o${o.date}`} onPress={() => void run(`o${o.date}`, async () => { await schedules.removeOverride(person, o.date); await changes.reload({ silent: true }); }, 'Change removed')} />
             </View>
           ))}

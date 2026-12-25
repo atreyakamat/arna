@@ -17,7 +17,7 @@ const PAGES: Array<[link: RegExp, heading: RegExp]> = [
   [/^Leave/, /Leave/i],
   [/^Performance/, /Performance/],
   [/^Workplaces/, /Workplaces/],
-  [/^Schedules/, /Schedules|Shifts/],
+  [/^Holidays/, /Holidays/],
   [/^Audit/, /Audit log/],
 ]
 

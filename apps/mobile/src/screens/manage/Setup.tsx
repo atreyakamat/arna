@@ -11,13 +11,12 @@ export default function Setup() {
   const { workplaces, schedules, employees, checklists, pay } = useServices();
   const router = useRouter();
   const { data, error, loading, reload } = useAsync(async () => {
-    const [places, shifts, people, duties, rates, holidays] = await Promise.all([workplaces.list(), schedules.listShifts(), employees.list(), checklists.listItems(), pay.listRates(), schedules.listHolidays()]);
+    const [places, people, duties, rates, holidays] = await Promise.all([workplaces.list(), employees.list(), checklists.listItems(), pay.listRates(), schedules.listHolidays()]);
     const staff = people.filter((p) => p.role === 'employee' && p.isActive);
     const paid = new Set(rates.map((r) => r.employeeId));
     const unpaid = staff.filter((p) => !paid.has(p.id)).length;
     return [
       { title: 'Workplaces', detail: 'Where people work, and the check-in area', done: places.some((w) => w.isActive), to: '/more/workplaces' },
-      { title: 'Shifts', detail: 'Start and end times', done: shifts.length > 0, to: '/more/shifts' },
       { title: 'People', detail: 'Add them, then set workplace, work days and duties', done: staff.length > 0, to: '/more/team' },
       { title: 'Daily duties', detail: 'What people tick off each day', done: duties.some((i) => i.status === 'active'), to: '/more/checklists' },
       { title: 'Salaries', detail: unpaid > 0 ? `${unpaid} without pay set` : 'Pay for each person', done: staff.length > 0 && unpaid === 0, to: '/more/pay' },

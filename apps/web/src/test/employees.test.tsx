@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it } from 'vitest'
 import { DEMO_ACCOUNTS } from '@arna/services'
@@ -99,8 +99,6 @@ describe('Employees page', () => {
   it('the pop-up sets work days, workplace and their own tasks at creation; the ID is automatic', async () => {
     const { services } = renderApp(opts)
     const user = await signInAs(DEMO_ACCOUNTS.superUser)
-    await services.schedules.createShift({ name: 'Day', startTime: '09:00', endTime: '17:00' } as never)
-    const shift = (await services.schedules.listShifts())[0]! // the pop-up pre-selects the first shift
     await services.checklists.saveItem({ title: 'Somebody else\'s duty', recurrence: { kind: 'daily' } } as never)
     await user.click(screen.getByRole('button', { name: 'Add employee' }))
     await user.type(screen.getByLabelText('Full name'), 'Meera Shah')
@@ -115,6 +113,7 @@ describe('Employees page', () => {
     await user.click(screen.getByRole('button', { name: 'Add as required task' }))
     await user.type(screen.getByLabelText('As required task 1'), 'Clean a spill')
     await user.click(screen.getByLabelText('Sunday')) // work Sundays too
+    fireEvent.change(screen.getByLabelText('Ends'), { target: { value: '17:00' } })
     await user.click(screen.getByRole('button', { name: 'Create account' }))
     expect(await screen.findByText('Account created for Meera Shah')).toBeTruthy()
     expect(screen.getByText(/ID:/)).toBeTruthy()
@@ -122,13 +121,15 @@ describe('Employees page', () => {
     const meera = (await services.employees.list()).find((p) => p.fullName === 'Meera Shah')!
     const rows = await services.schedules.listWeekly(meera.id)
     expect(rows.map((r) => r.weekday).sort()).toEqual([0, 1, 2, 3, 4, 5, 6])
-    expect(rows.every((r) => r.shiftId === shift.id)).toBe(true)
+    const hours = (await services.schedules.listShifts()).find((x) => x.id === rows[0]!.shiftId)!
+    expect([hours.startTime, hours.endTime]).toEqual(['09:00', '17:00'])
+    expect(new Set(rows.map((r) => r.shiftId)).size).toBe(1)
     const own = (await services.checklists.listItems()).filter((i) => i.ownerId === meera.id)
     expect(own.map((i) => [i.title, i.recurrence.kind]).sort()).toEqual([['Clean a spill', 'as_required'], ['File the bills', 'monthly'], ['Open the shop', 'daily']])
     expect((await services.checklists.listAssignments()).filter((a) => a.employeeId === meera.id)).toHaveLength(3)
   })
 
-  it('a workplace and a shift can be created inside the pop-up and are picked automatically', async () => {
+  it('a workplace can be created inside the pop-up, and hours are set with no shift name', async () => {
     const { services } = renderApp(opts)
     const user = await signInAs(DEMO_ACCOUNTS.superUser)
     await user.click(screen.getByRole('button', { name: 'Add employee' }))
@@ -140,11 +141,7 @@ describe('Employees page', () => {
     await user.type(within(wp).getByLabelText('Coordinates'), '15.5937, 73.8081')
     await user.click(within(wp).getByRole('button', { name: 'Add workplace' }))
     expect(await screen.findByLabelText('Mapusa Stall')).toBeTruthy()
-    await user.click(await screen.findByRole('button', { name: '+ New shift' }))
-    const sh = screen.getByRole('group', { name: 'New shift' })
-    await user.type(within(sh).getByLabelText('Shift name'), 'Stall day')
-    await user.click(within(sh).getByRole('button', { name: 'Add shift' }))
-    await waitFor(() => expect(screen.getAllByRole('option', { name: /Stall day/ }).length).toBeGreaterThan(0))
+    expect(screen.queryByText(/shift name/i)).toBeNull()
     await user.click(screen.getByRole('button', { name: 'Create account' }))
     expect(await screen.findByText('Account created for Ravi Kamat')).toBeTruthy()
     const ravi = (await services.employees.list()).find((p) => p.fullName === 'Ravi Kamat')!
