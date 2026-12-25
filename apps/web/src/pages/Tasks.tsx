@@ -296,7 +296,7 @@ function ByPerson() {
               <div className="grid gap-4 border-t border-slate-200 p-4 sm:grid-cols-2">
                 <div>
                   <p className="mb-2 text-xs font-medium text-slate-600">Repeats</p>
-                  {theirDuties.length === 0 ? <p className="text-sm text-slate-500">Nothing repeating. Set these under Checklists.</p> : (
+                  {theirDuties.length === 0 ? <p className="text-sm text-slate-500">Nothing repeating. Add their tasks under Checklists.</p> : (
                     <ul className="space-y-1.5 text-sm">
                       {theirDuties.map((d) => (
                         <li key={d.id} className="flex flex-wrap items-center gap-2">

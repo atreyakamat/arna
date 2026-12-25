@@ -18,6 +18,15 @@ select test.check('A1 every public table has RLS enabled',
   not exists (select 1 from pg_class c join pg_namespace n on n.oid = c.relnamespace
               where n.nspname = 'public' and c.relkind = 'r' and not c.relrowsecurity));
 
+-- A rule that calls these bare is re-run for every row read (0059: a year of records then takes tens of seconds).
+select test.check('A1b access rules ask who is signed in once per query, not once per row',
+  not exists (
+    select 1 from pg_policies
+     where schemaname = 'public'
+       and regexp_replace(coalesce(qual, '') || ' ' || coalesce(with_check, ''),
+             'SELECT (auth\.)?(can_manage|current_profile_id|is_ready|password_ok|is_admin|uid)\(\) AS', '', 'g')
+           ~ '\m(can_manage|current_profile_id|is_ready|password_ok|is_admin|uid)\(\)'));
+
 select test.check('A2 every SECURITY DEFINER function pins search_path',
   not exists (select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
               where n.nspname = 'public' and p.prosecdef
@@ -32,12 +41,15 @@ select test.check('A4 callable SECURITY DEFINER surface is exactly the reviewed 
   (select array_agg(p.proname::text order by p.proname) from pg_proc p join pg_namespace n on n.oid = p.pronamespace
     where n.nspname = 'public' and p.prosecdef and has_function_privilege('authenticated', p.oid, 'execute')
       and p.proname not in ('can_manage','can_manage_profile','current_app_role','current_profile_id','is_admin','is_management','is_ready','password_ok','shift_for'))
-  = array['accept_assigned_item','can_open_photo','can_open_report_file','can_see_item','can_use_item_folder','can_use_report_folder','cancel_assigned_item','cancel_leave','cancel_pay_adjustment','close_ticket','complete_assigned_item','complete_checklist_item','complete_missed_checklist_item','complete_monthly_early','copy_checklist_assignments','create_assigned_items','create_follow_up_item','create_site_request','daily_work_report','decide_assigned_item','decide_checkout_exception','decide_correction','decide_leave','decide_penalty_dispute','dismiss_password_reset','employee_days','ensure_checklist_day','finalise_salary_month','leave_balances','mark_notifications_read','monthly_checklist_breakdown','monthly_statement','monthly_task_list','monthly_work_report','my_checklist','my_leave_balance','my_missed_checklist','my_request_site','my_upcoming_monthly','photo_storage_usage','post_item_message','post_ticket_message','raise_pay_adjustment','raise_ticket','record_attendance','register_push_token','register_report_file','register_task_photo','remove_report_file','reopen_salary_month','report_app_error','request_correction','request_leave','respond_penalty','review_attendance','salary_draft','save_checklist_item','send_as_required','set_checklist_assignment','set_checklist_assignment_options','set_item_followup','set_my_contact_email','set_pay_rate','set_pay_settings','site_requests','start_assigned_item','submit_daily_report','unregister_push_token','update_assigned_item']);
+  = array['accept_assigned_item','can_open_photo','can_open_report_file','can_see_item','can_use_item_folder','can_use_report_folder','cancel_assigned_item','cancel_leave','cancel_pay_adjustment','close_ticket','complete_assigned_item','complete_checklist_item','complete_missed_checklist_item','complete_monthly_early','copy_checklist_assignments','create_assigned_items','create_follow_up_item','create_site_request','daily_work_report','decide_assigned_item','decide_checkout_exception','decide_correction','decide_leave','decide_penalty_dispute','dismiss_password_reset','employee_days','ensure_checklist_day','finalise_salary_month','leave_balances','mark_notifications_read','monthly_checklist_breakdown','monthly_statement','monthly_task_list','monthly_work_report','my_checklist','my_leave_balance','my_missed_checklist','my_request_site','my_upcoming_monthly','photo_storage_usage','post_item_message','raise_pay_adjustment','record_attendance','register_push_token','register_task_photo','remove_person_task','reopen_salary_month','report_app_error','request_correction','request_leave','respond_penalty','review_attendance','salary_draft','save_checklist_item','save_person_task','send_as_required','set_checklist_assignment','set_checklist_assignment_options','set_item_followup','set_my_contact_email','set_pay_rate','set_pay_settings','site_requests','start_assigned_item','unregister_push_token','update_assigned_item']);
 
 select test.check('A5b push dispatch functions and notification triggers are not callable by API roles',
   not has_function_privilege('authenticated', 'public.claim_push_batch()', 'execute')
   and not has_function_privilege('authenticated', 'public.drop_push_tokens(text[])', 'execute')
-  and not has_function_privilege('anon', 'public.claim_push_batch()', 'execute'));
+  and not has_function_privilege('anon', 'public.claim_push_batch()', 'execute')
+  and not exists (select 1 from unnest(array['public.dispatch_pending_push()', 'public.post_push_queue()', 'public.settle_push()',
+      'public.retry_push(bigint[],text)', 'public.push_on_notify()']) f
+    where has_function_privilege('authenticated', f, 'execute') or has_function_privilege('anon', f, 'execute')));
 select test.check('A5 the nightly generator is not callable by API roles',
   not has_function_privilege('authenticated', 'public.generate_checklist_occurrences(uuid,date)', 'execute')
   and not has_function_privilege('anon', 'public.generate_checklist_occurrences(uuid,date)', 'execute'));

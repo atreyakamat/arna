@@ -22,6 +22,8 @@ import type {
   DecideCorrectionInput,
   ChecklistItem,
   ChecklistItemInput,
+  PersonTaskInput,
+  TaskChange,
   ChecklistOccurrence,
   ChecklistAssignment,
   AssignedItem,
@@ -119,6 +121,11 @@ export interface AuthService {
   signOut(): Promise<void>;
   /** Rebuilds the session from stored credentials (page reload / app start). Null when signed out. */
   restore(): Promise<Session | null>;
+  /**
+   * True when restore() had no signal and used the copy of the session kept on the phone. The app then checks again
+   * once it is back online, which also signs out an account that was deactivated meanwhile. Absent = never.
+   */
+  wasRestoredOffline?(): boolean;
   getSession(): Session | null;
   /** Clears must_change_password. Allowed while the change is still required. */
   changePassword(newPassword: string): Promise<Session>;
@@ -312,8 +319,18 @@ export interface ChecklistService {
   listItems(): Promise<ChecklistItem[]>;
   /** Management only. Assigning is effective today; unassigning also waives today's pending occurrence. */
   setAssignment(input: { itemId: string; employeeId: string; assigned: boolean }): Promise<void>;
+  /** Management only (0060). Add (itemId null) or change one task on one person's checklist. Applies from tomorrow;
+   *  today's list is never altered. Changing a shared duty here gives this person their own copy. Returns the item's id
+   *  (a change makes a new version with a new id). */
+  savePersonTask(input: PersonTaskInput): Promise<string>;
+  /** Management only (0060). Take a task off one person's checklist from tomorrow. */
+  removePersonTask(input: { employeeId: string; itemId: string }): Promise<void>;
+  /** Management only (0060). Who changed this person's checklist, newest first. */
+  listTaskChanges(employeeId: string): Promise<TaskChange[]>;
   /** Management only. Current (active) assignments, with each person's own settings. */
   listAssignments(): Promise<ChecklistAssignment[]>;
+  /** One person's active tasks only, so their screen does not have to load everybody's. */
+  listPersonTasks(employeeId: string): Promise<{ item: ChecklistItem; assignment: ChecklistAssignment }[]>;
   /**
    * Management only. Give one person an item with their own repeat rule / time / required flag (null = the item's
    * setting). Creates the assignment when missing. Effective from tomorrow; today's list is not changed.

@@ -130,5 +130,106 @@ select test.login('00000000-0000-0000-0000-0000000000a7');
 select test.check('L41 a reactivated person sees their own profile again', (select count(*) from public.profiles) = 1);
 select test.logout();
 
+
+-- ================= 6. ONE PERSON'S OWN CHECKLIST (0060) =================
+delete from public.schedule_overrides where employee_id in ('00000000-0000-0000-0000-0000000000b7', '00000000-0000-0000-0000-0000000000b3') and override_date = (now() at time zone 'Asia/Kolkata')::date;
+insert into public.schedule_overrides(employee_id, override_date, is_off, shift_id)
+  values ('00000000-0000-0000-0000-0000000000b7', (now() at time zone 'Asia/Kolkata')::date, false, '00000000-0000-0000-0000-0000000000d1'),
+         ('00000000-0000-0000-0000-0000000000b3', (now() at time zone 'Asia/Kolkata')::date, false, '00000000-0000-0000-0000-0000000000d1');
+create temp table pt(k text primary key, id uuid) on commit drop;
+grant all on pt to authenticated;
+
+select test.login('00000000-0000-0000-0000-0000000000a2', 'aal2');
+-- b7 was made today in this test, so their first tasks can start today
+insert into pt values ('mine', public.save_person_task('00000000-0000-0000-0000-0000000000b7', null, 'Water plants', null, '{"kind":"daily"}', null, true, true));
+insert into pt values ('later', public.save_person_task('00000000-0000-0000-0000-0000000000b7', null, 'From tomorrow', null, '{"kind":"daily"}', null, true));
+insert into pt values ('asreq', public.save_person_task('00000000-0000-0000-0000-0000000000b7', null, 'Spill', null, '{"kind":"as_required"}', null, true));
+select public.ensure_checklist_day((now() at time zone 'Asia/Kolkata')::date);
+select test.check('P1 a new person''s first task is on today; a later one is not',
+  (select count(*) filter (where title_snapshot = 'Water plants') = 1 and count(*) filter (where title_snapshot in ('From tomorrow', 'Spill')) = 0
+     from public.checklist_occurrences where employee_id = '00000000-0000-0000-0000-0000000000b7' and scheduled_date = (now() at time zone 'Asia/Kolkata')::date));
+select test.fails('P2 one person''s task cannot be given to someone else',
+  format($$select public.set_checklist_assignment(%L, %L, true)$$, (select id from pt where k = 'mine'), '00000000-0000-0000-0000-0000000000b3'), '55000');
+insert into pt values ('mine2', public.save_person_task('00000000-0000-0000-0000-0000000000b7', (select id from pt where k = 'mine'), 'Water all plants', null, '{"kind":"daily"}', '10:00', false));
+select public.ensure_checklist_day((now() at time zone 'Asia/Kolkata')::date);
+select test.check('P3 an edit leaves today''s line and adds no second one',
+  (select count(*) = 1 and bool_and(title_snapshot = 'Water plants' and required_snapshot) from public.checklist_occurrences
+    where employee_id = '00000000-0000-0000-0000-0000000000b7' and scheduled_date = (now() at time zone 'Asia/Kolkata')::date and title_snapshot like 'Water%'));
+select test.check('P4 ...and the new version starts tomorrow',
+  (select starts_on = (now() at time zone 'Asia/Kolkata')::date + 1 from public.checklist_assignments
+    where item_id = (select id from pt where k = 'mine2') and is_active));
+select public.remove_person_task('00000000-0000-0000-0000-0000000000b7', (select id from pt where k = 'later'));
+select test.check('P5 deleting a task that has not started works and it never appears',
+  (select not is_active and ends_on is null from public.checklist_assignments where item_id = (select id from pt where k = 'later')));
+select test.check('P6 every change is recorded with old and new',
+  (select count(*) from public.checklist_changes where employee_id = '00000000-0000-0000-0000-0000000000b7') = 5
+  and exists (select 1 from public.checklist_changes where action = 'edit' and before ->> 'title' = 'Water plants'
+               and after ->> 'title' = 'Water all plants' and actor_id = '00000000-0000-0000-0000-0000000000b2'));
+select test.fails('P10 the record cannot be changed', $$delete from public.checklist_changes$$);
+
+-- a shared duty edited for one person leaves the other's alone
+insert into pt select 'shared', (public.save_checklist_item(null, 'Shared duty', null, '{"kind":"daily"}', null, true, 'active')).id;
+select public.set_checklist_assignment((select id from pt where k = 'shared'), '00000000-0000-0000-0000-0000000000b7', true);
+select public.set_checklist_assignment((select id from pt where k = 'shared'), '00000000-0000-0000-0000-0000000000b3', true);
+insert into pt values ('fork', public.save_person_task('00000000-0000-0000-0000-0000000000b7', (select id from pt where k = 'shared'), 'My own duty', null, '{"kind":"daily"}', null, true));
+select test.check('P7 editing a shared duty for one person copies it for them only',
+  (select title from public.checklist_items where id = (select id from pt where k = 'shared')) = 'Shared duty'
+  and (select item_id from public.checklist_assignments where employee_id = '00000000-0000-0000-0000-0000000000b3' and is_active and item_id = (select id from pt where k = 'shared')) is not null
+  and (select owner_id from public.checklist_items where id = (select id from pt where k = 'fork')) = '00000000-0000-0000-0000-0000000000b7');
+insert into pt values ('copied', null);
+select public.copy_checklist_assignments('00000000-0000-0000-0000-0000000000b7', '00000000-0000-0000-0000-0000000000b3');
+select test.check('P8 copying duties gives the other person their own copy',
+  exists (select 1 from public.checklist_items where title = 'My own duty' and owner_id = '00000000-0000-0000-0000-0000000000b3'));
+select test.logout();
+
+select test.login('00000000-0000-0000-0000-0000000000a7');
+select test.fails('P9 an employee cannot add or delete their own tasks',
+  $$select public.save_person_task('00000000-0000-0000-0000-0000000000b7', null, 'x', null, '{"kind":"daily"}', null, true)$$, '42501');
+select test.check('P11 an employee cannot read the record', (select count(*) from public.checklist_changes) = 0);
+select test.logout();
+-- ================= 7. THE MONTHLY TASK DAY (the 15th) =================
+-- the 15th of next month, a working day for b7
+create temp table md(d date) on commit drop;
+insert into md values ((date_trunc('month', (now() at time zone 'Asia/Kolkata')::date) + interval '1 month 14 days')::date);
+insert into public.schedule_overrides(employee_id, override_date, is_off, shift_id)
+  select '00000000-0000-0000-0000-0000000000b7', d + k, false, '00000000-0000-0000-0000-0000000000d1' from md, generate_series(0, 5) k
+  on conflict (employee_id, override_date) do update set is_off = false, shift_id = excluded.shift_id;
+grant all on pt, md to authenticated;
+select test.login('00000000-0000-0000-0000-0000000000a2', 'aal2');
+insert into pt values ('m3', public.save_person_task('00000000-0000-0000-0000-0000000000b7', null, 'Third', null, '{"kind":"monthly","day":3}', null, true));
+insert into pt values ('m15', public.save_person_task('00000000-0000-0000-0000-0000000000b7', null, 'Fifteenth', null, '{"kind":"monthly","day":15}', null, true));
+insert into pt values ('m20', public.save_person_task('00000000-0000-0000-0000-0000000000b7', null, 'Twentieth', null, '{"kind":"monthly","day":20}', null, true));
+select test.logout();
+select public.generate_checklist_occurrences('00000000-0000-0000-0000-0000000000b7', d) from md;
+select test.check('M1 on the 15th every monthly task is listed',
+  (select count(*) from public.checklist_occurrences o, md where o.employee_id = '00000000-0000-0000-0000-0000000000b7' and o.scheduled_date = md.d
+    and o.title_snapshot in ('Third', 'Fifteenth', 'Twentieth')) = 3);
+select test.check('M2 the 15th one is required; the others are optional extras',
+  (select bool_and(case when title_snapshot = 'Fifteenth' then required_snapshot and not extra else extra and not required_snapshot end)
+     from public.checklist_occurrences o, md where o.employee_id = '00000000-0000-0000-0000-0000000000b7' and o.scheduled_date = md.d
+      and o.title_snapshot in ('Third', 'Fifteenth', 'Twentieth')));
+update public.checklist_occurrences o set status = 'completed', completed_at = now(), completed_by = '00000000-0000-0000-0000-0000000000b7'
+  from md where o.employee_id = '00000000-0000-0000-0000-0000000000b7' and o.scheduled_date = md.d and o.title_snapshot = 'Twentieth';
+select public.generate_checklist_occurrences('00000000-0000-0000-0000-0000000000b7', d + 5) from md;
+select test.check('M3 ticked on the 15th, it is not listed again on the 20th',
+  not exists (select 1 from public.checklist_occurrences o, md where o.employee_id = '00000000-0000-0000-0000-0000000000b7' and o.scheduled_date = md.d + 5
+               and o.title_snapshot = 'Twentieth'));
+-- ================= 8. ADD, EDIT, DELETE: double taps and the last task =================
+select test.login('00000000-0000-0000-0000-0000000000a2', 'aal2');
+insert into pt values ('e1', public.save_person_task('00000000-0000-0000-0000-0000000000b7', null, 'Tap', null, '{"kind":"daily"}', null, true));
+insert into pt values ('e2', public.save_person_task('00000000-0000-0000-0000-0000000000b7', (select id from pt where k = 'e1'), 'Tap twice', null, '{"kind":"daily"}', null, true));
+-- a task that has not started yet is changed in place, so saving the same edit again must not add a copy
+select public.save_person_task('00000000-0000-0000-0000-0000000000b7', (select id from pt where k = 'e2'), 'Tap twice', null, '{"kind":"daily"}', null, true);
+select test.check('D1 the same edit sent twice leaves one task',
+  (select count(*) from public.checklist_assignments x join public.checklist_items i on i.id = x.item_id
+    where x.employee_id = '00000000-0000-0000-0000-0000000000b7' and x.is_active and i.title like 'Tap%') = 1);
+select public.remove_person_task('00000000-0000-0000-0000-0000000000b7', (select id from pt where k = 'e2'));
+select test.fails('D2 the same delete sent twice is refused',
+  format($$select public.remove_person_task('00000000-0000-0000-0000-0000000000b7', %L)$$, (select id from pt where k = 'e2')), 'P0002');
+select public.remove_person_task('00000000-0000-0000-0000-0000000000b7', a.item_id)
+  from (select item_id from public.checklist_assignments where employee_id = '00000000-0000-0000-0000-0000000000b7' and is_active) a;
+select test.check('D3 every task, the last one too, can be deleted',
+  not exists (select 1 from public.checklist_assignments where employee_id = '00000000-0000-0000-0000-0000000000b7' and is_active));
+select test.logout();
 do $$ begin raise notice 'ALL LIFECYCLE TESTS PASSED'; end $$;
 rollback;

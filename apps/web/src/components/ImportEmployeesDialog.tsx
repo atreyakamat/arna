@@ -16,7 +16,7 @@ export function ImportEmployeesDialog({ onClose, onImported }: { onClose(): void
   const lookups = useQuery({
     queryKey: ['import-lookups'],
     queryFn: async () => {
-      const [shifts, places, items, people] = await Promise.all([schedules.listShifts(), workplaces.list(), checklists.listItems(), employees.list()])
+      const [shifts, places, items, people] = await Promise.all([schedules.listShifts(), workplaces.list(), checklists.listItems().then((all) => all.filter((i) => !i.ownerId)), employees.list()])
       return { shifts, workplaces: places, items, existingPhones: people.map((p) => p.phone) }
     },
   })

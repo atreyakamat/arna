@@ -11,7 +11,7 @@ export function NewShift({ onCreated, onCancel }: { onCreated: (s: Shift) => voi
   const [name, setName] = useState('');
   const [start, setStart] = useState('09:00');
   const [end, setEnd] = useState('18:00');
-  const [grace, setGrace] = useState('10');
+  const [grace, setGrace] = useState('15');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 

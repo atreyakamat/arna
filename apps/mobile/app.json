@@ -2,7 +2,9 @@
   "expo": {
     "name": "Arna One",
     "slug": "arna",
-    "version": "1.0.0",
+    "version": "1.2.0",
+    "runtimeVersion": { "policy": "appVersion" },
+    "updates": { "url": "https://u.expo.dev/dd0084c2-b72c-4bee-880f-0c9c0375bd51" },
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",

@@ -1,5 +1,7 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useSearchParams } from 'react-router'
+import { PersonTasks } from '../components/PersonTasks'
 import { istDate } from '@arna/business-logic'
 import { TASK_TYPE_LABEL, taskTypeOfRule, type ChecklistAssignment, type ChecklistItem, type ChecklistItemInput, type ChecklistRecurrence, type Profile } from '@arna/validation'
 import { Badge, Button, Card, Empty, ErrorBanner, Field, Loading, PageHeader, SegmentedTabs } from '../components/ui'
@@ -250,6 +252,7 @@ function Items({ editing, setEditing }: { editing: ChecklistItemInput | null; se
     mutationFn: (v: { itemId: string; employeeId: string; assigned: boolean }) => checklists.setAssignment(v),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['checklist-assignments'] }),
   })
+  const shared = items.data?.filter((i) => !i.ownerId) ?? []
   const find = (itemId: string, employeeId: string) => assigns.data?.find((a) => a.itemId === itemId && a.employeeId === employeeId)
   return (
     <>
@@ -257,9 +260,9 @@ function Items({ editing, setEditing }: { editing: ChecklistItemInput | null; se
       {editing && <ItemForm key={editing.id ?? 'new'} initial={editing} onDone={() => setEditing(null)} />}
       <ErrorBanner message={items.isError ? errorMessage(items.error) : assign.isError ? errorMessage(assign.error) : null} />
       {items.isPending && <Loading />}
-      {items.isSuccess && items.data.length === 0 && <Empty title="No checklist items yet" hint="Create one, then choose who does it." />}
+      {items.isSuccess && shared.length === 0 && <Empty title="No shared duties" hint="Shared duties are for something several people do. For one person's tasks, use By person." />}
       <div className="space-y-3">
-        {items.data?.map((i) => (
+        {shared.map((i) => (
           <Card key={i.id} className="p-0">
             <div className="flex flex-wrap items-start justify-between gap-3 p-4">
               <div className="min-w-0">
@@ -310,6 +313,33 @@ function Items({ editing, setEditing }: { editing: ChecklistItemInput | null; se
   )
 }
 
+/** Pick a person, see and change only their checklist. */
+function People() {
+  const { employees } = useServices()
+  const [params, setParams] = useSearchParams()
+  const people = useQuery({ queryKey: ['employees'], queryFn: () => employees.list() })
+  const staff = people.data?.filter((p) => p.role === 'employee' && p.isActive) ?? []
+  const chosen = staff.find((p) => p.id === params.get('person'))
+  return (
+    <>
+      <ErrorBanner message={people.isError ? errorMessage(people.error) : null} />
+      {people.isPending && <Loading />}
+      {people.isSuccess && staff.length === 0 && <Empty title="No active employees yet" hint="Add people under Employees, then write their tasks here." />}
+      {staff.length > 0 && (
+        <>
+          <label className="mb-4 block max-w-sm text-sm font-medium text-slate-700">Person
+            <select className={selectClass} value={chosen?.id ?? ''} onChange={(e) => setParams({ person: e.target.value }, { replace: true })}>
+              <option value="" disabled>Choose an employee</option>
+              {staff.map((p) => <option key={p.id} value={p.id}>{p.fullName}</option>)}
+            </select>
+          </label>
+          {chosen ? <PersonTasks key={chosen.id} employeeId={chosen.id} name={chosen.fullName} /> : <Empty title="Choose an employee" hint="Then you can see, add, edit and delete their tasks." />}
+        </>
+      )}
+    </>
+  )
+}
+
 function Day() {
   const { checklists, employees } = useServices()
   const qc = useQueryClient()
@@ -341,7 +371,7 @@ function Day() {
                 <tr key={o.id} className="border-b border-slate-100 last:border-0">
                   <td className="px-4 py-2">{o.employeeName ?? nameOf(o.employeeId)}</td>
                   <td className="px-4 py-2">{o.title} {!o.isRequired && <span className="text-xs text-slate-500">(optional)</span>}{' '}
-                    {o.source !== 'schedule' && <Badge tone="blue">{o.source === 'monthly' ? 'Monthly' : 'As required'}</Badge>}</td>
+                    {o.source !== 'schedule' && <Badge tone="blue">{o.source === 'monthly' || o.extra ? 'Monthly' : 'As required'}</Badge>}</td>
                   <td className="px-4 py-2"><Badge tone={tone[o.status]}>{o.status}</Badge></td>
                   <td className="px-4 py-2 text-xs text-slate-600">{o.completedAt ? fmt.format(new Date(o.completedAt)) : '—'}</td>
                 </tr>
@@ -379,18 +409,18 @@ function Exceptions() {
 }
 
 export default function Checklists() {
-  const [tab, setTab] = useState<'items' | 'day' | 'exceptions'>('items')
+  const [tab, setTab] = useState<'people' | 'items' | 'day' | 'exceptions'>('people')
   const [editing, setEditing] = useState<ChecklistItemInput | null>(null)
-  const tabs = [['items', 'Items'], ['day', 'Daily view'], ['exceptions', 'Early check-outs']] as const
+  const tabs = [['people', 'By employee'], ['day', 'Daily view'], ['exceptions', 'Early check-outs'], ['items', 'Shared duties']] as const
   return (
     <>
       <PageHeader
         title="Checklists"
-        description="Daily, Monthly and As required duties are set up here. One-time tasks and follow-ups are under Tasks."
+        description="Choose an employee to see and change their tasks. One-time tasks are under Tasks."
         actions={tab === 'items' ? <Button onClick={() => setEditing(BLANK)}>New checklist item</Button> : undefined}
       />
       <SegmentedTabs label="Checklist sections" value={tab} onChange={setTab} options={tabs} />
-      {tab === 'items' ? <Items editing={editing} setEditing={setEditing} /> : tab === 'day' ? <Day /> : <Exceptions />}
+      {tab === 'people' ? <People /> : tab === 'items' ? <Items editing={editing} setEditing={setEditing} /> : tab === 'day' ? <Day /> : <Exceptions />}
     </>
   )
 }

@@ -1,14 +1,19 @@
 # Going live: production setup (target 1 Jan 2027)
 
-Staging (`ophcgeaqvpsvfsyxauaj`, Supabase, eu-west-1) stays for testing. Production is a separate, empty project, so
-test data never mixes with real staff data. Each step says who does it. Steps marked **owner** create accounts, cost
+Written 21 Dec for a separate production project. Since 25 Dec the existing project, Arna Workforce
+(`ophcgeaqvpsvfsyxauaj`, Supabase, eu-west-1), is the live database (see the status note below). Each step says who does it. Steps marked **owner** create accounts, cost
 money or accept terms, so only the owner (Atreya, with Arpan's OK where money is involved) does them. Claude can run the
 technical steps once the owner says yes.
 
 Nothing secret goes in the repo or in chat. The publishable (anon) key and project URL are public by design.
 
-> **Status 21 Dec 2026:** steps 1, 3 and 4 are done. Production is `hvktdtdnfzpbkqkdddew` (Mumbai, free plan, no
-> data). The owner chose the free plan until the app is stable. Next steps and checks: `docs/handoff/README.md`.
+> **Status 25 Dec 2026: the live database is Arna Workforce (`ophcgeaqvpsvfsyxauaj`), the existing project.** The
+> owner decided this on 25 Dec, so this guide's "production project" is now Arna Workforce. Steps 1, 3 and 4 (create
+> the Mumbai project `hvktdtdnfzpbkqkdddew`, apply migrations, deploy functions) were done there but that project is
+> not used. Do steps 2, 6, 7, 8 and 9 on Arna Workforce. Its test records are cleared before staff are added. Since
+> #92 the staff app has Arna Workforce's public address built in: the `PROD_SUPABASE_*` GitHub variables in step 8 are
+> not needed. The backup in step 7 reads `BACKUP_DATABASE_URL` (or `PROD_DATABASE_URL`): use Arna Workforce's session
+> pooler URI. Current state and order: `docs/handoff/README.md`.
 
 ## 0. Decisions before starting (owner + Arpan)
 
@@ -90,10 +95,8 @@ reads `_headers` the same way Pages did).
    - Root directory: leave empty (the repo root — the npm workspace needs it for `npm ci` to link the shared
      packages into `apps/web`'s `node_modules`).
 3. Environment variables / build variables (set for both Production and Preview if the dashboard separates them):
-   - `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY`: the **existing (staging) project** until the move:
-     `https://ophcgeaqvpsvfsyxauaj.supabase.co` and its publishable key (public values). After the move to
-     production, change only the **Production** values; Preview keeps staging, so test data never mixes with real
-     data.
+   - `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY`: the live project, Arna Workforce:
+     `https://ophcgeaqvpsvfsyxauaj.supabase.co` and its publishable key (public values), for Production and Preview.
 4. Save and deploy. The address is `<project-name>.<account-subdomain>.workers.dev` (for example
    `arna-one.tech-cc8.workers.dev`) — note this is a `.workers.dev` address, not `.pages.dev`.
 5. Open the site, sign in, and check the map, photos and PDF export load.
@@ -130,14 +133,16 @@ dashboard restore (Database → Backups) is simpler and comes first.
    **production**).
 2. GitHub → Settings → Secrets and variables → Actions → **Variables**: `PROD_SUPABASE_URL` and
    `PROD_SUPABASE_ANON_KEY` (production, public values).
-3. Actions → **Android APK** → Run workflow → profile **production**. It refuses to build if those variables are
-   missing or point at staging, and gives a `.aab` (Play Store bundle). The version code goes up by itself.
+3. Actions → **Android APK** → Run workflow → profile **staff** (on `main`, after the change that added it is
+   merged). This gives an `.apk` on the production project: the file to send to staff. It refuses to build if those
+   variables are missing or point at staging. The version code goes up by itself. Profile **production** gives the
+   `.aab` for the Play Store, which a phone cannot install from a file.
 4. Google Play Console (a one-time developer fee; open it as an **organisation** account in the company's name, so it
    belongs to Arpan's company and skips the testing period Google asks of new personal accounts): create app **Arna One**, package `app.arna.workforce`, free, not for children.
 5. Store listing, data safety form (answers below), privacy policy URL (step 9), content rating questionnaire.
 6. Release on the **Internal testing** track first (testers added by email; the whole staff fits), so staff can
    install from the Play Store on 1 Jan without waiting for a public review. Move to Production later. If Play is not
-   ready by 1 Jan, staff install the production APK directly (preview-style build) and move to Play later.
+   ready by 1 Jan, staff install the **staff** APK directly and move to Play later. A later Play install then needs the APK removed first, if Play re-signs the app with its own key.
 
 Data safety answers (from what the app actually does):
 - Collected: name, phone number, email (optional), approximate and precise location (at check-in/out only, not in the

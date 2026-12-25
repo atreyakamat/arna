@@ -22,6 +22,7 @@ import {
   setFollowUpSchema,
   followUpTaskSchema,
   assignmentOptionsSchema,
+  personTaskSchema,
   completeAssignedItemSchema,
   decideItemSchema,
   isItemActive,
@@ -67,6 +68,8 @@ import {
   type ChecklistBreakdownRow,
   type MonthlyTaskRow,
   monthStart,
+  type TaskChange,
+  type TaskSnapshot,
   type UpcomingMonthly,
   type PayRate,
   type PayAdjustment,
@@ -307,6 +310,14 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
   /** An unticked "as required" item is never due and never missed. */
   const counts = (o: ChecklistOccurrence): boolean => o.source !== 'as_required' || o.status === 'completed';
 
+  const taskChanges: (TaskChange & { employeeId: string })[] = [];
+  const snapshot = (i: ChecklistItem, a: { recurrence: ChecklistItem['recurrence'] | null; targetTime: string | null; isRequired: boolean | null }): TaskSnapshot => ({
+    title: i.title, instructions: i.instructions, recurrence: a.recurrence ?? i.recurrence,
+    targetTime: a.targetTime ?? i.targetTime, isRequired: a.isRequired ?? i.isRequired,
+  });
+  const recordChange = (employeeId: string, actorId: string, action: TaskChange['action'], before: TaskSnapshot | null, after: TaskSnapshot | null, effectiveOn: string) => {
+    taskChanges.push({ id: newId(), employeeId, at: new Date(now()).toISOString(), actorName: profiles.get(actorId)?.fullName ?? 'System', action, before, after, effectiveOn });
+  };
   const generateChecklist = (employeeId: string, date: string): number => {
     const day = resolveDay(date, { employeeId, weekly, holidays: [...holidays.values()], overrides });
     if (day.kind !== 'working') return 0;
@@ -321,7 +332,8 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
       if (rule.kind === 'monthly') {
         // already on another day of the same due window (ticked early, then the due day moved)
         const nominal = monthlyNominalOnOrAfter(rule.day, date);
-        if (occurrences.some((o) => occurrenceAssignment.get(o.id) === a.id && o.date >= addDays(nominal, -7) && o.date <= nominal)) continue;
+        if (occurrences.some((o) => occurrenceAssignment.get(o.id) === a.id && o.date >= addDays(nominal, -7) && o.date <= nominal && (!o.extra || o.status === 'completed'))) continue;
+        if (occurrences.some((o) => occurrenceAssignment.get(o.id) === a.id && o.extra && o.status === 'completed' && o.date <= nominal && o.date.slice(0, 7) === nominal.slice(0, 7))) continue;
       }
       const o: ChecklistOccurrence = {
         id: newId(), itemId: item.id, employeeId, employeeName: profiles.get(employeeId)?.fullName ?? null, date,
@@ -332,6 +344,22 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
       occurrenceAssignment.set(o.id, a.id);
       made++;
     }
+    // the monthly task day: on the 15th every other monthly task gets an optional line too
+    if (date.endsWith('-15')) {
+      for (const a of checklistAssignments) {
+        if (a.employeeId !== employeeId || a.startsOn > date || (a.endsOn !== null && a.endsOn < date) || (!a.active && a.endsOn === null)) continue;
+        const item = checklistItems.get(a.itemId);
+        if (item?.status !== 'active' || (a.recurrence ?? item.recurrence).kind !== 'monthly') continue;
+        if (occurrences.some((o) => occurrenceAssignment.get(o.id) === a.id && (o.date === date || (o.status === 'completed' && o.date.slice(0, 7) === date.slice(0, 7))))) continue;
+        const o: ChecklistOccurrence = {
+          id: newId(), itemId: item.id, employeeId, employeeName: profiles.get(employeeId)?.fullName ?? null, date,
+          title: item.title, isRequired: false, targetTime: a.targetTime ?? item.targetTime, status: 'pending', completedAt: null, source: 'as_required', extra: true,
+        };
+        occurrences.push(o);
+        occurrenceAssignment.set(o.id, a.id);
+        made++;
+      }
+    }
     return made;
   };
 
@@ -340,13 +368,15 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
   const upcomingMonthlyFor = (employeeId: string, today: string) => {
     const out: { a: StoredAssignment; item: ChecklistItem; due: string; occ: ChecklistOccurrence | undefined }[] = [];
     for (const a of checklistAssignments) {
-      if (a.employeeId !== employeeId || !a.active) continue;
+      if (a.employeeId !== employeeId) continue;
       const item = checklistItems.get(a.itemId);
+      // a person's own task follows the next-day rule here too
+      if (item?.ownerId ? a.startsOn > today || !(a.active || a.endsOn === today) : !a.active) continue;
       const rule = a.recurrence ?? item?.recurrence;
       if (item?.status !== 'active' || rule?.kind !== 'monthly') continue;
       const nominal = monthlyNominalOnOrAfter(rule.day, addDays(today, 1));
       const due = monthlyEffectiveDue(nominal, (d) => isWorkingDay(employeeId, d));
-      if (!due || due <= today || due > addDays(today, 7) || a.startsOn > due || (a.endsOn !== null && a.endsOn < due)) continue;
+      if (!due || due <= today || due > addDays(today, 7) || a.startsOn > due || (a.endsOn !== null && a.endsOn < due && a.endsOn !== today)) continue;
       const inWindow = occurrences.filter((o) => occurrenceAssignment.get(o.id) === a.id && o.date >= addDays(nominal, -7) && o.date <= nominal)
         .sort((x, y) => Number(y.status === 'completed') - Number(x.status === 'completed') || y.date.localeCompare(x.date));
       const occ = inWindow[0];
@@ -1241,6 +1271,9 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
           decidedAt: null, createdAt: new Date(nowMs).toISOString(),
         };
         corrections.push(c);
+        for (const p of profiles.values()) {
+          if (p.role !== 'employee' && p.isActive) addNotice(p.id, 'correction_request', c.id, `${c.employeeName ?? 'Employee'} asked for a correction`, `“${c.reason.slice(0, 200)}”`);
+        }
         audit(s.profileId, 'attendance.correction_requested', 'attendance_correction', c.id, `Requested ${v.eventType} at ${c.requestedTime}`);
         return clone(c);
       },
@@ -1260,6 +1293,7 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
         const c = mustFind(corrections.find((x) => x.id === v.id), 'Request');
         if (c.status !== 'pending') throw new ServiceError('CONFLICT', 'Already decided');
         if (v.approve) {
+          payLock(istDate(new Date(c.requestedTime)));
           const src = c.attendanceEventId ? attendance.find((e) => e.id === c.attendanceEventId) : undefined;
           const wp = src?.workplaceId ?? [...assignments].find((k) => k.startsWith(`${c.employeeId}|`))?.split('|')[1] ?? null;
           attendance.push({
@@ -1274,6 +1308,7 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
         c.status = v.approve ? 'approved' : 'rejected';
         c.decisionNote = note;
         c.decidedAt = new Date(now()).toISOString();
+        addNotice(c.employeeId, 'correction_decision', c.id, `Your correction was ${v.approve ? 'approved' : 'not approved'}`, note ?? '');
         audit(s.profileId, v.approve ? 'attendance.correction_approved' : 'attendance.correction_rejected', 'attendance_correction', c.id,
           `${v.approve ? 'Approved' : 'Rejected'} ${c.requestedEventType} correction for ${c.employeeName ?? c.employeeId}`);
         return clone(c);
@@ -1328,6 +1363,7 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
         const item = mustFind(checklistItems.get(itemId), 'Item');
         const emp = profiles.get(employeeId);
         if (!emp || emp.role !== 'employee' || !emp.isActive) throw new ServiceError('NOT_FOUND', 'Employee not found or inactive');
+        if (assigned && item.ownerId && item.ownerId !== employeeId) throw new ServiceError('CONFLICT', 'That task belongs to another person');
         const today = istDate(new Date(now()));
         if (assigned) {
           if (!checklistAssignments.some((a) => a.itemId === itemId && a.employeeId === employeeId && a.active)) {
@@ -1336,15 +1372,70 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
           audit(s.profileId, 'checklist.assign', 'checklist_item', itemId, `Assigned "${item.title}" to ${emp.fullName} (from tomorrow)`);
         } else {
           for (const a of checklistAssignments) {
-            if (a.itemId === itemId && a.employeeId === employeeId && a.active) { a.active = false; a.endsOn = today; }
+            if (a.itemId === itemId && a.employeeId === employeeId && a.active) { a.active = false; a.endsOn = a.startsOn > today ? null : today; }
           }
           audit(s.profileId, 'checklist.unassign', 'checklist_item', itemId, `Unassigned "${item.title}" from ${emp.fullName}`);
         }
       },
+      async savePersonTask(input) {
+        const s = requireManagement();
+        const v = parse(() => personTaskSchema.parse(input));
+        const emp = profiles.get(v.employeeId);
+        if (!emp || emp.role !== 'employee' || !emp.isActive) throw new ServiceError('NOT_FOUND', 'Employee not found or inactive');
+        const today = istDate(new Date(now()));
+        const a = v.itemId === null ? undefined : checklistAssignments.find((x) => x.itemId === v.itemId && x.employeeId === v.employeeId && x.active);
+        if (v.itemId !== null && !a) throw new ServiceError('NOT_FOUND', 'Item not found');
+        const old = v.itemId === null ? undefined : mustFind(checklistItems.get(v.itemId), 'Item');
+        const before = old && a ? snapshot(old, a) : null;
+        const item: ChecklistItem = {
+          id: newId(), title: v.title, instructions: v.instructions || null, recurrence: v.recurrence, targetTime: v.targetTime,
+          isRequired: v.isRequired && v.recurrence.kind !== 'as_required', status: 'active', version: (old?.version ?? 0) + 1, ownerId: v.employeeId,
+        };
+        // the old version runs to the end of today; one that never started is simply dropped
+        let startsOn = v.first && v.itemId === null ? today : addDays(today, 1);
+        if (a) {
+          a.active = false;
+          a.endsOn = a.startsOn > today ? null : today;
+          if (a.startsOn > startsOn) startsOn = a.startsOn;
+        }
+        checklistItems.set(item.id, item);
+        const next = { id: newId(), itemId: item.id, employeeId: v.employeeId, startsOn, endsOn: null, active: true, recurrence: null, targetTime: null, isRequired: null };
+        checklistAssignments.push(next);
+        if (a) for (const o of occurrences) if (occurrenceAssignment.get(o.id) === a.id && o.date > today) { occurrenceAssignment.set(o.id, next.id); o.itemId = item.id; }
+        recordChange(v.employeeId, s.profileId, a ? 'edit' : 'add', before, snapshot(item, next), a ? addDays(today, 1) : startsOn);
+        audit(s.profileId, a ? 'checklist.person_edit' : 'checklist.person_add', 'checklist_item', item.id,
+          a ? `Changed "${item.title}" for ${emp.fullName}` : `Added "${item.title}" to ${emp.fullName}`);
+        return item.id;
+      },
+      async removePersonTask({ employeeId, itemId }) {
+        const s = requireManagement();
+        const emp = profiles.get(employeeId);
+        if (!emp || emp.role !== 'employee') throw new ServiceError('NOT_FOUND', 'Employee not found or inactive');
+        const a = checklistAssignments.find((x) => x.itemId === itemId && x.employeeId === employeeId && x.active);
+        if (!a) throw new ServiceError('NOT_FOUND', 'Item not found');
+        const today = istDate(new Date(now()));
+        const item = mustFind(checklistItems.get(itemId), 'Item');
+        const before = snapshot(item, a);
+        a.active = false;
+        a.endsOn = a.startsOn > today ? null : today;
+        recordChange(employeeId, s.profileId, 'delete', before, null, addDays(today, 1));
+        audit(s.profileId, 'checklist.person_remove', 'checklist_item', itemId, `Deleted "${item.title}" for ${emp.fullName}`);
+      },
+      async listTaskChanges(employeeId) {
+        requireManagement();
+        return clone(taskChanges.filter((c) => c.employeeId === employeeId).reverse().map(({ employeeId: _e, ...c }) => c));
+      },
       async listAssignments() {
         requireManagement();
         return checklistAssignments.filter((a) => a.active).map((a) => ({
-          itemId: a.itemId, employeeId: a.employeeId, recurrence: a.recurrence, targetTime: a.targetTime, isRequired: a.isRequired,
+          itemId: a.itemId, employeeId: a.employeeId, startsOn: a.startsOn, recurrence: a.recurrence, targetTime: a.targetTime, isRequired: a.isRequired,
+        }));
+      },
+      async listPersonTasks(employeeId) {
+        requireManagement();
+        return checklistAssignments.filter((a) => a.active && a.employeeId === employeeId).map((a) => ({
+          item: clone(mustFind(checklistItems.get(a.itemId), 'Item')),
+          assignment: { itemId: a.itemId, employeeId: a.employeeId, startsOn: a.startsOn, recurrence: a.recurrence, targetTime: a.targetTime, isRequired: a.isRequired },
         }));
       },
       async setAssignmentOptions(input) {
@@ -1373,9 +1464,13 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
         const today = istDate(new Date(now()));
         let n = 0;
         for (const a of checklistAssignments.filter((x) => x.employeeId === fromEmployeeId && x.active)) {
-          if (checklistItems.get(a.itemId)?.status !== 'active') continue;
-          if (checklistAssignments.some((x) => x.itemId === a.itemId && x.employeeId === toEmployeeId && x.active)) continue;
-          checklistAssignments.push({ ...a, id: newId(), employeeId: toEmployeeId, startsOn: addDays(today, 1), endsOn: null, active: true });
+          const item = checklistItems.get(a.itemId);
+          if (item?.status !== 'active') continue;
+          if (checklistAssignments.some((x) => x.employeeId === toEmployeeId && x.active && (x.itemId === a.itemId
+            || (item.ownerId && checklistItems.get(x.itemId)?.ownerId === toEmployeeId && checklistItems.get(x.itemId)?.title === item.title)))) continue;
+          let itemId = a.itemId;
+          if (item.ownerId) { itemId = newId(); checklistItems.set(itemId, { ...item, id: itemId, ownerId: toEmployeeId, version: 1 }); }
+          checklistAssignments.push({ ...a, itemId, id: newId(), employeeId: toEmployeeId, startsOn: addDays(today, 1), endsOn: null, active: true });
           n++;
         }
         audit(s.profileId, 'checklist.copy', 'profile', toEmployeeId, `Copied ${n} duties from another person (from tomorrow)`);
@@ -1456,7 +1551,7 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
         for (const e of ids) {
           const emp = profiles.get(e);
           if (emp?.role !== 'employee' || !emp.isActive) throw new ServiceError('NOT_FOUND', 'Employee not found or inactive');
-          if (!isWorkingDay(e, today)) { r.notWorking++; continue; }
+          if (!isWorkingDay(e, today) && details.get(e)?.scheduleMode !== 'flexible') { r.notWorking++; continue; }
           let a = checklistAssignments.find((x) => x.itemId === itemId && x.employeeId === e && x.active);
           if (!a) {
             a = { id: newId(), itemId, employeeId: e, startsOn: today, endsOn: null, active: true, recurrence: null, targetTime: null, isRequired: null };
@@ -2024,8 +2119,8 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
           const counts = new Map<string, number>();
           for (const e of inMonth) if (e.workplaceId) counts.set(e.workplaceId, (counts.get(e.workplaceId) ?? 0) + 1);
           const top = [...counts.entries()].map(([id, n]) => ({ name: workplaces.get(id)?.name ?? '', n })).sort((a, b) => b.n - a.n || a.name.localeCompare(b.name))[0];
-          const assigned = [...assignments].filter((k) => k.startsWith(`${p.id}|`)).map((k) => workplaces.get(k.split('|')[1] ?? '')?.name ?? '').sort()[0];
-          const lastDay = own.filter((e) => e.istDate <= m1).map((e) => e.istDate).sort().at(-1) ?? null;
+          const assigned = [...assignments].filter((k) => k.startsWith(`${p.id}|`)).map((k) => workplaces.get(k.split('|')[1] ?? '')?.name ?? '').sort((a, b) => a.localeCompare(b))[0];
+          const lastDay = own.filter((e) => e.istDate <= m1).map((e) => e.istDate).sort((a, b) => a.localeCompare(b)).at(-1) ?? null;
           people.push({
             employeeId: p.id, fullName: p.fullName, employeeCode: d?.employeeCode ?? null, jobTitle: d?.jobTitle ?? null,
             workplaceName: top?.name ?? assigned ?? null, started: d?.joinedOn ?? istDate(new Date(p.createdAt ?? 0)),
@@ -2162,17 +2257,30 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
         if (l.status !== 'pending' && l.status !== 'approved') throw new ServiceError('CONFLICT', 'This request is already closed');
         const today = istDate(new Date(now()));
         if (!mgmt && l.status === 'approved' && l.startDate <= today) throw new ServiceError('CONFLICT', 'This leave has already started: ask your manager');
-        l.status = 'cancelled';
-        if (mgmt) { l.decidedByName = profiles.get(s.profileId)?.fullName ?? null; l.decidedAt = new Date(now()).toISOString(); }
+        const wasApproved = l.status === 'approved';
+        const kept: string[] = []; // days of this leave already taken: they stay leave (0061)
         for (const key of leaveDays.get(l.id) ?? []) {
           const [emp, date] = key.split('|');
           const worked = attendance.some((e) => e.employeeId === emp && e.eventType === 'check_in' && e.istDate === date);
           if (date! > today || (date === today && !worked)) {
             const i = overrides.findIndex((x) => x.employeeId === emp && x.date === date);
             if (i >= 0) overrides.splice(i, 1);
-          }
+          } else kept.push(key);
         }
-        leaveDays.delete(l.id);
+        if (kept.length > 0 && kept.length === leaveDays.get(l.id)?.length) throw new ServiceError('CONFLICT', 'These days have already been taken');
+        if (kept.length > 0) {
+          leaveDays.set(l.id, kept);
+          l.endDate = kept.map((k) => k.split('|')[1]!).sort((a, b) => a.localeCompare(b)).at(-1)!;
+          l.paidDays = kept.filter((k) => leavePaid.get(k)).length;
+          l.unpaidDays = kept.length - l.paidDays;
+        } else {
+          leaveDays.delete(l.id);
+          l.status = 'cancelled';
+        }
+        if (mgmt) {
+          l.decidedByName = profiles.get(s.profileId)?.fullName ?? null; l.decidedAt = new Date(now()).toISOString();
+          if (wasApproved) addNotice(l.employeeId, 'leave_decision', l.id, `Your ${l.leaveType} leave was ${kept.length > 0 ? 'shortened' : 'taken back'}`, kept.length > 0 ? `It now ends on ${l.endDate}` : 'These are working days again.');
+        }
         return clone(l);
       },
       async balance() {

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Pressable, RefreshControl, Text, View } from 'react-native';
 import {
-  addDays, formatDateTimeIst, formatDuration, formatPercent, istDate,
+  addDays, formatDateShort, formatDateTimeIst, formatDuration, formatPercent, formatTimeIst, istDate,
 } from '@arna/business-logic';
 import { attendanceHeatmap, loadMyInsights, type HeatDay, type HeatState } from '@arna/services';
 import { Header } from '../components/Header';
@@ -78,7 +78,7 @@ export default function History() {
       ) : null}
 
       <SectionTitle>Last 12 weeks</SectionTitle>
-      <ErrorBanner message={error ? errorMessage(error) : null} />
+      <ErrorBanner message={error ? errorMessage(error) : null} onRetry={reloadAll} />
       {loading && !data ? <Loading /> : <Heatmap weeks={attendanceHeatmap(data ?? [], today, 12)} />}
     </Page>
   );
@@ -88,16 +88,26 @@ export default function History() {
 function Heatmap({ weeks }: Readonly<{ weeks: HeatDay[][] }>) {
   const all = weeks.flat();
   const count = (state: HeatState) => all.filter((d) => d.state === state).length;
+  const [picked, setPicked] = useState<HeatDay | null>(null);
+  const describe = (d: HeatDay) => {
+    if (!d.checkedInAt) return `${formatDateShort(d.date)}: no check-in`;
+    return `${formatDateShort(d.date)}: ${d.state === 'late' ? 'late' : 'on time'}, checked in ${formatTimeIst(d.checkedInAt)}`;
+  };
   const fill: Record<HeatState, string> = { came: colors.ok, late: colors.warn, none: colors.subtle, future: 'transparent' };
   return (
     <Card>
-      <View accessible accessibilityLabel={`Last ${weeks.length} weeks: on time ${count('came')} days, late ${count('late')} days`} style={{ flexDirection: 'row', gap: 4 }}>
+      <View accessibilityLabel={`Last ${weeks.length} weeks: on time ${count('came')} days, late ${count('late')} days`} style={{ flexDirection: 'row', gap: 4 }}>
         {weeks.map((week) => (
           <View key={week[0]!.date} style={{ flex: 1, gap: 4 }}>
-            {week.map((d) => <View key={d.date} style={{ aspectRatio: 1, borderRadius: 4, backgroundColor: fill[d.state] }} />)}
+            {week.map((d) => (
+              <Pressable key={d.date} accessibilityRole="button" accessibilityLabel={describe(d)} disabled={d.state === 'future'}
+                onPress={() => setPicked(d)}
+                style={{ aspectRatio: 1, borderRadius: 4, backgroundColor: fill[d.state], borderWidth: picked?.date === d.date ? 2 : 0, borderColor: colors.ink }} />
+            ))}
           </View>
         ))}
       </View>
+      <Text accessibilityLiveRegion="polite" style={{ color: colors.ink, marginTop: 10 }}>{picked ? describe(picked) : 'Tap a square to see that day.'}</Text>
       <View style={{ flexDirection: 'row', gap: 14, marginTop: 10 }}>
         {([['came', 'On time'], ['late', 'Late'], ['none', 'No check-in']] as const).map(([state, label]) => (
           <View key={state} style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>

@@ -1,10 +1,11 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { WEEKDAY_DISPLAY_ORDER, WEEKDAY_NAMES, istDate, parseCoordinates } from '@arna/business-logic'
-import { onboardEmployee } from '@arna/services'
+import { onboardEmployee, type NewTask } from '@arna/services'
 import type { AppRole } from '@arna/shared'
 import { SCHEDULE_MODES, SCHEDULE_MODE_LABEL, type ScheduleMode } from '@arna/validation'
 import { DepartmentPicker } from './DepartmentPicker'
+import { TaskDrafts } from './TaskDrafts'
 import { Button, ErrorBanner, Field, PhoneField } from './ui'
 import { errorMessage } from '../lib/errors'
 import { useServices } from '../lib/services'
@@ -15,18 +16,17 @@ export interface Issued { name: string; phone: string; password: string; warning
 const DEFAULT_DAYS = [1, 2, 3, 4, 5, 6] // Mon to Sat; Sunday is the weekly off
 
 /**
- * The one place to create a person: account, work details, workplaces, work days and daily duties.
- * The employee ID is assigned automatically. Work days and duties start tomorrow.
+ * The one place to create a person: account, work details, workplaces, work days and their own tasks.
+ * The employee ID is assigned automatically. Work days start tomorrow.
  */
 export function AddEmployeeDialog({ onCancel, onCreated }: { onCancel(): void; onCreated(i: Issued): void }) {
   const services = useServices()
-  const { workplaces, schedules, checklists } = services
+  const { workplaces, schedules } = services
   const qc = useQueryClient()
   const [newPlace, setNewPlace] = useState(false)
   const [newShift, setNewShift] = useState(false)
   const places = useQuery({ queryKey: ['workplaces'], queryFn: () => workplaces.list() })
   const shifts = useQuery({ queryKey: ['shifts'], queryFn: () => schedules.listShifts() })
-  const items = useQuery({ queryKey: ['checklist-items'], queryFn: () => checklists.listItems() })
 
   const [fullName, setFullName] = useState('')
   const [phone, setPhone] = useState('')
@@ -40,7 +40,7 @@ export function AddEmployeeDialog({ onCancel, onCreated }: { onCancel(): void; o
   const [days, setDays] = useState<number[]>(DEFAULT_DAYS)
   const [shiftId, setShiftId] = useState('')
   const [mode, setMode] = useState<ScheduleMode>('fixed')
-  const [dutyIds, setDutyIds] = useState<string[]>([])
+  const [tasks, setTasks] = useState<(NewTask & { key: number })[]>([])
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
 
@@ -59,7 +59,7 @@ export function AddEmployeeDialog({ onCancel, onCreated }: { onCancel(): void; o
         workplaceIds: isEmployee ? placeIds : [],
         scheduleMode: isEmployee ? mode : 'fixed',
         weekly: isEmployee && mode === 'fixed' && shiftId ? days.map((weekday) => ({ weekday, shiftId })) : [],
-        checklistItemIds: isEmployee ? dutyIds : [],
+        tasks: isEmployee ? tasks : [],
       })
       onCreated({
         name: r.profile.fullName, phone: r.profile.phone, password: r.temporaryPassword,
@@ -177,16 +177,9 @@ export function AddEmployeeDialog({ onCancel, onCreated }: { onCancel(): void; o
               )}
 
               <fieldset className={fieldset}>
-                <legend className={legend}>Daily duties</legend>
-                {items.isSuccess && (items.data ?? []).length === 0 && <p className="text-sm text-slate-500">No duties yet. Create them under Checklists; you can assign them here later.</p>}
-                <div className="grid gap-1 sm:grid-cols-2">
-                  {(items.data ?? []).filter((i) => i.status === 'active').map((i) => (
-                    <label key={i.id} className="flex items-center gap-2 text-sm">
-                      <input type="checkbox" checked={dutyIds.includes(i.id)} onChange={() => setDutyIds(toggle(dutyIds, i.id))} /> {i.title}
-                    </label>
-                  ))}
-                </div>
-                <p className="mt-2 text-xs text-slate-500">Duties start tomorrow, so nothing shows up half-way through today.</p>
+                <legend className={legend}>Their tasks</legend>
+                <TaskDrafts value={tasks} onChange={setTasks} />
+                <p className="mt-2 text-xs text-slate-500">Only this person gets these. They start on the first work day.</p>
               </fieldset>
             </>
           )}
@@ -206,7 +199,7 @@ function QuickWorkplace({ onCreated, onCancel }: { onCreated(id: string): void; 
   const { workplaces } = useServices()
   const [name, setName] = useState('')
   const [coords, setCoords] = useState('')
-  const [radius, setRadius] = useState('200')
+  const [radius, setRadius] = useState('100')
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   async function save() {
@@ -242,7 +235,7 @@ function QuickShift({ onCreated, onCancel }: { onCreated(id: string): void; onCa
   const [busy, setBusy] = useState(false)
   async function save() {
     setBusy(true); setError(null)
-    try { const s = await schedules.createShift({ name, startTime: start, endTime: end, graceMinutes: 10 }); onCreated(s.id) }
+    try { const s = await schedules.createShift({ name, startTime: start, endTime: end, graceMinutes: 15 }); onCreated(s.id) }
     catch (e) { setError(errorMessage(e)) } finally { setBusy(false) }
   }
   return (

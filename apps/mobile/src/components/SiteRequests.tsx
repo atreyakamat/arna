@@ -32,8 +32,8 @@ export function SiteRequests({ version = 0, focusId }: { version?: number; focus
   async function pick(source: 'camera' | 'gallery') {
     setFail(null);
     try {
-      const perm = source === 'camera' ? await ImagePicker.requestCameraPermissionsAsync() : await ImagePicker.requestMediaLibraryPermissionsAsync();
-      if (!perm.granted) return setFail(source === 'camera' ? 'Camera is not allowed. You can allow it in your phone settings.' : 'Photos are not allowed. You can allow them in your phone settings.');
+      const perm = source === 'camera' ? await ImagePicker.requestCameraPermissionsAsync() : null;
+      if (perm && !perm.granted) return setFail('Camera is not allowed. You can allow it in your phone settings.');
       const opts: ImagePicker.ImagePickerOptions = { mediaTypes: ['images'], quality: 0.5, allowsMultipleSelection: false, exif: false };
       const res = source === 'camera' ? await ImagePicker.launchCameraAsync(opts) : await ImagePicker.launchImageLibraryAsync(opts);
       if (res.canceled || !res.assets[0]) return;

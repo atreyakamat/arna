@@ -31,6 +31,7 @@ import {
   setFollowUpSchema,
   followUpTaskSchema,
   assignmentOptionsSchema,
+  personTaskSchema,
   completeAssignedItemSchema,
   decideItemSchema,
   isItemUnfinished,
@@ -75,6 +76,7 @@ import {
   respondPenaltySchema,
   decideDisputeSchema,
   cancelAdjustmentSchema,
+  type TaskSnapshot,
   type UpcomingMonthly,
   type PayAdjustment,
   type PayRate,
@@ -85,6 +87,7 @@ import {
 import { ADMIN_ONLY_LOGIN, canManageLogin, isManagement, type AppRole } from '@arna/shared';
 import { istDate, resolveDay, type DayHours, type DayKind, type LeaveKind } from '@arna/business-logic';
 import { ServiceError, type AppErrorEntry, type AuditEntry, type ProvisionEmployeeInput, type Services, type Session, type StatementPerson } from './types';
+import type { KeyValueStore } from './offlineQueue';
 
 /**
  * Supabase-backed Services. The browser/app only ever holds the public (publishable) key: every
@@ -136,7 +139,14 @@ const snakeToCamel = (k: string) => k.replace(/_([a-z])/g, (_m, c: string) => c.
 export const camelRow = <T>(r: Record<string, unknown>): T =>
   Object.fromEntries(Object.entries(r).map(([k, v]) => [snakeToCamel(k), v])) as T;
 
+/**
+ * A request that got no answer (no signal) comes back from the client with no database code, only the browser's or
+ * phone's fetch failure. Every read and write must say "No internet" for it, never "Something went wrong".
+ */
+const NO_ANSWER = /network request failed|failed to fetch|fetch failed|load failed|networkerror/i;
+
 export function mapDbError(error: NonNullable<DbError>): ServiceError {
+  if (!error.code && NO_ANSWER.test(error.message ?? '')) return new ServiceError('OFFLINE', 'No connection');
   const known = CONSTRAINT_TEXT[constraintOf(error.message) ?? ''];
   switch (error.code) {
     case '42501':
@@ -190,23 +200,23 @@ const CORRECTION_COLS = 'id, employee_id, attendance_event_id, requested_event_t
 
 type ChecklistItemRow = {
   id: string; title: string; instructions: string | null; recurrence_rule: ChecklistRecurrence;
-  target_time: string | null; is_required: boolean; status: ChecklistItemStatus; version: number;
+  target_time: string | null; is_required: boolean; status: ChecklistItemStatus; version: number; owner_id?: string | null;
 };
-const CHECKLIST_ITEM_COLS = 'id, title, instructions, recurrence_rule, target_time, is_required, status, version';
+const CHECKLIST_ITEM_COLS = 'id, title, instructions, recurrence_rule, target_time, is_required, status, version, owner_id';
 export const toChecklistItem = (r: ChecklistItemRow): ChecklistItem => ({
   id: r.id, title: r.title, instructions: r.instructions, recurrence: r.recurrence_rule, targetTime: hhmm(r.target_time),
-  isRequired: r.is_required, status: r.status, version: r.version,
+  isRequired: r.is_required, status: r.status, version: r.version, ownerId: r.owner_id ?? null,
 });
 type OccurrenceRow = {
   id: string; item_id: string; employee_id: string; scheduled_date: string; title_snapshot: string;
   required_snapshot: boolean; target_time_snapshot: string | null; status: ChecklistOccurrence['status'];
-  completed_at: string | null; employee?: { full_name: string } | null; source?: ChecklistOccurrence['source'];
+  completed_at: string | null; employee?: { full_name: string } | null; source?: ChecklistOccurrence['source']; extra?: boolean;
 };
-const OCCURRENCE_COLS = 'id, item_id, employee_id, scheduled_date, title_snapshot, required_snapshot, target_time_snapshot, status, completed_at, source';
+const OCCURRENCE_COLS = 'id, item_id, employee_id, scheduled_date, title_snapshot, required_snapshot, target_time_snapshot, status, completed_at, source, extra';
 export const toOccurrence = (r: OccurrenceRow): ChecklistOccurrence => ({
   id: r.id, itemId: r.item_id, employeeId: r.employee_id, employeeName: r.employee?.full_name ?? null, date: r.scheduled_date,
   title: r.title_snapshot, isRequired: r.required_snapshot, targetTime: hhmm(r.target_time_snapshot), status: r.status, completedAt: r.completed_at,
-  source: r.source ?? 'schedule',
+  source: r.source ?? 'schedule', ...(r.extra ? { extra: true } : {}),
 });
 type UpcomingRow = { item_id: string; title: string; due_date: string; is_required: boolean; target_time: string | null; status: UpcomingMonthly['status'] | null };
 export const toUpcoming = (r: UpcomingRow): UpcomingMonthly => ({
@@ -492,21 +502,65 @@ export const LIVE_TABLES = [
 export interface SupabaseServicesOptions {
   /** Clock, injectable for tests (ms since epoch). */
   now?: () => number;
+  /**
+   * The phone's secure storage. When given, the last good session is kept there so the app can open with no signal
+   * (offline check-in on a cold start). It only decides which screens show: every request still needs the real sign-in.
+   */
+  offlineStore?: KeyValueStore;
 }
+
+/** Where the last good session is kept on the phone (one per phone: a new sign-in replaces it). */
+export const LAST_SESSION_KEY = 'arna_last_session';
+interface SavedSession { authUserId: string; session: Session }
 
 export function createSupabaseServices(client: SupabaseClient, opts: SupabaseServicesOptions = {}): Services {
   const now = opts.now ?? (() => Date.now());
   let session: Session | null = null;
   let pendingFactorId: string | null = null;
+  /** True while the session in use came from the phone's copy because there was no signal. */
+  let restoredOffline = false;
+  const store = opts.offlineStore;
+
+  const saveLast = async (authUserId: string, s: Session) => {
+    try { await store?.setItem(LAST_SESSION_KEY, JSON.stringify({ authUserId, session: s } satisfies SavedSession)); } catch { /* best effort */ }
+  };
+  const forgetLast = async () => {
+    try { await store?.removeItem(LAST_SESSION_KEY); } catch { /* best effort */ }
+  };
+  const readLast = async (): Promise<SavedSession | null> => {
+    try {
+      const raw = await store?.getItem(LAST_SESSION_KEY);
+      if (!raw) return null;
+      const v = JSON.parse(raw) as Partial<SavedSession>;
+      const s = v.session;
+      const ok = typeof v.authUserId === 'string' && s && typeof s.profileId === 'string' && typeof s.role === 'string'
+        && typeof s.mustChangePassword === 'boolean' && typeof s.mfa === 'string';
+      return ok ? (v as SavedSession) : null;
+    } catch { return null; }
+  };
 
   /** Builds our Session from the Auth session + profile + MFA assurance level. */
+  /** The signed-in auth user seen by the last buildSession, even when its profile could not be read. */
+  let lastAuthUserId: string | null = null;
   const buildSession = async (): Promise<Session | null> => {
-    const { data } = await client.auth.getSession();
+    lastAuthUserId = null;
+    const { data, error: authError } = await client.auth.getSession();
+    // No signal while the saved sign-in needs renewing: say so, and keep the person signed in.
+    if (authError?.name === 'AuthRetryableFetchError') throw new ServiceError('OFFLINE', 'No connection');
     const user = data.session?.user;
-    if (!user) return (session = null);
-    const { data: p } = await client.from('profiles').select(PROFILE_COLS).eq('auth_user_id', user.id).maybeSingle();
+    if (!user) {
+      restoredOffline = false;
+      await forgetLast();
+      return (session = null);
+    }
+    lastAuthUserId = user.id;
+    const { data: p, error, status } = await client.from('profiles').select(PROFILE_COLS).eq('auth_user_id', user.id).maybeSingle();
+    // A request that failed says nothing about the account: never sign someone out because of it.
+    if (error) throw status === 0 ? new ServiceError('OFFLINE', 'No connection') : mapDbError(error);
     // No active profile = not provisioned (or deactivated): nobody outside the database gets in.
     if (!p || !p.is_active) {
+      restoredOffline = false;
+      await forgetLast();
       await client.auth.signOut();
       return (session = null);
     }
@@ -515,7 +569,10 @@ export function createSupabaseServices(client: SupabaseClient, opts: SupabaseSer
       const { data: aal } = await client.auth.mfa.getAuthenticatorAssuranceLevel();
       mfa = aal?.currentLevel === 'aal2' ? 'verified' : aal?.nextLevel === 'aal2' ? 'verify_required' : 'enrol_required';
     }
-    return (session = { profileId: p.id, role: p.role as AppRole, mustChangePassword: p.must_change_password, mfa });
+    session = { profileId: p.id, role: p.role as AppRole, mustChangePassword: p.must_change_password, mfa };
+    restoredOffline = false;
+    await saveLast(user.id, session);
+    return session;
   };
 
   /** Calls an Edge Function and turns its JSON error body into a ServiceError. */
@@ -634,12 +691,26 @@ export function createSupabaseServices(client: SupabaseClient, opts: SupabaseSer
       async signOut() {
         session = null;
         pendingFactorId = null;
+        restoredOffline = false;
+        await forgetLast();
         await client.auth.signOut();
       },
       async restore() {
-        const s = await buildSession();
-        return s ? { ...s } : null;
+        try {
+          const s = await buildSession();
+          return s ? { ...s } : null;
+        } catch (e) {
+          // No signal on a cold start: open with the copy kept on the phone, so a check-in can still be saved and sent
+          // later. Only the same person's copy is used, and the server still checks the real sign-in on every request.
+          if (!(e instanceof ServiceError) || e.code !== 'OFFLINE') throw e;
+          const saved = await readLast();
+          if (!saved || (lastAuthUserId && lastAuthUserId !== saved.authUserId)) throw e;
+          session = { ...saved.session };
+          restoredOffline = true;
+          return { ...session };
+        }
       },
+      wasRestoredOffline: () => restoredOffline,
       getSession: () => (session ? { ...session } : null),
       async changePassword(newPassword) {
         if (!session) throw new ServiceError('UNAUTHENTICATED');
@@ -695,7 +766,7 @@ export function createSupabaseServices(client: SupabaseClient, opts: SupabaseSer
     employees: {
       async list() {
         requireManagement();
-        return check<ProfileRow[]>(await client.from('profiles').select(PROFILE_COLS).order('full_name')).map(toProfile);
+        return (await allPages<ProfileRow>((from, to) => client.from('profiles').select(PROFILE_COLS).order('full_name').order('id').range(from, to) as never)).map(toProfile);
       },
       async get(id) {
         requireReady();
@@ -732,9 +803,8 @@ export function createSupabaseServices(client: SupabaseClient, opts: SupabaseSer
       },
       async listDetails() {
         requireManagement();
-        const rows = check<(DetailsRow & { employee_id: string })[]>(
-          await client.from('employee_details').select('employee_id, employee_code, job_title, department, joined_on, employment_status, schedule_mode, contact_email').limit(2000),
-        );
+        const rows = await allPages<DetailsRow & { employee_id: string }>((from, to) =>
+          client.from('employee_details').select('employee_id, employee_code, job_title, department, joined_on, employment_status, schedule_mode, contact_email').order('employee_id').range(from, to) as never);
         return Object.fromEntries(rows.map((r) => [r.employee_id, toDetails(r)]));
       },
       async saveDetails(id, input) {
@@ -829,8 +899,8 @@ export function createSupabaseServices(client: SupabaseClient, opts: SupabaseSer
       },
       async listAssignments() {
         requireManagement();
-        return check<{ employee_id: string; workplace_id: string }[]>(
-          await client.from('employee_workplaces').select('employee_id, workplace_id'),
+        return (await allPages<{ employee_id: string; workplace_id: string }>((from, to) =>
+          client.from('employee_workplaces').select('employee_id, workplace_id').order('employee_id').order('workplace_id').range(from, to) as never)
         ).map((r) => ({ employeeId: r.employee_id, workplaceId: r.workplace_id }));
       },
       async listForEmployee(employeeId) {
@@ -935,8 +1005,9 @@ export function createSupabaseServices(client: SupabaseClient, opts: SupabaseSer
       },
       async listItems() {
         requireManagement();
-        return check<ChecklistItemRow[]>(
-          await client.from('checklist_items').select(CHECKLIST_ITEM_COLS).order('title').limit(500),
+        // every page: each edit of a person's task keeps the older version, so the list only grows
+        return (await allPages<ChecklistItemRow>((from, to) =>
+          client.from('checklist_items').select(CHECKLIST_ITEM_COLS).order('title').order('id').range(from, to) as never)
         ).map(toChecklistItem);
       },
       async setAssignment({ itemId, employeeId, assigned }) {
@@ -944,14 +1015,52 @@ export function createSupabaseServices(client: SupabaseClient, opts: SupabaseSer
         const res = await client.rpc('set_checklist_assignment', { p_item: itemId, p_employee: employeeId, p_assigned: assigned });
         if (res.error) throw mapAttendanceError(res.error);
       },
+      async savePersonTask(input) {
+        requireManagement();
+        const v = parse(() => personTaskSchema.parse(input));
+        const res = await client.rpc('save_person_task', {
+          p_employee: v.employeeId, p_item: v.itemId, p_title: v.title, p_instructions: v.instructions, p_recurrence: v.recurrence,
+          p_target_time: v.targetTime, p_required: v.isRequired, p_first: v.first,
+        });
+        if (res.error) throw rpcError(res); // no answer at all reads as "No internet"
+        return res.data as string;
+      },
+      async removePersonTask({ employeeId, itemId }) {
+        requireManagement();
+        const res = await client.rpc('remove_person_task', { p_employee: employeeId, p_item: itemId });
+        if (res.error) throw rpcError(res); // no answer at all reads as "No internet"
+      },
+      async listTaskChanges(employeeId) {
+        requireManagement();
+        return check<{ id: string; at: string; action: 'add' | 'edit' | 'delete'; before: TaskSnapshot | null; after: TaskSnapshot | null; effective_on: string; actor: { full_name: string } | null }[]>(
+          (await client.from('checklist_changes')
+            .select('id, at, action, before, after, effective_on, actor:profiles!checklist_changes_actor_id_fkey(full_name)')
+            .eq('employee_id', employeeId).order('at', { ascending: false }).limit(200)) as never,
+        ).map((r) => ({ id: r.id, at: r.at, action: r.action, before: r.before, after: r.after, effectiveOn: r.effective_on, actorName: r.actor?.full_name ?? 'System' }));
+      },
       async listAssignments() {
         requireManagement();
-        return check<{ item_id: string; employee_id: string; recurrence_override: ChecklistRecurrence | null; target_time_override: string | null; required_override: boolean | null }[]>(
-          await client.from('checklist_assignments')
-            .select('item_id, employee_id, recurrence_override, target_time_override, required_override').eq('is_active', true).limit(2000),
+        return (await allPages<{ item_id: string; employee_id: string; starts_on: string; recurrence_override: ChecklistRecurrence | null; target_time_override: string | null; required_override: boolean | null }>((from, to) =>
+          client.from('checklist_assignments')
+            .select('item_id, employee_id, starts_on, recurrence_override, target_time_override, required_override').eq('is_active', true)
+            .order('item_id').order('employee_id').range(from, to) as never)
         ).map((r) => ({
-          itemId: r.item_id, employeeId: r.employee_id, recurrence: r.recurrence_override,
+          itemId: r.item_id, employeeId: r.employee_id, startsOn: r.starts_on, recurrence: r.recurrence_override,
           targetTime: r.target_time_override ? r.target_time_override.slice(0, 5) : null, isRequired: r.required_override,
+        }));
+      },
+      async listPersonTasks(employeeId) {
+        requireManagement();
+        return (await allPages<{ item_id: string; employee_id: string; starts_on: string; recurrence_override: ChecklistRecurrence | null; target_time_override: string | null; required_override: boolean | null; item: ChecklistItemRow }>((from, to) =>
+          client.from('checklist_assignments')
+            .select(`item_id, employee_id, starts_on, recurrence_override, target_time_override, required_override, item:checklist_items!inner(${CHECKLIST_ITEM_COLS})`)
+            .eq('employee_id', employeeId).eq('is_active', true).order('item_id').range(from, to) as never)
+        ).map((r) => ({
+          item: toChecklistItem(r.item),
+          assignment: {
+            itemId: r.item_id, employeeId: r.employee_id, startsOn: r.starts_on, recurrence: r.recurrence_override,
+            targetTime: r.target_time_override ? r.target_time_override.slice(0, 5) : null, isRequired: r.required_override,
+          },
         }));
       },
       async setAssignmentOptions(input) {
@@ -977,13 +1086,18 @@ export function createSupabaseServices(client: SupabaseClient, opts: SupabaseSer
       },
       async listOccurrences(filter = {}) {
         requireManagement();
-        let q = client.from('checklist_occurrences')
-          .select(`${OCCURRENCE_COLS}, employee:profiles!checklist_occurrences_employee_id_fkey(full_name)`);
-        if (filter.date) q = q.eq('scheduled_date', filter.date);
-        if (filter.employeeId) q = q.eq('employee_id', filter.employeeId);
-        return check<OccurrenceRow[]>(
-          (await q.order('scheduled_date', { ascending: false }).order('title_snapshot').limit(1000)) as never,
-        ).map(toOccurrence);
+        const query = () => {
+          let q = client.from('checklist_occurrences')
+            .select(`${OCCURRENCE_COLS}, employee:profiles!checklist_occurrences_employee_id_fkey(full_name)`);
+          if (filter.date) q = q.eq('scheduled_date', filter.date);
+          if (filter.employeeId) q = q.eq('employee_id', filter.employeeId);
+          return q.order('scheduled_date', { ascending: false }).order('title_snapshot').order('id');
+        };
+        // one day is read in full (200 people with 10 duties each is two pages); without a day, the latest 1000
+        const rows = filter.date
+          ? await allPages<OccurrenceRow>((from, to) => query().range(from, to) as never)
+          : check<OccurrenceRow[]>((await query().limit(1000)) as never);
+        return rows.map(toOccurrence);
       },
       async myChecklist() {
         requireReady();
@@ -1099,11 +1213,21 @@ export function createSupabaseServices(client: SupabaseClient, opts: SupabaseSer
       },
       async list(filter = {}) {
         requireManagement();
-        let q = client.from('assigned_items')
-          .select(`${ASSIGNED_COLS}, assignee:profiles!assigned_items_assignee_id_fkey(full_name), giver:profiles!assigned_items_assigned_by_fkey(full_name)`);
-        if (filter.employeeId) q = q.eq('assignee_id', filter.employeeId);
-        if (filter.status) q = q.eq('status', filter.status);
-        return check<AssignedRow[]>((await q.order('created_at', { ascending: false }).limit(1000)) as never).map(toAssignedItem);
+        const query = () => {
+          let q = client.from('assigned_items')
+            .select(`${ASSIGNED_COLS}, assignee:profiles!assigned_items_assignee_id_fkey(full_name), giver:profiles!assigned_items_assigned_by_fkey(full_name)`);
+          if (filter.employeeId) q = q.eq('assignee_id', filter.employeeId);
+          if (filter.status) q = q.eq('status', filter.status);
+          return q.order('created_at', { ascending: false }).order('id');
+        };
+        const latest = check<AssignedRow[]>((await query().limit(1000)) as never);
+        // a full page means older ones exist: unfinished work must never drop off the list because it is old
+        if (latest.length >= 1000 && !filter.status) {
+          const seen = new Set(latest.map((r) => r.id));
+          const open = await allPages<AssignedRow>((from, to) => query().not('status', 'in', '(done,cancelled)').range(from, to) as never);
+          latest.push(...open.filter((r) => !seen.has(r.id)));
+        }
+        return latest.map(toAssignedItem);
       },
       async listMine() {
         requireReady();
@@ -1333,11 +1457,11 @@ export function createSupabaseServices(client: SupabaseClient, opts: SupabaseSer
       async monthlyStatement(month) {
         requireManagement();
         const m0 = parse(() => isoDateSchema.parse(monthStart(month)));
-        const res = await client.rpc('monthly_statement', { p_month: m0 });
-        if (res.error) throw mapAttendanceError(res.error);
+        // one row per person per day, so more than about 30 people is more than one page
+        const rows = await allPages<StatementRow>((from, to) => client.rpc('monthly_statement', { p_month: m0 }).range(from, to) as never);
         const people: StatementPerson[] = [];
         const byId = new Map<string, StatementPerson>();
-        for (const r of (res.data ?? []) as StatementRow[]) {
+        for (const r of rows) {
           let person = byId.get(r.employee_id);
           if (!person) {
             person = {
@@ -1589,15 +1713,15 @@ export function createSupabaseServices(client: SupabaseClient, opts: SupabaseSer
       },
       async checklistBreakdown(month) {
         requireReady();
-        const res = await client.rpc('monthly_checklist_breakdown', { p_month: monthStart(month) });
-        if (res.error) throw mapDbError(res.error);
-        return (res.data as Record<string, unknown>[]).map((r) => camelRow<ChecklistBreakdownRow>(r));
+        const rows = await allPages<Record<string, unknown>>((from, to) =>
+          client.rpc('monthly_checklist_breakdown', { p_month: monthStart(month) }).order('full_name').order('missed', { ascending: false }).order('title').order('employee_id').order('item_id').range(from, to) as never);
+        return rows.map((r) => camelRow<ChecklistBreakdownRow>(r));
       },
       async tasks(month) {
         requireReady();
-        const res = await client.rpc('monthly_task_list', { p_month: monthStart(month) });
-        if (res.error) throw mapDbError(res.error);
-        return (res.data as Record<string, unknown>[]).map((r) => camelRow<MonthlyTaskRow>(r));
+        const rows = await allPages<Record<string, unknown>>((from, to) =>
+          client.rpc('monthly_task_list', { p_month: monthStart(month) }).order('full_name').order('id').range(from, to) as never);
+        return rows.map((r) => camelRow<MonthlyTaskRow>(r));
       },
       async employeeDays(employeeId, from, to) {
         requireReady();

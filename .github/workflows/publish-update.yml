@@ -1,0 +1,60 @@
+name: Publish app update
+
+# Sends the app's JavaScript and pictures to installed APKs (Expo Updates). No new APK needed.
+# preview = the test app; production = the staff app. Separate channels, both on the "Arna Workforce" database.
+# Native changes (a new library, permission, icon, Expo upgrade) need a new APK instead: see docs/app-updates.md.
+# Needs the repo secret EXPO_TOKEN.
+# Run it: GitHub -> Actions -> "Publish app update" -> Run workflow.
+on:
+  workflow_dispatch:
+    inputs:
+      channel:
+        description: Who gets it (preview = test app, production = staff)
+        default: preview
+        type: choice
+        options: [preview, production]
+      message:
+        description: What changed (one line)
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-update
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      CHANNEL: ${{ inputs.channel }}
+      MESSAGE: ${{ inputs.message }}
+      EXPO_PUBLIC_SUPABASE_URL: 'https://ophcgeaqvpsvfsyxauaj.supabase.co'
+      EXPO_PUBLIC_SUPABASE_ANON_KEY: 'sb_publishable_eFXgxlOdJHOkS84yc4h4Pw_A_LgxmM7'
+    steps:
+      - name: Check the settings
+        run: |
+          if [ "$CHANNEL" = "production" ] && [ "$GITHUB_REF" != "refs/heads/main" ]; then
+            echo "::error::Publish to production from main only."; exit 1
+          fi
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm install -g --ignore-scripts npm@12.2.3 && npm ci --ignore-scripts
+      - run: npm run check:deps
+      - name: Build the update
+        working-directory: apps/mobile
+        run: npx --no-install expo export --platform android --output-dir dist --clear
+      - name: Check it points at the right database
+        working-directory: apps/mobile
+        run: |
+          grep -rqaF "$EXPO_PUBLIC_SUPABASE_URL" dist || { echo "::error::The update does not contain the $CHANNEL database address."; exit 1; }
+      - name: Publish
+        working-directory: apps/mobile
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+        run: npx --yes --ignore-scripts eas-cli@28.5.0 update --channel "$CHANNEL" --environment "$CHANNEL" --platform android --skip-bundler --input-dir dist --message "$MESSAGE" --non-interactive

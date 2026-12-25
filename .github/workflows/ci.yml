@@ -14,8 +14,9 @@ jobs:
         with:
           node-version: 22
           cache: npm
-      - run: npm install -g npm@latest
-      - run: npm ci
+      - run: npm install -g --ignore-scripts npm@latest
+      - run: npm ci --ignore-scripts
+      - run: npm run check:deps
       - run: npm run lint
       - run: npm run typecheck
       - run: npm test
