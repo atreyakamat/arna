@@ -31,5 +31,8 @@ describe('attendance heat map', () => {
     expect(weeks).toHaveLength(2);
     expect(weeks[0]![0]!.date).toBe('2026-12-14');
     expect(weeks[1]!.map((d) => d.state)).toEqual(['came', 'late', 'none', 'future', 'future', 'future', 'future']);
+    // tapping a day shows when they checked in
+    expect(weeks[1]![1]!.checkedInAt).toBeDefined();
+    expect(weeks[1]![2]!.checkedInAt).toBeUndefined();
   });
 });

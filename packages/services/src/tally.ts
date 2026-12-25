@@ -27,15 +27,17 @@ export function checkoutTally(occurrences: readonly ChecklistOccurrence[], assig
 }
 
 export type HeatState = 'came' | 'late' | 'none' | 'future';
-export interface HeatDay { date: string; state: HeatState }
+/** `checkedInAt` is the first check-in of that day, shown when the square is tapped. */
+export interface HeatDay { date: string; state: HeatState; checkedInAt?: string }
 
 /** Whole Monday-to-Sunday weeks, oldest first, ending with the week that holds `today`. */
 export function attendanceHeatmap(events: readonly AttendanceEvent[], today: string, weeks: number): HeatDay[][] {
-  const came = new Set<string>();
+  const came = new Map<string, string>(); // day -> first check-in
   const late = new Set<string>();
   for (const e of events) {
     if (e.eventType !== 'check_in') continue;
-    came.add(e.istDate);
+    const first = came.get(e.istDate);
+    if (!first || Date.parse(e.occurredAt) < Date.parse(first)) came.set(e.istDate, e.occurredAt);
     if (e.isLate) late.add(e.istDate);
   }
   const sinceMonday = (new Date(`${today}T00:00:00Z`).getUTCDay() + 6) % 7;
@@ -43,6 +45,6 @@ export function attendanceHeatmap(events: readonly AttendanceEvent[], today: str
   return Array.from({ length: weeks }, (_, w) => Array.from({ length: 7 }, (_unused, d): HeatDay => {
     const date = addDays(start, 7 * w + d);
     const state: HeatState = date > today ? 'future' : late.has(date) ? 'late' : came.has(date) ? 'came' : 'none';
-    return { date, state };
+    return { date, state, checkedInAt: came.get(date) };
   }));
 }
