@@ -954,7 +954,7 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
         if (p.role === 'admin') throw new ServiceError('FORBIDDEN', 'The Admin account cannot be deleted');
         if (isDeletedAccount(p)) throw new ServiceError('VALIDATION', 'This account was deleted');
         if (p.isActive) throw new ServiceError('VALIDATION', 'Deactivate the account first');
-        profiles.set(id, { ...p, phone: `+910${String(Math.floor(Math.random() * 1e9)).padStart(9, '0')}`, mustChangePassword: true });
+        profiles.set(id, { ...p, phone: `+910${String(crypto.getRandomValues(new Uint32Array(1))[0]! % 1_000_000_000).padStart(9, '0')}`, mustChangePassword: true });
         passwords.delete(id);
         const d = details.get(id);
         if (d) details.set(id, { ...d, contactEmail: null });
