@@ -1,9 +1,9 @@
 name: Publish app update
 
 # Sends the app's JavaScript and pictures to installed APKs (Expo Updates). No new APK needed.
-# preview = the test app on staging; production = the staff app on the production project. They never mix.
+# preview = the test app; production = the staff app. Separate channels, both on the "Arna Workforce" database.
 # Native changes (a new library, permission, icon, Expo upgrade) need a new APK instead: see docs/app-updates.md.
-# Needs the repo secret EXPO_TOKEN; production also needs the variables PROD_SUPABASE_URL and PROD_SUPABASE_ANON_KEY.
+# Needs the repo secret EXPO_TOKEN.
 # Run it: GitHub -> Actions -> "Publish app update" -> Run workflow.
 on:
   workflow_dispatch:
@@ -32,17 +32,13 @@ jobs:
     env:
       CHANNEL: ${{ inputs.channel }}
       MESSAGE: ${{ inputs.message }}
-      EXPO_PUBLIC_SUPABASE_URL: ${{ inputs.channel == 'production' && vars.PROD_SUPABASE_URL || inputs.channel == 'preview' && 'https://ophcgeaqvpsvfsyxauaj.supabase.co' || '' }}
-      EXPO_PUBLIC_SUPABASE_ANON_KEY: ${{ inputs.channel == 'production' && vars.PROD_SUPABASE_ANON_KEY || inputs.channel == 'preview' && 'sb_publishable_eFXgxlOdJHOkS84yc4h4Pw_A_LgxmM7' || '' }}
+      EXPO_PUBLIC_SUPABASE_URL: 'https://ophcgeaqvpsvfsyxauaj.supabase.co'
+      EXPO_PUBLIC_SUPABASE_ANON_KEY: 'sb_publishable_eFXgxlOdJHOkS84yc4h4Pw_A_LgxmM7'
     steps:
       - name: Check the settings
         run: |
-          if [ -z "$EXPO_PUBLIC_SUPABASE_URL" ] || [ -z "$EXPO_PUBLIC_SUPABASE_ANON_KEY" ]; then
-            echo "::error::Production needs the PROD_SUPABASE_URL and PROD_SUPABASE_ANON_KEY repo variables."; exit 1
-          fi
-          if [ "$CHANNEL" = "production" ]; then
-            case "$EXPO_PUBLIC_SUPABASE_URL" in *ophcgeaqvpsvfsyxauaj*) echo "::error::Production points at staging."; exit 1;; *) ;; esac
-            if [ "$GITHUB_REF" != "refs/heads/main" ]; then echo "::error::Publish to production from main only."; exit 1; fi
+          if [ "$CHANNEL" = "production" ] && [ "$GITHUB_REF" != "refs/heads/main" ]; then
+            echo "::error::Publish to production from main only."; exit 1
           fi
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -57,7 +53,6 @@ jobs:
         working-directory: apps/mobile
         run: |
           grep -rqaF "$EXPO_PUBLIC_SUPABASE_URL" dist || { echo "::error::The update does not contain the $CHANNEL database address."; exit 1; }
-          if [ "$CHANNEL" = "production" ] && grep -rqaF ophcgeaqvpsvfsyxauaj dist; then echo "::error::The staff update contains the staging address."; exit 1; fi
       - name: Publish
         working-directory: apps/mobile
         env:
