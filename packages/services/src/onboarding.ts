@@ -16,7 +16,7 @@ export interface OnboardInput {
   /** Picked or typed; a new name creates the department. */
   department?: string;
   joinedOn?: string;
-  /** Optional contact email, used later to reset a forgotten password. */
+  /** Optional contact email, kept on their record. It does not reset passwords. */
   email?: string;
   workplaceIds?: string[];
   /** Work days with their shift. Days not listed are weekly offs. Starts tomorrow. */

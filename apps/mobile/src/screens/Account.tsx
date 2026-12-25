@@ -54,9 +54,9 @@ export default function Account() {
     <Page>
       <BackLink onPress={() => router.back()} />
       <Title>My account</Title>
-      <SectionTitle>Email (for a forgotten password)</SectionTitle>
+      <SectionTitle>Email</SectionTitle>
       <Card>
-        <Text style={{ color: colors.muted, marginBottom: 8 }}>Optional. Add an email so a forgotten password can be reset without waiting for your manager.</Text>
+        <Text style={{ color: colors.muted, marginBottom: 8 }}>Optional, for your record. Forgot your password? Use “Forgot your password?” on the sign-in screen and the Admin sends you a new code.</Text>
         <ErrorBanner message={emailError} />
         {emailNote ? <Text accessibilityRole="alert" style={{ color: colors.ok, marginBottom: 8 }}>{emailNote}</Text> : null}
         <Field label="Email" value={email} onChangeText={setEmail} keyboardType="email-address" autoCapitalize="none" autoComplete="email" editable={loaded} placeholder="name@example.com" />
