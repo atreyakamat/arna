@@ -4,7 +4,7 @@ import { Text, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { addDays, istDate } from '@arna/business-logic';
 import { saveWeek, weekFromSchedule, weekHours, type WeekDraft } from '@arna/services';
-import { canManageAccount, canManageLogin, isManagement } from '@arna/shared';
+import { canManageAccount, canManageLogin, isDeletedAccount, isManagement } from '@arna/shared';
 import { EMPLOYMENT_STATUSES, EMPLOYMENT_STATUS_LABEL, SCHEDULE_MODES, SCHEDULE_MODE_LABEL, type EmployeeDetails } from '@arna/validation';
 import { Badge, Button, Card, Chip, ChipRow, ErrorBanner, Field, Loading, Page, SectionTitle, Title, colors, mono } from '../../components/ui';
 import { HoursFields } from '../../components/HoursFields';
@@ -74,7 +74,7 @@ export default function Person() {
     <Page>
       <Title>{p.fullName}</Title>
       <Card>
-        <Text style={{ color: colors.muted }}>{ROLE[p.role]} · {p.phone}</Text>
+        <Text style={{ color: colors.muted }}>{ROLE[p.role]} · {isDeletedAccount(p) ? 'Account deleted' : p.phone}</Text>
         <View style={{ flexDirection: 'row', gap: 6, marginTop: 8 }}>
           <Badge text={p.isActive ? 'Active' : 'Deactivated'} tone={p.isActive ? 'ok' : 'bad'} icon={null} />
           {p.mustChangePassword ? <Badge text="Password not changed yet" tone="warn" icon={null} /> : null}
@@ -128,7 +128,7 @@ export default function Person() {
         </>
       ) : null}
 
-      {canEdit && !isSelf ? (
+      {canEdit && !isSelf && !isDeletedAccount(p) ? (
         <>
           <SectionTitle>Account</SectionTitle>
           {result('pw', 'mfa', 'active')}

@@ -93,7 +93,7 @@ import {
   cancelAdjustmentSchema,
   adjustmentCounts,
 } from '@arna/validation';
-import { ADMIN_ONLY_LOGIN, canManageAccount, canManageLogin, isManagement, type AppRole } from '@arna/shared';
+import { ADMIN_ONLY_LOGIN, canManageAccount, canManageLogin, isManagement, type AppRole, isDeletedAccount } from '@arna/shared';
 import {
   addDays, attendanceNotificationText, NEW_HIRE_NOTE, decideGps, earlyCheckoutNotificationText, istDate, isLate, isChecklistDue, resolveDay, shiftStartInstant,
   monthlyEffectiveDue, monthlyNominalOnOrAfter, formatRupees,
@@ -942,14 +942,31 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
         const p = mustFind(profiles.get(id), 'Employee');
         if (id === s.profileId && !active) throw new ServiceError('VALIDATION', 'You cannot deactivate yourself');
         if (!canManageLogin(s.role, p.role)) throw new ServiceError('FORBIDDEN', ADMIN_ONLY_LOGIN);
+        if (isDeletedAccount(p)) throw new ServiceError('VALIDATION', 'This account was deleted');
         const next = { ...p, isActive: active };
         profiles.set(id, next);
         audit(s.profileId, active ? 'employee.reactivate' : 'employee.deactivate', 'profile', id, `${active ? 'Reactivated' : 'Deactivated'} ${p.fullName}`);
         return clone(next);
       },
+      async remove(id) {
+        const s = requireAdmin();
+        const p = mustFind(profiles.get(id), 'Employee');
+        if (p.role === 'admin') throw new ServiceError('FORBIDDEN', 'The Admin account cannot be deleted');
+        if (isDeletedAccount(p)) throw new ServiceError('VALIDATION', 'This account was deleted');
+        if (p.isActive) throw new ServiceError('VALIDATION', 'Deactivate the account first');
+        profiles.set(id, { ...p, phone: `+910${String(crypto.getRandomValues(new Uint32Array(1))[0]! % 1_000_000_000).padStart(9, '0')}`, mustChangePassword: true });
+        passwords.delete(id);
+        const d = details.get(id);
+        if (d) details.set(id, { ...d, contactEmail: null });
+        for (const key of [...assignments]) if (key.startsWith(`${id}|`)) assignments.delete(key);
+        for (const [token, owner] of [...pushTokens]) if (owner === id) pushTokens.delete(token);
+        for (let i = managers.length - 1; i >= 0; i--) if (managers[i]!.employeeId === id) managers.splice(i, 1);
+        audit(s.profileId, 'employee.delete', 'profile', id, `Deleted the account of ${p.fullName}`);
+      },
       async resetPassword(id) {
         const s = requireAdmin();
         const p = mustFind(profiles.get(id), 'Employee');
+        if (isDeletedAccount(p)) throw new ServiceError('VALIDATION', 'This account was deleted');
         if (!canManageAccount(s.role, p.role)) {
           throw new ServiceError('FORBIDDEN', 'Only the Admin can change the Admin account');
         }

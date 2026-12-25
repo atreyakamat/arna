@@ -168,6 +168,8 @@ export interface EmployeeService {
   /** Management only. Admin and Super Users alike can create employees and Super Users; there is only one Admin. */
   provision(input: ProvisionEmployeeInput): Promise<{ profile: Profile; temporaryPassword: string }>;
   setActive(id: string, active: boolean): Promise<Profile>;
+  /** Admin only, for a deactivated account. Removes the sign-in and contact details and frees the phone number. Past records stay. Cannot be undone. */
+  remove(id: string): Promise<void>;
   /** Management. New one-time temporary password (shown once); the user must change it at next sign-in. */
   /** Admin only (not Super Users). Max 5 per person per month. Closes any open request from that person. */
   resetPassword(id: string): Promise<{ profile: Profile; temporaryPassword: string }>;
