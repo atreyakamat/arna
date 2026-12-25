@@ -1,4 +1,6 @@
--- TEST PEOPLE to sign in with and play. Staging only, never production. No passwords are set here:
+-- TEST PEOPLE to sign in with and play. For a throwaway database only.
+-- NEVER run this on "Arna Workforce": it was staging when this was written and is the LIVE database since 25 Dec 2026.
+-- It refuses to run unless you first say, in the same session:  set arna.allow_test_people = 'yes'; No passwords are set here:
 -- set your own afterwards (Supabase SQL editor):
 --   update auth.users set encrypted_password = extensions.crypt('YOUR-PASSWORD', extensions.gen_salt('bf', 10)), updated_at = now()
 --    where email like '9190000002%@phone.arna.internal';
@@ -9,6 +11,9 @@ declare
   today date := (now() at time zone 'Asia/Kolkata')::date;
   office uuid; villa uuid; sh uuid; item uuid; d int;
 begin
+  if current_setting('arna.allow_test_people', true) is distinct from 'yes' then
+    raise exception 'Test people are for a throwaway database only, never the live one. See the top of this file.';
+  end if;
   if exists (select 1 from public.profiles where phone_e164 like '+9190000002%') then raise notice 'already there'; return; end if;
   insert into public.workplaces(name, address, latitude, longitude, geofence_radius_m, grace_minutes, kind)
     values ('ZZ Test Office', 'Move the pin to where you are testing', 15.5937, 73.8081, 100, 10, 'office') returning id into office;
