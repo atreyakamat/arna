@@ -55,3 +55,9 @@ export function appRouteFor(
   if (session.mfa === 'enrol_required' || session.mfa === 'verify_required') return 'mfa';
   return isManagement(session.role) ? 'management' : 'employee';
 }
+
+/**
+ * A deleted account keeps its row, because past attendance and pay point at it, but its phone number is replaced by one
+ * starting +910. No Indian mobile number starts with 0, so the real number is free again and the two cannot clash.
+ */
+export const isDeletedAccount = (p: { phone: string }) => p.phone.startsWith('+910');

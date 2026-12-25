@@ -2,7 +2,7 @@ import { Avatar } from '../components/Avatar'
 import { useEffect, useState, type FormEvent } from 'react'
 import { Link, useParams } from 'react-router'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { canManageAccount, type AppRole } from '@arna/shared'
+import { canManageAccount, isDeletedAccount, type AppRole } from '@arna/shared'
 import { istDate } from '@arna/business-logic'
 import { EMPLOYMENT_STATUSES, EMPLOYMENT_STATUS_LABEL, SCHEDULE_MODES, SCHEDULE_MODE_LABEL, type EmployeeDetails as Details } from '@arna/validation'
 import { PersonTasks } from '../components/PersonTasks'
@@ -58,7 +58,7 @@ export default function EmployeeDetails() {
       <Card className="mb-4">
         <h2 className="mb-3 font-medium">Account</h2>
         <dl className="grid gap-3 text-sm sm:grid-cols-4">
-          <div><dt className="text-slate-500">Phone</dt><dd className="font-mono">{p.phone}</dd></div>
+          <div><dt className="text-slate-500">Phone</dt><dd className="font-mono">{isDeletedAccount(p) ? 'Account deleted' : p.phone}</dd></div>
           <div><dt className="text-slate-500">Role</dt><dd>{ROLE_LABEL[p.role]}</dd></div>
           <div><dt className="text-slate-500">Access</dt><dd>{p.isActive ? <Badge tone="green">Active</Badge> : <Badge tone="red">Deactivated</Badge>}</dd></div>
           <div><dt className="text-slate-500">Password</dt><dd>{p.mustChangePassword ? <Badge tone="amber">Not changed yet</Badge> : <Badge tone="green">Set by employee</Badge>}</dd></div>

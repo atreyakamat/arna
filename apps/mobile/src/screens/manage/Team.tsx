@@ -1,3 +1,7 @@
+import { isDeletedAccount } from '@arna/shared';
+import { useState } from 'react';
+import { confirm } from '../../confirm';
+import { useSession } from '../../session';
 import { Linking, Pressable, RefreshControl, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import type { AppRole } from '@arna/shared';
@@ -22,7 +26,15 @@ export default function Team() {
   const active = data?.people.filter((p) => p.isActive) ?? [];
   const staff = active.filter((p) => p.role === 'employee');
   const managers = active.filter((p) => p.role !== 'employee');
-  const inactive = data?.people.filter((p) => !p.isActive) ?? [];
+  const inactive = data?.people.filter((p) => !p.isActive && !isDeletedAccount(p)) ?? [];
+  const isAdmin = useSession().session?.role === 'admin';
+  const [problem, setProblem] = useState<string | null>(null);
+  const remove = (p: (typeof inactive)[number]) => confirm(
+    `Delete ${p.fullName}?`,
+    'Their sign-in and contact details are removed for good and the phone number can be used again. Past attendance and pay stay. This cannot be undone.',
+    'Delete',
+    () => { setProblem(null); void services.employees.remove(p.id).then(() => reload()).catch((e: unknown) => setProblem(errorMessage(e))); },
+  );
 
   const person = (p: (typeof active)[number]) => {
     const today = data?.status.get(p.id);
@@ -46,7 +58,7 @@ export default function Team() {
     <Page refreshControl={<RefreshControl refreshing={loading && !!data} onRefresh={() => void reload()} />}>
       <Title>Team</Title>
       <Button title="Add person" icon="person-add-outline" onPress={() => router.push('/more/add-person')} />
-      <ErrorBanner message={error ? errorMessage(error) : null} />
+      <ErrorBanner message={problem ?? (error ? errorMessage(error) : null)} />
       {loading && !data ? <Loading /> : null}
       {data ? (
         <>
@@ -58,7 +70,10 @@ export default function Team() {
             <>
               <SectionTitle>Deactivated ({inactive.length})</SectionTitle>
               {inactive.map((p) => (
-                <Card key={p.id}><Text style={{ color: colors.muted }}>{p.fullName} · {p.phone}</Text></Card>
+                <Card key={p.id}>
+                  <Text style={{ color: colors.muted }}>{p.fullName} · {p.phone}</Text>
+                  {isAdmin ? <Button title="Delete" variant="dangerOutline" icon="trash-outline" onPress={() => remove(p)} /> : null}
+                </Card>
               ))}
             </>
           ) : null}

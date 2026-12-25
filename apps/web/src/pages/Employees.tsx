@@ -2,7 +2,7 @@ import { Avatar } from '../components/Avatar'
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { canManageAccount, canManageLogin, isManagement, type AppRole } from '@arna/shared'
+import { canManageAccount, isDeletedAccount, canManageLogin, isManagement, type AppRole } from '@arna/shared'
 import { type Profile } from '@arna/validation'
 import { AddEmployeeDialog, type Issued } from '../components/AddEmployeeDialog'
 import { ImportEmployeesDialog } from '../components/ImportEmployeesDialog'
@@ -44,6 +44,13 @@ export default function Employees() {
     onError: (e) => setActionError(errorMessage(e)),
   })
 
+  const [deleting, setDeleting] = useState<string | null>(null)
+  const remove = useMutation({
+    mutationFn: (p: Profile) => employees.remove(p.id),
+    onSuccess: () => { setDeleting(null); void qc.invalidateQueries() },
+    onError: (e) => { setDeleting(null); setActionError(errorMessage(e)) },
+  })
+
   const resetPassword = useMutation({
     mutationFn: (p: Profile) => employees.resetPassword(p.id),
     onSuccess: ({ profile, temporaryPassword }) => {
@@ -56,7 +63,7 @@ export default function Employees() {
 
   const rows = useMemo(() => {
     const q = search.trim().toLowerCase()
-    return (list.data ?? []).filter((p) => !q || p.fullName.toLowerCase().includes(q) || p.phone.includes(q.replace(/\s/g, '')))
+    return (list.data ?? []).filter((p) => !isDeletedAccount(p)).filter((p) => !q || p.fullName.toLowerCase().includes(q) || p.phone.includes(q.replace(/\s/g, '')))
   }, [list.data, search])
 
   // Admin and Super Users have the same powers; only the Admin account is protected (service layer enforces too).
@@ -129,6 +136,15 @@ export default function Employees() {
                           {p.isActive ? 'Deactivate' : 'Reactivate'}
                         </Button>
                       )}
+                      {isAdmin && !p.isActive && p.role !== 'admin' && (deleting === p.id ? (
+                        <>
+                          <span className="self-center text-xs text-slate-600">Delete for good? Past records stay.</span>
+                          <Button variant="danger" disabled={remove.isPending} onClick={() => { setActionError(null); remove.mutate(p) }}>Yes, delete</Button>
+                          <Button variant="secondary" onClick={() => setDeleting(null)}>No</Button>
+                        </>
+                      ) : (
+                        <Button variant="danger" onClick={() => setDeleting(p.id)}>Delete</Button>
+                      ))}
                       {isAdmin && canAct(p) && p.isActive && (
                         <Button variant="secondary" disabled={resetPassword.isPending}
                           onClick={() => { setActionError(null); setIssued(null); resetPassword.mutate(p) }}>Reset password</Button>

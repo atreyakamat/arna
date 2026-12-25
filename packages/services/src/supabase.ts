@@ -787,6 +787,10 @@ export function createSupabaseServices(client: SupabaseClient, opts: SupabaseSer
         if (id === s.profileId && !active) throw new ServiceError('VALIDATION', 'You cannot deactivate yourself');
         return (await callFunction<{ profile: Profile }>('admin-user-ops', { action: 'set_active', id, active })).profile;
       },
+      async remove(id) {
+        requireAdmin();
+        await callFunction('admin-user-ops', { action: 'delete', id });
+      },
       async resetPassword(id) {
         requireAdmin();
         return callFunction<{ profile: Profile; temporaryPassword: string }>('admin-user-ops', { action: 'reset_password', id });

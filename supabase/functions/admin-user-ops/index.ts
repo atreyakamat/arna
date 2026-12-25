@@ -1,6 +1,6 @@
-// Account operations that need the service role: deactivate/reactivate, reset password, reset MFA.
-// Body: { action: 'set_active' | 'reset_password' | 'reset_mfa', id: <profile id>, active?: boolean }
-import { admin, audit, handle, HttpError, profileOut, temporaryPassword } from '../_shared/common.ts';
+// Account operations that need the service role: deactivate/reactivate, delete, reset password, reset MFA.
+// Body: { action: 'set_active' | 'delete' | 'reset_password' | 'reset_mfa', id: <profile id>, active?: boolean }
+import { admin, audit, handle, HttpError, loginIdFor, profileOut, temporaryPassword } from '../_shared/common.ts';
 
 const MAX_RESETS_PER_MONTH = 5;
 const COLS = 'id, auth_user_id, phone_e164, full_name, role, must_change_password, is_active';
@@ -20,6 +20,48 @@ Deno.serve((req) =>
     // another or strip their two-step sign-in. Super Users still do these for employees.
     if (target.role !== 'employee' && caller.role !== 'admin' && (action === 'set_active' || action === 'reset_mfa')) {
       throw new HttpError(403, 'FORBIDDEN', 'Only the Admin can do this for a Super User or the Admin');
+    }
+
+    // A deleted account keeps its row for past records. Its number starts +910, which no real mobile does.
+    if (target.phone_e164.startsWith('+910')) throw new HttpError(400, 'VALIDATION', 'This account was deleted');
+
+    if (action === 'delete') {
+      if (caller.role !== 'admin') throw new HttpError(403, 'FORBIDDEN', 'Only the Admin can delete an account');
+      if (target.role === 'admin') throw new HttpError(403, 'FORBIDDEN', 'The Admin account cannot be deleted');
+      if (target.is_active) throw new HttpError(400, 'VALIDATION', 'Deactivate the account first');
+      // The sign-in ID is made from the phone number and cannot be renamed (guard_login_id), and a profile must point
+      // at a sign-in. So: give the old record a locked placeholder sign-in, then delete the real one.
+      const digits = String(crypto.getRandomValues(new Uint32Array(1))[0]! % 1_000_000_000).padStart(9, '0');
+      const phone = `+910${digits}`;
+      const { data: stub, error: stubError } = await admin.auth.admin.createUser({
+        email: loginIdFor(phone), password: `${crypto.randomUUID()}-Ka7`, email_confirm: true,
+        ban_duration: '876000h', app_metadata: { arna_provisioned: true },
+      });
+      if (stubError || !stub.user) throw new HttpError(500, 'INTERNAL');
+      const { error: moveError } = await admin.from('profiles')
+        .update({ auth_user_id: stub.user.id, phone_e164: phone, must_change_password: true }).eq('id', id);
+      if (moveError) {
+        await admin.auth.admin.deleteUser(stub.user.id);
+        throw new HttpError(500, 'INTERNAL');
+      }
+      const { error: deleteError } = await admin.auth.admin.deleteUser(target.auth_user_id);
+      if (deleteError) {
+        // never report a deletion that left the old sign-in behind
+        await admin.from('profiles').update({ auth_user_id: target.auth_user_id, phone_e164: target.phone_e164, must_change_password: target.must_change_password }).eq('id', id);
+        await admin.auth.admin.deleteUser(stub.user.id);
+        throw new HttpError(500, 'INTERNAL');
+      }
+      const cleared = await Promise.all([
+        admin.from('employee_details').update({ contact_email: null }).eq('employee_id', id),
+        admin.from('employee_workplaces').delete().eq('employee_id', id),
+        admin.from('property_managers').delete().eq('employee_id', id),
+        admin.from('push_tokens').delete().eq('profile_id', id),
+        admin.from('password_reset_requests').update({ status: 'done', decided_by: caller.profileId, decided_at: new Date().toISOString() })
+          .eq('employee_id', id).eq('status', 'pending'),
+      ]);
+      for (const r of cleared) if (r.error) console.error('cleanup after delete failed', r.error.message);
+      await audit(caller.profileId, 'employee.delete', id, `Deleted the account of ${target.full_name}`);
+      return { profile: profileOut({ ...target, phone_e164: phone }) };
     }
 
     if (action === 'set_active') {
