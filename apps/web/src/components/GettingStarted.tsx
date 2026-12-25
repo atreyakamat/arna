@@ -9,7 +9,7 @@ const remember = (hidden: boolean) => { try { localStorage.setItem(KEY, hidden ?
 const STEPS: [to: string, title: string, text: string][] = [
   ['/employees', 'Your people', 'Add them here. Each person gets their own sign-in.'],
   ['/workplaces', 'Your places', 'Mark each as a hotel property or office, and tag who receives a property’s requests.'],
-  ['/schedules', 'Their hours', 'Set shifts, weekly offs and holidays.'],
+  ['/schedules', 'Holidays', 'Set the days off for everyone. Work hours are set on each person.'],
   ['/tasks', 'Their work', 'Give one-time tasks, and edit or close them later.'],
   ['/reports', 'The results', 'See attendance and work done, by day and by month.'],
 ]

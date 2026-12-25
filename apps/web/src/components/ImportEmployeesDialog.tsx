@@ -55,7 +55,7 @@ export function ImportEmployeesDialog({ onClose, onImported }: { onClose(): void
           <>
             <p className="mb-2 text-xs text-slate-500">
               Fields per person: <code>fullName</code>, <code>phone</code>, <code>role</code> (employee or super_user), <code>jobTitle</code>, <code>department</code>, <code>joinedOn</code>, <code>email</code> (optional),
-              {' '}<code>workplaces</code> (names), <code>workDays</code> (Mon–Sun), <code>shift</code> (name), <code>duties</code> (checklist titles). Names must already exist.
+              {' '}<code>workplaces</code> (names), <code>workDays</code> (Mon–Sun), <code>shift</code> (hours, like 09:00-18:00), <code>duties</code> (checklist titles). Workplace and duty names must already exist.
             </p>
             <div className="mb-2 flex flex-wrap items-center gap-2">
               <input type="file" accept=".json,application/json,text/plain" aria-label="JSON file" onChange={async (e) => { const f = e.target.files?.[0]; if (f) { setText(await readFileText(f)); setChecked(false) } }} />

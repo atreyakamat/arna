@@ -63,8 +63,7 @@ describe('negative scenarios through the UI', () => {
   it('duplicate holiday shows a conflict message and keeps the original', async () => {
     renderApp(opts)
     const user = await signIn(DEMO_ACCOUNTS.superUser.phone, DEMO_ACCOUNTS.superUser.password)
-    await user.click(await screen.findByRole('link', { name: 'Schedules' }))
-    await user.click(await screen.findByRole('tab', { name: 'Holidays' }))
+    await user.click(await screen.findByRole('link', { name: 'Holidays' }))
     expect(await screen.findByText('Republic Day')).toBeTruthy()
     fireEvent.change(screen.getByLabelText('Date'), { target: { value: '2026-01-26' } })
     await user.type(screen.getByLabelText('Name'), 'Impostor Day')

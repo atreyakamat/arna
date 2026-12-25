@@ -4,6 +4,7 @@ import type { AppRole } from '@arna/shared';
 import type { Profile, ScheduleMode } from '@arna/validation';
 import type { WeeklyEntry } from '@arna/validation';
 import type { Services } from './types';
+import { checkHours, saveWeek, type DayHoursInput } from './ownHours';
 
 export interface OnboardInput {
   fullName: string;
@@ -19,7 +20,9 @@ export interface OnboardInput {
   /** Optional contact email, kept on their record. It does not reset passwords. */
   email?: string;
   workplaceIds?: string[];
-  /** Work days with their shift. Days not listed are weekly offs. Starts tomorrow. */
+  /** Their own work hours, day by day. Days not listed are weekly offs. Starts tomorrow. */
+  week?: DayHoursInput[];
+  /** Work days pointing at hours already stored (an import that names them). */
   weekly?: WeeklyEntry[];
   /** Daily duties (checklist items) for this person. They start tomorrow. */
   checklistItemIds?: string[];
@@ -52,6 +55,8 @@ const msg = (e: unknown) => (e instanceof Error ? e.message : 'Something went wr
  * The employee ID is assigned automatically; schedule and duties start the next day (IST).
  */
 export async function onboardEmployee(s: Services, input: OnboardInput, today = istDate()): Promise<OnboardResult> {
+  const week = input.scheduleMode === 'flexible' ? [] : input.week ?? [];
+  week.forEach(checkHours); // wrong times stop here, before there is an account to clean up
   const { profile, temporaryPassword } = await s.employees.provision({ fullName: input.fullName, phone: input.phone, role: input.role ?? 'employee' });
   const effectiveFrom = addDays(today, 1);
   const warnings: string[] = [];
@@ -64,7 +69,8 @@ export async function onboardEmployee(s: Services, input: OnboardInput, today = 
     ...(input.email?.trim() ? { contactEmail: input.email.trim() } : {}),
   }));
   for (const w of input.workplaceIds ?? []) await attempt('Workplace', () => s.workplaces.assign(profile.id, w));
-  if (input.scheduleMode !== 'flexible' && input.weekly?.length) await attempt('Work days', () => s.schedules.setWeekly(profile.id, input.weekly!, effectiveFrom));
+  if (week.length) await attempt('Work days', () => saveWeek(s.schedules, profile.id, week, effectiveFrom));
+  else if (input.scheduleMode !== 'flexible' && input.weekly?.length) await attempt('Work days', () => s.schedules.setWeekly(profile.id, input.weekly!, effectiveFrom));
   for (const itemId of input.checklistItemIds ?? []) await attempt('Daily duty', () => s.checklists.setAssignment({ itemId, employeeId: profile.id, assigned: true }));
 
   for (const t of (input.tasks ?? []).filter((x) => x.title.trim())) {

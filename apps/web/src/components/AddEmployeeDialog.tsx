@@ -1,10 +1,11 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useState, type FormEvent } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { WEEKDAY_DISPLAY_ORDER, WEEKDAY_NAMES, istDate, parseCoordinates } from '@arna/business-logic'
-import { onboardEmployee, type NewTask } from '@arna/services'
+import { istDate, parseCoordinates } from '@arna/business-logic'
+import { newWeek, onboardEmployee, weekHours, type NewTask } from '@arna/services'
 import type { AppRole } from '@arna/shared'
 import { SCHEDULE_MODES, SCHEDULE_MODE_LABEL, type ScheduleMode } from '@arna/validation'
 import { DepartmentPicker } from './DepartmentPicker'
+import { HoursFields } from './HoursFields'
 import { TaskDrafts } from './TaskDrafts'
 import { Button, ErrorBanner, Field, PhoneField } from './ui'
 import { errorMessage } from '../lib/errors'
@@ -13,20 +14,16 @@ import { useSession } from '../lib/session'
 
 export interface Issued { name: string; phone: string; password: string; warning?: string; employeeCode?: string; effectiveFrom?: string }
 
-const DEFAULT_DAYS = [1, 2, 3, 4, 5, 6] // Mon to Sat; Sunday is the weekly off
-
 /**
- * The one place to create a person: account, work details, workplaces, work days and their own tasks.
+ * The one place to create a person: account, work details, workplaces, their own work hours and tasks.
  * The employee ID is assigned automatically. Work days start tomorrow.
  */
 export function AddEmployeeDialog({ onCancel, onCreated }: { onCancel(): void; onCreated(i: Issued): void }) {
   const services = useServices()
-  const { workplaces, schedules } = services
+  const { workplaces } = services
   const qc = useQueryClient()
   const [newPlace, setNewPlace] = useState(false)
-  const [newShift, setNewShift] = useState(false)
   const places = useQuery({ queryKey: ['workplaces'], queryFn: () => workplaces.list() })
-  const shifts = useQuery({ queryKey: ['shifts'], queryFn: () => schedules.listShifts() })
 
   const [fullName, setFullName] = useState('')
   const [phone, setPhone] = useState('')
@@ -37,15 +34,12 @@ export function AddEmployeeDialog({ onCancel, onCreated }: { onCancel(): void; o
   const [joinedOn, setJoinedOn] = useState('')
   const [email, setEmail] = useState('')
   const [placeIds, setPlaceIds] = useState<string[]>([])
-  const [days, setDays] = useState<number[]>(DEFAULT_DAYS)
-  const [shiftId, setShiftId] = useState('')
+  const [week, setWeek] = useState(newWeek)
   const [mode, setMode] = useState<ScheduleMode>('fixed')
   const [tasks, setTasks] = useState<(NewTask & { key: number })[]>([])
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
 
-  const shiftList = shifts.data ?? []
-  useEffect(() => { if (!shiftId && shiftList[0]) setShiftId(shiftList[0].id) }, [shiftId, shiftList])
   const toggle = <T,>(list: T[], v: T) => (list.includes(v) ? list.filter((x) => x !== v) : [...list, v])
   const isEmployee = role === 'employee'
 
@@ -58,7 +52,7 @@ export function AddEmployeeDialog({ onCancel, onCreated }: { onCancel(): void; o
         fullName, phone, role, jobTitle, department, joinedOn, email,
         workplaceIds: isEmployee ? placeIds : [],
         scheduleMode: isEmployee ? mode : 'fixed',
-        weekly: isEmployee && mode === 'fixed' && shiftId ? days.map((weekday) => ({ weekday, shiftId })) : [],
+        week: isEmployee && mode === 'fixed' ? weekHours(week) : [],
         tasks: isEmployee ? tasks : [],
       })
       onCreated({
@@ -139,7 +133,7 @@ export function AddEmployeeDialog({ onCancel, onCreated }: { onCancel(): void; o
                       <input type="radio" name="schedule-mode" className="mr-2" checked={mode === m} onChange={() => setMode(m)} />
                       <span className="font-medium">{SCHEDULE_MODE_LABEL[m]}</span>
                       <span className="mt-1 block text-xs text-slate-500">
-                        {m === 'fixed' ? 'Follows a shift on set days. Arna checks they arrive on time and are on track.' : 'No schedule: they check in and out when they work, such as managers and reservations. Arna records the hours. They are never marked late or absent.'}
+                        {m === 'fixed' ? 'Set work days and hours. Arna checks they arrive on time and are on track.' : 'No schedule: they check in and out when they work, such as managers and reservations. Arna records the hours. They are never marked late or absent.'}
                       </span>
                     </label>
                   ))}
@@ -148,31 +142,9 @@ export function AddEmployeeDialog({ onCancel, onCreated }: { onCancel(): void; o
 
               {mode === 'fixed' && (
               <fieldset className={fieldset}>
-                <legend className={legend}>Work days and shift</legend>
-                {shifts.isSuccess && shiftList.length === 0 ? (
-                  <p className="text-sm text-slate-500">No shifts yet. Add one here.</p>
-                ) : (
-                  <>
-                    <div className="flex flex-wrap gap-2" role="group" aria-label="Work days">
-                      {WEEKDAY_DISPLAY_ORDER.map((d) => (
-                        <label key={d} className={`cursor-pointer rounded-full border px-3 py-1 text-sm ${days.includes(d) ? 'border-brand bg-brand text-brand-on' : 'border-slate-300'}`}>
-                          <input type="checkbox" className="sr-only" checked={days.includes(d)} onChange={() => setDays(toggle(days, d))} aria-label={WEEKDAY_NAMES[d]} />
-                          {WEEKDAY_NAMES[d]!.slice(0, 3)}
-                        </label>
-                      ))}
-                    </div>
-                    <label className="mt-3 block max-w-xs text-sm">
-                      <span className="font-medium text-slate-700">Shift</span>
-                      <select aria-label="Shift" value={shiftId} onChange={(e) => setShiftId(e.target.value)} className="mt-1 block w-full rounded-lg border border-slate-300 bg-surface px-3 py-2">
-                        {shiftList.map((s) => <option key={s.id} value={s.id}>{s.name} ({s.startTime}–{s.endTime})</option>)}
-                      </select>
-                    </label>
-                    <p className="mt-2 text-xs text-slate-500">Starts tomorrow. Days not ticked are weekly offs.</p>
-                  </>
-                )}
-                {newShift
-                  ? <QuickShift onCancel={() => setNewShift(false)} onCreated={(id) => { setNewShift(false); setShiftId(id); void qc.invalidateQueries({ queryKey: ['shifts'] }) }} />
-                  : <button type="button" className="mt-2 block text-sm text-brand-ink underline" onClick={() => setNewShift(true)}>+ New shift</button>}
+                <legend className={legend}>Their work hours</legend>
+                <HoursFields value={week} onChange={setWeek} />
+                <p className="mt-1 text-xs text-slate-500">Starts tomorrow. You can change this later on their page.</p>
               </fieldset>
               )}
 
@@ -219,35 +191,6 @@ function QuickWorkplace({ onCreated, onCancel }: { onCreated(id: string): void; 
       </div>
       <div className="flex gap-2">
         <Button type="button" onClick={() => void save()} disabled={busy || !name.trim() || !coords.trim()}>Add workplace</Button>
-        <Button type="button" variant="secondary" onClick={onCancel}>Cancel</Button>
-      </div>
-    </div>
-  )
-}
-
-/** Add a shift without leaving the form. */
-function QuickShift({ onCreated, onCancel }: { onCreated(id: string): void; onCancel(): void }) {
-  const { schedules } = useServices()
-  const [name, setName] = useState('')
-  const [start, setStart] = useState('09:00')
-  const [end, setEnd] = useState('18:00')
-  const [error, setError] = useState<string | null>(null)
-  const [busy, setBusy] = useState(false)
-  async function save() {
-    setBusy(true); setError(null)
-    try { const s = await schedules.createShift({ name, startTime: start, endTime: end, graceMinutes: 15 }); onCreated(s.id) }
-    catch (e) { setError(errorMessage(e)) } finally { setBusy(false) }
-  }
-  return (
-    <div className="mt-3 space-y-2 rounded-md bg-slate-50 p-3" role="group" aria-label="New shift">
-      <ErrorBanner message={error} />
-      <div className="grid gap-3 sm:grid-cols-3">
-        <Field label="Shift name" value={name} onChange={(e) => setName(e.target.value)} />
-        <Field label="Starts" type="time" value={start} onChange={(e) => setStart(e.target.value)} />
-        <Field label="Ends" type="time" value={end} onChange={(e) => setEnd(e.target.value)} />
-      </div>
-      <div className="flex gap-2">
-        <Button type="button" onClick={() => void save()} disabled={busy || !name.trim()}>Add shift</Button>
         <Button type="button" variant="secondary" onClick={onCancel}>Cancel</Button>
       </div>
     </div>
