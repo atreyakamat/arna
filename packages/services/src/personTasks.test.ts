@@ -64,3 +64,43 @@ describe('the monthly task day', () => {
     await boss();
   });
 });
+
+describe('listPersonTasks', () => {
+  it("returns that person's active tasks with their item, and nobody else's", async () => {
+    const { s, id } = await setup();
+    const a = await s.checklists.savePersonTask({ employeeId: id, title: 'Sweep' });
+    const all = (await s.checklists.listAssignments()).filter((x) => x.employeeId === id);
+    const list = await s.checklists.listPersonTasks(id);
+    expect(list.map((t) => t.item.id).sort()).toEqual(all.map((x) => x.itemId).sort());
+    expect(list.find((t) => t.item.id === a)?.item.title).toBe('Sweep');
+    expect(list.every((t) => t.assignment.employeeId === id)).toBe(true);
+    await s.checklists.removePersonTask({ employeeId: id, itemId: a });
+    expect((await s.checklists.listPersonTasks(id)).some((t) => t.item.id === a)).toBe(false);
+  });
+});
+
+describe('add, edit and delete under pressure', () => {
+  it('deleting the last task keeps today, empties tomorrow, and a second tap changes nothing', async () => {
+    const { s, id, boss, emp, nextDay } = await setup();
+    const a = await s.checklists.savePersonTask({ employeeId: id, title: 'Only one' });
+    nextDay();
+    await emp();
+    expect(await mine(s)).toEqual(['Only one']);
+    await boss();
+    await s.checklists.removePersonTask({ employeeId: id, itemId: a });
+    await expect(s.checklists.removePersonTask({ employeeId: id, itemId: a })).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    expect(await s.checklists.listPersonTasks(id)).toEqual([]);
+    expect((await s.checklists.listTaskChanges(id)).filter((c) => c.action === 'delete')).toHaveLength(1);
+    await emp();
+    expect(await mine(s)).toEqual(['Only one']);
+    nextDay();
+    expect(await mine(s)).toEqual([]);
+  });
+  it('a second save of the same edit is refused, so there is never a second copy', async () => {
+    const { s, id } = await setup();
+    const a = await s.checklists.savePersonTask({ employeeId: id, title: 'Sweep' });
+    await s.checklists.savePersonTask({ employeeId: id, itemId: a, title: 'Sweep twice' });
+    await expect(s.checklists.savePersonTask({ employeeId: id, itemId: a, title: 'Sweep twice' })).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    expect((await s.checklists.listPersonTasks(id)).map((t) => t.item.title)).toEqual(['Sweep twice']);
+  });
+});

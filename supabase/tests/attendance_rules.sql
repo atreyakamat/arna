@@ -158,6 +158,28 @@ select test.check('P3 flexible: reminded of what is left after 2 hours',
 insert into public.attendance_events(employee_id, workplace_id, event_type, occurred_at, ist_date, verification, idempotency_key)
   values ('00000000-0000-0000-0000-0000000000b4', '00000000-0000-0000-0000-0000000000c1', 'check_out', now(), test.day(0), 'verified', 'flex-out-today');
 select test.check('P4 flexible, checked out: not pushed any more', not public.in_work_window('00000000-0000-0000-0000-0000000000b4'));
+-- 25 Dec 2026 (phone test, C12): a flexible person's own check-in is never late, whatever the hour
+set local session_replication_role = replica;
+delete from public.attendance_events where employee_id = '00000000-0000-0000-0000-0000000000b4' and ist_date = test.day(0);
+set local session_replication_role = origin;
+select test.login('00000000-0000-0000-0000-0000000000a4');
+select test.check('P5 flexible: checking in is never marked late',
+  (select not is_late and shift_id is null
+     from public.record_attendance('00000000-0000-0000-0000-0000000000c1', 'check_in', 'ok', 15.5, 73.8, 5, null, 'flex-own-in')));
+select test.logout();
+-- 0065: not even when a one-off day change gives them a shift
+set local session_replication_role = replica;
+delete from public.attendance_events where employee_id = '00000000-0000-0000-0000-0000000000b4' and ist_date = test.day(0);
+set local session_replication_role = origin;
+insert into public.shifts(id, name, start_time, end_time, grace_minutes) values ('00000000-0000-0000-0000-00000000d999', 'All day', '00:00', '23:59', 0);
+insert into public.schedule_overrides(employee_id, override_date, is_off, shift_id)
+  values ('00000000-0000-0000-0000-0000000000b4', test.day(0), false, '00000000-0000-0000-0000-00000000d999');
+select test.login('00000000-0000-0000-0000-0000000000a4');
+select test.check('P6 flexible with a one-off shift: still not late',
+  (select not is_late and shift_id is null
+     from public.record_attendance('00000000-0000-0000-0000-0000000000c1', 'check_in', 'ok', 15.5, 73.8, 5, null, 'flex-override-in')));
+select test.logout();
+delete from public.schedule_overrides where employee_id = '00000000-0000-0000-0000-0000000000b4' and override_date = test.day(0);
 
 -- ---------- 0056: as-required, task chat, next-day removal, holidays ----------
 -- b3 works today: give an explicit day change so the weekday does not matter.

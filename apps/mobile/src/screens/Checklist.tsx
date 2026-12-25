@@ -27,13 +27,16 @@ export function Checklist({ version = 0, sources, title = "Today's checklist", e
 }) {
   const { checklists } = useServices();
   const { data: all, error, reload } = useAsync(() => checklists.myChecklist(), [version]);
-  const data = sources ? all?.filter((o) => sources.includes(o.source)) : all;
+  const [pending, setPending] = useState<Record<string, boolean>>({}); // ticks shown before the server has answered
+  const shown = all?.map((o) => (o.id in pending ? { ...o, status: pending[o.id] ? ('completed' as const) : ('pending' as const) } : o));
+  const data = sources ? shown?.filter((o) => sources.includes(o.source)) : shown;
   const [busyId, setBusyId] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
 
   async function toggle(id: string, done: boolean) {
     setBusyId(id);
     setActionError(null);
+    setPending((p) => ({ ...p, [id]: done }));
     try {
       await checklists.complete(id, done);
       await reload();
@@ -42,6 +45,7 @@ export function Checklist({ version = 0, sources, title = "Today's checklist", e
       setActionError(errorMessage(e));
       await reload().catch(() => undefined);
     } finally {
+      setPending((p) => { const next = { ...p }; delete next[id]; return next; });
       setBusyId(null);
     }
   }

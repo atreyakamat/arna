@@ -112,8 +112,9 @@ export function PersonTasks({ employeeId, name }: Readonly<{ employeeId: string;
   const [deleting, setDeleting] = useState<string | null>(null)
   const [sent, setSent] = useState('')
   const refresh = () => Promise.all(['checklist-items', 'checklist-assignments', 'checklist-changes', 'checklist-day'].map((k) => qc.invalidateQueries({ queryKey: [k] })))
-  const save = useMutation({ mutationFn: (v: PersonTaskInput) => checklists.savePersonTask(v), onSuccess: refresh })
-  const remove = useMutation({ mutationFn: (itemId: string) => checklists.removePersonTask({ employeeId, itemId }), onSuccess: () => { setDeleting(null); return refresh() } })
+  // refreshed after a failure too: if only the answer was lost, the list still shows what was really saved
+  const save = useMutation({ mutationFn: (v: PersonTaskInput) => checklists.savePersonTask(v), onSuccess: refresh, onError: refresh })
+  const remove = useMutation({ mutationFn: (itemId: string) => checklists.removePersonTask({ employeeId, itemId }), onSuccess: () => { setDeleting(null); return refresh() }, onError: refresh })
   const send = useMutation({
     mutationFn: (itemId: string) => checklists.sendAsRequired({ itemId, employeeIds: [employeeId] }),
     onSuccess: (r) => { setSent(r.sent ? 'Sent for today.' : r.already ? 'Already on today\'s list.' : 'Not sent: not working today.'); return refresh() },

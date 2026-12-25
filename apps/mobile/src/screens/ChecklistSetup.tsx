@@ -60,10 +60,19 @@ function PersonSettings({ item, employeeId, name, current, onSaved, onClose }: {
 /** Management on the phone: pick a person and work on their checklist. Shared duties are kept separately. */
 export default function ChecklistSetup() {
   const { checklists, employees } = useServices();
-  const { data, error, loading, reload } = useAsync(async () => {
-    const [items, assignments, people] = await Promise.all([checklists.listItems(), checklists.listAssignments(), employees.list()]);
-    return { items: items.filter((i) => !i.ownerId), assignments, staff: people.filter((p) => p.role === 'employee' && p.isActive) };
-  });
+  const [showShared, setShowShared] = useState(false);
+  const people = useAsync(async () => (await employees.list()).filter((p) => p.role === 'employee' && p.isActive));
+  // shared duties are the rarely used part: everybody's lists are only loaded once it is opened
+  const shared = useAsync(async () => {
+    if (!showShared) return null;
+    const [items, assignments] = await Promise.all([checklists.listItems(), checklists.listAssignments()]);
+    return { items: items.filter((i) => !i.ownerId), assignments };
+  }, [showShared]);
+  const data = people.data ? { staff: people.data, items: shared.data?.items ?? [], assignments: shared.data?.assignments ?? [] } : null;
+  const error = people.error ?? shared.error;
+  const loading = people.loading || shared.loading;
+  const reload = shared.reload;
+  const [search, setSearch] = useState('');
   const [title, setTitle] = useState('');
   const [required, setRequired] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -73,7 +82,6 @@ export default function ChecklistSetup() {
   const [copied, setCopied] = useState<string | null>(null);
   const [tuning, setTuning] = useState<string | null>(null); // `${itemId}|${employeeId}`
   const [person, setPerson] = useState<string | null>(null);
-  const [showShared, setShowShared] = useState(false);
 
   async function run(fn: () => Promise<unknown>) {
     setBusy(true);
@@ -94,18 +102,20 @@ export default function ChecklistSetup() {
     <KeyboardScroll contentContainerStyle={{ padding: 20 }}>
       <Title>Checklists</Title>
       <ErrorBanner message={fail ?? (error ? errorMessage(error) : null)} />
+      {!people.data && people.loading ? <Loading /> : null}
       {data && data.staff.length === 0 ? <Empty title="No active employees yet" hint="Add people under Team, then write their tasks here." /> : null}
       {data && data.staff.length > 0 ? (() => {
         const chosen = data.staff.find((p) => p.id === person);
         return (
           <>
             <Text style={{ color: colors.ink, fontWeight: '600', marginBottom: 6 }}>Choose an employee</Text>
-            <ChipRow>{data.staff.map((p) => <Chip key={p.id} label={p.fullName} selected={chosen?.id === p.id} onPress={() => setPerson(p.id)} />)}</ChipRow>
+            {data.staff.length > 8 ? <Field label="Find by name" value={search} onChangeText={setSearch} autoCorrect={false} /> : null}
+            <ChipRow>{data.staff.filter((p) => p.id === chosen?.id || p.fullName.toLowerCase().includes(search.trim().toLowerCase())).map((p) => <Chip key={p.id} label={p.fullName} selected={chosen?.id === p.id} onPress={() => setPerson(p.id)} />)}</ChipRow>
             {chosen ? <PersonTasks key={chosen.id} employeeId={chosen.id} name={chosen.fullName} /> : null}
           </>
         );
       })() : null}
-      <Button title={showShared ? 'Hide shared duties' : 'Extra: duties shared by several people'} variant="ghost" onPress={() => { setShowShared((v) => !v); void reload({ silent: true }); }} />
+      <Button title={showShared ? 'Hide shared duties' : 'Extra: duties shared by several people'} variant="ghost" onPress={() => setShowShared((v) => !v)} />
       {showShared ? (<>
       <Card>
         <Text style={{ fontWeight: '700', color: colors.ink, marginBottom: 6 }}>Add a shared daily duty</Text>
@@ -128,8 +138,8 @@ export default function ChecklistSetup() {
           <Button title="Copy duties" variant="secondary" disabled={busy || !from || !to} onPress={() => void copy()} />
         </Card>
       ) : null}
-      {loading && !data ? <Loading /> : null}
-      {data && data.items.length === 0 ? <Empty title="No shared duties" hint="Add one above, then choose who does it." /> : null}
+      {loading && !shared.data ? <Loading /> : null}
+      {shared.data && shared.data.items.length === 0 ? <Empty title="No shared duties" hint="Add one above, then choose who does it." /> : null}
       {data?.items.map((i) => (
         <Card key={i.id}>
           <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>

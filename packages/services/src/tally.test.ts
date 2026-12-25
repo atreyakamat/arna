@@ -25,11 +25,14 @@ describe('check-out tally', () => {
 });
 
 describe('attendance heat map', () => {
-  const ev = (istDate: string, eventType: string, isLate = false) => ({ istDate, eventType, isLate }) as never;
+  const ev = (istDate: string, eventType: string, isLate = false) => ({ istDate, eventType, isLate, occurredAt: `${istDate}T04:00:00Z` }) as never;
   it('gives whole Monday-to-Sunday weeks ending with this week, one state per day', () => {
     const weeks = attendanceHeatmap([ev('2026-12-21', 'check_in'), ev('2026-12-22', 'check_in', true), ev('2026-12-22', 'check_out')], '2026-12-23', 2);
     expect(weeks).toHaveLength(2);
     expect(weeks[0]![0]!.date).toBe('2026-12-14');
     expect(weeks[1]!.map((d) => d.state)).toEqual(['came', 'late', 'none', 'future', 'future', 'future', 'future']);
+    // tapping a day shows when they checked in
+    expect(weeks[1]![1]!.checkedInAt).toBeDefined();
+    expect(weeks[1]![2]!.checkedInAt).toBeUndefined();
   });
 });

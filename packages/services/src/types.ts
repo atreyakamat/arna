@@ -329,6 +329,8 @@ export interface ChecklistService {
   listTaskChanges(employeeId: string): Promise<TaskChange[]>;
   /** Management only. Current (active) assignments, with each person's own settings. */
   listAssignments(): Promise<ChecklistAssignment[]>;
+  /** One person's active tasks only, so their screen does not have to load everybody's. */
+  listPersonTasks(employeeId: string): Promise<{ item: ChecklistItem; assignment: ChecklistAssignment }[]>;
   /**
    * Management only. Give one person an item with their own repeat rule / time / required flag (null = the item's
    * setting). Creates the assignment when missing. Effective from tomorrow; today's list is not changed.

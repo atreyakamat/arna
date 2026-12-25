@@ -4,15 +4,16 @@ The app uses Expo Updates on the existing Expo project. Free plan: 1,000 phones 
 It does not depend on this repository being public.
 
 ## One time
-1. Build one new APK (version 1.1.0) and install it by hand on every phone. Older APKs cannot update themselves.
+1. Build one new APK (version 1.2.0) and install it by hand on every phone. Older APKs cannot update themselves.
    It installs over the old one; nothing is lost.
-2. The repo secret `EXPO_TOKEN` (already used by the APK build) must be set. For staff updates, also the repo
-   variables `PROD_SUPABASE_URL` and `PROD_SUPABASE_ANON_KEY`.
+2. The repo secret `EXPO_TOKEN` (already used by the APK build) must be set.
+3. Since 25 Dec 2026 the test app and the staff app both use the "Arna Workforce" database, so anything done
+   in the test app is real data.
 
 ## Publish an update
-1. Merge the change to `main`. Apply any new database migration to that environment first.
+1. Merge the change to `main`. Apply any new database migration to Arna Workforce first.
 2. GitHub -> Actions -> **Publish app update** -> Run workflow.
-3. Pick `preview` (test app, staging) and type one line about the change. Run.
+3. Pick `preview` (test app) and type one line about the change. Run.
 4. On a test phone: Profile -> **Check for updates**.
 5. When it is right, run it again with `production` (staff app). Allowed from `main` only.
 
