@@ -214,5 +214,22 @@ select public.generate_checklist_occurrences('00000000-0000-0000-0000-0000000000
 select test.check('M3 ticked on the 15th, it is not listed again on the 20th',
   not exists (select 1 from public.checklist_occurrences o, md where o.employee_id = '00000000-0000-0000-0000-0000000000b7' and o.scheduled_date = md.d + 5
                and o.title_snapshot = 'Twentieth'));
+-- ================= 8. ADD, EDIT, DELETE: double taps and the last task =================
+select test.login('00000000-0000-0000-0000-0000000000a2', 'aal2');
+insert into pt values ('e1', public.save_person_task('00000000-0000-0000-0000-0000000000b7', null, 'Tap', null, '{"kind":"daily"}', null, true));
+insert into pt values ('e2', public.save_person_task('00000000-0000-0000-0000-0000000000b7', (select id from pt where k = 'e1'), 'Tap twice', null, '{"kind":"daily"}', null, true));
+-- a task that has not started yet is changed in place, so saving the same edit again must not add a copy
+select public.save_person_task('00000000-0000-0000-0000-0000000000b7', (select id from pt where k = 'e2'), 'Tap twice', null, '{"kind":"daily"}', null, true);
+select test.check('D1 the same edit sent twice leaves one task',
+  (select count(*) from public.checklist_assignments x join public.checklist_items i on i.id = x.item_id
+    where x.employee_id = '00000000-0000-0000-0000-0000000000b7' and x.is_active and i.title like 'Tap%') = 1);
+select public.remove_person_task('00000000-0000-0000-0000-0000000000b7', (select id from pt where k = 'e2'));
+select test.fails('D2 the same delete sent twice is refused',
+  format($$select public.remove_person_task('00000000-0000-0000-0000-0000000000b7', %L)$$, (select id from pt where k = 'e2')), 'P0002');
+select public.remove_person_task('00000000-0000-0000-0000-0000000000b7', a.item_id)
+  from (select item_id from public.checklist_assignments where employee_id = '00000000-0000-0000-0000-0000000000b7' and is_active) a;
+select test.check('D3 every task, the last one too, can be deleted',
+  not exists (select 1 from public.checklist_assignments where employee_id = '00000000-0000-0000-0000-0000000000b7' and is_active));
+select test.logout();
 do $$ begin raise notice 'ALL LIFECYCLE TESTS PASSED'; end $$;
 rollback;

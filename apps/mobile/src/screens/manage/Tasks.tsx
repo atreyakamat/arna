@@ -12,6 +12,8 @@ import { errorMessage } from '../../errors';
 import { useServices } from '../../services';
 import { useAsync, useReloadOnFocus } from '../../useAsync';
 
+const PAGE = 20;
+
 const HELP: Record<AssignedItemKind, string> = {
   task: 'A one-time job. If required and not finished when they check out on the day it is due, you are told.',
   follow_up: 'Something to chase and report back on. Same rule as a task.',
@@ -36,6 +38,8 @@ export default function Tasks() {
     return { items, staff: people.filter((p) => p.role === 'employee' && p.isActive) };
   });
   useReloadOnFocus(reload);
+  const [limit, setLimit] = useState(PAGE);
+  useEffect(() => setLimit(PAGE), [tab]);
 
   const [kind, setKind] = useState<AssignedItemKind>('task');
   // one box: typed, or spoken with the keyboard's microphone (Wispr Flow works the same way); the first sentence is the title
@@ -83,7 +87,8 @@ export default function Tasks() {
   const open = (data?.items.filter((x) => isItemActive(x.status)) ?? []).sort((a, b) =>
     Number(b.dueDate !== null && b.dueDate < today) - Number(a.dueDate !== null && a.dueDate < today) || Number(b.priority === 'high') - Number(a.priority === 'high'));
   const done = data?.items.filter((x) => x.status === 'done') ?? [];
-  const list = tab === 'approve' ? waiting : tab === 'open' ? open : done;
+  const picked = tab === 'approve' ? waiting : tab === 'open' ? open : done;
+  const list = params.item ? [...picked].sort((a, b) => Number(b.id === params.item) - Number(a.id === params.item)) : picked;
 
   return (
     <Page>
@@ -140,7 +145,7 @@ export default function Tasks() {
       ) : null}
 
       {tab !== 'give' && data && list.length === 0 ? <Empty title={tab === 'approve' ? 'Nothing to approve' : tab === 'open' ? 'Nothing open' : 'Nothing finished yet'} hint={tab === 'open' ? 'Everything given out has been dealt with.' : undefined} /> : null}
-      {tab !== 'give' ? list.map((x) => {
+      {tab !== 'give' ? list.slice(0, limit).map((x) => {
         const overdue = isItemActive(x.status) && x.dueDate !== null && x.dueDate < today;
         const unfinished = isItemUnfinished(x.status);
         return (
@@ -199,6 +204,7 @@ export default function Tasks() {
           </Card>
         );
       }) : null}
+      {tab !== 'give' && list.length > limit ? <Button title={`Show more (${list.length - limit} left)`} variant="secondary" onPress={() => setLimit((n) => n + PAGE)} /> : null}
     </Page>
   );
 }

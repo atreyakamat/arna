@@ -1015,13 +1015,13 @@ export function createSupabaseServices(client: SupabaseClient, opts: SupabaseSer
           p_employee: v.employeeId, p_item: v.itemId, p_title: v.title, p_instructions: v.instructions, p_recurrence: v.recurrence,
           p_target_time: v.targetTime, p_required: v.isRequired, p_first: v.first,
         });
-        if (res.error) throw mapAttendanceError(res.error);
+        if (res.error) throw rpcError(res); // no answer at all reads as "No internet"
         return res.data as string;
       },
       async removePersonTask({ employeeId, itemId }) {
         requireManagement();
         const res = await client.rpc('remove_person_task', { p_employee: employeeId, p_item: itemId });
-        if (res.error) throw mapAttendanceError(res.error);
+        if (res.error) throw rpcError(res); // no answer at all reads as "No internet"
       },
       async listTaskChanges(employeeId) {
         requireManagement();
@@ -1040,6 +1040,20 @@ export function createSupabaseServices(client: SupabaseClient, opts: SupabaseSer
         ).map((r) => ({
           itemId: r.item_id, employeeId: r.employee_id, startsOn: r.starts_on, recurrence: r.recurrence_override,
           targetTime: r.target_time_override ? r.target_time_override.slice(0, 5) : null, isRequired: r.required_override,
+        }));
+      },
+      async listPersonTasks(employeeId) {
+        requireManagement();
+        return (await allPages<{ item_id: string; employee_id: string; starts_on: string; recurrence_override: ChecklistRecurrence | null; target_time_override: string | null; required_override: boolean | null; item: ChecklistItemRow }>((from, to) =>
+          client.from('checklist_assignments')
+            .select(`item_id, employee_id, starts_on, recurrence_override, target_time_override, required_override, item:checklist_items!inner(${CHECKLIST_ITEM_COLS})`)
+            .eq('employee_id', employeeId).eq('is_active', true).order('item_id').range(from, to) as never)
+        ).map((r) => ({
+          item: toChecklistItem(r.item),
+          assignment: {
+            itemId: r.item_id, employeeId: r.employee_id, startsOn: r.starts_on, recurrence: r.recurrence_override,
+            targetTime: r.target_time_override ? r.target_time_override.slice(0, 5) : null, isRequired: r.required_override,
+          },
         }));
       },
       async setAssignmentOptions(input) {
