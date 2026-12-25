@@ -17,7 +17,7 @@ import { useAsync } from '../useAsync';
 const ROLE: Record<AppRole, string> = { admin: 'Admin', super_user: 'Super User', employee: 'Employee' };
 const OFF = { override: 'Day off', holiday: 'Holiday', weekly_off: 'Weekly off' } as const;
 
-/** The next 7 days' shifts (moved here from Today, which now shows what is left to do). */
+/** The next 7 days' hours (moved here from Today, which now shows what is left to do). */
 function WorkWeek({ employeeId }: Readonly<{ employeeId: string }>) {
   const { schedules } = useServices();
   const { data, error } = useAsync(async () => {

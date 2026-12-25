@@ -2,10 +2,12 @@ import { DateField } from '../../components/DateField';
 import { useEffect, useState } from 'react';
 import { Text, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { WEEKDAY_DISPLAY_ORDER, WEEKDAY_NAMES, addDays, istDate } from '@arna/business-logic';
+import { addDays, istDate } from '@arna/business-logic';
+import { saveWeek, weekFromSchedule, weekHours, type WeekDraft } from '@arna/services';
 import { canManageAccount, canManageLogin, isManagement } from '@arna/shared';
 import { EMPLOYMENT_STATUSES, EMPLOYMENT_STATUS_LABEL, SCHEDULE_MODES, SCHEDULE_MODE_LABEL, type EmployeeDetails } from '@arna/validation';
 import { Badge, Button, Card, Chip, ChipRow, ErrorBanner, Field, Loading, Page, SectionTitle, Title, colors, mono } from '../../components/ui';
+import { HoursFields } from '../../components/HoursFields';
 import { PersonTasks } from '../../components/PersonTasks';
 import { DepartmentPicker } from '../../components/DepartmentPicker';
 import { errorMessage } from '../../errors';
@@ -28,12 +30,13 @@ export default function Person() {
       services.employees.get(id), services.employees.getDetails(id), services.workplaces.listForEmployee(id), services.workplaces.list(),
       services.schedules.listShifts(), services.schedules.listWeekly(id),
     ]);
-    return { profile, details, mine: mine.map((w) => w.id), all, shifts, weekly: weekly.filter((r) => r.validTo === null) };
+    return { profile, details, mine: mine.map((w) => w.id), all, hours: weekFromSchedule(weekly, shifts) };
   }, [id]);
   useReloadOnFocus(reload);
 
   const [form, setForm] = useState<Form | null>(null);
-  const [days, setDays] = useState<Record<number, string>>({});
+  /** Unsaved changes to their hours; null shows what is saved. */
+  const [week, setWeek] = useState<WeekDraft | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [temp, setTemp] = useState<string | null>(null);
@@ -46,7 +49,7 @@ export default function Person() {
   useEffect(() => {
     if (data && loadedFor !== id) {
       setForm(toForm(data.details));
-      setDays(Object.fromEntries(data.weekly.map((r) => [r.weekday, r.shiftId])));
+      setWeek(null);
       setLoadedFor(id);
     }
   }, [data, id, loadedFor]);
@@ -110,20 +113,15 @@ export default function Person() {
           </ChipRow>
           {result('wp')}
 
-          <SectionTitle>Work days</SectionTitle>
-          <Text style={{ color: colors.muted, marginBottom: 8 }}>Pick the shift for each day, or Off. Applies from tomorrow.</Text>
-          {WEEKDAY_DISPLAY_ORDER.map((wd) => (
-            <View key={wd} style={{ marginBottom: 4 }}>
-              <Text style={{ fontWeight: '600', color: colors.ink }}>{WEEKDAY_NAMES[wd]}</Text>
-              <ChipRow>
-                <Chip label="Off" selected={!days[wd]} onPress={() => canEdit && setDays((d) => { const n = { ...d }; delete n[wd]; return n; })} />
-                {data.shifts.map((s) => <Chip key={s.id} label={`${s.name} ${s.startTime}-${s.endTime}`} selected={days[wd] === s.id} onPress={() => canEdit && setDays((d) => ({ ...d, [wd]: s.id }))} />)}
-              </ChipRow>
-            </View>
-          ))}
-          {data.shifts.length === 0 ? <Text style={{ color: colors.muted }}>No shifts yet. Create one under More, Workplaces and shifts on the web dashboard.</Text> : null}
-          {canEdit ? <Button title="Save work days (from tomorrow)" onPress={() => void run('days', () => services.schedules.setWeekly(id, Object.entries(days).map(([w, shiftId]) => ({ weekday: Number(w), shiftId })), addDays(istDate(), 1)), 'Work days saved. They apply from tomorrow')} busy={busy === 'days'} /> : null}
-          {result('days')}
+          {data.details.scheduleMode !== 'flexible' ? (
+            <>
+              <SectionTitle>Work hours</SectionTitle>
+              <Text style={{ color: colors.muted, marginBottom: 8 }}>Only this person’s. Changes apply from tomorrow.</Text>
+              <HoursFields value={week ?? data.hours} onChange={(v) => canEdit && setWeek(v)} />
+              {canEdit ? <Button title="Save hours (from tomorrow)" onPress={() => void run('days', () => saveWeek(services.schedules, id, weekHours(week ?? data.hours), addDays(istDate(), 1)), 'Hours saved. They apply from tomorrow')} busy={busy === 'days'} /> : null}
+              {result('days')}
+            </>
+          ) : null}
 
           <SectionTitle>Checklist</SectionTitle>
           {p.isActive ? <PersonTasks employeeId={id} name={p.fullName} /> : <Text style={{ color: colors.muted }}>Reactivate this person to change their checklist.</Text>}

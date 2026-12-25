@@ -178,7 +178,7 @@ export function CheckIn({ workplaces, plan, onChanged, refreshKey = 0 }: { workp
       <View style={{ backgroundColor: colors.subtle, borderRadius: 14, padding: 14, marginTop: 14, flexDirection: 'row', gap: 12, alignItems: 'center' }}>
         <Icon name="briefcase-outline" color={colors.accent} size={24} />
         <View style={{ flex: 1 }}>
-          <Text style={{ fontWeight: '700', color: colors.ink, fontSize: 16 }}>{shift ? shift.name : plan.offReason ? OFF_TEXT[plan.offReason] : 'No shift today'}</Text>
+          <Text style={{ fontWeight: '700', color: colors.ink, fontSize: 16 }}>{shift ? 'Today’s hours' : plan.offReason ? OFF_TEXT[plan.offReason] : 'No work hours today'}</Text>
           <Text style={{ color: colors.muted, marginTop: 2 }}>
             {shift ? `${shift.startTime} – ${shift.endTime}${place ? ` · ${place.name}` : ''}` : 'Working anyway? You can still check in.'}
           </Text>
