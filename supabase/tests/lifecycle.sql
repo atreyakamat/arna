@@ -218,8 +218,11 @@ select test.check('M3 ticked on the 15th, it is not listed again on the 20th',
 select test.login('00000000-0000-0000-0000-0000000000a2', 'aal2');
 insert into pt values ('e1', public.save_person_task('00000000-0000-0000-0000-0000000000b7', null, 'Tap', null, '{"kind":"daily"}', null, true));
 insert into pt values ('e2', public.save_person_task('00000000-0000-0000-0000-0000000000b7', (select id from pt where k = 'e1'), 'Tap twice', null, '{"kind":"daily"}', null, true));
-select test.fails('D1 the same edit sent twice makes no second copy',
-  format($$select public.save_person_task('00000000-0000-0000-0000-0000000000b7', %L, 'Tap twice', null, '{"kind":"daily"}', null, true)$$, (select id from pt where k = 'e1')), 'P0002');
+-- a task that has not started yet is changed in place, so saving the same edit again must not add a copy
+select public.save_person_task('00000000-0000-0000-0000-0000000000b7', (select id from pt where k = 'e2'), 'Tap twice', null, '{"kind":"daily"}', null, true);
+select test.check('D1 the same edit sent twice leaves one task',
+  (select count(*) from public.checklist_assignments x join public.checklist_items i on i.id = x.item_id
+    where x.employee_id = '00000000-0000-0000-0000-0000000000b7' and x.is_active and i.title like 'Tap%') = 1);
 select public.remove_person_task('00000000-0000-0000-0000-0000000000b7', (select id from pt where k = 'e2'));
 select test.fails('D2 the same delete sent twice is refused',
   format($$select public.remove_person_task('00000000-0000-0000-0000-0000000000b7', %L)$$, (select id from pt where k = 'e2')), 'P0002');
