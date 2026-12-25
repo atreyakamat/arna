@@ -46,7 +46,10 @@ select test.check('A4 callable SECURITY DEFINER surface is exactly the reviewed 
 select test.check('A5b push dispatch functions and notification triggers are not callable by API roles',
   not has_function_privilege('authenticated', 'public.claim_push_batch()', 'execute')
   and not has_function_privilege('authenticated', 'public.drop_push_tokens(text[])', 'execute')
-  and not has_function_privilege('anon', 'public.claim_push_batch()', 'execute'));
+  and not has_function_privilege('anon', 'public.claim_push_batch()', 'execute')
+  and not exists (select 1 from unnest(array['public.dispatch_pending_push()', 'public.post_push_queue()', 'public.settle_push()',
+      'public.retry_push(bigint[],text)', 'public.push_on_notify()']) f
+    where has_function_privilege('authenticated', f, 'execute') or has_function_privilege('anon', f, 'execute')));
 select test.check('A5 the nightly generator is not callable by API roles',
   not has_function_privilege('authenticated', 'public.generate_checklist_occurrences(uuid,date)', 'execute')
   and not has_function_privilege('anon', 'public.generate_checklist_occurrences(uuid,date)', 'execute'));
