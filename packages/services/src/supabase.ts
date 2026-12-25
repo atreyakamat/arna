@@ -139,7 +139,14 @@ const snakeToCamel = (k: string) => k.replace(/_([a-z])/g, (_m, c: string) => c.
 export const camelRow = <T>(r: Record<string, unknown>): T =>
   Object.fromEntries(Object.entries(r).map(([k, v]) => [snakeToCamel(k), v])) as T;
 
+/**
+ * A request that got no answer (no signal) comes back from the client with no database code, only the browser's or
+ * phone's fetch failure. Every read and write must say "No internet" for it, never "Something went wrong".
+ */
+const NO_ANSWER = /network request failed|failed to fetch|fetch failed|load failed|networkerror/i;
+
 export function mapDbError(error: NonNullable<DbError>): ServiceError {
+  if (!error.code && NO_ANSWER.test(error.message ?? '')) return new ServiceError('OFFLINE', 'No connection');
   const known = CONSTRAINT_TEXT[constraintOf(error.message) ?? ''];
   switch (error.code) {
     case '42501':
