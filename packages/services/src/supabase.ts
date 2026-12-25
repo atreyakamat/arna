@@ -1015,13 +1015,13 @@ export function createSupabaseServices(client: SupabaseClient, opts: SupabaseSer
           p_employee: v.employeeId, p_item: v.itemId, p_title: v.title, p_instructions: v.instructions, p_recurrence: v.recurrence,
           p_target_time: v.targetTime, p_required: v.isRequired, p_first: v.first,
         });
-        if (res.error) throw mapAttendanceError(res.error);
+        if (res.error) throw rpcError(res); // no answer at all reads as "No internet"
         return res.data as string;
       },
       async removePersonTask({ employeeId, itemId }) {
         requireManagement();
         const res = await client.rpc('remove_person_task', { p_employee: employeeId, p_item: itemId });
-        if (res.error) throw mapAttendanceError(res.error);
+        if (res.error) throw rpcError(res); // no answer at all reads as "No internet"
       },
       async listTaskChanges(employeeId) {
         requireManagement();

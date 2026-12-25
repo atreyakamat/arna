@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Switch, Text, View } from 'react-native';
 import { addDays, formatDateShort, istDate } from '@arna/business-logic';
 import { describeTaskChange, describeTaskRule } from '@arna/services';
@@ -101,9 +101,17 @@ export function PersonTasks({ employeeId, name }: Readonly<{ employeeId: string;
   const [fail, setFail] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
 
+  const saving = useRef(false); // a second tap before the screen redraws must not send twice
   async function run(fn: () => Promise<unknown>, done: () => void) {
+    if (saving.current) return;
+    saving.current = true;
     setBusy(true); setFail(null); setNote(null);
-    try { await fn(); done(); await reload({ silent: true }); if (showHistory) await history.reload({ silent: true }); } catch (e) { setFail(errorMessage(e)); } finally { setBusy(false); }
+    try { await fn(); done(); } catch (e) { setFail(errorMessage(e)); }
+    // also after a failure: if only the answer was lost, the list still shows what was really saved
+    await reload({ silent: true });
+    if (showHistory) await history.reload({ silent: true });
+    saving.current = false;
+    setBusy(false);
   }
   const send = (itemId: string) => run(async () => {
     const r = await checklists.sendAsRequired({ itemId, employeeIds: [employeeId] });

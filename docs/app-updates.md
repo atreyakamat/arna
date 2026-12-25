@@ -4,7 +4,7 @@ The app uses Expo Updates on the existing Expo project. Free plan: 1,000 phones 
 It does not depend on this repository being public.
 
 ## One time
-1. Build one new APK (version 1.1.0) and install it by hand on every phone. Older APKs cannot update themselves.
+1. Build one new APK (version 1.2.0) and install it by hand on every phone. Older APKs cannot update themselves.
    It installs over the old one; nothing is lost.
 2. The repo secret `EXPO_TOKEN` (already used by the APK build) must be set.
 3. Since 25 Dec 2026 the test app and the staff app both use the "Arna Workforce" database, so anything done
