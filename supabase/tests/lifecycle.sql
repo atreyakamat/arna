@@ -214,6 +214,29 @@ select public.generate_checklist_occurrences('00000000-0000-0000-0000-0000000000
 select test.check('M3 ticked on the 15th, it is not listed again on the 20th',
   not exists (select 1 from public.checklist_occurrences o, md where o.employee_id = '00000000-0000-0000-0000-0000000000b7' and o.scheduled_date = md.d + 5
                and o.title_snapshot = 'Twentieth'));
+-- off on the 15th: the extra lines move to the first working day after it (0063)
+create temp table md2(d date) on commit drop;
+insert into md2 values ((date_trunc('month', (now() at time zone 'Asia/Kolkata')::date) + interval '2 months 14 days')::date);
+insert into public.schedule_overrides(employee_id, override_date, is_off, shift_id)
+  select '00000000-0000-0000-0000-0000000000b7', d + k, k = 0, case when k = 0 then null else '00000000-0000-0000-0000-0000000000d1'::uuid end
+    from md2, generate_series(0, 3) k
+  on conflict (employee_id, override_date) do update set is_off = excluded.is_off, shift_id = excluded.shift_id;
+select public.generate_checklist_occurrences('00000000-0000-0000-0000-0000000000b7', d) from md2;
+select public.generate_checklist_occurrences('00000000-0000-0000-0000-0000000000b7', d + 1) from md2;
+select public.generate_checklist_occurrences('00000000-0000-0000-0000-0000000000b7', d + 2) from md2;
+select test.check('M4 off on the 15th: nothing is listed that day',
+  not exists (select 1 from public.checklist_occurrences o, md2 where o.employee_id = '00000000-0000-0000-0000-0000000000b7' and o.scheduled_date = md2.d));
+select test.check('M5 the monthly tasks show as optional extras on the first working day after the 15th',
+  (select count(*) from public.checklist_occurrences o, md2 where o.employee_id = '00000000-0000-0000-0000-0000000000b7' and o.scheduled_date = md2.d + 1
+    and o.title_snapshot in ('Third', 'Twentieth') and o.extra and not o.required_snapshot) = 2);
+select test.check('M6 ...and only that day, not again the day after',
+  not exists (select 1 from public.checklist_occurrences o, md2 where o.employee_id = '00000000-0000-0000-0000-0000000000b7' and o.scheduled_date = md2.d + 2
+               and o.extra));
+-- working on the 15th: no second set of extras later that month
+select public.generate_checklist_occurrences('00000000-0000-0000-0000-0000000000b7', d + 1) from md;
+select test.check('M7 someone who worked on the 15th gets no extras on the 16th',
+  not exists (select 1 from public.checklist_occurrences o, md where o.employee_id = '00000000-0000-0000-0000-0000000000b7' and o.scheduled_date = md.d + 1
+               and o.extra));
 -- ================= 8. ADD, EDIT, DELETE: double taps and the last task =================
 select test.login('00000000-0000-0000-0000-0000000000a2', 'aal2');
 insert into pt values ('e1', public.save_person_task('00000000-0000-0000-0000-0000000000b7', null, 'Tap', null, '{"kind":"daily"}', null, true));
