@@ -1431,6 +1431,13 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
           itemId: a.itemId, employeeId: a.employeeId, startsOn: a.startsOn, recurrence: a.recurrence, targetTime: a.targetTime, isRequired: a.isRequired,
         }));
       },
+      async listPersonTasks(employeeId) {
+        requireManagement();
+        return checklistAssignments.filter((a) => a.active && a.employeeId === employeeId).map((a) => ({
+          item: clone(mustFind(checklistItems.get(a.itemId), 'Item')),
+          assignment: { itemId: a.itemId, employeeId: a.employeeId, startsOn: a.startsOn, recurrence: a.recurrence, targetTime: a.targetTime, isRequired: a.isRequired },
+        }));
+      },
       async setAssignmentOptions(input) {
         const s = requireManagement();
         const v = parse(() => assignmentOptionsSchema.parse(input));

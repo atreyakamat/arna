@@ -3,10 +3,10 @@ import { Switch, Text, View } from 'react-native';
 import { addDays, formatDateShort, istDate } from '@arna/business-logic';
 import { describeTaskChange, describeTaskRule } from '@arna/services';
 import type { ChecklistAssignment, ChecklistItem, ChecklistRecurrence } from '@arna/validation';
-import { Button, Card, Chip, ChipRow, ErrorBanner, Field, Loading, colors } from './ui';
+import { Button, Card, Chip, ChipRow, ErrorBanner, Field, Loading, ProgressBar, colors } from './ui';
 import { errorMessage } from '../errors';
 import { useServices } from '../services';
-import { useAsync } from '../useAsync';
+import { useAsync, useReloadOnFocus } from '../useAsync';
 
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const day = (d: string) => formatDateShort(d);
@@ -87,19 +87,23 @@ function AddRow({ kind, busy, onAdd }: { kind: Kind; busy: boolean; onAdd: (titl
 export function PersonTasks({ employeeId, name }: Readonly<{ employeeId: string; name: string }>) {
   const { checklists } = useServices();
   const { data, error, loading, reload } = useAsync(async () => {
-    const [items, assignments, changes] = await Promise.all([checklists.listItems(), checklists.listAssignments(), checklists.listTaskChanges(employeeId)]);
-    return { items, assignments, changes };
+    const [list, todays] = await Promise.all([checklists.listPersonTasks(employeeId), checklists.listOccurrences({ date: istDate(), employeeId })]);
+    return { list, todays };
   }, [employeeId]);
+  useReloadOnFocus(reload); // their ticks show by themselves
+  const [showToday, setShowToday] = useState(false);
   const [editing, setEditing] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<string | null>(null);
   const [showHistory, setShowHistory] = useState(false);
+  // the change record is only fetched when someone opens it
+  const history = useAsync(async () => (showHistory ? checklists.listTaskChanges(employeeId) : null), [employeeId, showHistory]);
   const [busy, setBusy] = useState(false);
   const [fail, setFail] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
 
   async function run(fn: () => Promise<unknown>, done: () => void) {
     setBusy(true); setFail(null); setNote(null);
-    try { await fn(); done(); await reload({ silent: true }); } catch (e) { setFail(errorMessage(e)); } finally { setBusy(false); }
+    try { await fn(); done(); await reload({ silent: true }); if (showHistory) await history.reload({ silent: true }); } catch (e) { setFail(errorMessage(e)); } finally { setBusy(false); }
   }
   const send = (itemId: string) => run(async () => {
     const r = await checklists.sendAsRequired({ itemId, employeeIds: [employeeId] });
@@ -107,10 +111,11 @@ export function PersonTasks({ employeeId, name }: Readonly<{ employeeId: string;
   }, () => undefined);
 
   const today = istDate();
-  const tasks = (data?.assignments ?? []).filter((a) => a.employeeId === employeeId).flatMap((a) => {
-    const item = data?.items.find((i) => i.id === a.itemId);
-    return item && item.status !== 'inactive' ? [{ item, a, d: draftOf(item, a) }] : [];
-  }).sort((a, b) => (a.d.targetTime || '99').localeCompare(b.d.targetTime || '99') || a.d.title.localeCompare(b.d.title));
+  const todays = (data?.todays ?? []).filter((o) => o.status !== 'waived' && (o.source !== 'as_required' || o.status === 'completed'));
+  const doneToday = todays.filter((o) => o.status === 'completed').length;
+  const tasks = (data?.list ?? []).filter((t) => t.item.status !== 'inactive')
+    .map(({ item, assignment: a }) => ({ item, a, d: draftOf(item, a) }))
+    .sort((a, b) => (a.d.targetTime || '99').localeCompare(b.d.targetTime || '99') || a.d.title.localeCompare(b.d.title));
 
   return (
     <Card>
@@ -119,6 +124,20 @@ export function PersonTasks({ employeeId, name }: Readonly<{ employeeId: string;
       <ErrorBanner message={fail ?? (error ? errorMessage(error) : null)} />
       {note ? <Text accessibilityLiveRegion="polite" style={{ color: colors.ok, marginBottom: 6 }}>{note}</Text> : null}
       {loading && !data ? <Loading /> : null}
+      {data ? (
+        <View style={{ borderTopWidth: 1, borderTopColor: colors.line, paddingVertical: 10 }}>
+          <Text style={{ color: colors.ink, fontWeight: '700' }}>{todays.length === 0 ? 'Today: no list yet' : `Today: ${doneToday} of ${todays.length} done`}</Text>
+          {todays.length > 0 ? (
+            <>
+              <View style={{ marginTop: 8 }}><ProgressBar done={doneToday} total={todays.length} label="Done today" /></View>
+              <Button title={showToday ? "Hide today's list" : "See today's list"} variant="ghost" onPress={() => setShowToday((v) => !v)} />
+              {showToday ? todays.map((o) => (
+                <Text key={o.id} style={{ color: o.status === 'completed' ? colors.ok : colors.ink, paddingVertical: 3 }}>{o.status === 'completed' ? '✓' : '○'} {o.title}</Text>
+              )) : null}
+            </>
+          ) : null}
+        </View>
+      ) : null}
       {SECTIONS.map((s) => {
         const list = tasks.filter((t) => kindOf(t.d.recurrence) === s.kind);
         return (
@@ -156,8 +175,10 @@ export function PersonTasks({ employeeId, name }: Readonly<{ employeeId: string;
           </View>
         );
       })}
-      <Button title={showHistory ? 'Hide change history' : `Change history (${data?.changes.length ?? 0})`} variant="ghost" onPress={() => setShowHistory((v) => !v)} />
-      {showHistory ? data?.changes.map((c) => (
+      <Button title={showHistory ? 'Hide change history' : 'Change history'} variant="ghost" onPress={() => setShowHistory((v) => !v)} />
+      {showHistory && history.loading && !history.data ? <Loading /> : null}
+      {showHistory && history.error ? <ErrorBanner message={errorMessage(history.error)} /> : null}
+      {showHistory ? history.data?.map((c) => (
         <View key={c.id} style={{ paddingVertical: 6 }}>
           <Text style={{ color: colors.ink, fontSize: 13 }}>{describeTaskChange(c)}</Text>
           <Text style={{ color: colors.muted, fontSize: 12 }}>{formatDateShort(istDate(new Date(c.at)))} {new Date(c.at).toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour: 'numeric', minute: '2-digit' })} · {c.actorName} · from {day(c.effectiveOn)}</Text>

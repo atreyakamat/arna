@@ -64,3 +64,17 @@ describe('the monthly task day', () => {
     await boss();
   });
 });
+
+describe('listPersonTasks', () => {
+  it("returns that person's active tasks with their item, and nobody else's", async () => {
+    const { s, id } = await setup();
+    const a = await s.checklists.savePersonTask({ employeeId: id, title: 'Sweep' });
+    const all = (await s.checklists.listAssignments()).filter((x) => x.employeeId === id);
+    const list = await s.checklists.listPersonTasks(id);
+    expect(list.map((t) => t.item.id).sort()).toEqual(all.map((x) => x.itemId).sort());
+    expect(list.find((t) => t.item.id === a)?.item.title).toBe('Sweep');
+    expect(list.every((t) => t.assignment.employeeId === id)).toBe(true);
+    await s.checklists.removePersonTask({ employeeId: id, itemId: a });
+    expect((await s.checklists.listPersonTasks(id)).some((t) => t.item.id === a)).toBe(false);
+  });
+});

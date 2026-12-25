@@ -1042,6 +1042,20 @@ export function createSupabaseServices(client: SupabaseClient, opts: SupabaseSer
           targetTime: r.target_time_override ? r.target_time_override.slice(0, 5) : null, isRequired: r.required_override,
         }));
       },
+      async listPersonTasks(employeeId) {
+        requireManagement();
+        return (await allPages<{ item_id: string; employee_id: string; starts_on: string; recurrence_override: ChecklistRecurrence | null; target_time_override: string | null; required_override: boolean | null; item: ChecklistItemRow }>((from, to) =>
+          client.from('checklist_assignments')
+            .select(`item_id, employee_id, starts_on, recurrence_override, target_time_override, required_override, item:checklist_items!inner(${CHECKLIST_ITEM_COLS})`)
+            .eq('employee_id', employeeId).eq('is_active', true).order('item_id').range(from, to) as never)
+        ).map((r) => ({
+          item: toChecklistItem(r.item),
+          assignment: {
+            itemId: r.item_id, employeeId: r.employee_id, startsOn: r.starts_on, recurrence: r.recurrence_override,
+            targetTime: r.target_time_override ? r.target_time_override.slice(0, 5) : null, isRequired: r.required_override,
+          },
+        }));
+      },
       async setAssignmentOptions(input) {
         requireManagement();
         const v = parse(() => assignmentOptionsSchema.parse(input));
