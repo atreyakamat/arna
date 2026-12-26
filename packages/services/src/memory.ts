@@ -53,7 +53,6 @@ import {
   type CheckoutException,
   type AppNotification,
   type BlockedItem,
-  type AttendanceCorrection,
   type Shift,
   type Workplace,
   validationMessage,
@@ -190,7 +189,6 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
   const attendance: StoredAttendance[] = [];
   /** Demo staff who count as having worked here before (so the sample employee is never "new to the job"). */
   const seasoned = new Set<string>();
-  const corrections: AttendanceCorrection[] = [];
   const checklistItems = new Map<string, ChecklistItem>();
   type StoredAssignment = {
     id: string; itemId: string; employeeId: string; startsOn: string; endsOn: string | null; active: boolean;
@@ -1292,12 +1290,12 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
         throw new ServiceError('CONFLICT', TIMES_FIXED);
       },
       async listMyCorrections() {
-        const s = requireSession();
-        return clone(corrections.filter((c) => c.employeeId === s.profileId).reverse());
+        requireSession();
+        return [];
       },
-      async listCorrections(filter = {}) {
+      async listCorrections() {
         requireManagement();
-        return clone(corrections.filter((c) => !filter.status || c.status === filter.status).reverse());
+        return [];
       },
       async decideCorrection() {
         requireManagement();

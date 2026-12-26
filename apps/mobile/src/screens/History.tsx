@@ -5,7 +5,7 @@ import {
 } from '@arna/business-logic';
 import { attendanceHeatmap, loadMyInsights, type HeatDay, type HeatState } from '@arna/services';
 import { Header } from '../components/Header';
-import { Badge, Card, ErrorBanner, Icon, Loading, Page, ProgressBar, SectionTitle, StatTile, Title, colors, mono } from '../components/ui';
+import { Card, ErrorBanner, Loading, Page, ProgressBar, SectionTitle, StatTile, Title, colors } from '../components/ui';
 import { errorMessage } from '../errors';
 import { useServices } from '../services';
 import { useAsync, useReloadOnFocus } from '../useAsync';
