@@ -48,11 +48,11 @@ select test.check('N1 a fixed-schedule check-in sends the person their tasks for
   (select count(*) = 1 from public.notifications where recipient_id = '00000000-0000-0000-0000-0000000000b3'
      and kind = 'shift_start' and title = 'Your tasks for today' and body like '%Close the till%'));
 select test.login('00000000-0000-0000-0000-0000000000a3');
-select test.check('R4 check-out goes through with a required task still open, with location off and no reason',
-  (select event_type = 'check_out' and verification = 'permission_denied' and review_required
-     from public.record_attendance('00000000-0000-0000-0000-0000000000c1', 'check_out', 'denied', null, null, null, null, 'r53-0002')));
-select test.fails('R3 no second check-in on the same day',
-  $$select public.record_attendance('00000000-0000-0000-0000-0000000000c1', 'check_in', 'ok', 15.5, 73.8, 5, null, 'r53-0003')$$, '23505');
+select test.fails('R2 0067: location refused records nothing',
+  $$select public.record_attendance('00000000-0000-0000-0000-0000000000c1', 'check_out', 'denied', null, null, null, null, 'r53-0002')$$, '55000');
+select test.check('R4 check-out goes through with a required task still open and no reason',
+  (select event_type = 'check_out' and review_required
+     from public.record_attendance('00000000-0000-0000-0000-0000000000c1', 'check_out', 'ok', 15.7, 73.9, 12, null, 'r53-0002')));
 select test.check('R3b a retry of the first check-in still returns it',
   (select (public.record_attendance('00000000-0000-0000-0000-0000000000c1', 'check_in', 'ok', 15.7, 73.9, 12, null, 'r53-0001')).event_type = 'check_in'));
 select test.fails('A9 an employee cannot run the automatic check-out', $$select public.auto_check_out(now())$$, '42501');
@@ -473,20 +473,15 @@ select test.login('00000000-0000-0000-0000-0000000000a3');
 select test.check('F61-5d employees have no second step and are not affected', public.is_ready());
 select test.logout();
 
--- corrections: both sides hear about it, and a finalised month stays closed
+-- 0067: times are never corrected
 select test.login('00000000-0000-0000-0000-0000000000a3');
-create temp table c61 as select * from public.request_correction(null, 'check_in', now() - interval '3 days', 'Forgot to tap');
+select test.fails('F67-1 nobody can ask for a correction',
+  $$select public.request_correction(null, 'check_in', now() - interval '3 days', 'Forgot to tap')$$, '55000');
 select test.logout();
-grant select on c61 to authenticated;
-select test.check('F61-6 management is told about a correction request',
-  (select count(*) = 2 from public.notifications where kind = 'correction_request' and entity_id = (select id from c61)));
-insert into public.salary_runs(month, finalised_by) values (date_trunc('month', now() at time zone 'Asia/Kolkata' - interval '3 days')::date, '00000000-0000-0000-0000-0000000000b1');
 select test.login('00000000-0000-0000-0000-0000000000a2', 'aal2');
-select test.fails('F61-7 no correction is approved into a finalised month', $$select public.decide_correction((select id from c61), true, null)$$, '55000');
-select test.check('F61-7b it can still be rejected', (select status = 'rejected' from public.decide_correction((select id from c61), false, 'Not that day')));
+select test.fails('F67-2 nobody can decide one',
+  $$select public.decide_correction(gen_random_uuid(), true, null)$$, '55000');
 select test.logout();
-select test.check('F61-6b the person hears the answer', exists (select 1 from public.notifications
-  where recipient_id = '00000000-0000-0000-0000-0000000000b3' and kind = 'correction_decision' and body like '%Not that day%'));
 
 -- "as required" reaches people with flexible hours
 set local session_replication_role = replica;

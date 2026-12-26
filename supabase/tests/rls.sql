@@ -135,9 +135,9 @@ select test.check('super user creates the audited workplace',
 select test.check('creating a workplace audits it with the actor and a summary',
   exists (select 1 from test.audits() where action = 'workplace.create'
     and actor_id = '00000000-0000-0000-0000-0000000000b2' and summary = 'Created workplace Audited (300 m)'));
-select test.check('super user adds the holiday', test.affected($$insert into public.holidays(holiday_date, name) values ('2026-12-25', 'Christmas')$$) = 1);
+select test.check('super user adds the holiday', test.affected($$insert into public.holidays(holiday_date, name) values ('2027-12-25', 'Christmas')$$) = 1);
 select test.check('adding a holiday audits it',
-  exists (select 1 from test.audits() where action = 'holiday.add' and summary like '%Christmas%2026-12-25'));
+  exists (select 1 from test.audits() where action = 'holiday.add' and summary like '%Christmas%2027-12-25'));
 select test.check('weekly change returns the two new rows',
   (select count(*) from public.set_weekly_schedule('00000000-0000-0000-0000-0000000000b4',
      '[{"weekday":2,"shiftId":"00000000-0000-0000-0000-0000000000d1"},{"weekday":3,"shiftId":"00000000-0000-0000-0000-0000000000d1"}]'::jsonb,
@@ -285,16 +285,15 @@ select test.check('outside the fence with a reason is recorded as an exception f
      from public.record_attendance('00000000-0000-0000-0000-0000000000c2', 'check_out', 'ok', 15.7, 73.9, 12, 'Left for supplier', 'key-b4-0004')));
 select test.fails('cannot check out without an open check-in',
   $$select public.record_attendance('00000000-0000-0000-0000-0000000000c2', 'check_out', 'ok', 15.60002, 73.90002, 12, null, 'key-b4-0005')$$, '55000');
-select test.fails('0053: no second check-in after checking out',
-  $$select public.record_attendance('00000000-0000-0000-0000-0000000000c2', 'check_in', 'ok', 15.60002, 73.90002, 12, null, 'key-b4-0006')$$, '23505');
 select test.logout();
 select test.new_day('00000000-0000-0000-0000-0000000000b4');
 select test.login('00000000-0000-0000-0000-0000000000a4');
 select test.check('on a later day they check in again',
   (select event_type = 'check_in' from public.record_attendance('00000000-0000-0000-0000-0000000000c2', 'check_in', 'ok', 15.600031, 73.900031, 12, null, 'key-b4-0006')));
-select test.check('permission denied with a reason: unverified, no coordinates stored, flagged',
-  (select verification = 'permission_denied' and latitude is null and longitude is null and review_required
-     from public.record_attendance('00000000-0000-0000-0000-0000000000c2', 'check_out', 'denied', 15.6, 73.9, 5, 'Phone asked every time and I tapped no', 'key-b4-0008')));
+select test.fails('0067: permission refused records nothing, even with a reason',
+  $$select public.record_attendance('00000000-0000-0000-0000-0000000000c2', 'check_out', 'denied', 15.6, 73.9, 5, 'Phone asked every time and I tapped no', 'key-b4-0008')$$, '55000');
+select test.check('the check-out then goes through once the position is shared',
+  (select event_type = 'check_out' from public.record_attendance('00000000-0000-0000-0000-0000000000c2', 'check_out', 'ok', 15.60002, 73.90002, 12, null, 'key-b4-0008')));
 select test.logout();
 select test.new_day('00000000-0000-0000-0000-0000000000b4');
 select test.login('00000000-0000-0000-0000-0000000000a4');
@@ -383,75 +382,16 @@ select test.fails('shift_for is not callable by API roles',
   $$set local role authenticated; select public.shift_for('00000000-0000-0000-0000-0000000000b4', current_date)$$, '42501');
 reset role;
 
--- ---------- 0010: corrections and review ----------
-select set_config('test.b4ev', (select id::text from public.attendance_events where employee_id = '00000000-0000-0000-0000-0000000000b4' limit 1), true);
+-- ---------- 0067: no corrections; 0010: review ----------
 select test.login('00000000-0000-0000-0000-0000000000a3');
-select test.check('employee requests a correction for their own event',
-  (select status = 'pending' and decided_at is null from public.request_correction(
-     '00000000-0000-0000-0000-0000000000e1', 'check_out', now() - interval '2 hours', 'Forgot to check out')));
-select test.fails('same event cannot have two pending requests',
-  $$select public.request_correction('00000000-0000-0000-0000-0000000000e1', 'check_out', now() - interval '1 hour', 'Again please')$$, '23505');
-select test.check('a missed punch (no event) can be requested',
-  (select status = 'pending' from public.request_correction(null, 'check_in', date_trunc('minute', now() - interval '1 day'), 'Phone was dead')));
-select test.fails('the identical missed punch cannot be requested twice',
-  $$select public.request_correction(null, 'check_in', date_trunc('minute', now() - interval '1 day'), 'Phone was dead')$$, '23505');
-select test.fails('cannot correct someone else''s event',
-  $$select public.request_correction(current_setting('test.b4ev')::uuid, 'check_out', now() - interval '1 hour', 'Not mine')$$, '42501');
-select test.fails('future time is rejected',
-  $$select public.request_correction(null, 'check_out', now() + interval '1 hour', 'From the future')$$, '22023');
-select test.fails('older than 30 days is rejected',
-  $$select public.request_correction(null, 'check_out', now() - interval '31 days', 'Ancient history')$$, '22023');
-select test.fails('too-short reason is rejected',
-  $$select public.request_correction(null, 'check_out', now() - interval '3 hours', 'x')$$, '22023');
-select test.fails('employee cannot decide a request',
-  $$select public.decide_correction((select id from public.attendance_corrections limit 1), true, null)$$, '42501');
+select test.fails('0067: an employee cannot request a correction',
+  $$select public.request_correction('00000000-0000-0000-0000-0000000000e1', 'check_out', now() - interval '2 hours', 'Forgot to check out')$$, '55000');
 select test.fails('employee cannot review attendance',
   $$select public.review_attendance('00000000-0000-0000-0000-0000000000e1', null)$$, '42501');
-select test.check('employee sees only their own corrections',
-  (select count(*) from public.attendance_corrections) = 2
-  and (select count(*) from public.attendance_corrections where employee_id <> '00000000-0000-0000-0000-0000000000b3') = 0);
-select test.check('employee cannot edit or delete a correction (0 rows)',
-  test.affected($$update public.attendance_corrections set status = 'approved'$$) = 0
-  and test.affected($$delete from public.attendance_corrections$$) = 0);
 select test.logout();
-
-select test.login('00000000-0000-0000-0000-0000000000a4');
-select test.check('other employee sees none of those corrections', (select count(*) from public.attendance_corrections) = 0);
--- b4 asks to correct a day long past; approval must not disturb today's open session
-select test.check('employee requests a correction two days ago',
-  (select status = 'pending' from public.request_correction(null, 'check_out', date_trunc('minute', now() - interval '2 days'), 'Left late that day')));
-select test.logout();
-
-select test.login('00000000-0000-0000-0000-0000000000a2', 'aal1');
-select test.fails('management without MFA cannot decide',
-  $$select public.decide_correction((select id from public.attendance_corrections limit 1), true, null)$$, '42501');
-select test.logout();
-
 select test.login('00000000-0000-0000-0000-0000000000a2', 'aal2');
-select test.check('management sees all pending corrections', (select count(*) from public.attendance_corrections where status = 'pending') = 3);
-select test.fails('a rejection needs a note',
-  $$select public.decide_correction((select id from public.attendance_corrections where employee_id = '00000000-0000-0000-0000-0000000000b3' and attendance_event_id is null), false, null)$$, '23514');
-select test.check('approving appends a manual_correction event at the requested time',
-  (select status = 'approved' and decided_by = '00000000-0000-0000-0000-0000000000b2'
-     from public.decide_correction((select id from public.attendance_corrections where attendance_event_id = '00000000-0000-0000-0000-0000000000e1'), true, 'Confirmed with shop')));
-select test.check('the appended manual_correction event carries time, reason and reviewer',
-  exists (select 1 from public.attendance_events ev join public.attendance_corrections c on ev.idempotency_key = 'correction:' || c.id::text
-              where c.attendance_event_id = '00000000-0000-0000-0000-0000000000e1' and ev.verification = 'manual_correction'
-                and ev.event_type = 'check_out' and ev.occurred_at = c.requested_time and ev.exception_reason = 'Forgot to check out'
-                and ev.reviewed_by = '00000000-0000-0000-0000-0000000000b2' and not ev.review_required));
-select test.check('the original event is untouched',
-  (select event_type = 'check_in' and verification = 'verified' from public.attendance_events where id = '00000000-0000-0000-0000-0000000000e1'));
-select test.fails('a decided request cannot be decided again',
-  $$select public.decide_correction((select id from public.attendance_corrections where attendance_event_id = '00000000-0000-0000-0000-0000000000e1'), false, 'changed my mind')$$, '55000');
-select test.check('rejecting with a note adds no event',
-  (select status = 'rejected' from public.decide_correction((select id from public.attendance_corrections where employee_id = '00000000-0000-0000-0000-0000000000b3' and attendance_event_id is null), false, 'No evidence'))
-  and (select count(*) from public.attendance_events where idempotency_key like 'correction:%') = 1);
-select test.check('approving an old-day correction for b4',
-  (select status = 'approved' from public.decide_correction((select id from public.attendance_corrections where employee_id = '00000000-0000-0000-0000-0000000000b4'), true, null)));
-select test.check('corrections are audited',
-  (select count(*) from test.audits() where action in ('attendance.correction_requested', 'attendance.correction_approved', 'attendance.correction_rejected')) = 6);
-select test.fails('unknown request id',
-  $$select public.decide_correction(gen_random_uuid(), true, null)$$, 'P0002');
+select test.fails('0067: management cannot decide one either',
+  $$select public.decide_correction(gen_random_uuid(), true, null)$$, '55000');
 select test.check('management reviews a flagged event',
   (select reviewed_by = '00000000-0000-0000-0000-0000000000b2' and reviewed_at is not null
      from public.review_attendance((select id from public.attendance_events where idempotency_key = 'key-b4-0004'), 'Supplier run confirmed')));
@@ -459,17 +399,15 @@ select test.fails('reviewing twice is refused',
   $$select public.review_attendance((select id from public.attendance_events where idempotency_key = 'key-b4-0004'), null)$$, '55000');
 select test.fails('a verified (unflagged) event has nothing to review',
   $$select public.review_attendance((select id from public.attendance_events where idempotency_key = 'key-b4-0006'), null)$$, '55000');
-select test.check('a decided correction cannot be changed even by management (0 rows via RLS)',
-  test.affected($$update public.attendance_corrections set decision_note = 'edited'$$) = 0);
 select test.logout();
 
--- today's session is unaffected by the old-day correction: b4 is still checked in and can check out
+-- b4 is still checked in and can check out
 select test.login('00000000-0000-0000-0000-0000000000a4');
-select test.check('old-day correction does not change today''s open session',
+select test.check('reviewing does not change today''s open session',
   (select event_type = 'check_out' from public.record_attendance('00000000-0000-0000-0000-0000000000c2', 'check_out', 'ok', 15.60002, 73.90002, 5, null, 'key-b4-0100')));
 select test.logout();
 select test.anon();
-select test.fails('anon cannot request corrections',
+select test.fails('anon cannot call request_correction',
   $$select public.request_correction(null, 'check_out', now() - interval '1 hour', 'anon try')$$, '42501');
 select test.check('anon sees no corrections', (select count(*) from public.attendance_corrections) = 0);
 select test.logout();

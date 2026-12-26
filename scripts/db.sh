@@ -78,6 +78,9 @@ cmd_test() {
   out=$(psql_target -v ON_ERROR_STOP=1 -f "$ROOT/supabase/tests/subtasks.sql" 2>&1) || status=$?
   echo "$out" | sed -E 's#^psql:[^ ]*subtasks\.sql:([0-9]+): #\1: #' | grep -E "ok - |FAILED|PASSED|ERROR|CONTEXT" || true
   [ $status -ne 0 ] && return $status
+  out=$(psql_target -v ON_ERROR_STOP=1 -f "$ROOT/supabase/tests/repeat_attendance.sql" 2>&1) || status=$?
+  echo "$out" | sed -E 's#^psql:[^ ]*repeat_attendance\.sql:([0-9]+): #\1: #' | grep -E "ok - |FAILED|PASSED|ERROR|CONTEXT" || true
+  [ $status -ne 0 ] && return $status
   # Clean-up check: every test file rolls back, so the database must hold no test people afterwards.
   local left
   left=$(psql_target -Atc "select (select count(*) from public.profiles) + (select count(*) from auth.users) + (select count(*) from public.attendance_events)")

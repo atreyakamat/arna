@@ -20,9 +20,8 @@ async function seed(services: ReturnType<typeof renderApp>['services']) {
   await services.auth.signIn(DEMO_ACCOUNTS.employee.phone, DEMO_ACCOUNTS.employee.password)
   const me = services.auth.getSession()!.profileId
   const [shop] = await services.workplaces.listForEmployee(me)
-  const ci = await services.attendance.record({ workplaceId: shop!.id, eventType: 'check_in', gpsState: 'ok', ...NEAR, accuracyM: 10, idempotencyKey: 'web-seed-key-1' })
+  await services.attendance.record({ workplaceId: shop!.id, eventType: 'check_in', gpsState: 'ok', ...NEAR, accuracyM: 10, idempotencyKey: 'web-seed-key-1' })
   await services.attendance.record({ workplaceId: shop!.id, eventType: 'check_out', gpsState: 'ok', ...FAR, accuracyM: 10, reason: 'Delivery to a customer', idempotencyKey: 'web-seed-key-2' })
-  await services.attendance.requestCorrection({ attendanceEventId: ci.id, eventType: 'check_in', requestedTime: new Date(NOW - 3_600_000).toISOString(), reason: 'Arrived earlier than I tapped' })
   await services.auth.signOut()
 }
 
@@ -75,19 +74,13 @@ describe('Attendance page', () => {
     expect(within(row).getByText(/Arrived .*9:05/)).toBeTruthy()
   })
 
-  it('approves a correction request from Requests and the corrected record appears', async () => {
-    const { user } = await openAttendance()
-    await user.click(await screen.findByRole('tab', { name: 'Requests (1)' }))
-    expect(await screen.findByText('“Arrived earlier than I tapped”')).toBeTruthy()
-    expect(screen.getByRole('button', { name: 'Reject' }).hasAttribute('disabled')).toBe(true) // rejecting needs a note
-    await user.click(screen.getByRole('button', { name: 'Approve' }))
-    expect(await screen.findByRole('heading', { name: 'Recently decided' })).toBeTruthy()
-    expect(screen.getByText('Approved')).toBeTruthy()
-    await user.click(screen.getByRole('tab', { name: 'Records' }))
-    expect(within(await screen.findByRole('table')).getByText('Corrected by manager')).toBeTruthy()
+  it('has no Requests tab: times are never corrected', async () => {
+    await openAttendance()
+    expect(await screen.findByRole('tab', { name: 'Records' })).toBeTruthy()
+    expect(screen.queryByRole('tab', { name: /Requests/ })).toBeNull()
   })
 
-  it('flags outside-area, late and early check-outs without approval; only correction requests are counted as waiting', async () => {
+  it('flags outside-area, late and early check-outs without approval; nothing waits for a decision', async () => {
     let clock = NOW
     const { services } = renderApp({ requireMfa: false, now: () => clock })
     await seed(services)
@@ -108,7 +101,6 @@ describe('Attendance page', () => {
 
     const user = userEvent.setup()
     await signInManager(user)
-    expect(await screen.findByLabelText('1 requests to decide')).toBeTruthy() // only the correction request
     await user.click(screen.getByRole('link', { name: /Attendance/ }))
     await user.click(await screen.findByRole('button', { name: /See flagged/ }))
     const table = await screen.findByRole('table')
@@ -137,12 +129,10 @@ describe('Attendance page', () => {
 
 describe('Attendance Today overview', () => {
   it('opens on Today with counts and one row per employee', async () => {
-    const { user } = await openAttendance()
+    await openAttendance()
     const table = await screen.findByRole('table')
     expect(within(table).getByText('Demo Employee')).toBeTruthy()
-    expect(await screen.findByRole('group', { name: /Requests to decide: 1/ })).toBeTruthy()
     expect(await screen.findByRole('group', { name: /Flagged today \(still counted\): 1/ })).toBeTruthy()
-    await user.click(screen.getByRole('button', { name: 'Decide requests (1)' }))
-    expect(await screen.findByRole('tab', { name: 'Requests (1)', selected: true })).toBeTruthy()
+    expect(screen.queryByRole('group', { name: /Requests to decide/ })).toBeNull()
   })
 })

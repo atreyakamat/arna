@@ -26,15 +26,4 @@ describe('audit fixes (0061)', () => {
     await as('admin');
     await expect(s.leave.cancel(l.id)).rejects.toMatchObject({ code: 'CONFLICT', message: 'These days have already been taken' });
   });
-  it('a correction tells every manager, and the answer reaches the person', async () => {
-    const { s, as } = await world();
-    const c = await s.attendance.requestCorrection({ attendanceEventId: null, eventType: 'check_in', requestedTime: '2026-12-15T03:30:00.000Z', reason: 'Forgot to tap' });
-    for (const who of ['admin', 'superUser'] as const) {
-      await as(who);
-      expect((await s.notifications.listMine()).some((n) => n.kind === 'correction_request' && n.entityId === c.id)).toBe(true);
-    }
-    await s.attendance.decideCorrection({ id: c.id, approve: false, note: 'Not that day' });
-    await as('employee');
-    expect((await s.notifications.listMine())[0]).toMatchObject({ kind: 'correction_decision', title: 'Your correction was not approved', body: 'Not that day' });
-  });
 });

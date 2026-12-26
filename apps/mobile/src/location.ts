@@ -1,3 +1,4 @@
+import { Linking, Platform } from 'react-native';
 import * as Location from 'expo-location';
 import type { GpsState } from '@arna/validation';
 
@@ -43,4 +44,26 @@ export async function acquireFix(): Promise<Fix> {
     }
   }
   return { gpsState: 'unavailable', ...NONE };
+}
+
+/**
+ * Called before a check-in or check-out: nothing is sent until the permission is given and the phone's switch is on.
+ * Only the phone's own questions and settings are shown; the app adds no wording of its own.
+ */
+export async function ensureLocation(): Promise<boolean> {
+  const settings = () => Linking.openSettings().catch(() => undefined);
+  let perm = await Location.getForegroundPermissionsAsync();
+  if (perm.status !== 'granted') perm = await Location.requestForegroundPermissionsAsync();
+  if (perm.status !== 'granted') {
+    await settings();
+    return false;
+  }
+  if (await Location.hasServicesEnabledAsync()) return true;
+  if (Platform.OS === 'android') {
+    // the system's "turn on" box; refusing it rejects
+    try { await Location.enableNetworkProviderAsync(); } catch { return false; }
+  } else {
+    await settings();
+  }
+  return Location.hasServicesEnabledAsync();
 }

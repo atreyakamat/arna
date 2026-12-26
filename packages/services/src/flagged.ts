@@ -2,7 +2,7 @@ import { istDate } from '@arna/business-logic';
 import type { AttendanceEvent } from '@arna/validation';
 import type { Services } from './types';
 
-export type FlagKind = 'late' | 'outside' | 'no_location' | 'left_early' | 'check' | 'auto_out';
+export type FlagKind = 'late' | 'outside' | 'no_location' | 'left_early' | 'check' | 'auto_out' | 'repeat';
 
 /** One flagged check-in or check-out. It still counts as attendance; the flag says why it is worth a look. */
 export interface FlaggedItem {
@@ -25,9 +25,11 @@ export const FLAG_LABEL: Record<FlagKind, string> = {
   left_early: 'Tasks not done',
   check: 'Needs a look',
   auto_out: 'No check-out',
+  repeat: 'More than once',
 };
 
 const NEW_HIRE_ONLY = 'New to the job (automatic)';
+const REPEAT = 'More than once today (automatic)';
 
 /** Flags of one record, in a fixed order so every screen shows them the same way. */
 export function flagsOf(e: AttendanceEvent, leftEarly: boolean): FlagKind[] {
@@ -37,8 +39,9 @@ export function flagsOf(e: AttendanceEvent, leftEarly: boolean): FlagKind[] {
   if (e.verification === 'unverified_gps_unavailable' || e.verification === 'permission_denied') f.push('no_location');
   if (leftEarly) f.push('left_early');
   if (e.verification === 'automatic') f.push('auto_out');
+  if (e.reason?.includes(REPEAT)) f.push('repeat');
   // 0045: the server flagged it by itself (fake position signs, a time saved on the phone, sent late, clock changed)
-  if (e.verification === 'verified' && e.reviewRequired && !!e.reason && e.reason.includes('(automatic)') && e.reason !== NEW_HIRE_ONLY) f.push('check');
+  if (e.verification === 'verified' && e.reviewRequired && !!e.reason && e.reason.replace(REPEAT, '').includes('(automatic)') && !e.reason.startsWith(NEW_HIRE_ONLY)) f.push('check');
   return f;
 }
 

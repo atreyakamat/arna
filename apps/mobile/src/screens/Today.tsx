@@ -16,7 +16,6 @@ import { MissedDuties } from './MissedDuties';
 import { ComingUpToday } from '../components/ComingUpToday';
 import { AssignedList } from '../components/AssignedList';
 import { SiteRequests } from '../components/SiteRequests';
-import { LocationNeeded } from '../components/LocationNeeded';
 import { UpdateReady } from '../components/AppUpdate';
 
 const planFor = (day: ResolvedDay, shifts: Shift[]): TodayPlan =>
@@ -57,7 +56,6 @@ export default function Today() {
       <Title overline={formatDateLong(istDate())}>{greeting(Date.now())}{first ? `, ${first}` : ''}</Title>
       <ErrorBanner message={error ? errorMessage(error) : null} onRetry={() => void reload()} />
       <UpdateReady />
-      <LocationNeeded />
       {loading && !data ? <Loading /> : null}
       {data?.fromPhone ? (
         <View style={{ backgroundColor: colors.subtle, borderRadius: 12, padding: 12, marginBottom: 12, flexDirection: 'row', gap: 8 }} accessibilityLiveRegion="polite">
