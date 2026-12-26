@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { ActivityIndicator, Pressable, Text, View } from 'react-native';
 import type { ChecklistOccurrence, ChecklistOccurrenceSource } from '@arna/validation';
+import { CheckedOutNotice } from '../components/CheckedOutNotice';
 import { SubtaskList } from '../components/Subtasks';
 import { Card, ErrorBanner, Icon, Loading, ProgressBar, colors } from '../components/ui';
 import { errorMessage } from '../errors';
@@ -19,7 +20,7 @@ function lineDetail(o: ChecklistOccurrence): string {
 }
 
 /**
- * Today's checklist. Tapping toggles done; the server refuses changes after check-out and for waived items.
+ * Today's checklist. Tapping toggles done; the server refuses changes after check-out (0068) and for waived items.
  * `sources` narrows it to one kind of duty (the Tasks tab shows Daily, Monthly and As required separately);
  * left out, it shows everything, which is what the Home screen wants before check-out.
  */
@@ -102,6 +103,7 @@ export function Checklist({ version = 0, sources, title = "Today's checklist", e
       </Text>
       <ProgressBar done={ticked} total={counted.length} label="Checklist progress" />
       <View style={{ height: 6 }} />
+      <CheckedOutNotice version={version} />
       <ErrorBanner message={actionError ?? (error ? errorMessage(error) : null)} />
       {data?.map((o) => {
         const done = o.status === 'completed';

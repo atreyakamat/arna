@@ -114,6 +114,7 @@ import {
  */
 const NOT_SAVED = 'Not saved. Check your phone settings and try again.';
 const TIMES_FIXED = 'Check-in and check-out times cannot be changed';
+const CHECKED_OUT = 'You have checked out. Check in again to update your tasks.';
 
 export interface MemoryOptions {
   /**
@@ -310,6 +311,13 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
   /** An unticked "as required" item is never due and never missed. */
   const counts = (o: ChecklistOccurrence): boolean => o.source !== 'as_required' || o.status === 'completed';
 
+  /** Mirrors 0068: after check-out a person's unfinished tasks are locked until they check in again. */
+  function assertDayOpen(profileId: string): void {
+    const today = istDate(new Date(now()));
+    const last = attendance.filter((e) => e.employeeId === profileId && e.istDate === today).at(-1);
+    if (last?.eventType === 'check_out') throw new ServiceError('CONFLICT', CHECKED_OUT);
+  }
+
   function completeLine(occurrenceId: string, done: boolean): ChecklistOccurrence {
     const s = requireSession();
     if (s.role !== 'employee') throw new ServiceError('FORBIDDEN', 'Only employees complete checklist items');
@@ -319,10 +327,9 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
     if (o.date !== today) throw new ServiceError('CONFLICT', "Only today's items can be changed");
     if (o.status === 'waived') throw new ServiceError('CONFLICT', 'This item was waived by management');
     if (done) {
-      if (o.status !== 'completed') { o.status = 'completed'; o.completedAt = new Date(now()).toISOString(); o.stepsDone = [...(o.steps ?? [])]; }
+      if (o.status !== 'completed') { assertDayOpen(s.profileId); o.status = 'completed'; o.completedAt = new Date(now()).toISOString(); o.stepsDone = [...(o.steps ?? [])]; }
     } else if (o.status === 'completed') {
-      const last = attendance.filter((e) => e.employeeId === s.profileId && e.istDate === today).at(-1);
-      if (last && last.eventType === 'check_out') throw new ServiceError('CONFLICT', 'You have already checked out');
+      assertDayOpen(s.profileId);
       o.status = 'pending'; o.completedAt = null; o.stepsDone = [];
     }
     return clone(o);
@@ -1372,6 +1379,7 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
         completeLine(occurrenceId, current.status === 'completed'); // the same date and waived checks
         if (!current.steps?.includes(step)) throw new ServiceError('NOT_FOUND', 'Subtask not found');
         const ticked = current.steps.filter((x) => (x === step ? done : current.stepsDone?.includes(x)));
+        assertDayOpen(s.profileId);
         if (current.status === 'completed' && !done) completeLine(occurrenceId, false);
         current.stepsDone = ticked;
         if (current.status === 'pending' && ticked.length === current.steps.length) completeLine(occurrenceId, true);
@@ -1521,7 +1529,7 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
         if (o.date >= today) throw new ServiceError('CONFLICT', "Use today's list for today's items");
         if (o.date < addDays(today, -7)) throw new ServiceError('CONFLICT', 'Only the last 7 days can be ticked late');
         if (o.status === 'waived') throw new ServiceError('CONFLICT', 'This item was waived by management');
-        if (o.status !== 'completed') { o.status = 'completed'; o.completedAt = new Date(now()).toISOString(); }
+        if (o.status !== 'completed') { assertDayOpen(s.profileId); o.status = 'completed'; o.completedAt = new Date(now()).toISOString(); }
         return clone(o);
       },
       async sendAsRequired({ itemId, employeeIds }) {
@@ -1568,6 +1576,7 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
         if (s.role !== 'employee') throw new ServiceError('FORBIDDEN', 'Only employees complete checklist items');
         const u = upcomingMonthlyFor(s.profileId, istDate(new Date(now()))).find((x) => x.item.id === itemId);
         if (!u) throw new ServiceError('CONFLICT', 'Only monthly tasks due in the next 7 days can be ticked early');
+        assertDayOpen(s.profileId);
         let o = u.occ;
         if (!o) {
           if (!done) throw new ServiceError('CONFLICT', 'It is not ticked');
@@ -1749,6 +1758,7 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
         const x = assignedItems.find((i) => i.id === id && i.assigneeId === s.profileId);
         if (!x?.steps?.includes(step)) throw new ServiceError('NOT_FOUND', 'Item not found');
         if (!isItemActive(x.status)) throw new ServiceError('CONFLICT', 'This task can no longer be changed');
+        assertDayOpen(s.profileId);
         x.stepsDone = x.steps.filter((k) => (k === step ? done : x.stepsDone?.includes(k)));
         return clone(x);
       },
@@ -1761,6 +1771,7 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
         const x = found?.assigneeId === s.profileId ? found : undefined;
         if (!x) throw new ServiceError('NOT_FOUND', 'Item not found');
         if (x.status === 'cancelled') throw new ServiceError('CONFLICT', 'This was cancelled by management');
+        if (x.kind !== 'info' && isItemActive(x.status)) assertDayOpen(s.profileId);
         if (isItemActive(x.status) && x.requiresApproval) {
           const from = x.status;
           x.stepsDone = [...(x.steps ?? [])];
@@ -1784,12 +1795,13 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
       async accept(id) {
         const x = ownTask(id);
         if (x.status === 'cancelled') throw new ServiceError('CONFLICT', 'This was cancelled by management');
-        if (x.status === 'open') { x.status = 'accepted'; logItem(x, 'open', x.assigneeId, null); }
+        if (x.status === 'open') { assertDayOpen(x.assigneeId!); x.status = 'accepted'; logItem(x, 'open', x.assigneeId, null); }
         return clone(x);
       },
       async start(id) {
         const x = ownTask(id);
         if (x.status === 'open' || x.status === 'accepted' || x.status === 'changes_requested') {
+          assertDayOpen(x.assigneeId!);
           const from = x.status; x.status = 'in_progress'; logItem(x, from, x.assigneeId, null);
         } else if (x.status !== 'in_progress') throw new ServiceError('CONFLICT', 'This task is not open');
         return clone(x);
@@ -1908,6 +1920,7 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
         if (taskPhotos.filter((p) => p.itemId === x.id && Date.parse(p.expiresAt) > now()).length >= PHOTO_MAX_PER_TASK) {
           throw new ServiceError('CONFLICT', `At most ${PHOTO_MAX_PER_TASK} photos per task`);
         }
+        if (x.assigneeId === s.profileId && x.kind !== 'info' && isItemActive(x.status)) assertDayOpen(s.profileId);
         const id = newId();
         const created = now();
         const photo: TaskPhoto = {

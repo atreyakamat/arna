@@ -1055,6 +1055,10 @@ select test.anon();
 select test.fails('0030 signed-out users cannot post', $$select public.post_item_message('00000000-0000-0000-0000-00000000dead', 'hi')$$, '42501');
 select test.logout();
 -- a finished or cancelled task is closed for chat
+-- (0068: whoever had checked out has to check in again before finishing a task)
+insert into public.attendance_events(employee_id, event_type, occurred_at, ist_date, verification, idempotency_key)
+  select id, 'check_in', now(), (now() at time zone 'Asia/Kolkata')::date, 'verified', 'key-0068-back'
+    from public.profiles where auth_user_id = '00000000-0000-0000-0000-0000000000ab';
 select test.login('00000000-0000-0000-0000-0000000000ab');
 select public.complete_assigned_item((select id from chat_item), null);
 select test.check('0056 messages stay open once the task is done', (select count(*) from (select public.post_item_message((select id from chat_item), 'one more thing')) x) = 1);
