@@ -21,7 +21,7 @@ const EMPLOYEE: Step[] = [
 const MANAGER: Step[] = [
   ['grid-outline', 'Overview: your day at a glance', 'Who is in, who is late, and what is waiting for you.'],
   ['add-circle-outline', 'Give a task', 'Pick people, say what needs doing, and send. You can edit it later.'],
-  ['document-text-outline', 'Requests and leave', 'Approve or decline corrections under Requests, and time off under More.'],
+  ['document-text-outline', 'Leave', 'Approve or decline time off under More.'],
   ['bar-chart-outline', 'Reports', 'Attendance and work done, by day and by month.'],
   ['people-outline', 'Team', 'Under More: add people and see each person.'],
   ['business-outline', 'Workplaces', 'Mark each one as a hotel property or office, and tag who receives a property’s requests.'],

@@ -18,11 +18,10 @@ async function world() {
   return { s, me, shop: shop!, asEmp, asAdmin, asSuper, at: (iso: string) => { t = Date.parse(iso); } };
 }
 
-/** Late + outside check-in, a correction request, then an early check-out with a checklist item open. */
+/** Late + outside check-in, then an early check-out with a checklist item open. */
 async function busyDay() {
   const w = await world();
   await w.s.attendance.record({ workplaceId: w.shop.id, eventType: 'check_in', gpsState: 'ok', ...FAR, accuracyM: 10, reason: 'At the supplier', idempotencyKey: 'rq-key-0001' });
-  await w.s.attendance.requestCorrection({ attendanceEventId: null, eventType: 'check_out', requestedTime: '2026-12-15T18:00:00+05:30', reason: 'Phone died' } as never);
   await w.asAdmin();
   const item = await w.s.checklists.saveItem({ title: 'Lock up', recurrence: { kind: 'daily' } } as never);
   w.at('2026-12-15T10:00:00+05:30'); // assignments start the next day
@@ -35,20 +34,11 @@ async function busyDay() {
   return w;
 }
 
-describe('loadReviewQueue: only correction requests need a decision', () => {
-  it('counts corrections only and empties once decided', async () => {
+describe('loadReviewQueue: attendance needs no decision since 0067', () => {
+  it('is always empty', async () => {
     const w = await busyDay();
     await w.asAdmin();
-    let q = await loadReviewQueue(w.s);
-    expect(q.total).toBe(1);
-    expect(q.corrections[0]!.reason).toBe('Phone died');
-    await w.s.attendance.decideCorrection({ id: q.corrections[0]!.id, approve: true, note: null });
-    q = await loadReviewQueue(w.s);
-    expect(q.total).toBe(0);
-  });
-  it('employees cannot load it', async () => {
-    const w = await world();
-    await expect(loadReviewQueue(w.s)).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    expect(await loadReviewQueue(w.s)).toEqual({ corrections: [], total: 0 });
   });
 });
 
@@ -70,7 +60,7 @@ describe('notifications (in-memory mirrors the 0014 trigger)', () => {
     const w = await busyDay();
     await w.asAdmin();
     const all = await w.s.notifications.listMine();
-    const mine = all.filter((n) => n.kind !== 'correction_request'); // its own test is in auditFixes.test.ts
+    const mine = all;
     expect(mine.map((n) => n.title)).toEqual(['Demo Employee left early', 'Demo Employee checked in']);
     expect(mine.every((n) => n.flagged)).toBe(true);
     expect(mine[1]!.body).toMatch(/^09:30 · .+ · Late \(shift 09:00\) · Outside work area \(\d+ m\) · “At the supplier”$/);

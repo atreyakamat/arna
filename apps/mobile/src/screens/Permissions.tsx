@@ -25,12 +25,6 @@ const NOTIFY_EMPLOYEE: Item = {
   whenNo: 'Nothing is lost. Everything still appears on your Home screen. You just will not get a buzz.',
 };
 
-const LOCATION_EMPLOYEE: Item = {
-  key: 'location', icon: 'location-outline', title: 'Location',
-  why: 'Needed when you check in and out. It is never used in the background.',
-  whenNo: 'You can still check in and out, but your manager may ask you about it.',
-};
-
 const CAMERA: Item = {
   key: 'camera', icon: 'camera-outline', title: 'Camera',
   why: 'To add a photo to a task or a report to the office. Used only when you tap Take photo.',
@@ -47,7 +41,7 @@ const TEXT: Record<PermState, { badge: string; tone: 'ok' | 'warn' | 'bad' | 'ne
 export default function Permissions() {
   const router = useRouter();
   const { session } = useSession();
-  const items = isManagement(session!.role) ? [LOCATION, NOTIFY, CAMERA] : [LOCATION_EMPLOYEE, NOTIFY_EMPLOYEE, CAMERA];
+  const items = isManagement(session!.role) ? [LOCATION, NOTIFY, CAMERA] : [NOTIFY_EMPLOYEE, CAMERA];
   const [state, setState] = useState<Record<Item['key'], PermState>>({ location: 'ask', notifications: 'ask', camera: 'ask' });
   const [asking, setAsking] = useState(false);
 

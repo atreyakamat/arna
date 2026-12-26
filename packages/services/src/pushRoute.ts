@@ -10,7 +10,7 @@ const MANAGER_TASK_KINDS = new Set(['item_message', 'assigned_item_done', 'assig
 const EMPLOYEE_SCREENS: Record<string, PushRoute['path'] | undefined> = {
   pay_penalty: '/pay', pay_incentive: '/pay', pay_decision: '/pay', leave_decision: '/leave', correction_decision: '/history', attendance_rejected: '/history',
 };
-const MANAGER_SCREENS: Record<string, PushRoute['path'] | undefined> = { leave_request: '/more/leave', correction_request: '/requests', pay_dispute: '/more/pay' };
+const MANAGER_SCREENS: Record<string, PushRoute['path'] | undefined> = { leave_request: '/more/leave', correction_request: '/activity', pay_dispute: '/more/pay' };
 
 /** Where the phone goes when a notification (push or in-app) is tapped. Total: bad input falls back to the role's home screen. */
 export function routeForNotification(role: 'admin' | 'super_user' | 'employee', kind: unknown, entityId: unknown): PushRoute {

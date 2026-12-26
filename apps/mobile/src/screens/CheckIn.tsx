@@ -7,7 +7,7 @@ import { checkoutTally, latestTap, ServiceError, type CheckoutTally, type KnownT
 import type { AttendanceEvent, RecordAttendanceInput, Shift, Workplace } from '@arna/validation';
 import { Badge, Button, Card, ErrorBanner, Field, Icon, InfoLine, Loading, StatTile, colors, mono } from '../components/ui';
 import { errorMessage } from '../errors';
-import { acquireFix, type Fix } from '../location';
+import { acquireFix, ensureLocation, type Fix } from '../location';
 import { useOfflineCheckIns } from '../offline';
 import { useServices } from '../services';
 import { useAsync } from '../useAsync';
@@ -21,7 +21,7 @@ export interface TodayPlan {
   offReason: keyof typeof OFF_TEXT | null;
 }
 
-/** Check in / out. Nothing about position is ever shown to the employee (0053). */
+/** Check in / out, as often as needed; repeats are flagged for management. Nothing about position is shown (0053). */
 export function CheckIn({ workplaces, plan, onChanged, refreshKey = 0 }: { workplaces: Workplace[]; plan: TodayPlan; onChanged?: () => void; refreshKey?: number }) {
   const services = useServices();
   const { attendance } = services;
@@ -39,7 +39,6 @@ export function CheckIn({ workplaces, plan, onChanged, refreshKey = 0 }: { workp
   const firstIn = mine ? [...mine].reverse().find((e) => e.eventType === 'check_in') : undefined;
   const summary = mine ? summarizeDay(mine, Date.now()) : null;
   const open = last?.eventType === 'check_in';
-  const done = last?.eventType === 'check_out'; // one check-in a day
   const [savedOnPhone, setSavedOnPhone] = useState(false);
   const [workplaceId, setWorkplaceId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -131,6 +130,11 @@ export function CheckIn({ workplaces, plan, onChanged, refreshKey = 0 }: { workp
     attemptKey.current ??= newKey();
     const key = attemptKey.current;
     try {
+      if (!(await ensureLocation())) {
+        setError('Not saved. Check your phone settings and try again.');
+        setBusy(false);
+        return;
+      }
       const fix = await acquireFix();
       await submit(fix, place.id, eventType, key);
     } catch (e) {
@@ -193,7 +197,7 @@ export function CheckIn({ workplaces, plan, onChanged, refreshKey = 0 }: { workp
         </View>
       ) : null}
 
-      {!open && !done && workplaces.length > 1 ? (
+      {!open && workplaces.length > 1 ? (
         <View style={{ marginTop: 12, gap: 8 }} accessibilityRole="radiogroup" accessibilityLabel="Workplace">
           {workplaces.map((w) => {
             const on = w.id === chosen;
@@ -239,13 +243,11 @@ export function CheckIn({ workplaces, plan, onChanged, refreshKey = 0 }: { workp
             {f.item.input.eventType === 'check_in' ? 'Check-in' : 'Check-out'} at {formatTimeIst(f.item.input.capturedAt ?? f.item.savedAt)} was not saved
           </Text>
           <Text style={{ color: colors.ink }}>{f.message}</Text>
-          <Text style={{ color: colors.muted }}>Ask your manager to add it as a correction.</Text>
+          <Text style={{ color: colors.muted }}>Tell your manager.</Text>
           <Button title="OK, remove this" variant="ghost" onPress={() => void offline.dismiss(f.item.input.idempotencyKey)} />
         </View>
       ))}
-      {done ? (
-        <Text style={{ color: colors.muted, textAlign: 'center' }}>You are done for today.</Text>
-      ) : open && closing ? (
+      {open && closing ? (
         <View>
           <Text style={{ color: colors.ink, fontWeight: '700', fontSize: 16, marginBottom: 8 }}>Before you check out</Text>
           {tally ? (

@@ -1,32 +1,25 @@
 import { useState } from 'react';
 import { Pressable, RefreshControl, Text, View } from 'react-native';
 import {
-  addDays, formatDateShort, formatDateTimeIst, formatDuration, formatPercent, formatTimeIst, istDate,
+  addDays, formatDateShort, formatDuration, formatPercent, formatTimeIst, istDate,
 } from '@arna/business-logic';
 import { attendanceHeatmap, loadMyInsights, type HeatDay, type HeatState } from '@arna/services';
 import { Header } from '../components/Header';
 import { Badge, Card, ErrorBanner, Icon, Loading, Page, ProgressBar, SectionTitle, StatTile, Title, colors, mono } from '../components/ui';
-import { CorrectionForm } from './CorrectionForm';
 import { errorMessage } from '../errors';
 import { useServices } from '../services';
 import { useAsync, useReloadOnFocus } from '../useAsync';
 
-const REQUEST = { pending: { text: 'Waiting for manager', tone: 'warn' }, approved: { text: 'Approved', tone: 'ok' }, rejected: { text: 'Rejected', tone: 'bad' } } as const;
-
-/** Employee: this month's summary, a 12-week heat map and correction requests [SOW 3.4, 3.5]. */
+/** Employee: this month's summary, and a 12-week heat map [SOW 3.5]. */
 export default function History() {
   const services = useServices();
   const { attendance } = services;
   const today = istDate();
   const { data, error, loading, reload } = useAsync(() => attendance.listMine({ from: addDays(today, -84) }));
-  const requests = useAsync(() => attendance.listMyCorrections());
   const month = useAsync(() => loadMyInsights(services, { from: `${today.slice(0, 7)}-01`, to: today }));
-  const reloadAll = () => { void reload(); void requests.reload(); void month.reload(); };
+  const reloadAll = () => { void reload(); void month.reload(); };
   useReloadOnFocus(reload);
-  const [form, setForm] = useState(false);
-  const done = () => { setForm(false); reloadAll(); };
   const m = month.data?.perEmployee[0];
-  const recent = (requests.data ?? []).slice(0, 3);
 
   return (
     <Page header={<Header />} refreshControl={<RefreshControl refreshing={loading && !!data} onRefresh={reloadAll} />}>
@@ -46,35 +39,6 @@ export default function History() {
             <StatTile value={m.presentDays + m.extraDays > 0 ? formatDuration(m.avgMinutesPerPresentDay).replace(' min', 'm').replace(' h', 'h') : '–'} label="Average day" tone="info" />
           </View>
         </Card>
-      ) : null}
-
-      {form ? <CorrectionForm onDone={done} onCancel={() => setForm(false)} /> : (
-        <Pressable accessibilityRole="button" onPress={() => setForm(true)}
-          style={{ flexDirection: 'row', alignItems: 'center', gap: 12, padding: 16, borderRadius: 20, backgroundColor: colors.primarySoft, marginBottom: 12 }}>
-          <Icon name="create-outline" color={colors.onPrimarySoft} />
-          <View style={{ flex: 1 }}>
-            <Text style={{ fontWeight: '700', color: colors.onPrimarySoft }}>Forgot to check in or out?</Text>
-            <Text style={{ color: colors.onPrimarySoft, marginTop: 2 }}>Send the right time to your manager</Text>
-          </View>
-          <Icon name="chevron-forward" color={colors.onPrimarySoft} />
-        </Pressable>
-      )}
-
-      {recent.length > 0 ? (
-        <>
-          <SectionTitle>My requests</SectionTitle>
-          {recent.map((c) => (
-            <Card key={c.id}>
-              <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-                <Text style={{ color: colors.ink, fontWeight: '600', flex: 1 }}>
-                  {c.requestedEventType === 'check_in' ? 'Check-in' : 'Check-out'} at <Text style={{ fontFamily: mono }}>{formatDateTimeIst(c.requestedTime)}</Text>
-                </Text>
-                <Badge text={REQUEST[c.status].text} tone={REQUEST[c.status].tone} />
-              </View>
-              {c.decisionNote ? <Text style={{ color: colors.muted, marginTop: 6 }}>Manager: “{c.decisionNote}”</Text> : null}
-            </Card>
-          ))}
-        </>
       ) : null}
 
       <SectionTitle>Last 12 weeks</SectionTitle>

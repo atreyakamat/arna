@@ -10,7 +10,7 @@ import { useSession } from '../../src/session';
 const goTo = (router: ReturnType<typeof useRouter>, r: PushRoute) => router.navigate({ pathname: r.path, params: r.params });
 
 function ManagementTabs() {
-  const { requests, unread } = useCounts();
+  const { unread } = useCounts();
   const services = useServices();
   const { session } = useSession();
   const router = useRouter();
@@ -26,7 +26,8 @@ function ManagementTabs() {
     }}>
       <Tabs.Screen name="overview" options={{ title: 'Overview', tabBarIcon: icon('grid') }} />
       <Tabs.Screen name="activity" options={{ title: 'Activity', tabBarIcon: icon('notifications'), tabBarBadge: unread > 0 ? (unread > 99 ? '99+' : unread) : undefined }} />
-      <Tabs.Screen name="requests" options={{ title: 'Requests', tabBarIcon: icon('document-text'), tabBarBadge: requests > 0 ? requests : undefined }} />
+      {/* No corrections since 0067, so this tab is hidden. */}
+      <Tabs.Screen name="requests" options={{ href: null }} />
       <Tabs.Screen name="reports" options={{ title: 'Reports', tabBarIcon: icon('bar-chart') }} />
       {/* Tapping More always shows the list. Without this the tab reopens on the last screen you were in (for example Tasks). */}
       <Tabs.Screen name="more" options={{ title: 'More', tabBarIcon: icon('ellipsis-horizontal-circle') }}

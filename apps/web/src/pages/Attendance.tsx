@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useSearchParams } from 'react-router'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { VERIFICATION_LABEL, addDays, formatDuration, formatTimeIst, insightPresets, istDate, toCsv } from '@arna/business-logic'
-import { FLAG_LABEL, loadFlagged, loadReviewQueue, loadTeamToday, type FlagKind, type TeamStatus } from '@arna/services'
+import { FLAG_LABEL, loadFlagged, loadTeamToday, type FlagKind, type TeamStatus } from '@arna/services'
 import { ATTENDANCE_VERIFICATIONS, type AttendanceFilter, type AttendanceVerification } from '@arna/validation'
 import { Badge, Button, Card, Empty, ErrorBanner, Field, Loading, PageHeader } from '../components/ui'
 import { errorMessage } from '../lib/errors'
@@ -33,10 +33,8 @@ function Tile({ value, label, tone }: { value: number; label: string; tone: 'gre
 function TodayOverview({ onOpen }: { onOpen: (tab: Tab) => void }) {
   const services = useServices()
   const q = useQuery({ queryKey: ['team-today'], queryFn: () => loadTeamToday(services), refetchInterval: 60_000 })
-  const queue = useQuery({ queryKey: ['review-queue'], queryFn: () => loadReviewQueue(services), refetchInterval: 60_000 })
   const today = istDate()
   const flagged = useQuery({ queryKey: ['flagged', today, today, ''], queryFn: () => loadFlagged(services, { from: today, to: today }), refetchInterval: 60_000 })
-  const waiting = queue.data?.total ?? 0
   const flaggedToday = flagged.data?.length ?? 0
   const c = q.data?.counts
   const rows = q.data?.rows ?? []
@@ -46,17 +44,15 @@ function TodayOverview({ onOpen }: { onOpen: (tab: Tab) => void }) {
       {q.isPending && <Loading />}
       {c && (
         <>
-          <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-5">
+          <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
             <Tile value={c.working} label="Working now" tone="green" />
             <Tile value={c.notIn} label="Not in yet" tone={c.notIn > 0 ? 'amber' : 'slate'} />
             <Tile value={c.late} label="Late today (after start + grace)" tone={c.late > 0 ? 'red' : 'slate'} />
             <Tile value={flaggedToday} label="Flagged today (still counted)" tone={flaggedToday > 0 ? 'amber' : 'slate'} />
-            <Tile value={waiting} label="Requests to decide" tone={waiting > 0 ? 'blue' : 'slate'} />
           </div>
-          {(flaggedToday > 0 || waiting > 0) && (
+          {flaggedToday > 0 && (
             <div className="mb-4 flex flex-wrap gap-2">
-              {flaggedToday > 0 && <Button variant="secondary" onClick={() => onOpen('flagged')}>See flagged ({flaggedToday})</Button>}
-              {waiting > 0 && <Button variant="secondary" onClick={() => onOpen('requests')}>Decide requests ({waiting})</Button>}
+              <Button variant="secondary" onClick={() => onOpen('flagged')}>See flagged ({flaggedToday})</Button>
             </div>
           )}
           {rows.length === 0 ? <Empty title="No employees yet" hint="Add employees first." /> : (
@@ -163,9 +159,9 @@ function Records() {
   )
 }
 
-type Tab = 'today' | 'flagged' | 'requests' | 'records'
+type Tab = 'today' | 'flagged' | 'records'
 
-const FLAG_TONE: Record<FlagKind, 'red' | 'amber'> = { late: 'amber', outside: 'red', no_location: 'amber', left_early: 'red', check: 'red', auto_out: 'amber' }
+const FLAG_TONE: Record<FlagKind, 'red' | 'amber'> = { late: 'amber', outside: 'red', no_location: 'amber', left_early: 'red', check: 'red', auto_out: 'amber', repeat: 'amber' }
 
 /**
  * "Don't count" (0045): for a record that should not count, for example a check-in from home sent with the office's
@@ -280,83 +276,23 @@ function Flagged() {
   )
 }
 
-/** Correction requests: the one item that needs a decision, because approving adds a corrected time [SOW 3.4]. */
-function Requests() {
-  const services = useServices()
-  const qc = useQueryClient()
-  const [notes, setNotes] = useState<Record<string, string>>({})
-  const note = (id: string) => (notes[id] ?? '').trim()
-  const queue = useQuery({ queryKey: ['review-queue'], queryFn: () => loadReviewQueue(services) })
-  const history = useQuery({ queryKey: ['corrections'], queryFn: () => services.attendance.listCorrections() })
-  const decide = useMutation({
-    mutationFn: (v: { id: string; approve: boolean }) => services.attendance.decideCorrection({ id: v.id, approve: v.approve, note: note(v.id) || null }),
-    onSuccess: () => { for (const k of ['review-queue', 'corrections', 'attendance', 'team-today']) void qc.invalidateQueries({ queryKey: [k] }) },
-  })
-  const decided = (history.data ?? []).filter((c) => c.status !== 'pending').slice(0, 10)
-  return (
-    <>
-      <p className="mb-3 text-sm text-slate-600">Employees who forgot to check in or out, or whose time was wrong. Approving adds the corrected time to their record. Rejecting needs a note.</p>
-      <ErrorBanner message={queue.isError ? errorMessage(queue.error) : decide.isError ? errorMessage(decide.error) : null} />
-      {queue.isPending && <Loading />}
-      {queue.data && queue.data.total === 0 && <Empty title="No requests waiting" />}
-      <div className="mb-6 space-y-3">
-        {queue.data?.corrections.map((c) => (
-          <Card key={c.id} className="p-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <span className="font-medium">{c.employeeName ?? 'Employee'}</span>{' '}
-                <span className="text-sm text-slate-600">asks for a {c.requestedEventType === 'check_in' ? 'check-in' : 'check-out'} at {fmt.format(new Date(c.requestedTime))}</span>
-              </div>
-              <Badge tone="amber">{c.attendanceEventId ? 'Wrong time' : 'Missed punch'}</Badge>
-            </div>
-            <p className="mt-1 text-sm text-slate-700">“{c.reason}”</p>
-            <div className="mt-3 flex flex-wrap items-end gap-2">
-              <div className="min-w-56 flex-1">
-                <Field label="Note (needed to reject)" value={notes[c.id] ?? ''} maxLength={500} placeholder="The employee sees this note" onChange={(e) => setNotes((n) => ({ ...n, [c.id]: e.target.value }))} />
-              </div>
-              <Button disabled={decide.isPending} onClick={() => decide.mutate({ id: c.id, approve: true })}>Approve</Button>
-              <Button variant="danger" disabled={decide.isPending || !note(c.id)} onClick={() => decide.mutate({ id: c.id, approve: false })}>Reject</Button>
-            </div>
-          </Card>
-        ))}
-      </div>
-      {decided.length > 0 && (
-        <section aria-labelledby="decided-h">
-          <h2 id="decided-h" className="mb-2 text-base font-semibold">Recently decided</h2>
-          <Card className="divide-y divide-slate-100 p-0">
-            {decided.map((c) => (
-              <div key={c.id} className="flex flex-wrap items-center justify-between gap-2 px-4 py-2 text-sm">
-                <span>{c.employeeName ?? 'Employee'} · {c.requestedEventType === 'check_in' ? 'check-in' : 'check-out'} {fmt.format(new Date(c.requestedTime))}{c.decisionNote ? ` · “${c.decisionNote}”` : ''}</span>
-                <Badge tone={c.status === 'approved' ? 'green' : 'red'}>{c.status === 'approved' ? 'Approved' : 'Rejected'}</Badge>
-              </div>
-            ))}
-          </Card>
-        </section>
-      )}
-    </>
-  )
-}
-
-const TABS: { id: Tab; label: string }[] = [{ id: 'today', label: 'Today' }, { id: 'flagged', label: 'Flagged' }, { id: 'requests', label: 'Requests' }, { id: 'records', label: 'Records' }]
+const TABS: { id: Tab; label: string }[] = [{ id: 'today', label: 'Today' }, { id: 'flagged', label: 'Flagged' }, { id: 'records', label: 'Records' }]
 
 export default function Attendance() {
-  const services = useServices()
   const [params, setParams] = useSearchParams()
   const tab: Tab = TABS.some((t) => t.id === params.get('tab')) ? (params.get('tab') as Tab) : 'today'
   const setTab = (t: Tab) => setParams((p) => { const n = new URLSearchParams(p); n.set('tab', t); return n }, { replace: true })
-  const queue = useQuery({ queryKey: ['review-queue'], queryFn: () => loadReviewQueue(services) })
-  const count = queue.data?.total ?? 0
   return (
     <>
       <PageHeader title="Attendance" />
       <div role="tablist" aria-label="Attendance sections" className="mb-4 flex gap-2">
         {TABS.map((t) => (
           <Button key={t.id} role="tab" aria-selected={tab === t.id} variant={tab === t.id ? 'primary' : 'secondary'} onClick={() => setTab(t.id)}>
-            {t.label}{t.id === 'requests' && count > 0 ? ` (${count})` : ''}
+            {t.label}
           </Button>
         ))}
       </div>
-      {tab === 'today' ? <TodayOverview onOpen={setTab} /> : tab === 'flagged' ? <Flagged /> : tab === 'requests' ? <Requests /> : <Records />}
+      {tab === 'today' ? <TodayOverview onOpen={setTab} /> : tab === 'flagged' ? <Flagged /> : <Records />}
     </>
   )
 }

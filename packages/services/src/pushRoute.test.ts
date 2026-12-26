@@ -17,7 +17,7 @@ describe('where a tapped notification opens', () => {
   });
   it('leave, corrections and pay disputes open the screen where they are answered', () => {
     expect(routeForNotification('super_user', 'leave_request', 'l')).toEqual({ path: '/more/leave' });
-    expect(routeForNotification('admin', 'correction_request', 'c')).toEqual({ path: '/requests' });
+    expect(routeForNotification('admin', 'correction_request', 'c')).toEqual({ path: '/activity' });
     expect(routeForNotification('admin', 'pay_dispute', 'p')).toEqual({ path: '/more/pay' });
     expect(routeForNotification('employee', 'leave_decision', 'l')).toEqual({ path: '/leave' });
     expect(routeForNotification('employee', 'correction_decision', 'c')).toEqual({ path: '/history' });

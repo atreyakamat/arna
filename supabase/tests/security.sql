@@ -157,7 +157,7 @@ select test.check('E3 employee one sees none of employee two''s events',
 select test.fails('E4 employee cannot check in at a workplace they are not assigned to',
   $$select public.record_attendance('00000000-0000-0000-0000-0000000000c2', 'check_in', 'ok', 15.60002, 73.90002, 5, null, 'key-cross-0001')$$);
 select test.fails('E5 employee cannot call management RPCs: decide_correction',
-  $$select public.decide_correction(gen_random_uuid(), true, null)$$, '42501');
+  $$select public.decide_correction(gen_random_uuid(), true, null)$$, '55000');
 select test.fails('E6 ...review_attendance',
   $$select public.review_attendance(gen_random_uuid(), null)$$, '42501');
 select test.fails('E7 ...ensure_checklist_day',
