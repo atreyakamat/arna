@@ -259,6 +259,9 @@ export function CheckIn({ workplaces, plan, onChanged, refreshKey = 0 }: { workp
               {tally.left.map((title, i) => <Text key={`${i}-${title}`} style={{ color: colors.muted, marginTop: 4 }}>• {title}</Text>)}
             </View>
           ) : null}
+          <Text style={{ color: colors.warn, fontWeight: '600', marginBottom: 10 }}>
+            After you check out, unfinished tasks are locked until you check in again.
+          </Text>
           <Text style={{ color: colors.muted, marginBottom: 10 }}>
             Anything your manager should know? What is left, something to update, a problem. You can leave this empty.
           </Text>

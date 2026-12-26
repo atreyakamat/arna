@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Text, View } from 'react-native';
 import { istDate } from '@arna/business-logic';
 import { ASSIGNED_ITEM_KIND_LABEL, ASSIGNED_ITEM_STATUS_LABEL, isItemActive, itemBlocksCheckout, type AssignedItem } from '@arna/validation';
+import { CheckedOutNotice } from './CheckedOutNotice';
 import { SubtaskList } from './Subtasks';
 import { TaskChat } from './TaskChat';
 import { Badge, Button, Card, Empty, ErrorBanner, Field, Loading, colors } from './ui';
@@ -89,6 +90,7 @@ export function AssignedList({ version = 0, onChanged, focusId, emptyText }: { v
       <Text style={{ color: mustDo > 0 ? colors.warn : colors.ok, marginTop: 2, marginBottom: 6 }}>
         {open.length === 0 ? 'All done. Nice.' : mustDo > 0 ? `${mustDo} to finish today` : 'Nothing you must finish today'}
       </Text>
+      <CheckedOutNotice version={version} />
       <ErrorBanner message={fail ?? (error ? errorMessage(error) : null)} />
       {open.map((x, i) => {
         const overdue = x.dueDate !== null && x.dueDate < today;
