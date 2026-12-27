@@ -123,7 +123,7 @@ export default function EmployeeSummary() {
           <h2 className="font-medium">Flags</h2>
           <select aria-label="Flag day" value={picked} onChange={(e) => setDay(e.target.value)} className="rounded-lg border border-slate-300 bg-surface px-3 py-1.5 text-sm">
             <option value="">All of {monthName(month)}</option>
-            {[...flagDays].sort().reverse().map((d) => <option key={d} value={d}>{formatDateShort(d)}</option>)}
+            {[...flagDays].sort((a, b) => b.localeCompare(a)).map((d) => <option key={d} value={d}>{formatDateShort(d)}</option>)}
           </select>
         </div>
         {flagDays.size === 0 ? <p className="text-sm text-slate-500">Nothing flagged this month.</p> : (
