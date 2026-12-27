@@ -50,7 +50,7 @@ describe('Tasks page', () => {
   })
 
   it('a task that needs approval: management asks for changes with a note, approves a hand-in, and can mark one done themselves', async () => {
-    const { services: s } = renderApp({ requireMfa: false, now: () => NOW })
+    const { services: s } = renderApp({ requireCheckIn: false, requireMfa: false, now: () => NOW })
     // set up through the same services the phone uses, before the manager signs in on the web
     await s.auth.signIn(DEMO_ACCOUNTS.superUser.phone, DEMO_ACCOUNTS.superUser.password)
     const empId = (await s.employees.list()).find((p) => p.role === 'employee')!.id

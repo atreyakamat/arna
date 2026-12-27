@@ -49,7 +49,7 @@ describe('Attendance page', () => {
     expect(within(table).getByText('Outside work area')).toBeTruthy()
     expect(within(table).getAllByText('Verified').length).toBeGreaterThan(0)
     await user.click(screen.getByLabelText('Outside area / no location'))
-    expect(await screen.findByText('Delivery to a customer')).toBeTruthy()
+    expect(await screen.findByText(/^Delivery to a customer/)).toBeTruthy()
     expect(within(screen.getByRole('table')).queryByText('Verified')).toBeNull()
     expect(screen.queryByRole('button', { name: /Accept|Approve/ })).toBeNull()
   })

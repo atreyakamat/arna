@@ -102,8 +102,8 @@ export const workplaceSchema = workplaceInputSchema.extend({
 });
 export type Workplace = z.infer<typeof workplaceSchema>;
 
-/** Unpaid break on a shift unless set otherwise (0043). */
-export const DEFAULT_BREAK_MINUTES = 60;
+/** No unpaid break is taken off (0069). The stored field stays so older records and apps still read. */
+export const DEFAULT_BREAK_MINUTES = 0;
 /** Lateness grace for a new workplace (0043). */
 export const DEFAULT_WORKPLACE_GRACE_MINUTES = 15;
 

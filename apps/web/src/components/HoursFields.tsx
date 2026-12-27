@@ -22,10 +22,9 @@ export function HoursFields({ value, onChange }: { value: WeekDraft; onChange(v:
           </label>
         ))}
       </div>
-      <div className="grid gap-3 sm:grid-cols-4">
+      <div className="grid gap-3 sm:grid-cols-3">
         <Field label="Starts" type="time" value={value.start} onChange={(e) => set({ start: e.target.value })} />
         <Field label="Ends" type="time" value={value.end} onChange={(e) => set({ end: e.target.value })} />
-        <Field label="Unpaid break (min)" type="number" min={0} max={240} value={value.breakMinutes} onChange={(e) => set({ breakMinutes: e.target.value })} />
         <Field label="Late after (min)" type="number" min={0} max={60} value={value.graceMinutes} onChange={(e) => set({ graceMinutes: e.target.value })} />
       </div>
       <label className="flex items-center gap-2 text-sm">

@@ -313,7 +313,7 @@ function PersonDetail({ r, month }: Readonly<{ r: PersonSummary; month: string }
         </table>
       </div>
       <p className="text-xs text-slate-500">
-        Worked = check-in to check-out, less the shift&apos;s unpaid break when it was not taken by checking out (on days over 5 hours).
+        Worked = check-in to check-out.
         Shift hours are the paid hours of that day&apos;s shift.
       </p>
     </Card>

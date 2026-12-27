@@ -1,7 +1,8 @@
+import { useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router'
 import { useQuery } from '@tanstack/react-query'
-import { formatDuration, formatPercent, istDate, weekdayLetter, type StatementCode } from '@arna/business-logic'
-import { loadEmployeeSummary, ServiceError } from '@arna/services'
+import { formatDateShort, formatDuration, formatPercent, formatTimeIst, istDate, weekdayLetter, type StatementCode } from '@arna/business-logic'
+import { FLAG_LABEL, loadEmployeeSummary, ServiceError } from '@arna/services'
 import { Avatar } from '../components/Avatar'
 import { Badge, Card, ErrorBanner, Loading, PageHeader, Stat } from '../components/ui'
 import { errorMessage } from '../lib/errors'
@@ -20,6 +21,7 @@ const n = (v: number) => (Number.isInteger(v) ? String(v) : v.toFixed(1))
 export default function EmployeeSummary() {
   const { id = '' } = useParams()
   const services = useServices()
+  const [day, setDay] = useState('') // '' = the whole month
   const [params, setParams] = useSearchParams()
   const thisMonth = `${istDate().slice(0, 7)}-01`
   const asked = params.get('month')
@@ -35,11 +37,15 @@ export default function EmployeeSummary() {
     return <>{header}<ErrorBanner message={missing ? 'This person is not on that month\u2019s statement. They may not be an employee, or the month may be before they joined.' : errorMessage(q.error)} /></>
   }
 
-  const { person, summary: s, strip, trend, leave } = q.data
+  const { person, summary: s, strip, trend, leave, flagged, openDays } = q.data
   const t = s.totals
   const stats = s.stats
   const rep = s.report
-  const worst = trend.length > 1 ? Math.max(...trend.map((x) => x.workingDaysConsidered), 1) : 1
+  const worst = Math.max(...trend.map((x) => x.workingDaysConsidered), 1)
+  const flagDays = new Set([...flagged.map((f) => f.event.istDate), ...openDays])
+  const picked = day.startsWith(month.slice(0, 7)) && flagDays.has(day) ? day : ''
+  const shownFlags = flagged.filter((f) => !picked || f.event.istDate === picked)
+  const shownOpen = openDays.filter((d) => !picked || d === picked)
 
   return (
     <>
@@ -99,14 +105,48 @@ export default function EmployeeSummary() {
         <h2 className="mb-3 font-medium">Day by day</h2>
         <ol aria-label="Day by day" className="grid grid-cols-[repeat(auto-fill,minmax(2.75rem,1fr))] gap-1.5">
           {strip.map((d) => (
-            <li key={d.date} title={`${d.date}: ${CODE_LABEL[d.code]}`} className={`rounded-md border border-slate-200 px-1 py-1.5 text-center text-xs ${CODE_CLASS[d.code]}`}>
+            <li key={d.date} title={`${d.date}: ${CODE_LABEL[d.code]}${flagDays.has(d.date) ? ', flagged' : ''}`} className={`rounded-md border px-1 py-1.5 text-center text-xs ${flagDays.has(d.date) ? 'border-amber-500' : 'border-slate-200'} ${CODE_CLASS[d.code]}`}>
               <span className="block text-[10px] text-slate-500">{weekdayLetter(d.date)} {Number(d.date.slice(8))}</span>
               <span className="block font-medium">{d.code || '·'}</span>
+              {flagDays.has(d.date) && (
+                <button type="button" onClick={() => setDay(d.date)} aria-label={`Show flags for ${formatDateShort(d.date)}`} className="mt-0.5 block w-full text-[10px] font-medium text-amber-800 underline">Flag</button>
+              )}
             </li>
           ))}
         </ol>
         <p className="mt-3 text-xs text-slate-500">P present · WO weekly off · HD half day · A absent · CL casual · SL sick · L leave without pay · H holiday · · not employed that day, or the day has not come</p>
         {s.absentDates.length > 0 && <p className="mt-2 text-sm text-red-800">Absent on {s.absentDates.map((d) => Number(d.slice(8))).join(', ')} {monthName(month).split(' ')[0]}</p>}
+      </Card>
+
+      <Card className="mb-4">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <h2 className="font-medium">Flags</h2>
+          <select aria-label="Flag day" value={picked} onChange={(e) => setDay(e.target.value)} className="rounded-lg border border-slate-300 bg-surface px-3 py-1.5 text-sm">
+            <option value="">All of {monthName(month)}</option>
+            {[...flagDays].sort().reverse().map((d) => <option key={d} value={d}>{formatDateShort(d)}</option>)}
+          </select>
+        </div>
+        {flagDays.size === 0 ? <p className="text-sm text-slate-500">Nothing flagged this month.</p> : (
+          <ul aria-label="Flags" className="divide-y divide-slate-100 text-sm">
+            {shownOpen.map((d) => (
+              <li key={`open-${d}`} className="flex flex-wrap items-center gap-2 py-2">
+                <span className="w-28 shrink-0 text-slate-600">{formatDateShort(d)}</span>
+                <Badge tone="red">Never checked out</Badge>
+              </li>
+            ))}
+            {shownFlags.map((f) => (
+              <li key={f.event.id} className="py-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="w-28 shrink-0 text-slate-600">{formatDateShort(f.event.istDate)}</span>
+                  <span className="w-36 shrink-0 tabular-nums">{f.event.eventType === 'check_in' ? 'In' : 'Out'} {formatTimeIst(f.event.occurredAt)}</span>
+                  {f.flags.map((k) => <Badge key={k} tone="amber">{FLAG_LABEL[k]}</Badge>)}
+                  {f.notCounted && <Badge tone="red">Not counted</Badge>}
+                </div>
+                {f.notDone.length > 0 && <p className="mt-1 text-slate-600">Not done: {f.notDone.join(', ')}</p>}
+              </li>
+            ))}
+          </ul>
+        )}
       </Card>
 
       <div className="mb-4 grid gap-4 md:grid-cols-2">
@@ -153,7 +193,7 @@ export default function EmployeeSummary() {
               {trend.map((x) => (
                 <li key={x.month} className="flex items-center gap-3">
                   <span className="w-24 shrink-0 text-slate-600">{monthName(x.month)}</span>
-                  <span aria-hidden className="h-2 flex-1 rounded-full bg-surface-sunk"><span className="block h-2 rounded-full bg-brand" style={{ width: `${Math.round((x.workingDaysConsidered / worst) * 100)}%` }} /></span>
+                  <span aria-hidden className="h-2 flex-1 overflow-hidden rounded-full bg-surface-sunk"><span className="block h-2 rounded-full bg-brand" style={{ width: `${Math.round((x.workingDaysConsidered / worst) * 100)}%` }} /></span>
                   <span className="w-28 shrink-0 text-right tabular-nums">{n(x.presentDays)} present{x.absentDays > 0 ? `, ${n(x.absentDays)} absent` : ''}</span>
                 </li>
               ))}

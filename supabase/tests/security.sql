@@ -1,6 +1,7 @@
 -- Exploit / abuse tests (black-box from the API roles' point of view plus structural audits).
 -- Run by scripts/db.sh test after rls.sql. One transaction, rolled back.
 \ir fixtures.sql
+\ir no_checkin_gate.sql
 
 -- statement must either error or change zero rows
 create function test.cannot(name text, stmt text) returns void language plpgsql as $$

@@ -7,7 +7,7 @@ const at = (date: string, hhmm: string) => Date.parse(`${date}T${hhmm}:00+05:30`
 
 async function world(start = at('2026-12-16', '10:00')) {
   let t = start;
-  const s = createInMemoryServices({ seed: 'full', now: () => t });
+  const s = createInMemoryServices({ requireCheckIn: false, seed: 'full', now: () => t });
   await s.auth.signIn(DEMO_ACCOUNTS.superUser.phone, DEMO_ACCOUNTS.superUser.password);
   const empId = (await s.employees.list()).find((p) => p.role === 'employee')!.id;
   const as = async (who: 'admin' | 'superUser' | 'employee') => {

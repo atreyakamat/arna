@@ -98,7 +98,8 @@ export function computeInsights(input: InsightInput): Insights {
   const perEmployee: EmployeeStats[] = input.employees.map((emp) => {
     const days: EmployeeDay[] = dates.map((date) => {
       const scheduled = (!emp.startDate || date >= emp.startDate) && input.isScheduled(emp.id, date);
-      const summary = summarizeDay(byEmpDate.get(`${emp.id}|${date}`) ?? [], input.nowMs);
+      // a past day never checked out counts 0 (as salary does), not the hours from then until now
+      const summary = summarizeDay(byEmpDate.get(`${emp.id}|${date}`) ?? [], date < input.today ? 0 : input.nowMs);
       const punched = summary.status !== 'not_in';
       const outcome: DayOutcome = punched
         ? scheduled ? 'present' : 'extra'

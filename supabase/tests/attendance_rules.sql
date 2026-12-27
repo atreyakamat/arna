@@ -1,6 +1,7 @@
 -- 0053 (owner, 23 Dec 2026): quiet GPS, one check-in a day, check-out never blocked, automatic check-out two hours
 -- after the shift for fixed schedules, and shift reminders. Rolled back. Run by scripts/db.sh test.
 \ir fixtures.sql
+\ir no_checkin_gate.sql
 
 -- the shared fixtures give b3 a check-in today; start these rules from a clean day
 set local session_replication_role = replica;

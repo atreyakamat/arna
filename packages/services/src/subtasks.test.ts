@@ -9,7 +9,7 @@ const as = (who: keyof typeof DEMO_ACCOUNTS) => s.auth.signIn(DEMO_ACCOUNTS[who]
 const NOW = Date.parse('2026-12-23T04:00:00Z');
 
 beforeEach(async () => {
-  s = createInMemoryServices({ seed: 'full', now: () => NOW });
+  s = createInMemoryServices({ requireCheckIn: false, seed: 'full', now: () => NOW });
   await as('admin');
   employeeId = (await s.employees.list()).find((p) => p.fullName === 'Demo Employee')!.id;
 });

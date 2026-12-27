@@ -8,7 +8,7 @@ const NEAR = { latitude: 15.594, longitude: 73.8081 };
 
 async function world(start = at('2026-11-05', '09:00')) {
   let t = start;
-  const s = createInMemoryServices({ seed: 'full', now: () => t });
+  const s = createInMemoryServices({ requireCheckIn: false, seed: 'full', now: () => t });
   const as = async (who: 'admin' | 'superUser' | 'employee') => {
     await s.auth.signOut();
     await s.auth.signIn(DEMO_ACCOUNTS[who].phone, DEMO_ACCOUNTS[who].password);
@@ -105,7 +105,7 @@ describe('pay (in-memory adapter mirrors 0042/0043)', () => {
     expect((await s.pay.salaryMonth('2026-12')).lines.find((l) => l.employeeId === empId)).toMatchObject({ dayBasis: 31 });
   });
 
-  it('hourly pay: hours worked (break taken off) x the rate that applied that day', async () => {
+  it('hourly pay: hours worked (no break taken off) x the rate that applied that day', async () => {
     const { s, as, empId, punch, setTime } = await world();
     await punch(at('2026-11-05', '09:00'), 'check_in');
     await punch(at('2026-11-05', '13:00'), 'check_out');
@@ -118,7 +118,7 @@ describe('pay (in-memory adapter mirrors 0042/0043)', () => {
     await s.pay.setRate({ employeeId: empId, basis: 'hourly', rupees: 100, effectiveFrom: '2026-11-01' });
     await s.pay.setRate({ employeeId: empId, basis: 'hourly', rupees: 120.5, effectiveFrom: '2026-11-08' });
     expect((await s.pay.salaryMonth('2026-11-20')).lines.find((l) => l.employeeId === empId))
-      .toMatchObject({ basis: 'hourly', basePaise: 80_000 + 84_350, deductionPaise: 0, amountPaise: 12_050, rateChanges: 1, missingRateDays: 0 });
+      .toMatchObject({ basis: 'hourly', basePaise: 80_000 + 96_400, deductionPaise: 0, amountPaise: 12_050, rateChanges: 1, missingRateDays: 0 });
     expect(await s.pay.listRates(empId)).toHaveLength(2);
   });
 });
@@ -138,7 +138,7 @@ describe('hours (in-memory adapter mirrors 0043)', () => {
     await as('superUser');
     const days = await s.reports.employeeDays(empId, '2026-11-05', '2026-11-08');
     expect(days.map((d) => `${d.kind}/${d.workedMinutes}/${+d.lateIn}/${+d.lateOut}/${d.overtimeMinutes}`))
-      .toEqual(['working/480/1/1/0', 'working/588/0/1/108', 'working/0/0/0/0', 'off/0/0/0/0']);
+      .toEqual(['working/540/1/1/0', 'working/648/0/1/108', 'working/0/0/0/0', 'off/0/0/0/0']);
     await as('employee');
     await expect(s.reports.employeeDays(empId, '2026-11-05', '2026-11-06')).rejects.toMatchObject({ code: 'FORBIDDEN' });
   });

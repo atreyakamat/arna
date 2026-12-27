@@ -46,4 +46,31 @@ describe('one employee, one month, in one place', () => {
     expect(await screen.findByRole('button', { name: 'Sign in' })).toBeTruthy()
     expect(screen.queryByText('Present days')).toBeNull()
   })
+
+  it('lists the person\u2019s flags and narrows them to one day', async () => {
+    let now = Date.parse('2026-12-15T09:05:00+05:30')
+    const { services } = renderApp({ requireMfa: false, now: () => now }, '/employees')
+    await services.auth.signIn(DEMO_ACCOUNTS.employee.phone, DEMO_ACCOUNTS.employee.password)
+    const me = services.auth.getSession()!.profileId
+    const [shop] = await services.workplaces.listForEmployee(me)
+    const tap = (eventType: 'check_in' | 'check_out', key: string) => services.attendance.record({
+      workplaceId: shop!.id, eventType, gpsState: 'ok', latitude: 15.594, longitude: 73.8081, accuracyM: 10, reason: null, idempotencyKey: key,
+    } as never)
+    await tap('check_in', 'flags-key-0001')
+    await tap('check_out', 'flags-key-0002') // seconds later: very short
+    now = Date.parse('2026-12-16T09:05:00+05:30') // the 16th is left open
+    await tap('check_in', 'flags-key-0003')
+    now = Date.parse('2026-12-17T10:00:00+05:30')
+    await services.auth.signOut()
+
+    const user = userEvent.setup()
+    await signIn(user, 'superUser')
+    await user.click(await screen.findByRole('link', { name: 'Demo Employee' }))
+    const flags = await screen.findByRole('list', { name: 'Flags' })
+    expect(within(flags).getByText('Very short')).toBeTruthy()
+    expect(within(flags).getByText('Never checked out')).toBeTruthy()
+    await user.selectOptions(screen.getByLabelText('Flag day'), '2026-12-16')
+    expect(within(screen.getByRole('list', { name: 'Flags' })).queryByText('Very short')).toBeNull()
+    expect(within(screen.getByRole('list', { name: 'Flags' })).getByText('Never checked out')).toBeTruthy()
+  })
 })
