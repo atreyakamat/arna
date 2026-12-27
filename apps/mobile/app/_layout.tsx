@@ -4,6 +4,7 @@ import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { appRouteFor } from '@arna/shared';
 import { LiveToasts } from '../src/components/LiveToasts';
+import { RequiredUpdate } from '../src/components/RequiredUpdate';
 import ErrorBoundary from '../src/components/ErrorBoundary';
 import { installErrorReporting, setErrorScreen } from '../src/errorReporting';
 import { ServicesProvider } from '../src/services';
@@ -69,7 +70,9 @@ export default function RootLayout() {
         <SessionProvider>
           <ThemeProvider>
             <ErrorBoundary>
-              <RootNavigator />
+              <RequiredUpdate>
+                <RootNavigator />
+              </RequiredUpdate>
             </ErrorBoundary>
             <ThemedStatusBar />
           </ThemeProvider>
