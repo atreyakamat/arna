@@ -17,7 +17,10 @@ It does not depend on this repository being public.
 4. On a test phone: Profile -> **Check for updates**.
 5. When it is right, run it again with `production` (staff app). Allowed from `main` only.
 
-Phones also fetch updates by themselves when the app opens; Home then shows "An update is ready".
+Phones look for an update when the app opens or comes back to the front, and must install it before anything else
+can be used. With no internet the app works as usual. If the download fails or takes over a minute (a weak signal),
+**Use the app for now** appears and the app asks again after an hour.
+A phone that has just installed the APK first opens on the version inside that APK, then takes the update.
 
 ## What an update can and cannot change
 - Can: screens, wording, colours, logic, pictures used inside the app.

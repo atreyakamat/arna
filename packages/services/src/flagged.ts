@@ -29,9 +29,11 @@ export const FLAG_LABEL: Record<FlagKind, string> = {
   short: 'Very short',
 };
 
-const NEW_HIRE_ONLY = 'New to the job (automatic)';
+const NEW_HIRE = 'New to the job (automatic)';
 const REPEAT = 'More than once today (automatic)';
 const SHORT = 'Very short session (automatic)';
+/** Notes that have their own badge, or need none. Whatever else the server added is worth a look. */
+const EXPLAINED = [NEW_HIRE, REPEAT, SHORT];
 
 /** Flags of one record, in a fixed order so every screen shows them the same way. */
 export function flagsOf(e: AttendanceEvent, leftEarly: boolean): FlagKind[] {
@@ -44,7 +46,8 @@ export function flagsOf(e: AttendanceEvent, leftEarly: boolean): FlagKind[] {
   if (e.reason?.includes(REPEAT)) f.push('repeat');
   if (e.reason?.includes(SHORT)) f.push('short');
   // 0045: the server flagged it by itself (fake position signs, a time saved on the phone, sent late, clock changed)
-  if (e.verification === 'verified' && e.reviewRequired && !!e.reason && e.reason.replace(REPEAT, '').replace(SHORT, '').includes('(automatic)') && !e.reason.startsWith(NEW_HIRE_ONLY)) f.push('check');
+  const others = EXPLAINED.reduce((left, note) => left.replace(note, ''), e.reason ?? '');
+  if (e.verification === 'verified' && e.reviewRequired && others.includes('(automatic)')) f.push('check');
   return f;
 }
 
