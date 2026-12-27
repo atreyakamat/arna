@@ -127,6 +127,28 @@ select public.notify_shift_ending(test.at(0, '18:05'));
 select test.check('N2b one reminder at shift end; none for someone already checked out',
   (select count(*) from public.notifications where title = 'Your shift is ending') = 1);
 
+-- 0070: someone who went out for lunch and checked in again is reminded too; not after they leave, not if they came back late
+delete from public.notifications where title = 'Your shift is ending';
+insert into public.attendance_events(employee_id, workplace_id, event_type, occurred_at, ist_date, verification, idempotency_key) values
+  ('00000000-0000-0000-0000-0000000000b4', '00000000-0000-0000-0000-0000000000c1', 'check_out', test.at(0, '13:00'), test.day(0), 'verified', 'lunch-out-0070'),
+  ('00000000-0000-0000-0000-0000000000b4', '00000000-0000-0000-0000-0000000000c1', 'check_in', test.at(0, '14:00'), test.day(0), 'verified', 'lunch-in-0070');
+select public.notify_shift_ending(test.at(0, '17:59'));
+select test.check('N5 back from a break: nothing before the shift ends',
+  not exists (select 1 from public.notifications where title = 'Your shift is ending'));
+select public.notify_shift_ending(test.at(0, '18:00'));
+select public.notify_shift_ending(test.at(0, '18:05'));
+select test.check('N6 back from a break: one reminder at shift end',
+  (select count(*) from public.notifications where title = 'Your shift is ending' and recipient_id = '00000000-0000-0000-0000-0000000000b4') = 1);
+insert into public.attendance_events(employee_id, workplace_id, event_type, occurred_at, ist_date, verification, idempotency_key) values
+  ('00000000-0000-0000-0000-0000000000b4', '00000000-0000-0000-0000-0000000000c1', 'check_out', test.at(0, '18:06'), test.day(0), 'verified', 'end-out-0070');
+delete from public.notifications where title = 'Your shift is ending';
+select public.notify_shift_ending(test.at(0, '18:07'));
+select test.check('N7 checked out: no reminder', not exists (select 1 from public.notifications where title = 'Your shift is ending'));
+insert into public.attendance_events(employee_id, workplace_id, event_type, occurred_at, ist_date, verification, idempotency_key) values
+  ('00000000-0000-0000-0000-0000000000b4', '00000000-0000-0000-0000-0000000000c1', 'check_in', test.at(0, '18:10'), test.day(0), 'verified', 'late-in-0070');
+select public.notify_shift_ending(test.at(0, '18:15'));
+select test.check('N8 came back after the shift ended: no reminder', not exists (select 1 from public.notifications where title = 'Your shift is ending'));
+
 -- ---------- flexible people get none of this ----------
 delete from public.schedule_overrides where employee_id = '00000000-0000-0000-0000-0000000000b4';
 delete from public.employee_schedules where employee_id = '00000000-0000-0000-0000-0000000000b4';

@@ -1,18 +1,20 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { AppState, Text, View } from 'react-native';
 import * as Updates from 'expo-updates';
-import { updateRequired } from '@arna/business-logic';
+import { UPDATE_DOWNLOAD_LIMIT_MS, UPDATE_POSTPONE_MS, updateRequired, withinTime } from '@arna/business-logic';
 import { Button, ErrorBanner, colors } from './ui';
 
 /**
  * Looks for a newer version when the app is opened or brought back to the front. If there is one, it must be
- * installed before anything else can be used. No internet, or nothing new: the app carries on as usual.
+ * installed before anything else can be used. No internet, or nothing new: the app carries on as usual. If the download
+ * fails or hangs (a weak signal), the person can carry on for a while, so nobody is kept from checking in.
  */
 export function RequiredUpdate({ children }: { children: ReactNode }) {
   const { isUpdatePending } = Updates.useUpdates();
   const [available, setAvailable] = useState(false);
   const [busy, setBusy] = useState(false);
   const [fail, setFail] = useState<string | null>(null);
+  const [postponedUntil, setPostponedUntil] = useState<number | null>(null);
 
   const check = useCallback(async () => {
     if (!Updates.isEnabled) return;
@@ -35,7 +37,7 @@ export function RequiredUpdate({ children }: { children: ReactNode }) {
     setFail(null);
     try {
       if (!isUpdatePending) {
-        const got = await Updates.fetchUpdateAsync();
+        const got = await withinTime(Updates.fetchUpdateAsync(), UPDATE_DOWNLOAD_LIMIT_MS);
         // nothing the phone can use (for example a version that failed to start before): do not trap the person here
         if (!got.isNew && !got.isRollBackToEmbedded) { setAvailable(false); setBusy(false); return; }
       }
@@ -46,13 +48,16 @@ export function RequiredUpdate({ children }: { children: ReactNode }) {
     }
   }
 
-  if (!Updates.isEnabled || !updateRequired({ pending: isUpdatePending, available })) return <>{children}</>;
+  if (!Updates.isEnabled || !updateRequired({ pending: isUpdatePending, available, postponedUntil })) return <>{children}</>;
   return (
     <View style={{ flex: 1, justifyContent: 'center', padding: 24, backgroundColor: colors.bg }}>
       <Text accessibilityRole="header" style={{ fontSize: 22, fontWeight: '700', color: colors.ink, marginBottom: 8 }}>Update required</Text>
       <Text style={{ color: colors.muted, marginBottom: 20 }}>A new version of the app is ready. Install it to continue.</Text>
       <ErrorBanner message={fail} />
       <Button title={busy ? 'Installing…' : 'Install update'} icon="download-outline" busy={busy} onPress={() => void install()} />
+      {fail && !isUpdatePending && !busy ? (
+        <Button title="Use the app for now" variant="ghost" onPress={() => { setFail(null); setPostponedUntil(Date.now() + UPDATE_POSTPONE_MS); }} />
+      ) : null}
     </View>
   );
 }

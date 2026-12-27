@@ -307,6 +307,18 @@ describe('a new employee\'s very first check-in (M2)', () => {
     expect(n.flagged).toBe(true);
     expect(n.body).toContain('New to the job (first check-in)');
   });
+  it('a plain first check-in needs no look, but a fake-location app on the first day still shows as flagged', async () => {
+    const flagsFor = async (over: Record<string, unknown>) => {
+      const { s, go } = await newbie('11:00');
+      await go(over);
+      await s.auth.signOut();
+      await s.auth.signIn(DEMO_ACCOUNTS.admin.phone, DEMO_ACCOUNTS.admin.password);
+      return (await loadFlagged(s, { from: '2026-12-16', to: '2026-12-16' })).filter((f) => f.employeeName === 'Fresh Joiner').map((f) => f.flags);
+    };
+    expect(await flagsFor({})).toEqual([]);
+    expect(await flagsFor({ mocked: true })).toEqual([['check']]);
+    expect(await flagsFor({ accuracyM: null })).toEqual([['check']]);
+  });
   it('only once: a later check-in the same day is not "new to the job" again', async () => {
     const { s, go, at: clock } = await newbie('11:00');
     await go();

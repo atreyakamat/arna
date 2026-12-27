@@ -114,13 +114,13 @@ select sim.ok('C1', 'Inside the area: verified, not flagged, not late',
   $q$select verification = 'verified' and not review_required and not is_late from sim.punch('check_in','office','ok',15.5939,73.8081,'priya-in')$q$);
 select sim.no('C2', 'A second check-in is refused', $q$select sim.punch('check_in','office','ok',15.5939,73.8081,'priya-in2')$q$);
 select sim.ok('C3', 'Check-out works: verified', $q$select verification = 'verified' from sim.punch('check_out','office','ok',15.5940,73.8082,'priya-out')$q$);
-select sim.no('C4', 'No second check-in after check-out (one a day)', $q$select sim.punch('check_in','office','ok',15.5939,73.8081,'priya-in3')$q$);
+select sim.ok('C4', 'A second check-in after check-out is saved and flagged (0067)',
+  $q$select review_required and exception_reason like '%More than once today%' from sim.punch('check_in','office','ok',15.5939,73.8081,'priya-in3')$q$);
 select sim.login('rahul');
 select sim.ok('C5', 'Outside the radius, shift already started: saved, flagged, late',
   $q$select verification = 'outside_geofence' and review_required and is_late and distance_from_workplace_m > 900 from sim.punch('check_in','office','ok',15.6037,73.8081,'rahul-in')$q$);
 select sim.login('neha');
-select sim.ok('C6', 'Location permission denied: saved, flagged',
-  $q$select verification = 'permission_denied' and review_required and latitude is null from sim.punch('check_in','office','denied',null,null,'neha-in')$q$);
+select sim.no('C6', 'Location permission denied: nothing is saved (0067)', $q$select sim.punch('check_in','office','denied',null,null,'neha-in')$q$);
 select sim.login('asha');
 select sim.ok('C7', 'GPS unavailable: saved, flagged',
   $q$select verification = 'unverified_gps_unavailable' and review_required from sim.punch('check_in','office','unavailable',null,null,'asha-in')$q$);
@@ -147,19 +147,17 @@ select sim.no('D2', '"Don''t count" needs a reason', $q$select public.review_att
 select sim.ok('D3', 'Manager sets a flagged record to "Don''t count"',
   $q$select review_outcome = 'rejected' from public.review_attendance((select id from public.attendance_events where idempotency_key='sim-dev-in'), 'Fake location app', false)$q$);
 select sim.ok('D4', 'Manager accepts a flagged record',
-  $q$select review_outcome = 'accepted' from public.review_attendance((select id from public.attendance_events where idempotency_key='sim-neha-in'), 'ok', true)$q$);
+  $q$select review_outcome = 'accepted' from public.review_attendance((select id from public.attendance_events where idempotency_key='sim-asha-in'), 'ok', true)$q$);
 select sim.system();
 select sim.ok('D5', 'The employee is told their check-in was not counted',
   $q$select count(*) = 1 from public.notifications where recipient_id = sim.who('dev') and title = 'A check-in was not counted'$q$);
 select sim.login('asha');
-select sim.ok('D6', 'Employee asks for a correction (missed check-out)',
-  $q$select status = 'pending' from public.request_correction(null,'check_out', now(), 'Forgot to check out')$q$);
+select sim.no('D6', 'Employee cannot ask to change a time (0067)', $q$select public.request_correction(null,'check_out', now(), 'Forgot to check out')$q$);
 select sim.no('D7', 'Employee cannot approve a correction', $q$select public.decide_correction((select id from public.attendance_corrections limit 1), true, null)$q$);
 select sim.login('super');
-select sim.ok('D8', 'Manager approves it: a manual record appears',
-  $q$select status = 'approved' from public.decide_correction((select id from public.attendance_corrections where employee_id = sim.who('asha')), true, 'ok')$q$);
-select sim.ok('D9', 'The record is marked as a manual correction',
-  $q$select count(*) = 1 from public.attendance_events where employee_id = sim.who('asha') and verification = 'manual_correction'$q$);
+select sim.no('D8', 'Nor can a manager', $q$select public.decide_correction(gen_random_uuid(), true, 'ok')$q$);
+select sim.ok('D9', 'No record was changed by hand',
+  $q$select count(*) = 0 from public.attendance_events where verification = 'manual_correction'$q$);
 
 -- ---------- offline ----------
 -- clear today for two people who will send saved taps
@@ -231,6 +229,14 @@ select public.generate_checklist_occurrences(sim.who('kiran'), (now() at time zo
 select public.generate_checklist_occurrences(sim.who('kiran'), (now() at time zone 'Asia/Kolkata')::date);
 select sim.login('kiran');
 select sim.ok('H2', 'Employee sees today''s daily duty', $q$select count(*) >= 1 from public.my_checklist() x where x::text like '%Sim daily%'$q$);
+select sim.no('H10', 'After check-out it cannot be ticked (0068)',
+  $q$select public.complete_checklist_item((select id from public.checklist_occurrences where title_snapshot like 'Sim daily%' and scheduled_date = (now() at time zone 'Asia/Kolkata')::date), true)$q$);
+-- kiran and rahul are at work again: take away the automatic check-out from F1
+select sim.system();
+set local session_replication_role = replica;
+delete from public.attendance_events where verification = 'automatic' and employee_id in (sim.who('kiran'), sim.who('rahul'));
+set local session_replication_role = origin;
+select sim.login('kiran');
 select sim.ok('H3', 'Employee ticks it',
   $q$select status = 'completed' from public.complete_checklist_item((select id from public.checklist_occurrences where title_snapshot like 'Sim daily%' and scheduled_date = (now() at time zone 'Asia/Kolkata')::date), true)$q$);
 select sim.ok('H4', 'Yesterday''s unticked duty shows as "Not done earlier"', $q$select count(*) >= 1 from public.my_missed_checklist()$q$);
