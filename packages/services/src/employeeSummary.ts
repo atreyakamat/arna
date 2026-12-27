@@ -1,5 +1,6 @@
 import { addDays, daysInMonthOf, employeeSummary, monthTrend, statementDayCode, type EmployeeSummary, type StatementCode, type TrendPoint } from '@arna/business-logic';
 import { loadInsights } from './insights';
+import { loadFlagged, type FlaggedItem } from './flagged';
 import type { LeaveBalance } from '@arna/validation';
 import { ServiceError, type Services, type StatementPerson } from './types';
 
@@ -13,6 +14,10 @@ export interface EmployeeSummaryView {
   trend: TrendPoint[];
   /** Leave left this year for this person. */
   leave: LeaveBalance[];
+  /** This month's flagged check-ins and check-outs, newest first. */
+  flagged: FlaggedItem[];
+  /** Past days of this month that were never checked out. */
+  openDays: string[];
 }
 
 /** The statement codes for one person, one per day of the month. Same rules as the Excel statement. */
@@ -47,10 +52,11 @@ export async function loadEmployeeSummary(services: Services, q: { employeeId: s
   const to = monthEnd < today ? monthEnd : today;
 
   const year = Number(q.month.slice(0, 4));
-  const [insights, report, balances] = await Promise.all([
+  const [insights, report, balances, flagged] = await Promise.all([
     q.month <= to ? loadInsights(services, { from: q.month, to, employeeId: q.employeeId }) : Promise.resolve(null),
     q.month <= today ? services.reports.monthly(q.month.slice(0, 7)) : Promise.resolve([]),
     services.leave.balances(year),
+    q.month <= to ? loadFlagged(services, { from: q.month, to, employeeId: q.employeeId }) : Promise.resolve([]),
   ]);
   const strip = personCodes(q.month, today, person);
   const mine = report.find((r) => r.employeeId === q.employeeId) ?? null;
@@ -81,5 +87,6 @@ export async function loadEmployeeSummary(services: Services, q: { employeeId: s
       if (!(e instanceof ServiceError) || e.code !== 'VALIDATION') throw e;
     }
   }
-  return { person, month: q.month, strip, summary, trend, leave: myLeave };
+  const openDays = person.days.filter((d) => d.openSession && d.date < today).map((d) => d.date);
+  return { person, month: q.month, strip, summary, trend, leave: myLeave, flagged, openDays };
 }

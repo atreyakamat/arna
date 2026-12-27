@@ -2,7 +2,7 @@ import { istDate } from '@arna/business-logic';
 import type { AttendanceEvent } from '@arna/validation';
 import type { Services } from './types';
 
-export type FlagKind = 'late' | 'outside' | 'no_location' | 'left_early' | 'check' | 'auto_out' | 'repeat';
+export type FlagKind = 'late' | 'outside' | 'no_location' | 'left_early' | 'check' | 'auto_out' | 'repeat' | 'short';
 
 /** One flagged check-in or check-out. It still counts as attendance; the flag says why it is worth a look. */
 export interface FlaggedItem {
@@ -26,10 +26,12 @@ export const FLAG_LABEL: Record<FlagKind, string> = {
   check: 'Needs a look',
   auto_out: 'No check-out',
   repeat: 'More than once',
+  short: 'Very short',
 };
 
 const NEW_HIRE_ONLY = 'New to the job (automatic)';
 const REPEAT = 'More than once today (automatic)';
+const SHORT = 'Very short session (automatic)';
 
 /** Flags of one record, in a fixed order so every screen shows them the same way. */
 export function flagsOf(e: AttendanceEvent, leftEarly: boolean): FlagKind[] {
@@ -40,8 +42,9 @@ export function flagsOf(e: AttendanceEvent, leftEarly: boolean): FlagKind[] {
   if (leftEarly) f.push('left_early');
   if (e.verification === 'automatic') f.push('auto_out');
   if (e.reason?.includes(REPEAT)) f.push('repeat');
+  if (e.reason?.includes(SHORT)) f.push('short');
   // 0045: the server flagged it by itself (fake position signs, a time saved on the phone, sent late, clock changed)
-  if (e.verification === 'verified' && e.reviewRequired && !!e.reason && e.reason.replace(REPEAT, '').includes('(automatic)') && !e.reason.startsWith(NEW_HIRE_ONLY)) f.push('check');
+  if (e.verification === 'verified' && e.reviewRequired && !!e.reason && e.reason.replace(REPEAT, '').replace(SHORT, '').includes('(automatic)') && !e.reason.startsWith(NEW_HIRE_ONLY)) f.push('check');
   return f;
 }
 
@@ -72,7 +75,8 @@ export async function loadFlagged(services: Services, q: { from: string; to: str
         employeeName: name.get(e.employeeId) ?? 'Employee',
         workplaceName: e.workplaceId ? place.get(e.workplaceId) ?? null : null,
         flags: flagsOf(e, !!x),
-        reasons: [e.reason, x?.reason].filter((r): r is string => !!r),
+        // the "Very short" badge already says it, so the note is not repeated as if it were the person's words
+        reasons: [e.reason?.replace(`; ${SHORT}`, '').replace(SHORT, ''), x?.reason].filter((r): r is string => !!r),
         notCounted: e.reviewOutcome === 'rejected',
         notDone: x ? x.blockedItems.map((b) => b.title) : [],
       };

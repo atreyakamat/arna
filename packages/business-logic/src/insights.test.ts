@@ -119,3 +119,14 @@ describe('insightPresets / needsAttention', () => {
     expect(needsAttention([row('A', 1, 0, 0), row('B', 1, 0, 0)], 1)).toHaveLength(1);
   });
 });
+
+describe('a past day never checked out', () => {
+  it('counts no hours, instead of running up to now', () => {
+    const r = computeInsights({
+      from: '2026-12-24', to: '2026-12-26', today: '2026-12-26', nowMs: Date.parse('2026-12-26T18:00:00+05:30'),
+      employees: [{ id: 'e', name: 'E' }], isScheduled: () => true,
+      events: [{ employeeId: 'e', workplaceId: null, eventType: 'check_in', occurredAt: '2026-12-24T09:00:00+05:30', istDate: '2026-12-24', isLate: false, reviewRequired: false, reviewedAt: null, verification: 'verified' }],
+    });
+    expect(r.perEmployee[0]!.workedMinutes).toBe(0);
+  });
+});

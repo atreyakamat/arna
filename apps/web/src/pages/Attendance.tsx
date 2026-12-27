@@ -161,7 +161,7 @@ function Records() {
 
 type Tab = 'today' | 'flagged' | 'records'
 
-const FLAG_TONE: Record<FlagKind, 'red' | 'amber'> = { late: 'amber', outside: 'red', no_location: 'amber', left_early: 'red', check: 'red', auto_out: 'amber', repeat: 'amber' }
+const FLAG_TONE: Record<FlagKind, 'red' | 'amber'> = { late: 'amber', outside: 'red', no_location: 'amber', left_early: 'red', check: 'red', auto_out: 'amber', repeat: 'amber', short: 'amber' }
 
 /**
  * "Don't count" (0045): for a record that should not count, for example a check-in from home sent with the office's

@@ -32,7 +32,6 @@ export function HoursFields({ value, onChange }: { value: WeekDraft; onChange: (
       </ChipRow>
       <TimeField label="Starts" value={value.start} onChange={(start) => set({ start })} />
       <TimeField label="Ends" value={value.end} onChange={(end) => set({ end })} />
-      <Field label="Unpaid break (minutes)" value={value.breakMinutes} onChangeText={(breakMinutes) => set({ breakMinutes })} keyboardType="number-pad" />
       <Field label="Late after (minutes)" value={value.graceMinutes} onChangeText={(graceMinutes) => set({ graceMinutes })} keyboardType="number-pad" />
       <ChipRow>
         <Chip label="Different hours on some days" selected={showSplit} onPress={() => { setSplit(!showSplit); if (showSplit) set({ own: {} }); }} />

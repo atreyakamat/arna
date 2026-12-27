@@ -13,7 +13,7 @@ select test.check('X2 a repeat of the same check-in returns it',
   (select event_type = 'check_in'
      from public.record_attendance('00000000-0000-0000-0000-0000000000c1', 'check_in', 'ok', 15.5001, 73.8001, 50000, null, 'abuse-0001')));
 select test.check('X3 check-out sent with the check-in''s key really checks out',
-  (select event_type = 'check_out' and not review_required
+  (select event_type = 'check_out' and exception_reason = 'Very short session (automatic)'
      from public.record_attendance('00000000-0000-0000-0000-0000000000c1', 'check_out', 'ok', 15.5002, 73.8002, 12, null, 'abuse-0001')));
 select test.check('X4 and repeating that check-out adds nothing',
   (select event_type = 'check_out'

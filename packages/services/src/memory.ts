@@ -95,7 +95,7 @@ import { ADMIN_ONLY_LOGIN, canManageAccount, canManageLogin, isManagement, type 
 import {
   addDays, attendanceNotificationText, NEW_HIRE_NOTE, decideGps, earlyCheckoutNotificationText, istDate, isLate, isChecklistDue, resolveDay, shiftStartInstant,
   monthlyEffectiveDue, monthlyNominalOnOrAfter, formatRupees,
-  dayHours, monthlyBase, effectiveBreak, type DayHours, type DayKind, type DayShift,
+  dayHours, monthlyBase, type DayHours, type DayKind, type DayShift,
 } from '@arna/business-logic';
 import {
   ServiceError,
@@ -115,6 +115,7 @@ import {
 const NOT_SAVED = 'Not saved. Check your phone settings and try again.';
 const TIMES_FIXED = 'Check-in and check-out times cannot be changed';
 const CHECKED_OUT = 'You have checked out. Check in again to update your tasks.';
+const NOT_CHECKED_IN = 'Check in first to update your tasks.';
 
 export interface MemoryOptions {
   /**
@@ -131,6 +132,8 @@ export interface MemoryOptions {
   now?: () => number;
   /** How old a check-in saved on the phone may be when it arrives (mirrors app_config offline_max_hours, 0046). Default 24. */
   offlineMaxHours?: number;
+  /** Tasks can be changed only while checked in (0069). Tests of other task rules switch this off. */
+  requireCheckIn?: boolean;
 }
 
 const MFA_MAX_FAILURES = 5;
@@ -311,11 +314,12 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
   /** An unticked "as required" item is never due and never missed. */
   const counts = (o: ChecklistOccurrence): boolean => o.source !== 'as_required' || o.status === 'completed';
 
-  /** Mirrors 0068: after check-out a person's unfinished tasks are locked until they check in again. */
+  /** Mirrors 0068 and 0069: tasks can be changed only while checked in. */
   function assertDayOpen(profileId: string): void {
     const today = istDate(new Date(now()));
     const last = attendance.filter((e) => e.employeeId === profileId && e.istDate === today).at(-1);
     if (last?.eventType === 'check_out') throw new ServiceError('CONFLICT', CHECKED_OUT);
+    if (!last && opts.requireCheckIn !== false) throw new ServiceError('CONFLICT', NOT_CHECKED_IN);
   }
 
   function completeLine(occurrenceId: string, done: boolean): ChecklistOccurrence {
@@ -822,7 +826,7 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
       workplaces.set(w.id, w);
       assignments.add(`${emp.id}|${w.id}`);
       seasoned.add(emp.id);
-      const day: Shift = { id: newId(), name: 'Day', startTime: '09:00', endTime: '18:00', graceMinutes: 10, breakMinutes: 60 };
+      const day: Shift = { id: newId(), name: 'Day', startTime: '09:00', endTime: '18:00', graceMinutes: 10, breakMinutes: 0 };
       shifts.set(day.id, day);
       for (const weekday of [1, 2, 3, 4, 5, 6]) {
         weekly.push({ employeeId: emp.id, weekday, shiftId: day.id, validFrom: '2026-01-01', validTo: null });
@@ -1221,6 +1225,7 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
           if (same) clockNotes.push(`Exactly the same position as on ${new Intl.DateTimeFormat('en-GB', { day: '2-digit', month: 'short', timeZone: 'UTC' }).format(new Date(`${same.istDate}T00:00:00Z`))} (automatic)`);
         }
         if (mine.some((e) => e.istDate === today && e.eventType === v.eventType)) clockNotes.push('More than once today (automatic)');
+        if (v.eventType === 'check_out' && last && nowMs - Date.parse(last.occurredAt) < 5 * 60_000) clockNotes.push('Very short session (automatic)');
         let late = false;
         let newHire = false;
         let shift: Shift | undefined;
@@ -2632,7 +2637,7 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
       async createShift(input) {
         const s = requireManagement();
         const parsed = parse(() => shiftInputSchema.parse(input));
-        const shift: Shift = { ...parsed, breakMinutes: effectiveBreak(parsed.startTime, parsed.endTime, parsed.breakMinutes), id: newId() };
+        const shift: Shift = { ...parsed, breakMinutes: 0, id: newId() }; // no unpaid break (0069)
         shifts.set(shift.id, shift);
         audit(s.profileId, 'shift.create', 'shift', shift.id, `Created shift ${shift.name} ${shift.startTime}-${shift.endTime}`);
         return clone(shift);
@@ -2641,7 +2646,7 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
         const s = requireManagement();
         mustFind(shifts.get(id), 'Shift');
         const parsed = parse(() => shiftInputSchema.parse(input));
-        const shift: Shift = { ...parsed, breakMinutes: effectiveBreak(parsed.startTime, parsed.endTime, parsed.breakMinutes), id };
+        const shift: Shift = { ...parsed, breakMinutes: 0, id };
         shifts.set(id, shift);
         audit(s.profileId, 'shift.update', 'shift', id, `Changed shift ${shift.name} to ${shift.startTime}-${shift.endTime}`);
         return clone(shift);

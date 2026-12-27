@@ -6,7 +6,7 @@ const at = (date: string, hhmm: string) => Date.parse(`${date}T${hhmm}:00+05:30`
 const NEAR = { latitude: 15.594, longitude: 73.8081 };
 
 async function world() {
-  const s = createInMemoryServices({ seed: 'full', now: () => at('2026-12-16', '09:05') });
+  const s = createInMemoryServices({ requireCheckIn: false, seed: 'full', now: () => at('2026-12-16', '09:05') });
   const as = async (who: 'admin' | 'superUser' | 'employee') => {
     await s.auth.signOut();
     await s.auth.signIn(DEMO_ACCOUNTS[who].phone, DEMO_ACCOUNTS[who].password);

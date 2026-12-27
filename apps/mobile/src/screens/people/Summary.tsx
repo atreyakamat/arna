@@ -1,8 +1,8 @@
 import { useState } from 'react';
-import { RefreshControl, Text, View } from 'react-native';
+import { Pressable, RefreshControl, Text, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { addDays, formatDuration, formatPercent, istDate, weekdayLetter, type StatementCode } from '@arna/business-logic';
-import { loadEmployeeSummary } from '@arna/services';
+import { addDays, formatDateShort, formatDuration, formatPercent, formatTimeIst, istDate, weekdayLetter, type StatementCode } from '@arna/business-logic';
+import { FLAG_LABEL, loadEmployeeSummary } from '@arna/services';
 import { Avatar, Badge, Button, Card, ErrorBanner, InfoLine, Loading, Page, SectionTitle, StatTile, Title, colors, type Tone } from '../../components/ui';
 import { errorMessage } from '../../errors';
 import { useServices } from '../../services';
@@ -28,6 +28,7 @@ export default function Summary() {
   const router = useRouter();
   const thisMonth = `${istDate().slice(0, 7)}-01`;
   const [month, setMonth] = useState(thisMonth);
+  const [day, setDay] = useState(''); // '' = the whole month
   const { data, error, loading, reload } = useAsync(() => loadEmployeeSummary(services, { employeeId: id, month }), [id, month]);
 
   const header = (
@@ -42,7 +43,9 @@ export default function Summary() {
   if (loading && !data) return <Page><Title>Month summary</Title><Loading /></Page>;
   if (!data) return <Page><Title>Month summary</Title><ErrorBanner message={error ? errorMessage(error) : 'Nothing to show.'} />{header}</Page>;
 
-  const { person, summary: s, strip, trend, leave } = data;
+  const { person, summary: s, strip, trend, leave, flagged, openDays } = data;
+  const flagDays = new Set([...flagged.map((f) => f.event.istDate), ...openDays]);
+  const picked = flagDays.has(day) ? day : '';
   const t = s.totals;
 
   return (
@@ -88,16 +91,33 @@ export default function Summary() {
       <Card>
         <View accessibilityLabel="Day by day" style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
           {strip.map((d) => (
-            <View
-              key={d.date} accessible accessibilityLabel={`${Number(d.date.slice(8))}: ${CODE_LABEL[d.code]}`}
-              style={{ width: 40, paddingVertical: 4, borderRadius: 8, alignItems: 'center', backgroundColor: d.code === '' ? colors.bg : colors.subtle, borderWidth: 1, borderColor: d.code === 'A' || d.code === 'L' ? colors.danger : 'transparent' }}
+            <Pressable
+              key={d.date} accessible disabled={!flagDays.has(d.date)} onPress={() => setDay(picked === d.date ? '' : d.date)} accessibilityLabel={`${Number(d.date.slice(8))}: ${CODE_LABEL[d.code]}${flagDays.has(d.date) ? ', flagged. Show flags' : ''}`}
+              style={{ width: 40, paddingVertical: 4, borderRadius: 8, alignItems: 'center', backgroundColor: d.code === '' ? colors.bg : colors.subtle, borderWidth: 1, borderColor: flagDays.has(d.date) ? colors.warn : d.code === 'A' || d.code === 'L' ? colors.danger : 'transparent' }}
             >
               <Text style={{ fontSize: 10, color: colors.muted }}>{weekdayLetter(d.date)} {Number(d.date.slice(8))}</Text>
               <Text style={{ fontSize: 13, fontWeight: '700', color: d.code === '' ? colors.muted : CODE_TONE[d.code] === 'bad' ? colors.danger : CODE_TONE[d.code] === 'warn' ? colors.warn : colors.ink }}>{d.code || '·'}</Text>
-            </View>
+            </Pressable>
           ))}
         </View>
-        <Text style={{ color: colors.muted, fontSize: 12, marginTop: 10 }}>P present · WO weekly off · HD half day · A absent · CL casual · SL sick · L leave without pay · H holiday</Text>
+        <Text style={{ color: colors.muted, fontSize: 12, marginTop: 10 }}>P present · WO weekly off · HD half day · A absent · CL casual · SL sick · L leave without pay · H holiday. Outlined days have flags: tap one to see only that day.</Text>
+      </Card>
+
+      <SectionTitle>Flags</SectionTitle>
+      <Card>
+        {picked ? <Button title={`Showing ${formatDateShort(picked)}. Show the whole month`} variant="ghost" onPress={() => setDay('')} /> : null}
+        {flagDays.size === 0 ? <Text style={{ color: colors.muted }}>Nothing flagged this month.</Text> : null}
+        {openDays.filter((d) => !picked || d === picked).map((d) => <InfoLine key={`open-${d}`} label={formatDateShort(d)} value="Never checked out" />)}
+        {flagged.filter((f) => !picked || f.event.istDate === picked).map((f) => (
+          <View key={f.event.id} style={{ paddingVertical: 6 }}>
+            <Text style={{ color: colors.ink }}>{formatDateShort(f.event.istDate)} · {f.event.eventType === 'check_in' ? 'In' : 'Out'} {formatTimeIst(f.event.occurredAt)}</Text>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 4 }}>
+              {f.flags.map((k) => <Badge key={k} text={FLAG_LABEL[k]} tone="warn" icon={null} />)}
+              {f.notCounted ? <Badge text="Not counted" tone="bad" icon={null} /> : null}
+            </View>
+            {f.notDone.length > 0 ? <Text style={{ color: colors.muted, marginTop: 2 }}>Not done: {f.notDone.join(', ')}</Text> : null}
+          </View>
+        ))}
       </Card>
 
       <SectionTitle>Hours and lateness</SectionTitle>

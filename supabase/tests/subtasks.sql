@@ -1,5 +1,6 @@
 -- Subtasks (0066). Run by scripts/db.sh test; everything is rolled back.
 \ir fixtures.sql
+\ir no_checkin_gate.sql
 
 select test.login('00000000-0000-0000-0000-0000000000a1', 'aal2');
 select set_config('test.item', public.save_person_task('00000000-0000-0000-0000-0000000000b3', null, 'Check the property',

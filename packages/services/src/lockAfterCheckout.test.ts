@@ -38,3 +38,18 @@ describe('after check-out, unfinished tasks are locked (mirrors 0068)', () => {
     expect((await s.assigned.complete({ id: task.id })).status).toBe('done');
   });
 });
+
+describe('before check-in and very short sessions (mirrors 0069)', () => {
+  it('refuses task changes before the first check-in', async () => {
+    const { s, task } = await world();
+    await expect(s.assigned.complete({ id: task.id })).rejects.toThrow('Check in first');
+  });
+
+  it('flags a check-out within 5 minutes of the check-in', async () => {
+    const { punch } = await world();
+    await punch('check_in');
+    const out = await punch('check_out');
+    expect(out.reviewRequired).toBe(true);
+    expect(out.reason).toContain('Very short session');
+  });
+});

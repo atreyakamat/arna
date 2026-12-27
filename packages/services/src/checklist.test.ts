@@ -8,7 +8,7 @@ const NEAR = { latitude: 15.5940, longitude: 73.8081 };
 
 async function world(start = at('2026-12-16', '09:05')) {
   let t = start;
-  const s = createInMemoryServices({ seed: 'full', now: () => t });
+  const s = createInMemoryServices({ requireCheckIn: false, seed: 'full', now: () => t });
   const admin = DEMO_ACCOUNTS.admin;
   const emp = DEMO_ACCOUNTS.employee;
   await s.auth.signIn(admin.phone, admin.password);

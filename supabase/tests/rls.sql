@@ -1,6 +1,7 @@
 -- Row-level-security and integrity tests. Plain SQL (no pgTAP needed). Runs inside one transaction
 -- that is rolled back, and aborts on the first failure. Run with: scripts/db.sh test
 \ir fixtures.sql
+\ir no_checkin_gate.sql
 
 -- ---------- 1. guard: every public table has RLS enabled ----------
 select test.check('every public table has RLS enabled',
@@ -280,7 +281,7 @@ select test.check('a retried request (same key) returns the original and adds no
 select test.fails('cannot check in twice in a row',
   $$select public.record_attendance('00000000-0000-0000-0000-0000000000c2', 'check_in', 'ok', 15.60002, 73.90002, 12, null, 'key-b4-0002')$$, '23505');
 select test.check('outside the fence with a reason is recorded as an exception for review',
-  (select verification = 'outside_geofence' and review_required and exception_reason = 'Left for supplier'
+  (select verification = 'outside_geofence' and review_required and exception_reason = 'Left for supplier; Very short session (automatic)'
           and distance_from_workplace_m > 10000 and event_type = 'check_out'
      from public.record_attendance('00000000-0000-0000-0000-0000000000c2', 'check_out', 'ok', 15.7, 73.9, 12, 'Left for supplier', 'key-b4-0004')));
 select test.fails('cannot check out without an open check-in',
@@ -625,7 +626,7 @@ select test.check('a verified on-time check-in is not flagged and reads plainly'
   (select not flagged and title = 'Emp One checked in' and body like '__:__%' from public.notifications
      where entity_id = '00000000-0000-0000-0000-0000000000e1' and recipient_id = '00000000-0000-0000-0000-0000000000b2'));
 select test.check('an outside-area punch is flagged with distance and the employee''s reason',
-  (select flagged and body like '%Outside work area (%m)%' and body like '%“Left for supplier”%' from public.notifications
+  (select flagged and body like '%Outside work area (%m)%' and body like '%“Left for supplier; Very short session (automatic)”%' from public.notifications
      where entity_id = (select id from public.attendance_events where idempotency_key = 'key-b4-0004')
        and recipient_id = '00000000-0000-0000-0000-0000000000b2'));
 select test.check('a first-ever check-in tells management "New to the job" and is flagged',
@@ -1925,8 +1926,11 @@ select test.check('0041 ...and it is labelled monthly', (select source = 'monthl
 -- ---------- 0042 / 0043: hours, leave, pay ----------
 create temp table t42 as select date_trunc('month', (now() at time zone 'Asia/Kolkata')::date - interval '1 month')::date as m0;
 grant select on t42 to authenticated, anon;
--- an office shift 9 to 6 (grace 10, break 60 by default = 8 paid hours); last month days 0-19 are working days, the rest off
+-- an office shift 9 to 6 (grace 10, break 60 = 8 paid hours); last month days 0-19 are working days, the rest off
+-- 0069: the default is no break; these pay sums keep a 60-minute one so the older arithmetic stays covered
 insert into public.shifts(id, name, start_time, end_time, grace_minutes) values ('00000000-0000-0000-0000-000000000d43', 'Office 9 to 6', '09:00', '18:00', 10);
+select test.check('0069 a new shift has no unpaid break', (select break_minutes = 0 from public.shifts where id = '00000000-0000-0000-0000-000000000d43'));
+update public.shifts set break_minutes = 60 where id = '00000000-0000-0000-0000-000000000d43';
 update public.schedule_overrides set is_off = false, shift_id = '00000000-0000-0000-0000-000000000d43'
  where employee_id in ('00000000-0000-0000-0000-000000000b41', '00000000-0000-0000-0000-000000000b42')
    and override_date between (select m0 from t42) and (select m0 from t42) + 19;
@@ -1936,7 +1940,7 @@ update public.schedule_overrides set is_off = true, shift_id = null
 -- both started long ago (so no day of last month is "before they started")
 update public.profiles set created_at = now() - interval '120 days'
  where id in ('00000000-0000-0000-0000-000000000b41', '00000000-0000-0000-0000-000000000b42');
-select test.check('0043 a shift gets a 60-minute break by default; a shift of 5 hours or less gets none',
+select test.check('0043 a 60-minute break is kept where set; a shift of 5 hours or less gets none',
   (select break_minutes = 60 from public.shifts where id = '00000000-0000-0000-0000-000000000d43')
   and (select break_minutes = 0 from public.shifts where id = '00000000-0000-0000-0000-0000000000d3'));
 select test.check('0043 a break over 4 hours is refused, and a short shift keeps no break even when one is sent',
