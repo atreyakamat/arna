@@ -21,6 +21,36 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run build -w @arna/web
+  mobile:
+    # The phone app as it will be built: the bundle, and the Android settings of the staff APK. Nothing is published.
+    runs-on: ubuntu-latest
+    env:
+      EXPO_PUBLIC_SUPABASE_URL: https://example.invalid
+      EXPO_PUBLIC_SUPABASE_ANON_KEY: not-a-key
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm install -g --ignore-scripts npm@12.2.3 && npm ci --ignore-scripts
+      - name: The app bundles
+        working-directory: apps/mobile
+        run: npx --no-install expo export --platform android --output-dir dist
+      - name: Only the icon font the app uses is packed
+        working-directory: apps/mobile
+        run: |
+          du -sh dist
+          test "$(jq '[.fileMetadata.android.assets[] | select(.ext == "ttf")] | length' dist/metadata.json)" = 1
+      - name: The staff APK is built small (phone processors only, compressed libraries)
+        working-directory: apps/mobile
+        env:
+          EAS_BUILD_PROFILE: staff
+        run: |
+          npx --no-install expo prebuild --platform android --no-install
+          grep -E '^(reactNativeArchitectures|expo.useLegacyPackaging)=' android/gradle.properties
+          grep -qx 'reactNativeArchitectures=armeabi-v7a,arm64-v8a' android/gradle.properties
+          grep -qx 'expo.useLegacyPackaging=true' android/gradle.properties
   database:
     runs-on: ubuntu-latest
     services:

@@ -20,6 +20,8 @@ export interface AttentionItem {
   mobile: { pathname: string; params?: Record<string, string> } | null;
 }
 
+export interface AttentionContext { team: TeamToday; queue: ReviewQueue; flaggedCount: number }
+
 const n = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;
 
 /** Each source is read on its own: one that fails (or that this role may not read) leaves the rest of the board. */
@@ -32,8 +34,13 @@ async function safe<T>(p: Promise<T>, fallback: T): Promise<T> {
  * task approvals, penalty disputes), then today's attendance (not in yet, flagged) and overdue tasks.
  * Only rows with something in them are returned.
  */
-export async function loadAttention(services: Services, ctx: { team: TeamToday; queue: ReviewQueue; flaggedCount: number }): Promise<AttentionItem[]> {
-  const [leave, items, disputes, resets] = await Promise.all([
+export async function loadAttention(
+  services: Services,
+  // may still be loading: the four lists below are fetched meanwhile
+  board: AttentionContext | Promise<AttentionContext>,
+): Promise<AttentionItem[]> {
+  const [ctx, leave, items, disputes, resets] = await Promise.all([
+    board,
     safe(services.leave.list({ status: 'pending' }), []),
     safe(services.assigned.list(), []),
     safe(services.pay.listAdjustments({ status: 'disputed' }), []),

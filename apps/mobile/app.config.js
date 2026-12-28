@@ -10,6 +10,7 @@ module.exports = ({ config }) => {
   return {
     ...config,
     owner: 'arnaluxuryliving',
+    plugins: [...(config.plugins ?? []), './plugins/withSmallApk'],
     extra: { ...config.extra, ...(projectId ? { eas: { ...config.extra?.eas, projectId } } : {}) },
     android: {
       ...config.android,
