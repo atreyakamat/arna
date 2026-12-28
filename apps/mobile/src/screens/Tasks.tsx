@@ -3,6 +3,7 @@ import { Text, View } from 'react-native';
 import { useReloadOnFocus } from '../useAsync';
 import { Checklist } from './Checklist';
 import { AssignedList } from '../components/AssignedList';
+import { AddMyTask } from '../components/AddMyTask';
 import { SiteRequests } from '../components/SiteRequests';
 import { Page, Segmented, colors } from '../components/ui';
 
@@ -38,6 +39,7 @@ export default function Tasks() {
       )}
       {tab === 'one_time' && (
         <>
+          <AddMyTask onAdded={() => setVersion((v) => v + 1)} />
           <SiteRequests version={version} />
           <AssignedList emptyText="No one-time tasks" version={version} onChanged={() => setVersion((v) => v + 1)} />
         </>

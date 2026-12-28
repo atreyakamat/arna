@@ -200,7 +200,7 @@ function Track() {
                     {overdue && <Badge tone="red">Overdue</Badge>}
                   </div>
                   <p className="mt-1 text-sm text-slate-600">
-                    For {x.sourceWorkplaceId && x.status === 'open' ? 'the office people' : (x.assigneeName ?? 'employee')}{x.dueDate ? ` · due ${x.dueDate}` : ''} · given by {x.assignedByName ?? 'management'}
+                    For {x.sourceWorkplaceId && x.status === 'open' ? 'the office people' : (x.assigneeName ?? 'employee')}{x.dueDate ? ` · due ${x.dueDate}` : ''} · {x.assignedById === x.assigneeId ? 'added by them' : `given by ${x.assignedByName ?? 'management'}`}
                   </p>
                   {x.details && <p className="mt-0.5 text-sm text-slate-500">{x.details}</p>}
                   <SubtaskList steps={x.steps} done={x.stepsDone} />
