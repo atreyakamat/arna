@@ -3,7 +3,8 @@
 import { useRef, useState, type ComponentProps, type ComponentRef, type ReactNode } from 'react';
 import { ActivityIndicator, Animated, Keyboard, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type ScrollViewProps, type TextInputProps } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Ionicons } from '@expo/vector-icons';
+// from its own file: the package's main entry would put all 19 icon fonts (3.7 MB of them unused) into every APK and update
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { avatarFor, LIGHT_PALETTE, type Palette } from '@arna/shared';
 import { tidyLocalPhone } from '@arna/validation';
 import { BrandStrip } from './Logo';

@@ -1,8 +1,9 @@
-import { addDays } from '@arna/business-logic';
+import { addDays, istDate } from '@arna/business-logic';
 import type { AttendanceEvent } from '@arna/validation';
 import { loadAttention, type AttentionItem } from './attention';
 import { loadInsights } from './insights';
 import { loadFlagged, type FlaggedItem } from './flagged';
+import { readOnce } from './readOnce';
 import { loadReviewQueue, type ReviewQueue } from './reviewQueue';
 import { loadTeamToday, type TeamToday, type TeamTodayRow } from './teamToday';
 import type { Services } from './types';
@@ -44,12 +45,24 @@ export interface Dashboard {
   attention: AttentionItem[];
 }
 
-/** Everything the management "Today" board needs, in one call, identical on web and phone. */
-export async function loadDashboard(services: Services, nowMs: number = Date.now()): Promise<Dashboard> {
-  const [team, queue, details] = await Promise.all([loadTeamToday(services, nowMs), loadReviewQueue(services), services.employees.listDetails()]);
-  const [flagged, insights] = await Promise.all([
-    loadFlagged(services, { from: team.date, to: team.date }),
-    loadInsights(services, { from: addDays(team.date, -6), to: team.date, nowMs }),
+/**
+ * Everything the management "Today" board needs, in one call, identical on web and phone. All parts are asked for at the
+ * same time and share what they have in common (readOnce), so the board waits for two trips to the database, not five.
+ */
+export async function loadDashboard(all: Services, nowMs: number = Date.now()): Promise<Dashboard> {
+  const services = readOnce(all);
+  const date = istDate(new Date(nowMs));
+  const board = Promise.all([
+    loadTeamToday(services, nowMs),
+    loadReviewQueue(services),
+    services.employees.listDetails(),
+    loadFlagged(services, { from: date, to: date }),
+    loadInsights(services, { from: addDays(date, -6), to: date, nowMs }),
+    services.attendance.list({ from: date, to: date }),
+  ]);
+  const [[team, queue, details, flagged, insights, events], attention] = await Promise.all([
+    board,
+    loadAttention(services, board.then(([t, q, , f]) => ({ team: t, queue: q, flaggedCount: f.length }))),
   ]);
   const t = insights.totals;
   const week: WeekSummary = {
@@ -80,10 +93,6 @@ export async function loadDashboard(services: Services, nowMs: number = Date.now
     .sort((a, b) => (a.department === '' ? 1 : b.department === '' ? -1 : a.department.localeCompare(b.department)));
 
   const names = new Map(team.rows.map((r) => [r.employee.id, r.employee.fullName]));
-  const [events, attention] = await Promise.all([
-    services.attendance.list({ from: team.date, to: team.date }),
-    loadAttention(services, { team, queue, flaggedCount: flagged.length }),
-  ]);
   const feed = [...events]
     .sort((a, b) => b.occurredAt.localeCompare(a.occurredAt))
     .slice(0, 15)

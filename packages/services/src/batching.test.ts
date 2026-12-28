@@ -4,9 +4,11 @@ import { createInMemoryServices, DEMO_ACCOUNTS } from './memory';
 import { allPages, chunk } from './supabase';
 import { loadTeamToday } from './teamToday';
 import { loadInsights } from './insights';
+import { loadDashboard } from './dashboard';
+import { readOnce } from './readOnce';
 import type { Services } from './types';
 
-/** Counts every call made through services.schedules and services.workplaces. */
+/** Counts every call made through these groups of services. */
 function counted(s: Services) {
   const calls: Record<string, number> = {};
   const wrap = <T extends object>(group: T, name: string): T =>
@@ -17,7 +19,7 @@ function counted(s: Services) {
         return (...args: unknown[]) => { calls[`${name}.${String(key)}`] = (calls[`${name}.${String(key)}`] ?? 0) + 1; return (v as (...a: unknown[]) => unknown).apply(target, args); };
       },
     });
-  return { svc: { ...s, schedules: wrap(s.schedules, 'schedules'), workplaces: wrap(s.workplaces, 'workplaces') } as Services, calls };
+  return { svc: { ...s, schedules: wrap(s.schedules, 'schedules'), workplaces: wrap(s.workplaces, 'workplaces'), employees: wrap(s.employees, 'employees'), attendance: wrap(s.attendance, 'attendance') } as Services, calls };
 }
 
 async function adminWorld(iso: string) {
@@ -56,6 +58,40 @@ describe('screens that show everyone fetch schedules once, not once per person',
     expect(calls['workplaces.listForEmployee'] ?? 0).toBe(0);
     expect(calls['schedules.listInputsFor']).toBe(1);
     expect(calls['workplaces.listAssignments']).toBe(1);
+  });
+});
+
+describe('the management board asks for each list once', () => {
+  it('one read of people, details, workplaces and schedules, and one of attendance for today and for the week', async () => {
+    const w = await adminWorld('2026-12-18T12:00:00+05:30');
+    const { svc, calls } = counted(w.s);
+    const d = await loadDashboard(svc, w.now);
+    expect(calls).toEqual({
+      'employees.list': 1, 'employees.listDetails': 1, 'workplaces.list': 1, 'schedules.listInputsFor': 1, 'attendance.list': 2,
+    });
+    // the same board as its parts loaded one by one
+    expect(d.team).toEqual(await loadTeamToday(w.s, w.now));
+    const week = await loadInsights(w.s, { from: '2026-12-12', to: '2026-12-18', nowMs: w.now });
+    expect(d.week).toMatchObject({ from: '2026-12-12', to: '2026-12-18', presentDays: week.totals.presentDays, lateDays: week.totals.lateDays, absentDays: week.totals.absentDays });
+  });
+  it('the next load reads everything again, so a change shows', async () => {
+    const w = await adminWorld('2026-12-18T12:00:00+05:30');
+    const { svc, calls } = counted(w.s);
+    await loadDashboard(svc, w.now);
+    await loadDashboard(svc, w.now);
+    expect(calls['employees.list']).toBe(2);
+    expect(calls['attendance.list']).toBe(4);
+  });
+  it('different questions are never mixed up, and a failed read fails for everyone who asked', async () => {
+    const w = await adminWorld('2026-12-18T12:00:00+05:30');
+    const one = readOnce(w.s);
+    const day = { from: '2026-12-17', to: '2026-12-17' };
+    expect(await one.attendance.list(day)).toEqual(await w.s.attendance.list(day));
+    expect(await one.attendance.list()).toEqual(await w.s.attendance.list());
+    await w.s.auth.signOut();
+    const out = readOnce(w.s);
+    await expect(out.employees.list()).rejects.toMatchObject({ code: 'UNAUTHENTICATED' });
+    await expect(out.employees.list()).rejects.toMatchObject({ code: 'UNAUTHENTICATED' });
   });
 });
 

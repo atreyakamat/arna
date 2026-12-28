@@ -29,6 +29,12 @@ A phone that has just installed the APK first opens on the version inside that A
   `node scripts/check-deps.mjs --update-native`, build and install. CI fails if this is forgotten.
 - A phone only takes an update made for its own version number.
 
+## How big the APK is
+Staff and preview APKs hold code for ARM phones only (every Android phone) and compressed libraries: see
+`apps/mobile/plugins/withSmallApk.js`. They do not install on a PC emulator; use the development build for that.
+This does not change the app's version: old and new APKs take the same updates. Each run of **Android APK** prints
+what fills the file.
+
 ## If an update is bad
 Publish the fix the same way. To go back without a fix: expo.dev -> the project -> Updates -> republish the
 earlier one to the same channel.

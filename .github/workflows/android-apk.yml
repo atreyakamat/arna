@@ -64,6 +64,8 @@ jobs:
           URL=$(node -e "const b=JSON.parse(require('fs').readFileSync('build.json','utf8'));const x=Array.isArray(b)?b[0]:b;if(x.status!=='FINISHED')process.exit(2);console.log(x.artifacts.buildUrl)")
           curl --proto '=https' --proto-redir '=https' -fL "$URL" -o "arna-$PROFILE.apk"
           ls -l arna-*.apk
+          echo "What fills it (MB in the file, MB unpacked):"
+          unzip -lv "arna-$PROFILE.apk" | awk '$1 ~ /^[0-9]+$/ && NF >= 8 { split($8, d, "/"); k = d[1] == "lib" || d[1] == "base" ? d[1] "/" d[2] : d[1]; z[k] += $3; u[k] += $1 } END { for (k in z) printf "%7.1f %7.1f  %s\n", z[k] / 1e6, u[k] / 1e6, k }' | sort -rn | head -15
           # the production profile is the Play Store bundle (.aab), whatever the downloaded name says
           if [ "$PROFILE" = "production" ]; then mv arna-production.apk arna-production.aab; fi
       - uses: actions/upload-artifact@v4
