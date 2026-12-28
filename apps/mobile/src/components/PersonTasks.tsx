@@ -24,6 +24,9 @@ const kindOf = (r: ChecklistRecurrence): Kind => (r.kind === 'monthly' || r.kind
 
 export const describeRule = describeTaskRule;
 
+/** The rule a task gets when it is moved to another list; monthly starts on the 15th. */
+const ruleFor = (kind: Kind): ChecklistRecurrence => (kind === 'monthly' ? { kind, day: 15 } : { kind });
+
 type Draft = { title: string; instructions: string; steps: string[]; recurrence: ChecklistRecurrence; targetTime: string; isRequired: boolean };
 /** What this person really gets: their own settings for a task win over the item's. */
 const draftOf = (i: ChecklistItem, a: ChecklistAssignment): Draft => ({
@@ -33,7 +36,7 @@ const draftOf = (i: ChecklistItem, a: ChecklistAssignment): Draft => ({
 
 function TaskForm({ draft, busy, onSave, onCancel }: { draft: Draft; busy: boolean; onSave: (d: Draft) => void; onCancel: () => void }) {
   const [v, setV] = useState(draft);
-  const [monthDay, setMonthDay] = useState(draft.recurrence.kind === 'monthly' ? String(draft.recurrence.day) : '1');
+  const [monthDay, setMonthDay] = useState(draft.recurrence.kind === 'monthly' ? String(draft.recurrence.day) : '15');
   const r = v.recurrence;
   const day = Number(monthDay);
   const invalid = !v.title.trim() || (r.kind === 'weekdays' && r.days.length === 0) || (r.kind === 'monthly' && !(Number.isInteger(day) && day >= 1 && day <= 31));
@@ -43,6 +46,13 @@ function TaskForm({ draft, busy, onSave, onCancel }: { draft: Draft; busy: boole
       <Field label="Task" value={v.title} onChangeText={(title) => setV({ ...v, title })} maxLength={120} />
       <Field label="Description" value={v.instructions} onChangeText={(instructions) => setV({ ...v, instructions })} maxLength={500} multiline />
       <SubtaskEditor value={v.steps} onChange={(steps) => setV({ ...v, steps })} />
+      <Text style={{ color: colors.muted, marginBottom: 4 }}>Goes in</Text>
+      <ChipRow>
+        {(['daily', 'monthly', 'as_required'] as const).map((k) => (
+          <Chip key={k} label={{ daily: 'Daily', monthly: 'Monthly', as_required: 'As required' }[k]} selected={kindOf(r) === k}
+            onPress={() => { if (kindOf(r) !== k) { rule(ruleFor(k)); setMonthDay('15'); } }} />
+        ))}
+      </ChipRow>
       {kindOf(r) === 'daily' ? (
         <>
           <Text style={{ color: colors.muted, marginBottom: 4 }}>Repeats</Text>

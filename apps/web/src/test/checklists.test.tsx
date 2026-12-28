@@ -97,4 +97,27 @@ describe('One person\'s checklist', () => {
     expect(await screen.findByText('Changed "Water the plants": name: "Water the plants" to "Water all plants"')).toBeTruthy()
     expect(screen.getByText('Deleted "Water all plants"')).toBeTruthy()
   })
+
+  it('moves a task between daily, monthly and as required', async () => {
+    const { services } = renderApp({ requireMfa: false, now: () => NOW })
+    const user = userEvent.setup()
+    await signInManager(user)
+    await user.click(await screen.findByRole('link', { name: 'Checklists' }))
+    await user.selectOptions(await screen.findByLabelText('Person'), 'Demo Employee')
+    await user.type(await screen.findByLabelText('New daily task'), 'Count the linen{Enter}')
+    const move = async (to: string) => {
+      await user.click(await screen.findByRole('button', { name: 'Edit Count the linen' }))
+      const form = screen.getByRole('form', { name: 'Change task' })
+      await user.selectOptions(within(form).getByLabelText('Goes in'), to)
+      await user.click(within(form).getByRole('button', { name: 'Save changes' }))
+    }
+    const rule = async () => (await services.checklists.listItems()).filter((i) => i.title === 'Count the linen' && i.status === 'active').at(-1)!.recurrence
+    await move('monthly')
+    await vi_waitFor(async () => expect(await rule()).toEqual({ kind: 'monthly', day: 15 }))
+    expect(await screen.findByRole('heading', { name: /Monthly \(1\)/ })).toBeTruthy()
+    await move('as_required')
+    await vi_waitFor(async () => expect(await rule()).toEqual({ kind: 'as_required' }))
+    await move('daily')
+    await vi_waitFor(async () => expect(await rule()).toEqual({ kind: 'daily' }))
+  })
 })
