@@ -67,6 +67,8 @@ insert into public.profiles(id, auth_user_id, phone_e164, full_name, role, must_
   ('00000000-0000-0000-0000-0000000000b4', '00000000-0000-0000-0000-0000000000a4', '+919000000004', 'Emp Two',  'employee',   false, true),
   ('00000000-0000-0000-0000-0000000000b5', '00000000-0000-0000-0000-0000000000a5', '+919000000005', 'Gone',     'employee',   false, false),
   ('00000000-0000-0000-0000-0000000000b6', '00000000-0000-0000-0000-0000000000a6', '+919000000006', 'Newbie',   'employee',   true,  true);
+-- long-standing people: 0074 treats someone added today differently (see new_staff.sql)
+update public.profiles set created_at = now() - interval '30 days';
 insert into public.workplaces(id, name, latitude, longitude) values
   ('00000000-0000-0000-0000-0000000000c1', 'W1', 15.5, 73.8), ('00000000-0000-0000-0000-0000000000c2', 'W2', 15.6, 73.9),
   ('00000000-0000-0000-0000-0000000000c3', 'W3 unassigned', 15.7, 74.0);

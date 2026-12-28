@@ -27,7 +27,8 @@ describe('onboardEmployee', () => {
     expect(await s.departments.list()).toContain('Front desk');
     const rows = await s.schedules.listWeekly(r.profile.id);
     expect(rows).toHaveLength(5);
-    expect(rows.every((x) => x.validFrom === r.effectiveFrom)).toBe(true);
+    expect(r.startsOn).toBe(TODAY);
+    expect(rows.every((x) => x.validFrom === r.startsOn)).toBe(true);
     expect((await s.checklists.listAssignments()).some((a) => a.employeeId === r.profile.id && a.itemId === item.id)).toBe(true);
   });
 

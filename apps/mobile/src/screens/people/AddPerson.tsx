@@ -49,7 +49,7 @@ export default function AddPerson() {
         week: role === 'employee' && mode === 'fixed' ? weekHours(week) : [],
         tasks: role === 'employee' ? tasks : [],
       });
-      setDone({ id: r.profile.id, name: r.profile.fullName, phone: r.profile.phone, password: r.temporaryPassword, code: r.details?.employeeCode ?? '', from: r.effectiveFrom, warnings: r.warnings });
+      setDone({ id: r.profile.id, name: r.profile.fullName, phone: r.profile.phone, password: r.temporaryPassword, code: r.details?.employeeCode ?? '', from: r.startsOn, warnings: r.warnings });
     } catch (e) {
       setError(errorMessage(e));
     } finally {
