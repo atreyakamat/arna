@@ -24,6 +24,9 @@ const SECTIONS = [
 type Kind = (typeof SECTIONS)[number]['kind']
 const kindOf = (r: ChecklistRecurrence): Kind => (r.kind === 'monthly' || r.kind === 'as_required' ? r.kind : 'daily')
 
+/** The rule a task gets when it is moved to another list; monthly starts on the 15th. */
+const ruleFor = (kind: Kind): ChecklistRecurrence => (kind === 'monthly' ? { kind, day: 15 } : { kind })
+
 type Draft = { title: string; instructions: string; steps: string[]; recurrence: ChecklistRecurrence; targetTime: string; isRequired: boolean }
 /** What this person really gets: their own settings for a task win over the item's. */
 const draftOf = (i: ChecklistItem, a: ChecklistAssignment): Draft => ({
@@ -42,6 +45,13 @@ function TaskForm({ draft, busy, onSave, onCancel }: { draft: Draft; busy: boole
       <Field label="Description" value={v.instructions} maxLength={500} onChange={(e) => setV({ ...v, instructions: e.target.value })} />
       <SubtaskEditor value={v.steps} onChange={(steps) => setV({ ...v, steps })} />
       <div className="grid gap-3 sm:grid-cols-3">
+        <label className="text-sm font-medium text-slate-700">Goes in
+          <select className={selectClass} value={kindOf(r)} onChange={(e) => setV({ ...v, recurrence: ruleFor(e.target.value as Kind) })}>
+            <option value="daily">Daily</option>
+            <option value="monthly">Monthly</option>
+            <option value="as_required">As required</option>
+          </select>
+        </label>
         {kindOf(r) === 'daily' && (
           <label className="text-sm font-medium text-slate-700">Repeats
             <select className={selectClass} value={r.kind} onChange={(e) => {
