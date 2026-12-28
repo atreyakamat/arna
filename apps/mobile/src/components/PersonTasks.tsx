@@ -154,7 +154,7 @@ export function PersonTasks({ employeeId, name }: Readonly<{ employeeId: string;
   return (
     <Card>
       <Text style={{ fontWeight: '700', color: colors.ink, fontSize: 16 }}>{name}&apos;s checklist</Text>
-      <Text style={{ color: colors.muted, fontSize: 12, marginBottom: 8 }}>Add, edit or delete below. {taskStartsToday(session?.role, today) ? 'New and changed tasks show today; deleting starts tomorrow.' : `Changes start tomorrow (${day(addDays(today, 1))}); today’s list stays the same.`}</Text>
+      <Text style={{ color: colors.muted, fontSize: 12, marginBottom: 8 }}>Add, edit or delete below. {taskStartsToday(session?.role, today) ? 'Changes show today. A task already done today stays on the list.' : `Changes start tomorrow (${day(addDays(today, 1))}); today’s list stays the same.`}</Text>
       <ErrorBanner message={fail ?? (error ? errorMessage(error) : null)} />
       {note ? <Text accessibilityLiveRegion="polite" style={{ color: colors.ok, marginBottom: 6 }}>{note}</Text> : null}
       {loading && !data ? <Loading /> : null}

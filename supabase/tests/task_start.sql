@@ -11,7 +11,7 @@ select test.check('S1 up to 31 Dec a Super User''s task starts the same day',
 
 select test.login('00000000-0000-0000-0000-0000000000a2', 'aal2');
 reset role;
-select test.check('S2 from 1 Jan a Super User''s does not', not public.task_starts_today(date '2027-01-01'));
+select test.check('S2 from 1 Jan a Super User''s still does', public.task_starts_today(date '2027-01-01'));
 select test.logout();
 select test.login('00000000-0000-0000-0000-0000000000a1', 'aal2');
 reset role;
@@ -54,5 +54,26 @@ select public.copy_checklist_assignments('00000000-0000-0000-0000-0000000000b3',
 select test.logout();
 select test.check('S6 a copied duty keeps its subtasks',
   (select steps = array['Lights', 'Door'] from public.checklist_items where owner_id = '00000000-0000-0000-0000-0000000000b4' and title = 'Close up'));
+
+-- 0075: a delete shows the same day; a line already done stays
+select test.login('00000000-0000-0000-0000-0000000000a2', 'aal2');
+select set_config('test.c', public.save_person_task('00000000-0000-0000-0000-0000000000b3', null, 'Gone', null, '{"kind":"daily"}', null, true)::text, true);
+select set_config('test.d', public.save_person_task('00000000-0000-0000-0000-0000000000b3', null, 'Kept', null, '{"kind":"daily"}', null, true)::text, true);
+select public.ensure_checklist_day((now() at time zone 'Asia/Kolkata')::date);
+select test.logout();
+update public.checklist_occurrences set status = 'completed', completed_at = now() where item_id = current_setting('test.d')::uuid;
+-- as if both were given days ago
+update public.checklist_assignments set starts_on = starts_on - 3 where item_id = current_setting('test.c')::uuid;
+select test.login('00000000-0000-0000-0000-0000000000a2', 'aal2');
+select public.remove_person_task('00000000-0000-0000-0000-0000000000b3', current_setting('test.c')::uuid);
+select public.remove_person_task('00000000-0000-0000-0000-0000000000b3', current_setting('test.d')::uuid);
+select public.ensure_checklist_day((now() at time zone 'Asia/Kolkata')::date);
+select test.logout();
+select test.check('S7 a deleted task is off today''s list at once',
+  (select count(*) = 1 and bool_and(status = 'waived') from public.checklist_occurrences
+    where item_id = current_setting('test.c')::uuid and scheduled_date = (now() at time zone 'Asia/Kolkata')::date));
+select test.check('S8 a deleted task already done today stays done',
+  (select bool_and(status = 'completed') from public.checklist_occurrences
+    where item_id = current_setting('test.d')::uuid and scheduled_date = (now() at time zone 'Asia/Kolkata')::date));
 
 rollback;
