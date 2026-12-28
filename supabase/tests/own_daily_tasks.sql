@@ -9,12 +9,15 @@ select test.login('00000000-0000-0000-0000-0000000000a3');
 select test.fails('D1 not before check-in', $$select public.create_own_daily_task('Water the plants')$$, '55000');
 select public.record_attendance('00000000-0000-0000-0000-0000000000c1', 'check_in', 'ok', 15.5, 73.8, 12, null, 'own-daily-key-001');
 select set_config('test.item', public.create_own_daily_task('Water the plants', 'Front and back')::text, true);
+select test.fails('D3 cannot delete it',
+  $$select public.remove_person_task('00000000-0000-0000-0000-0000000000b3', current_setting('test.item')::uuid)$$, '42501');
+select test.check('D3b it is on their list today',
+  (select count(*) = 1 from public.my_checklist() where item_id = current_setting('test.item')::uuid));
+select test.logout();
+
 select test.check('D2 added for themselves, daily and not required',
   (select owner_id = created_by and not is_required and recurrence_rule ->> 'kind' = 'daily'
      from public.checklist_items where id = current_setting('test.item')::uuid));
-select test.fails('D3 cannot delete it',
-  $$select public.remove_person_task((select owner_id from public.checklist_items where id = current_setting('test.item')::uuid), current_setting('test.item')::uuid)$$, '42501');
-select test.logout();
 
 select test.check('D4 management is told, pointing at the person',
   (select count(*) > 0 from public.notifications n join public.checklist_items i on i.owner_id = n.entity_id
