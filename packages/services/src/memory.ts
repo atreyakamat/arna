@@ -1397,7 +1397,7 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
         assertDayOpen(s.profileId);
         const today = istDate(new Date(now()));
         const item: ChecklistItem = {
-          id: newId(), title: v.title, instructions: v.instructions || null, recurrence: { kind: 'daily' }, targetTime: null,
+          id: newId(), title: v.title, instructions: v.instructions || null, recurrence: v.kind === 'monthly' ? { kind: 'monthly', day: v.day! } : { kind: v.kind }, targetTime: null,
           isRequired: false, status: 'active', version: 1, ownerId: s.profileId, steps: [],
         };
         checklistItems.set(item.id, item);
@@ -1407,9 +1407,9 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
         generateChecklist(s.profileId, today);
         const name = profiles.get(s.profileId)?.fullName ?? 'Employee';
         for (const p of profiles.values()) {
-          if (p.isActive && isManagement(p.role)) addNotice(p.id, 'own_daily_task', s.profileId, `${name} added a daily task: ${item.title}`, item.instructions ?? 'You can edit or delete it');
+          if (p.isActive && isManagement(p.role)) addNotice(p.id, 'own_daily_task', s.profileId, `${name} added ${v.kind === 'as_required' ? 'an as required' : `a ${v.kind}`} task: ${item.title}`, item.instructions ?? 'You can edit or delete it');
         }
-        audit(s.profileId, 'checklist.own_daily_add', 'checklist_item', item.id, `Added their own daily task "${item.title}"`);
+        audit(s.profileId, 'checklist.own_daily_add', 'checklist_item', item.id, `Added their own ${v.kind === 'as_required' ? 'as required' : v.kind} task "${item.title}"`);
         return item.id;
       },
       async savePersonTask(input) {
