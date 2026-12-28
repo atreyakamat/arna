@@ -13,7 +13,14 @@ select test.fails('D3 cannot delete it',
   $$select public.remove_person_task('00000000-0000-0000-0000-0000000000b3', current_setting('test.item')::uuid)$$, '42501');
 select test.check('D3b it is on their list today',
   (select count(*) = 1 from public.my_checklist() where item_id = current_setting('test.item')::uuid));
+select set_config('test.m', public.create_own_daily_task('Pay the Wi-Fi', null, 'monthly', 20)::text, true);
+select set_config('test.r', public.create_own_daily_task('Fix a tap', null, 'as_required')::text, true);
+select test.fails('D6 monthly needs a day', $$select public.create_own_daily_task('No day', null, 'monthly')$$, '22023');
+select test.fails('D7 no other kind', $$select public.create_own_daily_task('Odd', null, 'weekly', 2)$$, '22023');
 select test.logout();
+select test.check('D8 monthly and as required are saved as chosen, never required',
+  (select recurrence_rule = '{"kind":"monthly","day":20}'::jsonb and not is_required from public.checklist_items where id = current_setting('test.m')::uuid)
+  and (select recurrence_rule = '{"kind":"as_required"}'::jsonb and not is_required from public.checklist_items where id = current_setting('test.r')::uuid));
 
 select test.check('D2 added for themselves, daily and not required',
   (select owner_id = created_by and not is_required and recurrence_rule ->> 'kind' = 'daily'

@@ -1030,7 +1030,7 @@ export function createSupabaseServices(client: SupabaseClient, opts: SupabaseSer
       async addMyDailyTask(input) {
         requireReady();
         const v = parse(() => ownDailyTaskSchema.parse(input));
-        const res = await client.rpc('create_own_daily_task', { p_title: v.title, p_instructions: v.instructions });
+        const res = await client.rpc('create_own_daily_task', { p_title: v.title, p_instructions: v.instructions, p_kind: v.kind, p_day: v.kind === 'monthly' ? v.day : null });
         if (res.error) throw rpcError(res);
         return res.data as string;
       },

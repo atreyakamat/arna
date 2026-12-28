@@ -44,3 +44,18 @@ describe('staff add their own daily tasks (mirrors 0072)', () => {
     expect(routeForNotification('admin', 'own_daily_task', 'p1')).toEqual({ path: '/more/person', params: { id: 'p1' } });
   });
 });
+
+describe('staff add monthly and as-required tasks (mirrors 0076)', () => {
+  it('saves the list they chose, never required', async () => {
+    const s = createInMemoryServices({ requireCheckIn: false });
+    const me = await s.auth.signIn(DEMO_ACCOUNTS.employee.phone, DEMO_ACCOUNTS.employee.password);
+    const monthly = await s.checklists.addMyDailyTask({ title: 'Pay the Wi-Fi', kind: 'monthly', day: 20 });
+    const asked = await s.checklists.addMyDailyTask({ title: 'Fix a tap', kind: 'as_required' });
+    await expect(s.checklists.addMyDailyTask({ title: 'No day', kind: 'monthly' })).rejects.toThrow('day of the month');
+    await s.auth.signOut();
+    await s.auth.signIn(DEMO_ACCOUNTS.superUser.phone, DEMO_ACCOUNTS.superUser.password);
+    const items = (await s.checklists.listPersonTasks(me.profileId)).map((t) => t.item);
+    expect(items.find((i) => i.id === monthly)).toMatchObject({ recurrence: { kind: 'monthly', day: 20 }, isRequired: false });
+    expect(items.find((i) => i.id === asked)).toMatchObject({ recurrence: { kind: 'as_required' }, isRequired: false });
+  });
+});

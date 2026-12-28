@@ -614,7 +614,10 @@ export type OwnTaskInput = z.input<typeof ownTaskSchema>;
 export const ownDailyTaskSchema = z.object({
   title: z.string().trim().min(1, 'Please enter a title').max(120),
   instructions: z.string().trim().max(500).nullable().default(null),
-});
+  /** which list it goes on; monthly also needs the day */
+  kind: z.enum(['daily', 'monthly', 'as_required']).default('daily'),
+  day: z.number().int().min(1).max(31).nullable().default(null),
+}).refine((v) => v.kind !== 'monthly' || v.day !== null, { message: 'Choose a day of the month, 1 to 31', path: ['day'] });
 export type OwnDailyTaskInput = z.input<typeof ownDailyTaskSchema>;
 
 /** What management may change on a task after giving it (0058). */
