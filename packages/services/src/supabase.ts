@@ -26,7 +26,7 @@ import {
   EMPTY_EMPLOYEE_DETAILS,
   type EmployeeDetails,
   checklistItemInputSchema,
-  assignedItemInputSchema,
+  assignedItemInputSchema, ownTaskSchema,
   assignedItemEditSchema,
   setFollowUpSchema,
   followUpTaskSchema,
@@ -1213,6 +1213,13 @@ export function createSupabaseServices(client: SupabaseClient, opts: SupabaseSer
     },
 
     assigned: {
+      async addMine(input) {
+        requireReady();
+        const v = parse(() => ownTaskSchema.parse(input));
+        const res = await client.rpc('create_own_task', { p_title: v.title, p_details: v.details, p_due: v.dueDate });
+        if (res.error) throw mapAttendanceError(res.error);
+        return toAssignedItem(res.data as AssignedRow);
+      },
       async tickStep(id, step, done) {
         requireReady();
         const res = await client.rpc('tick_assigned_step', { p_id: id, p_step: step, p_done: done });

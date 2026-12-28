@@ -17,7 +17,7 @@ import {
   recordAttendanceSchema,
   decideCorrectionSchema,
   checklistItemInputSchema,
-  assignedItemInputSchema, assignedItemEditSchema,
+  assignedItemInputSchema, ownTaskSchema, assignedItemEditSchema,
   setFollowUpSchema,
   followUpTaskSchema,
   assignmentOptionsSchema,
@@ -1705,6 +1705,27 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
     },
 
     assigned: {
+      async addMine(input) {
+        const s = requireSession();
+        if (s.role !== 'employee') throw new ServiceError('FORBIDDEN', 'Only employees add their own tasks');
+        const v = parse(() => ownTaskSchema.parse(input));
+        if (v.dueDate !== null && v.dueDate < istDate(new Date(now()))) throw new ServiceError('VALIDATION', 'The due date cannot be in the past');
+        assertDayOpen(s.profileId);
+        const name = profiles.get(s.profileId)?.fullName ?? null;
+        const item: AssignedItem = {
+          id: newId(), kind: 'task', title: v.title, details: v.details || null, assigneeId: s.profileId, assigneeName: name,
+          assignedById: s.profileId, assignedByName: name, dueDate: v.dueDate, isRequired: false, priority: 'normal', status: 'open',
+          completedAt: null, completedNote: null, createdAt: new Date(now()).toISOString(), requiresApproval: false, submittedAt: null,
+          decidedAt: null, decisionNote: null, parentItemId: null, followUpEnabled: true, maxOverdueReminders: 3, steps: [], stepsDone: [],
+        };
+        assignedItems.push(item);
+        logItem(item, null, s.profileId, null);
+        for (const p of profiles.values()) {
+          if (p.isActive && isManagement(p.role)) addNotice(p.id, 'assigned_item', item.id, `${name ?? 'Employee'} added a task: ${item.title}`, item.details ?? 'You can edit or delete it');
+        }
+        audit(s.profileId, 'assigned_item.add_own', 'assigned_item', item.id, `Added their own task "${item.title}"`);
+        return clone(item);
+      },
       async create(input) {
         const s = requireManagement();
         const v = parse(() => assignedItemInputSchema.parse(input));

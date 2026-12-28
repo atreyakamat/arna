@@ -84,7 +84,7 @@ export function AssignedList({ version = 0, onChanged, focusId, emptyText }: { v
   return (
     <Card>
       <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-        <Text style={{ fontWeight: '700', color: colors.ink, fontSize: 16 }}>For you from your manager</Text>
+        <Text style={{ fontWeight: '700', color: colors.ink, fontSize: 16 }}>Your one-time tasks</Text>
         <Text style={{ color: colors.accent, fontWeight: '700' }}>{open.length} open</Text>
       </View>
       <Text style={{ color: mustDo > 0 ? colors.warn : colors.ok, marginTop: 2, marginBottom: 6 }}>
@@ -110,7 +110,7 @@ export function AssignedList({ version = 0, onChanged, focusId, emptyText }: { v
             <Text style={{ color: colors.ink, fontWeight: '600', fontSize: 16 }}>{x.title}</Text>
             {x.details ? <Text style={{ color: colors.muted, marginTop: 2 }}>{x.details}</Text> : null}
             <SubtaskList steps={x.steps ?? []} done={x.stepsDone} busy={busyStep?.id === x.id ? busyStep.step : null} onTick={(s, v) => void tick(x, s, v)} />
-            {x.assignedByName ? <Text style={{ color: colors.muted, fontSize: 12, marginTop: 2 }}>From {x.assignedByName}</Text> : null}
+            {x.assignedByName ? <Text style={{ color: colors.muted, fontSize: 12, marginTop: 2 }}>{x.assignedById === x.assigneeId ? 'Added by you' : `From ${x.assignedByName}`}</Text> : null}
             {carried && !overdue ? <Text style={{ color: colors.warn, fontSize: 12, marginTop: 2 }}>Carried over: not done yet. Tick it when it is done.</Text> : null}
             {x.status === 'changes_requested' && x.decisionNote ? <Text style={{ color: colors.danger, marginTop: 4 }}>Changes asked: “{x.decisionNote}”</Text> : null}
             {expanded ? (

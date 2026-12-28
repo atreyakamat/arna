@@ -46,7 +46,7 @@ import type {
   LeaveRequest,
   LeaveRequestInput,
   LeaveStatus,
-  AssignedItemInput, AssignedItemEdit,
+  AssignedItemInput, OwnTaskInput, AssignedItemEdit,
   AssignmentOptionsInput,
   CheckoutException,
   BlockedItem,
@@ -383,6 +383,8 @@ export interface SiteRequestService {
 }
 
 export interface AssignedItemService {
+  /** Employees only (0071): add a task for yourself. Management is told; only they can edit or delete it. */
+  addMine(input: OwnTaskInput): Promise<AssignedItem>;
   /** Employee only, own unfinished item. Tick one subtask. */
   tickStep(id: string, step: string, done: boolean): Promise<AssignedItem>;
   /** Management only. One item per person chosen. Returns the created items. */

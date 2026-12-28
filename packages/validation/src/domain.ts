@@ -606,6 +606,10 @@ export const assignedItemInputSchema = z.object({
 });
 export type AssignedItemInput = z.input<typeof assignedItemInputSchema>;
 
+/** A task a person adds for themselves (0071). */
+export const ownTaskSchema = assignedItemInputSchema.pick({ title: true, details: true, dueDate: true });
+export type OwnTaskInput = z.input<typeof ownTaskSchema>;
+
 /** What management may change on a task after giving it (0058). */
 export const assignedItemEditSchema = assignedItemInputSchema
   .pick({ title: true, details: true, dueDate: true, priority: true, isRequired: true, steps: true })
