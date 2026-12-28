@@ -159,7 +159,7 @@ export function PersonTasks({ employeeId, name }: Readonly<{ employeeId: string;
       <section aria-label={`${name}'s checklist`}>
         <div className="space-y-1 p-4">
           <h2 className="font-medium">{name}&apos;s checklist</h2>
-          <p className="text-sm text-slate-500">Add, edit or delete below. {taskStartsToday(session?.role, today) ? 'New and changed tasks show today; deleting starts tomorrow.' : `Changes start tomorrow (${day(tomorrow)}); today’s list stays the same.`}</p>
+          <p className="text-sm text-slate-500">Add, edit or delete below. {taskStartsToday(session?.role, today) ? 'Changes show today. A task already done today stays on the list.' : `Changes start tomorrow (${day(tomorrow)}); today’s list stays the same.`}</p>
           <ErrorBanner message={fail ? errorMessage(fail) : null} />
           {sent && <p role="status" className="text-sm text-slate-600">{sent}</p>}
         </div>

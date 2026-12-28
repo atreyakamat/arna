@@ -16,26 +16,21 @@ async function setup(from = NOW) {
 const mine = async (s: ReturnType<typeof createInMemoryServices>) => (await s.checklists.myChecklist()).map((o) => o.title).sort();
 
 describe('one person\'s checklist', () => {
-  it("from 1 January a Super User's changes start the next day and are recorded", async () => {
-    const { s, id, boss, emp, nextDay } = await setup(Date.parse('2027-01-06T09:05:00+05:30'));
+  it("after 31 December too, a Super User's changes show at once and are recorded", async () => {
+    const { s, id, boss, emp } = await setup(Date.parse('2027-01-06T09:05:00+05:30'));
+    const onList = async () => (await s.checklists.myChecklist()).filter((o) => o.status !== 'waived').map((o) => o.title).sort();
     const a = await s.checklists.savePersonTask({ employeeId: id, title: 'Old' });
     await emp();
-    expect(await mine(s)).toEqual([]);
-    nextDay();
-    expect(await mine(s)).toEqual(['Old']);
+    expect(await onList()).toEqual(['Old']);
     await boss();
     const b = await s.checklists.savePersonTask({ employeeId: id, itemId: a, title: 'New' });
     await s.checklists.savePersonTask({ employeeId: id, title: 'Extra' });
     await emp();
-    expect(await mine(s)).toEqual(['Old']);
-    nextDay();
-    expect(await mine(s)).toEqual(['Extra', 'New']);
+    expect(await onList()).toEqual(['Extra', 'New']);
     await boss();
     await s.checklists.removePersonTask({ employeeId: id, itemId: b });
     await emp();
-    expect(await mine(s)).toEqual(['Extra', 'New']);
-    nextDay();
-    expect(await mine(s)).toEqual(['Extra']);
+    expect(await onList()).toEqual(['Extra']);
     await boss();
     const changes = await s.checklists.listTaskChanges(id);
     expect(changes.map(describeTaskChange)).toEqual(['Deleted "New"', 'Added "Extra" (Every working day)', 'Changed "Old": name: "Old" to "New"', 'Added "Old" (Every working day)']);

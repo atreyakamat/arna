@@ -1463,9 +1463,12 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
         const today = istDate(new Date(now()));
         const item = mustFind(checklistItems.get(itemId), 'Item');
         const before = snapshot(item, a);
+        const lines = occurrences.filter((o) => o.employeeId === employeeId && o.itemId === itemId && o.date === today);
+        const done = lines.some((o) => o.status === 'completed');
         a.active = false;
-        a.endsOn = a.startsOn > today ? null : today;
-        recordChange(employeeId, s.profileId, 'delete', before, null, addDays(today, 1));
+        a.endsOn = a.startsOn > today ? null : done ? today : a.startsOn === today ? null : addDays(today, -1);
+        for (const o of lines) if (o.status === 'pending') o.status = 'waived';
+        recordChange(employeeId, s.profileId, 'delete', before, null, done ? addDays(today, 1) : today);
         audit(s.profileId, 'checklist.person_remove', 'checklist_item', itemId, `Deleted "${item.title}" for ${emp.fullName}`);
       },
       async listTaskChanges(employeeId) {
