@@ -610,6 +610,13 @@ export type AssignedItemInput = z.input<typeof assignedItemInputSchema>;
 export const ownTaskSchema = assignedItemInputSchema.pick({ title: true, details: true, dueDate: true });
 export type OwnTaskInput = z.input<typeof ownTaskSchema>;
 
+/** A daily task a person adds for themselves (0072). */
+export const ownDailyTaskSchema = z.object({
+  title: z.string().trim().min(1, 'Please enter a title').max(120),
+  instructions: z.string().trim().max(500).nullable().default(null),
+});
+export type OwnDailyTaskInput = z.input<typeof ownDailyTaskSchema>;
+
 /** What management may change on a task after giving it (0058). */
 export const assignedItemEditSchema = assignedItemInputSchema
   .pick({ title: true, details: true, dueDate: true, priority: true, isRequired: true, steps: true })

@@ -1,6 +1,6 @@
 export interface PushRoute {
-  path: '/today' | '/pay' | '/leave' | '/history' | '/activity' | '/requests' | '/more/tasks' | '/more/leave' | '/more/pay' | '/more/password-requests';
-  params?: { item: string };
+  path: '/today' | '/pay' | '/leave' | '/history' | '/activity' | '/requests' | '/more/tasks' | '/more/leave' | '/more/pay' | '/more/password-requests' | '/more/person';
+  params?: { item?: string; id?: string };
 }
 
 const TASK_KINDS = new Set(['assigned_item', 'item_message', 'assigned_item_done', 'assigned_item_submitted', 'assigned_item_changes', 'assigned_item_approved', 'task_followup', 'site_request', 'site_request_taken']);
@@ -21,6 +21,7 @@ export function routeForNotification(role: 'admin' | 'super_user' | 'employee', 
     return { path: EMPLOYEE_SCREENS[k] ?? '/today' };
   }
   if (k === 'password_reset_request' && role === 'admin') return { path: '/more/password-requests' };
+  if (k === 'own_daily_task' && id) return { path: '/more/person', params: { id } };
   if (MANAGER_TASK_KINDS.has(k)) return id ? { path: '/more/tasks', params: { item: id } } : { path: '/more/tasks' };
   return { path: MANAGER_SCREENS[k] ?? '/activity' };
 }

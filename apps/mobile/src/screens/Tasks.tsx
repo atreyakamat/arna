@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { STAFF_CAN_ADD_DAILY_TASKS } from '@arna/shared';
 import { Text, View } from 'react-native';
 import { useReloadOnFocus } from '../useAsync';
 import { Checklist } from './Checklist';
@@ -30,8 +31,11 @@ export default function Tasks() {
       <Segmented value={tab} options={TABS} onChange={setTab} />
     </View>}>
       {tab === 'daily' && (
-        <Checklist version={version} sources={['schedule', 'as_required', 'monthly']} comingUp={false}
-          title="Today" emptyHint="No daily tasks for today." />
+        <>
+          {STAFF_CAN_ADD_DAILY_TASKS && <AddMyTask daily onAdded={() => setVersion((v) => v + 1)} />}
+          <Checklist version={version} sources={['schedule', 'as_required', 'monthly']} comingUp={false}
+            title="Today" emptyHint="No daily tasks for today." />
+        </>
       )}
       {tab === 'monthly' && (
         <Checklist version={version} sources={['monthly']}

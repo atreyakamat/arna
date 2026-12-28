@@ -17,7 +17,7 @@ import {
   recordAttendanceSchema,
   decideCorrectionSchema,
   checklistItemInputSchema,
-  assignedItemInputSchema, ownTaskSchema, assignedItemEditSchema,
+  assignedItemInputSchema, ownTaskSchema, ownDailyTaskSchema, assignedItemEditSchema,
   setFollowUpSchema,
   followUpTaskSchema,
   assignmentOptionsSchema,
@@ -1389,6 +1389,28 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
         current.stepsDone = ticked;
         if (current.status === 'pending' && ticked.length === current.steps.length) completeLine(occurrenceId, true);
         return clone(current);
+      },
+      async addMyDailyTask(input) {
+        const s = requireSession();
+        if (s.role !== 'employee') throw new ServiceError('FORBIDDEN', 'Only employees add their own tasks');
+        const v = parse(() => ownDailyTaskSchema.parse(input));
+        assertDayOpen(s.profileId);
+        const today = istDate(new Date(now()));
+        const item: ChecklistItem = {
+          id: newId(), title: v.title, instructions: v.instructions || null, recurrence: { kind: 'daily' }, targetTime: null,
+          isRequired: false, status: 'active', version: 1, ownerId: s.profileId, steps: [],
+        };
+        checklistItems.set(item.id, item);
+        const a = { id: newId(), itemId: item.id, employeeId: s.profileId, startsOn: today, endsOn: null, active: true, recurrence: null, targetTime: null, isRequired: null };
+        checklistAssignments.push(a);
+        recordChange(s.profileId, s.profileId, 'add', null, snapshot(item, a), today);
+        generateChecklist(s.profileId, today);
+        const name = profiles.get(s.profileId)?.fullName ?? 'Employee';
+        for (const p of profiles.values()) {
+          if (p.isActive && isManagement(p.role)) addNotice(p.id, 'own_daily_task', s.profileId, `${name} added a daily task: ${item.title}`, item.instructions ?? 'You can edit or delete it');
+        }
+        audit(s.profileId, 'checklist.own_daily_add', 'checklist_item', item.id, `Added their own daily task "${item.title}"`);
+        return item.id;
       },
       async savePersonTask(input) {
         const s = requireManagement();
