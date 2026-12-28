@@ -13,6 +13,8 @@ describe('on a phone', () => {
     await user.type(screen.getByLabelText('Password'), DEMO_ACCOUNTS.superUser.password)
     await user.click(screen.getByRole('button', { name: 'Sign in' }))
     const nav = await screen.findByRole('navigation', { name: 'Main' })
+    // wait for sign-in to land on the dashboard: moving there closes More
+    await within(nav).findByRole('link', { name: 'Dashboard', current: 'page' })
     const more = within(nav).getByRole('button', { name: 'More' })
     expect(more.getAttribute('aria-expanded')).toBe('false')
     await user.click(more)
