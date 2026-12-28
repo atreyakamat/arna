@@ -37,7 +37,7 @@ export function ImportEmployeesDialog({ onClose, onImported }: { onClose(): void
   }
   const created = outcome?.filter((o) => o.result) ?? []
   const passwordsCsv = () =>
-    ['Name,Phone,Employee ID,Temporary password,Starts on', ...created.map((o) => [o.name, o.phone, o.result!.details?.employeeCode ?? '', o.result!.temporaryPassword, o.result!.effectiveFrom].map(csvCell).join(','))].join('\n')
+    ['Name,Phone,Employee ID,Temporary password,Starts on', ...created.map((o) => [o.name, o.phone, o.result!.details?.employeeCode ?? '', o.result!.temporaryPassword, o.result!.startsOn].map(csvCell).join(','))].join('\n')
 
   return (
     <div className="fixed inset-0 z-40 flex items-start justify-center overflow-y-auto bg-black/40 p-4" role="dialog" aria-modal="true" aria-labelledby="imp-title">

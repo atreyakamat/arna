@@ -57,7 +57,7 @@ export function AddEmployeeDialog({ onCancel, onCreated }: { onCancel(): void; o
       })
       onCreated({
         name: r.profile.fullName, phone: r.profile.phone, password: r.temporaryPassword,
-        employeeCode: r.details?.employeeCode ?? undefined, effectiveFrom: r.effectiveFrom,
+        employeeCode: r.details?.employeeCode ?? undefined, effectiveFrom: r.startsOn,
         warning: r.warnings.length ? `The account was created, but: ${r.warnings.join('; ')}. Open the person to finish these.` : undefined,
       })
     } catch (err) {

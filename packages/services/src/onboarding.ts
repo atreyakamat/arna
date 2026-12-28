@@ -1,6 +1,6 @@
 import { addDays, istDate } from '@arna/business-logic';
 import type { EmployeeDetails } from '@arna/validation';
-import type { AppRole } from '@arna/shared';
+import { INSTANT_TASKS_UNTIL, type AppRole } from '@arna/shared';
 import type { Profile, ScheduleMode } from '@arna/validation';
 import type { WeeklyEntry } from '@arna/validation';
 import type { Services } from './types';
@@ -44,7 +44,10 @@ export interface OnboardResult {
   temporaryPassword: string;
   details: EmployeeDetails | null;
   /** First day the schedule and duties apply (IST, YYYY-MM-DD). */
+  /** The earliest date for a later change to their hours. */
   effectiveFrom: string;
+  /** The day their work days and tasks start. */
+  startsOn: string;
   /** Parts that did not save. The account exists; each can be fixed later on the person's page. */
   warnings: string[];
 }
@@ -54,13 +57,15 @@ const msg = (e: unknown) => (e instanceof Error ? e.message : 'Something went wr
 /**
  * Creates the account first (the part that cannot be redone), then fills in the rest one part at a time.
  * A failed part never undoes the account: it is reported in `warnings` so the manager can fix it on the person's page.
- * The employee ID is assigned automatically; schedule and duties start the next day (IST).
+ * The employee ID is assigned automatically; work days and tasks start the same day up to 31 Dec 2026, then the next day (IST).
  */
 export async function onboardEmployee(s: Services, input: OnboardInput, today = istDate()): Promise<OnboardResult> {
   const week = input.scheduleMode === 'flexible' ? [] : input.week ?? [];
   week.forEach(checkHours); // wrong times stop here, before there is an account to clean up
   const { profile, temporaryPassword } = await s.employees.provision({ fullName: input.fullName, phone: input.phone, role: input.role ?? 'employee' });
   const effectiveFrom = addDays(today, 1);
+  // up to 31 Dec the database starts a new person today (0074)
+  const startsOn = today <= INSTANT_TASKS_UNTIL ? today : effectiveFrom;
   const warnings: string[] = [];
   const attempt = async (what: string, fn: () => Promise<unknown>) => {
     try { await fn(); } catch (e) { warnings.push(`${what} not saved (${msg(e)})`); }
@@ -82,5 +87,5 @@ export async function onboardEmployee(s: Services, input: OnboardInput, today = 
 
   let details: EmployeeDetails | null = null;
   try { details = await s.employees.getDetails(profile.id); } catch { /* shown later on the person's page */ }
-  return { profile, temporaryPassword, details, effectiveFrom, warnings };
+  return { profile, temporaryPassword, details, effectiveFrom, startsOn, warnings };
 }

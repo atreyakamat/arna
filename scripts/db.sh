@@ -93,6 +93,8 @@ cmd_test() {
   echo "$out" | sed -E 's#^psql:[^ ]*own_daily_tasks\.sql:([0-9]+): #\1: #' | grep -E "ok - |FAILED|PASSED|ERROR|CONTEXT" || true
   out=$(psql_target -v ON_ERROR_STOP=1 -f "$ROOT/supabase/tests/task_start.sql" 2>&1) || status=$?
   echo "$out" | sed -E 's#^psql:[^ ]*task_start\.sql:([0-9]+): #\1: #' | grep -E "ok - |FAILED|PASSED|ERROR|CONTEXT" || true
+  out=$(psql_target -v ON_ERROR_STOP=1 -f "$ROOT/supabase/tests/new_staff.sql" 2>&1) || status=$?
+  echo "$out" | sed -E 's#^psql:[^ ]*new_staff\.sql:([0-9]+): #\1: #' | grep -E "ok - |FAILED|PASSED|ERROR|CONTEXT" || true
   [ $status -ne 0 ] && return $status
   # Clean-up check: every test file rolls back, so the database must hold no test people afterwards.
   local left

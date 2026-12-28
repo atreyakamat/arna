@@ -2746,8 +2746,15 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
           if (r.validFrom >= validFrom) weekly.splice(i, 1);
           else if (r.validTo === null || r.validTo >= validFrom) weekly[i] = { ...r, validTo: closeOn };
         }
+        // mirrors 0074: up to 31 Dec a person added today starts today, unless that weekday already has a row
+        const today = istDate(new Date(now()));
+        const person = profiles.get(employeeId)!;
+        const newToday = person.role === 'employee' && !!person.createdAt && istDate(new Date(person.createdAt)) === today
+          && taskStartsToday(s.role, today) && validFrom === addDays(today, 1);
+        const startOf = (weekday: number) =>
+          newToday && !weekly.some((r) => r.employeeId === employeeId && r.weekday === weekday && r.validFrom <= today) ? today : validFrom;
         const created = entries.map((e) =>
-          parse(() => employeeScheduleRowSchema.parse({ ...e, employeeId, validFrom, validTo: null })),
+          parse(() => employeeScheduleRowSchema.parse({ ...e, employeeId, validFrom: startOf(e.weekday), validTo: null })),
         );
         weekly.push(...created);
         audit(s.profileId, 'schedule.set_weekly', 'profile', employeeId, `Set weekly pattern for ${profiles.get(employeeId)?.fullName} from ${validFrom} (${created.length} working day(s))`);
