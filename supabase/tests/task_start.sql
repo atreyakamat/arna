@@ -47,4 +47,12 @@ select test.check('S5 today shows the new wording once, and the done line as it 
      from public.checklist_occurrences where employee_id = '00000000-0000-0000-0000-0000000000b3'
       and scheduled_date = (now() at time zone 'Asia/Kolkata')::date and title_snapshot ~ '^(Mop|Dust)'));
 
+-- a copy keeps the subtasks (0066)
+select test.login('00000000-0000-0000-0000-0000000000a2', 'aal2');
+select public.save_person_task('00000000-0000-0000-0000-0000000000b3', null, 'Close up', null, '{"kind":"daily"}', null, true, false, array['Lights', 'Door']);
+select public.copy_checklist_assignments('00000000-0000-0000-0000-0000000000b3', '00000000-0000-0000-0000-0000000000b4');
+select test.logout();
+select test.check('S6 a copied duty keeps its subtasks',
+  (select steps = array['Lights', 'Door'] from public.checklist_items where owner_id = '00000000-0000-0000-0000-0000000000b4' and title = 'Close up'));
+
 rollback;

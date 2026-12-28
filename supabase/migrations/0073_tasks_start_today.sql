@@ -121,7 +121,7 @@ begin
   end if;
   for r in
     select a.item_id, a.recurrence_override, a.target_time_override, a.required_override,
-           i.owner_id, i.title, i.instructions, i.recurrence_rule, i.target_time, i.is_required
+           i.owner_id, i.title, i.instructions, i.recurrence_rule, i.target_time, i.is_required, i.steps
       from public.checklist_assignments a join public.checklist_items i on i.id = a.item_id and i.status = 'active'
      where a.employee_id = p_from and a.is_active
   loop
@@ -132,8 +132,8 @@ begin
     end if;
     v_item := r.item_id;
     if r.owner_id is not null then
-      insert into public.checklist_items(title, instructions, recurrence_rule, target_time, is_required, status, created_by, owner_id)
-      values (r.title, r.instructions, r.recurrence_rule, r.target_time, r.is_required, 'active', me, p_to)
+      insert into public.checklist_items(title, instructions, recurrence_rule, target_time, is_required, status, created_by, owner_id, steps)
+      values (r.title, r.instructions, r.recurrence_rule, r.target_time, r.is_required, 'active', me, p_to, r.steps)
       returning id into v_item;
     end if;
     insert into public.checklist_assignments(item_id, employee_id, starts_on, recurrence_override, target_time_override, required_override)
