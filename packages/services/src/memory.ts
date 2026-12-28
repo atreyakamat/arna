@@ -317,7 +317,7 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
   /** Mirrors 0068 and 0069: tasks can be changed only while checked in. */
   function assertDayOpen(profileId: string): void {
     const today = istDate(new Date(now()));
-    const last = attendance.filter((e) => e.employeeId === profileId && e.istDate === today).at(-1);
+    const last = attendance.reduce<(typeof attendance)[number] | undefined>((found, e) => (e.employeeId === profileId && e.istDate === today ? e : found), undefined);
     if (last?.eventType === 'check_out') throw new ServiceError('CONFLICT', CHECKED_OUT);
     if (!last && opts.requireCheckIn !== false) throw new ServiceError('CONFLICT', NOT_CHECKED_IN);
   }
@@ -850,7 +850,7 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
   };
   const mfaSession = (): Session => {
     if (!session) throw new ServiceError('UNAUTHENTICATED');
-    if (session.mustChangePassword) throw new ServiceError('PASSWORD_CHANGE_REQUIRED');
+    if (session.mustChangePassword && session.mfa !== 'verify_required') throw new ServiceError('PASSWORD_CHANGE_REQUIRED');
     if (!isManagement(session.role)) throw new ServiceError('FORBIDDEN', 'MFA applies to management accounts');
     return session;
   };
@@ -989,8 +989,8 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
         passwords.delete(id);
         const d = details.get(id);
         if (d) details.set(id, { ...d, contactEmail: null });
-        for (const key of [...assignments]) if (key.startsWith(`${id}|`)) assignments.delete(key);
-        for (const [token, owner] of [...pushTokens]) if (owner === id) pushTokens.delete(token);
+        for (const key of assignments) if (key.startsWith(`${id}|`)) assignments.delete(key);
+        for (const [token, owner] of pushTokens) if (owner === id) pushTokens.delete(token);
         for (let i = managers.length - 1; i >= 0; i--) if (managers[i]!.employeeId === id) managers.splice(i, 1);
         audit(s.profileId, 'employee.delete', 'profile', id, `Deleted the account of ${p.fullName}`);
       },

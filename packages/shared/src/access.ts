@@ -51,8 +51,10 @@ export function appRouteFor(
   session: { role: AppRole; mustChangePassword: boolean; mfa: 'not_required' | 'enrol_required' | 'verify_required' | 'verified' } | null,
 ): AppRoute {
   if (!session) return 'sign-in';
+  // Auth refuses a new password on a two-step account until the code is in, so the code comes first
+  if (session.mfa === 'verify_required') return 'mfa';
   if (session.mustChangePassword) return 'change-password';
-  if (session.mfa === 'enrol_required' || session.mfa === 'verify_required') return 'mfa';
+  if (session.mfa === 'enrol_required') return 'mfa';
   return isManagement(session.role) ? 'management' : 'employee';
 }
 

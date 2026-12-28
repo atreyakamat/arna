@@ -32,6 +32,10 @@ describe('appRouteFor (mobile route guards)', () => {
     expect(appRouteFor(s('admin', true, 'enrol_required'))).toBe('change-password');
     expect(appRouteFor(s('employee', true, 'not_required'))).toBe('change-password');
   });
+  it('after a reset, an account that already has two-step sign-in enters the code first: the server refuses the new password without it', () => {
+    expect(appRouteFor(s('super_user', true, 'verify_required'))).toBe('mfa');
+    expect(appRouteFor(s('super_user', true, 'verified'))).toBe('change-password');
+  });
   it('management must finish MFA before anything else', () => {
     expect(appRouteFor(s('super_user', false, 'enrol_required'))).toBe('mfa');
     expect(appRouteFor(s('admin', false, 'verify_required'))).toBe('mfa');
