@@ -46,7 +46,7 @@ import type {
   LeaveRequest,
   LeaveRequestInput,
   LeaveStatus,
-  AssignedItemInput, OwnTaskInput, OwnDailyTaskInput, AssignedItemEdit,
+  AssignedItemInput, OwnTaskInput, OwnDailyTaskInput, AccountEdit, AssignedItemEdit,
   AssignmentOptionsInput,
   CheckoutException,
   BlockedItem,
@@ -168,6 +168,8 @@ export interface EmployeeService {
   /** Management only. Admin and Super Users alike can create employees and Super Users; there is only one Admin. */
   provision(input: ProvisionEmployeeInput): Promise<{ profile: Profile; temporaryPassword: string }>;
   setActive(id: string, active: boolean): Promise<Profile>;
+  /** Admin only. Name, mobile number (the new number signs in with the same password) and role. */
+  updateAccount(id: string, input: AccountEdit): Promise<Profile>;
   /** Admin only, for a deactivated account. Removes the sign-in and contact details and frees the phone number. Past records stay. Cannot be undone. */
   remove(id: string): Promise<void>;
   /** Management. New one-time temporary password (shown once); the user must change it at next sign-in. */

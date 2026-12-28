@@ -28,6 +28,10 @@ export const createEmployeeSchema = z.object({
   role: z.enum(APP_ROLES).default('employee'),
 });
 
+/** What the Admin may change about an existing account. The role stays 'admin' only for the Admin. */
+export const accountEditSchema = createEmployeeSchema.extend({ role: z.enum(APP_ROLES) });
+export type AccountEdit = z.input<typeof accountEditSchema>;
+
 export const attachmentSchema = z.object({
   mimeType: z.enum(ALLOWED_ATTACHMENT_MIME),
   sizeBytes: z.number().int().positive().max(MAX_ATTACHMENT_BYTES),

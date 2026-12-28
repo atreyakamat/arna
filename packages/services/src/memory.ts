@@ -7,7 +7,7 @@ import {
   scheduleOverrideSchema,
   shiftInputSchema,
   workplaceInputSchema,
-  createEmployeeSchema,
+  createEmployeeSchema, accountEditSchema,
   normalisePhone,
   type EmployeeScheduleRow,
   type Holiday,
@@ -977,6 +977,18 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
         const next = { ...p, isActive: active };
         profiles.set(id, next);
         audit(s.profileId, active ? 'employee.reactivate' : 'employee.deactivate', 'profile', id, `${active ? 'Reactivated' : 'Deactivated'} ${p.fullName}`);
+        return clone(next);
+      },
+      async updateAccount(id, input) {
+        const s = requireAdmin();
+        const v = parse(() => accountEditSchema.parse(input));
+        const p = mustFind(profiles.get(id), 'Employee');
+        if (isDeletedAccount(p)) throw new ServiceError('VALIDATION', 'This account was deleted');
+        if ((p.role === 'admin') !== (v.role === 'admin')) throw new ServiceError('VALIDATION', "The Admin's role cannot be changed, and there is only one Admin");
+        if ([...profiles.values()].some((x) => x.id !== id && x.phone === v.phone)) throw new ServiceError('CONFLICT', 'Phone number already registered');
+        const next = { ...p, fullName: v.fullName, phone: v.phone, role: v.role as AppRole };
+        profiles.set(id, next);
+        audit(s.profileId, 'employee.update_account', 'profile', id, `Changed the account of ${next.fullName}`);
         return clone(next);
       },
       async remove(id) {
