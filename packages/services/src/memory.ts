@@ -850,7 +850,7 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
   };
   const mfaSession = (): Session => {
     if (!session) throw new ServiceError('UNAUTHENTICATED');
-    if (session.mustChangePassword) throw new ServiceError('PASSWORD_CHANGE_REQUIRED');
+    if (session.mustChangePassword && session.mfa !== 'verify_required') throw new ServiceError('PASSWORD_CHANGE_REQUIRED');
     if (!isManagement(session.role)) throw new ServiceError('FORBIDDEN', 'MFA applies to management accounts');
     return session;
   };

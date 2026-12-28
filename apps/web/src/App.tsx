@@ -35,7 +35,8 @@ export default function App() {
   const { session } = useSession()
 
   if (!session) return <SignIn />
-  if (session.mustChangePassword) return <ChangePassword />
+  // two-step accounts enter the code first: the server refuses a new password without it
+  if (session.mustChangePassword && session.mfa !== 'verify_required') return <ChangePassword />
   if (!canUseWeb(session.role)) return <MobileOnly />
   if (session.mfa === 'enrol_required' || session.mfa === 'verify_required') return <Mfa />
 
