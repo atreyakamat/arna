@@ -8,5 +8,11 @@ export const MAX_REPORT_ATTACHMENTS = 5;
 export const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 export const ALLOWED_ATTACHMENT_MIME = ['image/jpeg', 'image/png', 'application/pdf'] as const;
 
+/** Up to this day, a task anyone in management adds or changes shows the same day (0073). */
+export const INSTANT_TASKS_UNTIL = '2026-12-31';
+
+/** Whether a task added or changed on `today` shows today. After the date above, only the Admin's do. */
+export const taskStartsToday = (role: string | undefined, today: string): boolean => today <= INSTANT_TASKS_UNTIL || role === 'admin';
+
 /** Lets staff add daily tasks for themselves in the app (0072). Set to false and publish an update to switch it off. */
 export const STAFF_CAN_ADD_DAILY_TASKS: boolean = true;
