@@ -139,6 +139,8 @@ insert into public.schedule_overrides(employee_id, override_date, is_off, shift_
 create temp table pt(k text primary key, id uuid) on commit drop;
 grant all on pt to authenticated;
 
+-- these cases are about next-day starts (from 1 Jan 2027 for a Super User), so switch the 0073 window off; rolled back
+create or replace function public.task_starts_today(p_day date) returns boolean language sql stable set search_path = '' as $$ select false $$;
 select test.login('00000000-0000-0000-0000-0000000000a2', 'aal2');
 -- b7 was made today in this test, so their first tasks can start today
 insert into pt values ('mine', public.save_person_task('00000000-0000-0000-0000-0000000000b7', null, 'Water plants', null, '{"kind":"daily"}', null, true, true));

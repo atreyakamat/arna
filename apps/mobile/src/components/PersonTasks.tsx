@@ -1,12 +1,14 @@
 import { useRef, useState } from 'react';
 import { Switch, Text, View } from 'react-native';
 import { addDays, formatDateShort, istDate } from '@arna/business-logic';
+import { taskStartsToday } from '@arna/shared';
 import { describeTaskChange, describeTaskRule } from '@arna/services';
 import type { ChecklistAssignment, ChecklistItem, ChecklistRecurrence } from '@arna/validation';
 import { Button, Card, Chip, ChipRow, ErrorBanner, Field, Loading, ProgressBar, colors } from './ui';
 import { SubtaskEditor, SubtaskList } from './Subtasks';
 import { errorMessage } from '../errors';
 import { useServices } from '../services';
+import { useSession } from '../session';
 import { useAsync, useReloadOnFocus } from '../useAsync';
 
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -99,6 +101,7 @@ function AddRow({ kind, busy, onAdd }: { kind: Kind; busy: boolean; onAdd: (task
 /** One person's own checklist: daily, monthly and as-required tasks, with the record of every change. */
 export function PersonTasks({ employeeId, name }: Readonly<{ employeeId: string; name: string }>) {
   const { checklists } = useServices();
+  const { session } = useSession();
   const { data, error, loading, reload } = useAsync(async () => {
     const [list, todays] = await Promise.all([checklists.listPersonTasks(employeeId), checklists.listOccurrences({ date: istDate(), employeeId })]);
     return { list, todays };
@@ -141,7 +144,7 @@ export function PersonTasks({ employeeId, name }: Readonly<{ employeeId: string;
   return (
     <Card>
       <Text style={{ fontWeight: '700', color: colors.ink, fontSize: 16 }}>{name}&apos;s checklist</Text>
-      <Text style={{ color: colors.muted, fontSize: 12, marginBottom: 8 }}>Add, edit or delete below. Changes start tomorrow ({day(addDays(today, 1))}); today&apos;s list stays the same.</Text>
+      <Text style={{ color: colors.muted, fontSize: 12, marginBottom: 8 }}>Add, edit or delete below. {taskStartsToday(session?.role, today) ? 'New and changed tasks show today; deleting starts tomorrow.' : `Changes start tomorrow (${day(addDays(today, 1))}); today’s list stays the same.`}</Text>
       <ErrorBanner message={fail ?? (error ? errorMessage(error) : null)} />
       {note ? <Text accessibilityLiveRegion="polite" style={{ color: colors.ok, marginBottom: 6 }}>{note}</Text> : null}
       {loading && !data ? <Loading /> : null}

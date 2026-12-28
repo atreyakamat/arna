@@ -1,12 +1,14 @@
 import { useState, type FormEvent } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { addDays, istDate } from '@arna/business-logic'
+import { taskStartsToday } from '@arna/shared'
 import { describeTaskChange, describeTaskRule } from '@arna/services'
 import type { ChecklistAssignment, ChecklistItem, ChecklistRecurrence, PersonTaskInput } from '@arna/validation'
 import { Badge, Button, Card, ErrorBanner, Field, Loading } from './ui'
 import { SubtaskEditor, SubtaskList } from './Subtasks'
 import { errorMessage } from '../lib/errors'
 import { useServices } from '../lib/services'
+import { useSession } from '../lib/session'
 import { DAY_NAMES } from '../lib/recurrence'
 
 const selectClass = 'mt-1 block w-full rounded-lg border border-slate-300 bg-surface px-3 py-2 text-sm'
@@ -117,6 +119,7 @@ function AddRow({ kind, busy, onAdd }: { kind: Kind; busy: boolean; onAdd: (task
 /** One person's own checklist: daily, monthly and as-required tasks, with the record of every change. */
 export function PersonTasks({ employeeId, name }: Readonly<{ employeeId: string; name: string }>) {
   const { checklists } = useServices()
+  const { session } = useSession()
   const qc = useQueryClient()
   const items = useQuery({ queryKey: ['checklist-items'], queryFn: () => checklists.listItems() })
   const assigns = useQuery({ queryKey: ['checklist-assignments'], queryFn: () => checklists.listAssignments() })
@@ -146,7 +149,7 @@ export function PersonTasks({ employeeId, name }: Readonly<{ employeeId: string;
       <section aria-label={`${name}'s checklist`}>
         <div className="space-y-1 p-4">
           <h2 className="font-medium">{name}&apos;s checklist</h2>
-          <p className="text-sm text-slate-500">Add, edit or delete below. Changes start tomorrow ({day(tomorrow)}); today&apos;s list stays the same.</p>
+          <p className="text-sm text-slate-500">Add, edit or delete below. {taskStartsToday(session?.role, today) ? 'New and changed tasks show today; deleting starts tomorrow.' : `Changes start tomorrow (${day(tomorrow)}); today’s list stays the same.`}</p>
           <ErrorBanner message={fail ? errorMessage(fail) : null} />
           {sent && <p role="status" className="text-sm text-slate-600">{sent}</p>}
         </div>

@@ -95,7 +95,7 @@ export default function ChecklistSetup() {
   const describe = describeRule;
   const copy = () => run(async () => {
     const n = await checklists.copyAssignments({ fromEmployeeId: from!, toEmployeeId: to! });
-    setCopied(n === 0 ? 'Nothing to add: they already have these duties.' : `${n} ${n === 1 ? 'duty' : 'duties'} added, from tomorrow.`);
+    setCopied(n === 0 ? 'Nothing to add: they already have these duties.' : `${n} ${n === 1 ? 'duty' : 'duties'} added.`);
   });
 
   return (

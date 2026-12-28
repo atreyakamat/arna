@@ -91,7 +91,7 @@ import {
   cancelAdjustmentSchema,
   adjustmentCounts,
 } from '@arna/validation';
-import { ADMIN_ONLY_LOGIN, canManageAccount, canManageLogin, isManagement, type AppRole, isDeletedAccount } from '@arna/shared';
+import { ADMIN_ONLY_LOGIN, canManageAccount, canManageLogin, isManagement, type AppRole, isDeletedAccount, taskStartsToday } from '@arna/shared';
 import {
   addDays, attendanceNotificationText, NEW_HIRE_NOTE, decideGps, earlyCheckoutNotificationText, istDate, isLate, isChecklistDue, resolveDay, shiftStartInstant,
   monthlyEffectiveDue, monthlyNominalOnOrAfter, formatRupees,
@@ -1428,17 +1428,28 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
           steps: v.steps ?? old?.steps ?? [],
         };
         // the old version runs to the end of today; one that never started is simply dropped
-        let startsOn = v.first && v.itemId === null ? today : addDays(today, 1);
+        const instant = taskStartsToday(s.role, today);
+        const todays = a ? occurrences.filter((o) => occurrenceAssignment.get(o.id) === a.id && o.date === today) : [];
+        const now_ = instant && (!a || (a.startsOn <= today && todays.every((o) => o.status !== 'completed')));
+        let startsOn = now_ || (v.first && v.itemId === null) ? today : addDays(today, 1);
         if (a) {
           a.active = false;
-          a.endsOn = a.startsOn > today ? null : today;
+          if (a.startsOn > today || (now_ && a.startsOn === today)) a.endsOn = null;
+          else a.endsOn = now_ ? addDays(today, -1) : today;
           if (a.startsOn > startsOn) startsOn = a.startsOn;
         }
         checklistItems.set(item.id, item);
         const next = { id: newId(), itemId: item.id, employeeId: v.employeeId, startsOn, endsOn: null, active: true, recurrence: null, targetTime: null, isRequired: null };
         checklistAssignments.push(next);
         if (a) for (const o of occurrences) if (occurrenceAssignment.get(o.id) === a.id && o.date > today) { occurrenceAssignment.set(o.id, next.id); o.itemId = item.id; }
-        recordChange(v.employeeId, s.profileId, a ? 'edit' : 'add', before, snapshot(item, next), a ? addDays(today, 1) : startsOn);
+        if (now_) {
+          for (const o of todays.filter((x) => x.status === 'pending')) {
+            occurrenceAssignment.set(o.id, next.id);
+            Object.assign(o, { itemId: item.id, title: item.title, isRequired: item.isRequired, targetTime: item.targetTime, instructions: item.instructions, steps: item.steps });
+            if (item.recurrence.kind !== 'as_required' && !dueFor(v.employeeId, item.recurrence, today)) o.status = 'waived';
+          }
+        }
+        recordChange(v.employeeId, s.profileId, a ? 'edit' : 'add', before, snapshot(item, next), startsOn);
         audit(s.profileId, a ? 'checklist.person_edit' : 'checklist.person_add', 'checklist_item', item.id,
           a ? `Changed "${item.title}" for ${emp.fullName}` : `Added "${item.title}" to ${emp.fullName}`);
         return item.id;
@@ -1506,10 +1517,10 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
             || (item.ownerId && checklistItems.get(x.itemId)?.ownerId === toEmployeeId && checklistItems.get(x.itemId)?.title === item.title)))) continue;
           let itemId = a.itemId;
           if (item.ownerId) { itemId = newId(); checklistItems.set(itemId, { ...item, id: itemId, ownerId: toEmployeeId, version: 1 }); }
-          checklistAssignments.push({ ...a, itemId, id: newId(), employeeId: toEmployeeId, startsOn: addDays(today, 1), endsOn: null, active: true });
+          checklistAssignments.push({ ...a, itemId, id: newId(), employeeId: toEmployeeId, startsOn: taskStartsToday(s.role, today) ? today : addDays(today, 1), endsOn: null, active: true });
           n++;
         }
-        audit(s.profileId, 'checklist.copy', 'profile', toEmployeeId, `Copied ${n} duties from another person (from tomorrow)`);
+        audit(s.profileId, 'checklist.copy', 'profile', toEmployeeId, `Copied ${n} duties from another person`);
         return n;
       },
       async ensureDay(date) {
