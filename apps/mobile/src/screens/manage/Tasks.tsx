@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useRef } from 'react';
 import { useLocalSearchParams } from 'expo-router';
 import { Switch, Text, View } from 'react-native';
 import { istDate, splitTaskText } from '@arna/business-logic';
@@ -83,6 +83,16 @@ export default function Tasks() {
     try { await assigned.decide({ id: x.id, approve, note }); setChangesFor(null); setChangesNote(''); await reload({ silent: true }); }
     catch (e) { setFail(errorMessage(e)); } finally { setBusy(false); }
   }
+
+  // a tapped notification lands on the tab that holds that task, once per tap
+  const shown = useRef<string | null>(null);
+  useEffect(() => { if (params.item) { shown.current = null; void reload({ silent: true }); } }, [params.item]);
+  useEffect(() => {
+    const x = data?.items.find((i) => i.id === params.item);
+    if (!x || shown.current === x.id) return;
+    shown.current = x.id;
+    setTab(x.status === 'submitted' ? 'approve' : isItemActive(x.status) ? 'open' : 'done');
+  }, [data, params.item]);
 
   const today = istDate();
   const waiting = data?.items.filter((x) => x.status === 'submitted') ?? [];

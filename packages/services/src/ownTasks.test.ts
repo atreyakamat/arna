@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createInMemoryServices, DEMO_ACCOUNTS } from './memory';
+import { routeForNotification } from './pushRoute';
 
 describe('staff add their own tasks (mirrors 0071)', () => {
   it('adds it for themselves, not required, and they cannot delete it', async () => {
@@ -16,5 +17,11 @@ describe('staff add their own tasks (mirrors 0071)', () => {
     const s = createInMemoryServices();
     await s.auth.signIn(DEMO_ACCOUNTS.employee.phone, DEMO_ACCOUNTS.employee.password);
     await expect(s.assigned.addMine({ title: 'Fix the gate' })).rejects.toThrow('Check in first');
+  });
+});
+
+describe('tapping the manager notice for a staff-added task', () => {
+  it('opens that task', () => {
+    expect(routeForNotification('admin', 'assigned_item', 'x1')).toEqual({ path: '/more/tasks', params: { item: 'x1' } });
   });
 });

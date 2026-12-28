@@ -5,7 +5,7 @@ export interface PushRoute {
 
 const TASK_KINDS = new Set(['assigned_item', 'item_message', 'assigned_item_done', 'assigned_item_submitted', 'assigned_item_changes', 'assigned_item_approved', 'task_followup', 'site_request', 'site_request_taken']);
 
-const MANAGER_TASK_KINDS = new Set(['item_message', 'assigned_item_done', 'assigned_item_submitted', 'task_overdue', 'site_request_waiting']);
+const MANAGER_TASK_KINDS = new Set(['assigned_item', 'item_message', 'assigned_item_done', 'assigned_item_submitted', 'task_overdue', 'site_request_waiting']);
 /** The screen where each other notice is answered. */
 const EMPLOYEE_SCREENS: Record<string, PushRoute['path'] | undefined> = {
   pay_penalty: '/pay', pay_incentive: '/pay', pay_decision: '/pay', leave_decision: '/leave', correction_decision: '/history', attendance_rejected: '/history',
