@@ -7,7 +7,7 @@ import {
   scheduleOverrideSchema,
   shiftInputSchema,
   workplaceInputSchema,
-  createEmployeeSchema,
+  createEmployeeSchema, accountEditSchema,
   type EmployeeScheduleRow,
   type Holiday,
   type Profile,
@@ -788,6 +788,11 @@ export function createSupabaseServices(client: SupabaseClient, opts: SupabaseSer
         const s = requireManagement();
         if (id === s.profileId && !active) throw new ServiceError('VALIDATION', 'You cannot deactivate yourself');
         return (await callFunction<{ profile: Profile }>('admin-user-ops', { action: 'set_active', id, active })).profile;
+      },
+      async updateAccount(id, input) {
+        requireAdmin();
+        const v = parse(() => accountEditSchema.parse(input));
+        return (await callFunction<{ profile: Profile }>('admin-user-ops', { action: 'update', id, fullName: v.fullName, phone: v.phone, role: v.role })).profile;
       },
       async remove(id) {
         requireAdmin();

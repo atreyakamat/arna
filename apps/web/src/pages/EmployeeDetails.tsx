@@ -5,6 +5,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { canManageAccount, isDeletedAccount, type AppRole } from '@arna/shared'
 import { istDate } from '@arna/business-logic'
 import { EMPLOYMENT_STATUSES, EMPLOYMENT_STATUS_LABEL, SCHEDULE_MODES, SCHEDULE_MODE_LABEL, type EmployeeDetails as Details } from '@arna/validation'
+import { AccountForm } from '../components/AccountForm'
 import { PersonTasks } from '../components/PersonTasks'
 import { DepartmentPicker } from '../components/DepartmentPicker'
 import { Badge, Button, Card, ErrorBanner, Field, Loading, PageHeader } from '../components/ui'
@@ -63,7 +64,9 @@ export default function EmployeeDetails() {
           <div><dt className="text-slate-500">Access</dt><dd>{p.isActive ? <Badge tone="green">Active</Badge> : <Badge tone="red">Deactivated</Badge>}</dd></div>
           <div><dt className="text-slate-500">Password</dt><dd>{p.mustChangePassword ? <Badge tone="amber">Not changed yet</Badge> : <Badge tone="green">Set by employee</Badge>}</dd></div>
         </dl>
-        <p className="mt-3 text-xs text-slate-500">Name, phone and access are managed from the Employees list.</p>
+        {session?.role === 'admin' && !isDeletedAccount(p)
+          ? <AccountForm key={p.id} person={p} />
+          : <p className="mt-3 text-xs text-slate-500">Only the Admin can change name, number and role.</p>}
       </Card>
 
       {p.role === 'employee' && p.isActive && details.data?.scheduleMode !== 'flexible' && <div className="mb-4"><EmployeeSchedule employeeId={p.id} /></div>}

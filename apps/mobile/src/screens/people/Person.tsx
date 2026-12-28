@@ -8,6 +8,7 @@ import { canManageAccount, canManageLogin, isDeletedAccount, isManagement } from
 import { EMPLOYMENT_STATUSES, EMPLOYMENT_STATUS_LABEL, SCHEDULE_MODES, SCHEDULE_MODE_LABEL, type EmployeeDetails } from '@arna/validation';
 import { Badge, Button, Card, Chip, ChipRow, ErrorBanner, Field, Loading, Page, SectionTitle, Title, colors, mono } from '../../components/ui';
 import { HoursFields } from '../../components/HoursFields';
+import { AccountForm } from '../../components/AccountForm';
 import { PersonTasks } from '../../components/PersonTasks';
 import { DepartmentPicker } from '../../components/DepartmentPicker';
 import { errorMessage } from '../../errors';
@@ -80,6 +81,8 @@ export default function Person() {
           {p.mustChangePassword ? <Badge text="Password not changed yet" tone="warn" icon={null} /> : null}
         </View>
       </Card>
+
+      {session?.role === 'admin' && !isDeletedAccount(p) ? <AccountForm key={p.id} person={p} onSaved={() => reload({ silent: true })} /> : null}
 
       <SectionTitle>Work details (job, department, email, joining date)</SectionTitle>
       <Field label="Job title" value={form.jobTitle} onChangeText={set('jobTitle')} editable={canEdit} maxLength={80} />

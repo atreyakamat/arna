@@ -1,6 +1,6 @@
-// Account operations that need the service role: deactivate/reactivate, delete, reset password, reset MFA.
-// Body: { action: 'set_active' | 'delete' | 'reset_password' | 'reset_mfa', id: <profile id>, active?: boolean }
-import { admin, audit, handle, HttpError, loginIdFor, profileOut, temporaryPassword } from '../_shared/common.ts';
+// Account operations that need the service role: edit, deactivate/reactivate, delete, reset password, reset MFA.
+// Body: { action: 'update' | 'set_active' | 'delete' | 'reset_password' | 'reset_mfa', id: <profile id>, active?, fullName?, phone?, role? }
+import { admin, audit, handle, HttpError, loginIdFor, PHONE_RE, profileOut, temporaryPassword } from '../_shared/common.ts';
 
 const MAX_RESETS_PER_MONTH = 5;
 const COLS = 'id, auth_user_id, phone_e164, full_name, role, must_change_password, is_active';
@@ -24,6 +24,33 @@ Deno.serve((req) =>
 
     // A deleted account keeps its row for past records. Its number starts +910, which no real mobile does.
     if (target.phone_e164.startsWith('+910')) throw new HttpError(400, 'VALIDATION', 'This account was deleted');
+
+    if (action === 'update') {
+      if (caller.role !== 'admin') throw new HttpError(403, 'FORBIDDEN', 'Only the Admin can edit an account');
+      const fullName = typeof body.fullName === 'string' ? body.fullName.trim() : '';
+      const phone = typeof body.phone === 'string' ? body.phone : '';
+      const role = body.role;
+      if (!fullName || fullName.length > 120) throw new HttpError(400, 'VALIDATION', 'Enter a name');
+      if (!PHONE_RE.test(phone) || phone.startsWith('+910')) throw new HttpError(400, 'VALIDATION', 'Enter a 10 digit mobile number');
+      if (role !== 'admin' && role !== 'super_user' && role !== 'employee') throw new HttpError(400, 'VALIDATION', 'Choose a role');
+      if ((target.role === 'admin') !== (role === 'admin')) {
+        throw new HttpError(400, 'VALIDATION', "The Admin's role cannot be changed, and there is only one Admin");
+      }
+      // the profile goes first: the database lets a sign-in ID change only to the number on its profile (0077)
+      const { data, error } = await admin.from('profiles').update({ full_name: fullName, phone_e164: phone, role }).eq('id', id).select(COLS).single();
+      if (error?.code === '23505') throw new HttpError(409, 'CONFLICT', 'Phone number already registered');
+      if (error || !data) throw new HttpError(500, 'INTERNAL');
+      if (phone !== target.phone_e164) {
+        const { error: loginError } = await admin.auth.admin.updateUserById(target.auth_user_id, { email: loginIdFor(phone), email_confirm: true });
+        if (loginError) {
+          // otherwise neither number would sign in
+          await admin.from('profiles').update({ full_name: target.full_name, phone_e164: target.phone_e164, role: target.role }).eq('id', id);
+          throw new HttpError(500, 'INTERNAL');
+        }
+      }
+      await audit(caller.profileId, 'employee.update_account', id, `Changed the account of ${fullName}${role !== target.role ? ' (role changed)' : ''}${phone !== target.phone_e164 ? ' (number changed)' : ''}`);
+      return { profile: profileOut(data) };
+    }
 
     if (action === 'delete') {
       if (caller.role !== 'admin') throw new HttpError(403, 'FORBIDDEN', 'Only the Admin can delete an account');
