@@ -114,7 +114,7 @@ export default function Employees() {
       {list.isSuccess && rows.length === 0 && <Empty title={search ? 'No matches' : 'No employees yet'} hint={search ? 'Try a different search.' : 'Add your first employee to get started.'} />}
       {list.isSuccess && rows.length > 0 && (
         <Card className="overflow-x-auto p-0">
-          <table className="w-full text-left text-sm">
+          <table className="stack-phone w-full text-left text-sm">
             <thead className="border-b border-slate-200 bg-surface-sunk text-xs font-medium text-slate-500">
               <tr><th className="px-4 py-2">Name</th><th className="px-4 py-2">Phone</th><th className="px-4 py-2">Role</th><th className="px-4 py-2">Status</th><th className="px-4 py-2 text-right">Actions</th></tr>
             </thead>
@@ -128,7 +128,7 @@ export default function Employees() {
                     {p.isActive ? <Badge tone="green">Active</Badge> : <Badge tone="red">Deactivated</Badge>}{' '}
                     {p.mustChangePassword && <Badge tone="amber">Password pending</Badge>}
                   </td>
-                  <td className="px-4 py-2 text-right">
+                  <td data-wide className="px-4 py-2 text-right">
                     <div className="flex justify-end gap-2">
                       {canToggle(p) && (
                         <Button variant={p.isActive ? 'danger' : 'secondary'} disabled={toggle.isPending}

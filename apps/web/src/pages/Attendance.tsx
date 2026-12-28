@@ -57,7 +57,7 @@ function TodayOverview({ onOpen }: { onOpen: (tab: Tab) => void }) {
           )}
           {rows.length === 0 ? <Empty title="No employees yet" hint="Add employees first." /> : (
             <Card className="overflow-x-auto p-0">
-              <table className="w-full text-left text-sm">
+              <table className="stack-phone w-full text-left text-sm">
                 <caption className="sr-only">Today's attendance</caption>
                 <thead className="border-b border-slate-200 bg-surface-sunk text-xs font-medium text-slate-500">
                   <tr><th className="px-4 py-2">Employee</th><th className="px-4 py-2">Status</th><th className="px-4 py-2">In</th><th className="px-4 py-2">Out</th><th className="px-4 py-2">Worked</th><th className="px-4 py-2">Flags</th></tr>
@@ -67,9 +67,9 @@ function TodayOverview({ onOpen }: { onOpen: (tab: Tab) => void }) {
                     <tr key={r.employee.id} className="border-b border-slate-100 last:border-0">
                       <td className="px-4 py-3 font-medium">{r.employee.fullName}</td>
                       <td className="px-4 py-3"><Badge tone={STATUS_TONE[r.status]}>{STATUS_TEXT[r.status]}</Badge></td>
-                      <td className="px-4 py-3">{r.summary.firstIn ? formatTimeIst(r.summary.firstIn) : '—'}</td>
-                      <td className="px-4 py-3">{r.summary.lastOut && r.status === 'done' ? formatTimeIst(r.summary.lastOut) : '—'}</td>
-                      <td className="px-4 py-3">{r.summary.firstIn ? formatDuration(r.summary.workedMinutes) : '—'}</td>
+                      <td data-label="In" className="px-4 py-3">{r.summary.firstIn ? formatTimeIst(r.summary.firstIn) : '—'}</td>
+                      <td data-label="Out" className="px-4 py-3">{r.summary.lastOut && r.status === 'done' ? formatTimeIst(r.summary.lastOut) : '—'}</td>
+                      <td data-label="Worked" className="px-4 py-3">{r.summary.firstIn ? formatDuration(r.summary.workedMinutes) : '—'}</td>
                       <td className="px-4 py-3 space-x-1">{r.summary.late && <Badge tone="red">Late</Badge>}{r.summary.needsReview && <Badge tone="amber">Flagged</Badge>}</td>
                     </tr>
                   ))}
@@ -124,7 +124,7 @@ function Records() {
       {rows.isSuccess && rows.data.length === 0 && <Empty title="No attendance matches these filters" />}
       {rows.isSuccess && rows.data.length > 0 && (
         <Card className="overflow-x-auto p-0">
-          <table className="w-full text-left text-sm">
+          <table className="stack-phone w-full text-left text-sm">
             <thead className="border-b border-slate-200 bg-surface-sunk text-xs font-medium text-slate-500">
               <tr><th className="px-4 py-2">When (IST)</th><th className="px-4 py-2">Employee</th><th className="px-4 py-2">Event</th><th className="px-4 py-2">Workplace</th><th className="px-4 py-2">Outcome</th><th className="px-4 py-2">Employee's reason</th></tr>
             </thead>
@@ -141,9 +141,9 @@ function Records() {
                       </span>
                     )}
                   </td>
-                  <td className="px-4 py-2">{placeOf(e.workplaceId)}{e.distanceM !== null && <span className="block text-xs text-slate-500">{Math.round(e.distanceM)} m away</span>}</td>
+                  <td data-wide className="px-4 py-2">{placeOf(e.workplaceId)}{e.distanceM !== null && <span className="block text-xs text-slate-500">{Math.round(e.distanceM)} m away</span>}</td>
                   <td className="px-4 py-2"><Badge tone={TONE[e.verification]}>{LABEL[e.verification]}</Badge></td>
-                  <td className="px-4 py-2">
+                  <td data-wide className="px-4 py-2">
                     {e.reason && <span className="block">{e.reason}</span>}
                     {e.note && <span className="mt-1 block rounded-lg bg-slate-50 px-3 py-2 text-sm text-slate-700"><span className="font-medium">Check-out note: </span>{e.note}</span>}
                     {e.reviewedAt && e.reviewOutcome === 'rejected' && <span className="block text-xs text-slate-500"><Badge tone="slate">Not counted</Badge> {fmt.format(new Date(e.reviewedAt))}{e.reviewNote ? `: ${e.reviewNote}` : ''}</span>}
@@ -243,7 +243,7 @@ function Flagged() {
       {q.isSuccess && q.data.length === 0 && <Empty title="Nothing flagged in this range" hint="Late, outside the work area, no location or tasks not done show up here." />}
       {q.isSuccess && q.data.length > 0 && (
         <Card className="overflow-x-auto p-0">
-          <table className="w-full text-left text-sm">
+          <table className="stack-phone w-full text-left text-sm">
             <caption className="sr-only">Flagged attendance</caption>
             <thead className="border-b border-slate-200 bg-surface-sunk text-xs font-medium text-slate-500">
               <tr><th className="px-4 py-2">When (IST)</th><th className="px-4 py-2">Employee</th><th className="px-4 py-2">Event</th><th className="px-4 py-2">Flags</th><th className="px-4 py-2">Employee's reason</th><th className="px-4 py-2">Counts?</th></tr>

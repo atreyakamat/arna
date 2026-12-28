@@ -13,7 +13,7 @@ export default function ThemeToggle() {
       title={`Appearance: ${themeLabel(pref)}`}
       className="inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium text-slate-600 ring-1 ring-slate-200 hover:bg-slate-100 hover:text-slate-900">
       <span aria-hidden>{pref === 'dark' ? '🌙' : pref === 'light' ? '☀️' : '🖥️'}</span>
-      {SHORT[pref]}
+      <span className="max-sm:hidden">{SHORT[pref]}</span>
     </button>
   )
 }

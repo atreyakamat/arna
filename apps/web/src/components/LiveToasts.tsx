@@ -44,7 +44,7 @@ export function LiveToasts() {
   }, [notifications, live])
 
   return (
-    <div aria-live="polite" className="pointer-events-none fixed right-4 bottom-4 z-50 flex w-80 max-w-[calc(100vw-2rem)] flex-col gap-2">
+    <div aria-live="polite" className="pointer-events-none fixed right-4 bottom-4 max-lg:bottom-[calc(4.5rem+env(safe-area-inset-bottom))] z-50 flex w-80 max-w-[calc(100vw-2rem)] flex-col gap-2">
       {asking && (
         <div className="pointer-events-auto hidden items-center gap-1 self-end rounded-full border border-slate-300 bg-surface px-3 py-1.5 text-xs shadow md:flex">
           <button type="button" className="min-h-6" onClick={() => void Notification.requestPermission().then(() => setAsking(false))}>Turn on desktop alerts</button>

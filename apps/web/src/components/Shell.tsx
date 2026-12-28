@@ -26,6 +26,9 @@ const LABELS: Record<WebArea, string> = {
   audit: 'Audit log',
 }
 
+/** The pages kept on a phone's bottom bar; the rest are behind More. */
+const PHONE_BAR: WebArea[] = ['today', 'attendance', 'checklists', 'tasks']
+
 /** The menu in four short groups, so 13 links read at a glance. */
 const GROUPS: { title: string; areas: WebArea[] }[] = [
   { title: 'Overview', areas: ['today', 'insights', 'reports'] },
@@ -63,9 +66,9 @@ function useLive() {
 
 export default function Shell() {
   const location = useLocation()
-  const nav = useRef<HTMLElement>(null)
-  // on a phone the menu is one sideways row: bring the page you are on into view
-  useEffect(() => { nav.current?.querySelector('[aria-current="page"]')?.scrollIntoView?.({ block: 'nearest', inline: 'center' }) }, [location.pathname])
+    // on a phone, More stays open only on the page where it was opened: choosing a page closes it
+  const [moreOn, setMoreOn] = useState<string | null>(null)
+  const more = moreOn === location.pathname
   const { lastAt, online } = useLive()
   const { session, signOut } = useSession()
   const role = session!.role
@@ -81,15 +84,17 @@ export default function Shell() {
     return <span className="ml-auto rounded-full bg-red-600 px-1.5 py-0.5 text-xs font-semibold text-white" aria-label={`${n} ${what}`}>{n}</span>
   }
   const linkClass = ({ isActive }: { isActive: boolean }) =>
-    `flex items-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-2 text-sm ${isActive ? 'bg-brand-soft font-semibold text-brand-ink' : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'}`
+    `flex items-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-2 text-sm max-lg:min-h-11 max-lg:justify-center ${isActive ? 'bg-brand-soft font-semibold text-brand-ink' : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'}`
+  // closed: only the bar's pages show on a phone (the computer's side menu always shows all)
+  const onPhone = (a: WebArea) => (more || PHONE_BAR.includes(a) ? '' : 'max-lg:hidden')
   const groups = GROUPS.map((g) => ({ ...g, areas: g.areas.filter((a) => WEB_AREAS.includes(a) && canAccessWebArea(role, a)) }))
     .filter((g) => g.areas.length > 0)
   return (
     <div className="min-h-screen">
-      <header className="sticky top-0 z-20 border-b border-slate-200 bg-surface/85 backdrop-blur">
-        <div className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-4 py-2.5">
+      <header className="sticky top-0 z-20 border-b border-slate-200 bg-surface/85 pt-[env(safe-area-inset-top)] backdrop-blur">
+        <div className="mx-auto flex max-w-7xl items-center justify-between gap-2 px-4 py-2.5 sm:gap-4">
           <Logo size={30} />
-          <div className="flex items-center gap-2 text-sm text-slate-600">
+          <div className="flex items-center gap-1 text-sm text-slate-600 sm:gap-2">
             <span className="mr-1 inline-flex items-center gap-1.5 text-xs text-slate-500" data-live
               title={online ? 'This page updates by itself' : 'No internet: showing the last information'}>
               <span className={`h-1.5 w-1.5 rounded-full ${online ? 'animate-pulse bg-green-500' : 'bg-amber-500'}`} aria-hidden />
@@ -98,7 +103,7 @@ export default function Shell() {
                 : 'Offline'}
             </span>
             <NavLink to="/account" title="My email and password"
-              className="inline-flex h-8 items-center rounded-lg px-2.5 text-xs font-medium text-slate-600 hover:bg-slate-100 hover:text-slate-900">
+              className="inline-flex h-8 items-center whitespace-nowrap rounded-lg px-2.5 text-xs font-medium text-slate-600 hover:bg-slate-100 hover:text-slate-900">
               {role === 'admin' ? 'Admin' : 'Super User'}
             </NavLink>
             <ThemeToggle />
@@ -106,20 +111,24 @@ export default function Shell() {
           </div>
         </div>
       </header>
-      <div className="mx-auto flex max-w-7xl flex-col gap-8 px-4 py-6 lg:flex-row">
-        <nav ref={nav} aria-label="Main"
-          className="-mx-4 flex gap-1 overflow-x-auto px-4 pb-1 lg:sticky lg:top-[57px] lg:mx-0 lg:w-52 lg:shrink-0 lg:flex-col lg:self-start lg:overflow-visible lg:px-0 lg:py-2">
+      <div className="mx-auto flex max-w-7xl flex-col gap-8 px-4 py-6 max-lg:pb-28 lg:flex-row">
+        <nav aria-label="Main"
+          className={`fixed inset-x-0 bottom-0 z-30 border-t border-slate-200 bg-surface px-2 pt-1 pb-[max(0.25rem,env(safe-area-inset-bottom))] lg:sticky lg:top-[57px] lg:z-auto lg:flex lg:w-52 lg:shrink-0 lg:flex-col lg:self-start lg:border-0 lg:bg-transparent lg:px-0 lg:py-2 ${more ? 'max-lg:grid max-lg:max-h-[70vh] max-lg:grid-cols-2 max-lg:gap-1 max-lg:overflow-y-auto max-lg:rounded-t-2xl max-lg:pt-3 max-lg:shadow-2xl' : 'max-lg:flex'}`}>
           {groups.map((g) => (
-            <div key={g.title} className="flex gap-1 lg:mb-5 lg:flex-col lg:gap-0.5">
+            <div key={g.title} className={`lg:mb-5 lg:flex lg:flex-col lg:gap-0.5 max-lg:contents`}>
               <p className="hidden px-3 pb-1.5 text-xs font-medium text-slate-500 lg:block">{g.title}</p>
               {g.areas.map((a) => (
-                <NavLink key={a} to={`/${a}`} className={linkClass}>
+                <NavLink key={a} to={`/${a}`} className={(s) => `${linkClass(s)} ${onPhone(a)} ${more ? '' : 'max-lg:flex-1 max-lg:px-1 max-lg:text-xs'}`}>
                   {LABELS[a]}
                   {badge(a)}
                 </NavLink>
               ))}
             </div>
           ))}
+          <button type="button" aria-expanded={more} onClick={() => setMoreOn(more ? null : location.pathname)}
+            className={`min-h-11 rounded-lg px-1 text-slate-600 hover:bg-slate-100 lg:hidden ${more ? 'col-span-2 text-sm font-medium' : 'flex-1 text-xs'}`}>
+            {more ? 'Close' : 'More'}
+          </button>
         </nav>
         <main className="min-w-0 flex-1"><div key={location.pathname} className="arna-page"><Suspense fallback={<p className="text-sm text-slate-500">Loading…</p>}><Outlet /></Suspense></div></main>
       </div>

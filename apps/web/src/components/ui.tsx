@@ -183,7 +183,7 @@ export const Badge = ({ children, tone = 'slate' }: { children: ReactNode; tone?
     amber: 'bg-amber-50 text-amber-800 ring-amber-300/50',
     blue: 'bg-brand-soft text-brand-ink ring-brand/35',
   }[tone]
-  return <span className={`inline-flex items-center rounded-md px-2 py-0.5 text-xs font-medium ring-1 ring-inset ${t}`}>{children}</span>
+  return <span className={`inline-flex items-center whitespace-nowrap rounded-md px-2 py-0.5 text-xs font-medium ring-1 ring-inset ${t}`}>{children}</span>
 }
 
 /** One figure on a dashboard: what it counts, the number, and what the number means. */
