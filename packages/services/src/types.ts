@@ -46,7 +46,7 @@ import type {
   LeaveRequest,
   LeaveRequestInput,
   LeaveStatus,
-  AssignedItemInput, OwnTaskInput, AssignedItemEdit,
+  AssignedItemInput, OwnTaskInput, OwnDailyTaskInput, AssignedItemEdit,
   AssignmentOptionsInput,
   CheckoutException,
   BlockedItem,
@@ -315,6 +315,8 @@ export interface AttendanceService {
 }
 
 export interface ChecklistService {
+  /** Employees only (0072): add a daily task for yourself. Management is told; only they can change it. */
+  addMyDailyTask(input: OwnDailyTaskInput): Promise<string>;
   /** Employee only. Tick one subtask of today's line; the last one finishes the task. */
   tickStep(occurrenceId: string, step: string, done: boolean): Promise<ChecklistOccurrence>;
   /** Management only. Create (id null) or edit. Edits apply from the next generated day; past days keep their snapshot. */

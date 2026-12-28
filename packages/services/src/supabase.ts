@@ -26,7 +26,7 @@ import {
   EMPTY_EMPLOYEE_DETAILS,
   type EmployeeDetails,
   checklistItemInputSchema,
-  assignedItemInputSchema, ownTaskSchema,
+  assignedItemInputSchema, ownTaskSchema, ownDailyTaskSchema,
   assignedItemEditSchema,
   setFollowUpSchema,
   followUpTaskSchema,
@@ -1026,6 +1026,13 @@ export function createSupabaseServices(client: SupabaseClient, opts: SupabaseSer
         const res = await client.rpc('tick_checklist_step', { p_occurrence: occurrenceId, p_step: step, p_done: done });
         if (res.error) throw mapAttendanceError(res.error);
         return toOccurrence(res.data as OccurrenceRow);
+      },
+      async addMyDailyTask(input) {
+        requireReady();
+        const v = parse(() => ownDailyTaskSchema.parse(input));
+        const res = await client.rpc('create_own_daily_task', { p_title: v.title, p_instructions: v.instructions });
+        if (res.error) throw rpcError(res);
+        return res.data as string;
       },
       async savePersonTask(input) {
         requireManagement();

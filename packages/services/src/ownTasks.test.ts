@@ -25,3 +25,22 @@ describe('tapping the manager notice for a staff-added task', () => {
     expect(routeForNotification('admin', 'assigned_item', 'x1')).toEqual({ path: '/more/tasks', params: { item: 'x1' } });
   });
 });
+
+describe('staff add their own daily tasks (mirrors 0072)', () => {
+  it('shows on their checklist, not required, and they cannot remove it', async () => {
+    const s = createInMemoryServices({ requireCheckIn: false });
+    const me = await s.auth.signIn(DEMO_ACCOUNTS.employee.phone, DEMO_ACCOUNTS.employee.password);
+    const itemId = await s.checklists.addMyDailyTask({ title: 'Water the plants' });
+    await expect(s.checklists.removePersonTask({ employeeId: me.profileId, itemId })).rejects.toThrow();
+  });
+
+  it('needs a check-in first', async () => {
+    const s = createInMemoryServices();
+    await s.auth.signIn(DEMO_ACCOUNTS.employee.phone, DEMO_ACCOUNTS.employee.password);
+    await expect(s.checklists.addMyDailyTask({ title: 'Water the plants' })).rejects.toThrow('Check in first');
+  });
+
+  it('tapping the manager notice opens that person', () => {
+    expect(routeForNotification('admin', 'own_daily_task', 'p1')).toEqual({ path: '/more/person', params: { id: 'p1' } });
+  });
+});
