@@ -16,8 +16,15 @@ select test.fails('O4 cannot edit it',
   $$select public.update_assigned_item(current_setting('test.task')::uuid, 'x', null, null, 'normal', false)$$, '42501');
 select test.check('O5 they are not told about their own task',
   (select count(*) = 0 from public.notifications where entity_id = current_setting('test.task')::uuid));
+select set_config('test.done', (public.create_own_task('Water the plants')).id::text, true);
+select public.post_item_message(current_setting('test.done')::uuid, 'Hose is broken');
+select test.check('O9 can finish it',
+  (select status = 'done' from public.complete_assigned_item(current_setting('test.done')::uuid, 'All watered')));
 select test.logout();
 
+select test.check('O10 management hears the message and the finish',
+  (select count(*) filter (where kind = 'item_message') > 0 and count(*) filter (where kind = 'assigned_item_done') > 0
+     from public.notifications where entity_id = current_setting('test.done')::uuid));
 select test.check('O6 management is told',
   (select count(*) > 0 from public.notifications where entity_id = current_setting('test.task')::uuid and title like '% added a task: Fix the gate'));
 select test.login('00000000-0000-0000-0000-0000000000a1', 'aal2');
