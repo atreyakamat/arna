@@ -144,3 +144,19 @@ select:not([multiple]):not([size]) {
   main { max-width: none !important; padding: 0 !important; }
   @page { margin: 12mm; }
 }
+
+/* iPhone: a field under 16px makes Safari zoom the page when tapped */
+@media (max-width: 1023px) {
+  input, select, textarea { font-size: 16px !important; }
+}
+
+/* Wide tables: on a phone each row becomes its own block, so nothing is cut off at the side. */
+@media (max-width: 639px) {
+  .stack-phone, .stack-phone tbody, .stack-phone td { display: block; }
+  .stack-phone thead { display: none; }
+  .stack-phone tr { display: flex; flex-wrap: wrap; align-items: center; gap: .375rem 1rem; padding: .875rem 0; }
+  .stack-phone td { padding: 0; text-align: left; }
+  .stack-phone td:first-child, .stack-phone td[data-wide] { flex-basis: 100%; }
+  .stack-phone td[data-wide] > div { flex-wrap: wrap; justify-content: flex-start; }
+  .stack-phone td[data-label]::before { content: attr(data-label) " "; font-size: .75rem; color: var(--color-slate-500); }
+}
