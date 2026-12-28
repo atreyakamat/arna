@@ -1,4 +1,4 @@
-import { useEffect, useState, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useLocalSearchParams } from 'expo-router';
 import { Switch, Text, View } from 'react-native';
 import { istDate, splitTaskText } from '@arna/business-logic';
@@ -28,6 +28,11 @@ function addDays(iso: string, n: number) {
 const STATUS_TONE = { open: 'warn', accepted: 'info', in_progress: 'info', submitted: 'warn', changes_requested: 'bad', done: 'ok', cancelled: 'neutral' } as const;
 
 /** Management on the phone: give a task, follow-up or information to people, and see who has what. */
+function tabFor(x: AssignedItem): 'approve' | 'open' | 'done' {
+  if (x.status === 'submitted') return 'approve';
+  return isItemActive(x.status) ? 'open' : 'done';
+}
+
 export default function Tasks() {
   const { assigned, employees } = useServices();
   const params = useLocalSearchParams<{ item?: string; tab?: string }>();
@@ -91,7 +96,7 @@ export default function Tasks() {
     const x = data?.items.find((i) => i.id === params.item);
     if (!x || shown.current === x.id) return;
     shown.current = x.id;
-    setTab(x.status === 'submitted' ? 'approve' : isItemActive(x.status) ? 'open' : 'done');
+    setTab(tabFor(x));
   }, [data, params.item]);
 
   const today = istDate();
