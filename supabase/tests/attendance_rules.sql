@@ -149,6 +149,36 @@ insert into public.attendance_events(employee_id, workplace_id, event_type, occu
 select public.notify_shift_ending(test.at(0, '18:15'));
 select test.check('N8 came back after the shift ended: no reminder', not exists (select 1 from public.notifications where title = 'Your shift is ending'));
 
+-- ---------- 0078: reminders 30 and 15 minutes before shift end, only while still checked in ----------
+set local session_replication_role = replica;
+delete from public.attendance_events where employee_id = '00000000-0000-0000-0000-0000000000b4' and ist_date = test.day(0);
+set local session_replication_role = origin;
+delete from public.notifications where kind = 'shift_end';
+create function test.told(p_title text) returns bigint language sql as $$
+  select count(*) from public.notifications where kind = 'shift_end' and title = p_title
+     and recipient_id = '00000000-0000-0000-0000-0000000000b4' $$;
+select test.came_in('00000000-0000-0000-0000-0000000000b4', 0, '09:00');
+select public.notify_shift_ending(test.at(0, '17:29'));
+select test.check('N9 nothing 31 minutes before', not exists (select 1 from public.notifications where kind = 'shift_end'));
+select public.notify_shift_ending(test.at(0, '17:30'));
+select public.notify_shift_ending(test.at(0, '17:35'));
+select test.check('N10 one reminder 30 minutes before, saying when the shift ends',
+  test.told('Your shift ends in 30 minutes') = 1 and test.told('Your shift ends in 15 minutes') = 0
+  and exists (select 1 from public.notifications where kind = 'shift_end' and body like '%6:00 PM%'));
+select public.notify_shift_ending(test.at(0, '17:45'));
+select public.notify_shift_ending(test.at(0, '17:50'));
+select test.check('N11 one reminder 15 minutes before',
+  test.told('Your shift ends in 30 minutes') = 1 and test.told('Your shift ends in 15 minutes') = 1);
+insert into public.attendance_events(employee_id, workplace_id, event_type, occurred_at, ist_date, verification, idempotency_key) values
+  ('00000000-0000-0000-0000-0000000000b4', '00000000-0000-0000-0000-0000000000c1', 'check_out', test.at(0, '17:20'), test.day(0), 'verified', 'early-out-0078');
+delete from public.notifications where kind = 'shift_end';
+select public.notify_shift_ending(test.at(0, '17:30'));
+select public.notify_shift_ending(test.at(0, '17:45'));
+select test.check('N12 already checked out: neither reminder', not exists (select 1 from public.notifications where kind = 'shift_end'));
+set local session_replication_role = replica;
+delete from public.attendance_events where idempotency_key = 'early-out-0078';
+set local session_replication_role = origin;
+
 -- ---------- flexible people get none of this ----------
 delete from public.schedule_overrides where employee_id = '00000000-0000-0000-0000-0000000000b4';
 delete from public.employee_schedules where employee_id = '00000000-0000-0000-0000-0000000000b4';
@@ -156,10 +186,12 @@ update public.employee_details set schedule_mode = 'flexible' where employee_id 
 select test.came_in('00000000-0000-0000-0000-0000000000b4', 5, '09:00');
 select public.auto_check_out(test.at(5, '23:00'));
 select test.check('A6 flexible: never checked out automatically', test.out_of('00000000-0000-0000-0000-0000000000b4', 5) is null);
-delete from public.notifications where title = 'Your shift is ending';
+delete from public.notifications where kind = 'shift_end';
 select public.notify_shift_ending(test.at(0, '18:00'));
+select public.notify_shift_ending(test.at(0, '17:30'));
+select public.notify_shift_ending(test.at(0, '17:45'));
 select test.check('N4 flexible: no shift-ending reminder',
-  not exists (select 1 from public.notifications where title = 'Your shift is ending'));
+  not exists (select 1 from public.notifications where kind = 'shift_end' and recipient_id = '00000000-0000-0000-0000-0000000000b4'));
 
 -- ---------- 0055: flexible people are pushed while checked in, and reminded every 2 hours ----------
 -- b4 is flexible from here on. The check-in is made 3 hours old relative to now, whatever the hour the tests run.

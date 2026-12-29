@@ -5,6 +5,11 @@ set local session_replication_role = replica;
 delete from public.attendance_events;
 set local session_replication_role = origin;
 
+-- the shared fixtures make b3 work Mondays only: today is a working day here, whatever day the tests run
+insert into public.schedule_overrides(employee_id, override_date, is_off, shift_id)
+  values ('00000000-0000-0000-0000-0000000000b3', (now() at time zone 'Asia/Kolkata')::date, false, '00000000-0000-0000-0000-0000000000d1')
+  on conflict (employee_id, override_date) do update set is_off = false, shift_id = excluded.shift_id;
+
 select test.login('00000000-0000-0000-0000-0000000000a3');
 select test.fails('D1 not before check-in', $$select public.create_own_daily_task('Water the plants')$$, '55000');
 select public.record_attendance('00000000-0000-0000-0000-0000000000c1', 'check_in', 'ok', 15.5, 73.8, 12, null, 'own-daily-key-001');
