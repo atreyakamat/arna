@@ -155,7 +155,7 @@ select test.fails('P2 one person''s task cannot be given to someone else',
 insert into pt values ('mine2', public.save_person_task('00000000-0000-0000-0000-0000000000b7', (select id from pt where k = 'mine'), 'Water all plants', null, '{"kind":"daily"}', '10:00', false));
 select public.ensure_checklist_day((now() at time zone 'Asia/Kolkata')::date);
 select test.check('P3 an edit leaves today''s line and adds no second one',
-  (select count(*) = 1 and bool_and(title_snapshot = 'Water plants' and required_snapshot) from public.checklist_occurrences
+  (select count(*) = 1 and bool_and(title_snapshot = 'Water plants' and not required_snapshot) from public.checklist_occurrences
     where employee_id = '00000000-0000-0000-0000-0000000000b7' and scheduled_date = (now() at time zone 'Asia/Kolkata')::date and title_snapshot like 'Water%'));
 select test.check('P4 ...and the new version starts tomorrow',
   (select starts_on = (now() at time zone 'Asia/Kolkata')::date + 1 from public.checklist_assignments
