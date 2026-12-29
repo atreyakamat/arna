@@ -16,7 +16,7 @@ import { useAsync, useReloadOnFocus } from '../../useAsync';
 const PAGE = 20;
 
 const HELP: Record<AssignedItemKind, string> = {
-  task: 'A one-time job. If required and not finished when they check out on the day it is due, you are told.',
+  task: 'A one-time job. If not finished when they check out on the day it is due, you are told.',
   follow_up: 'Something to chase and report back on. Same rule as a task.',
   info: 'Something to read. The person taps "Got it". Never blocks check-out.',
 };
@@ -53,7 +53,6 @@ export default function Tasks() {
   const { title, details } = splitTaskText(text);
   const [due, setDue] = useState('');
   const [steps, setSteps] = useState<string[]>([]);
-  const [required, setRequired] = useState(true);
   const [priority, setPriority] = useState<'normal' | 'high'>('normal');
   const [approval, setApproval] = useState(false);
   const [changesFor, setChangesFor] = useState<string | null>(null);
@@ -72,7 +71,7 @@ export default function Tasks() {
   async function send() {
     setBusy(true); setFail(null); setSent(null);
     try {
-      const made = await assigned.create({ kind, title, details, assigneeIds: chosen, dueDate: due || null, isRequired: kind === 'info' ? false : required, priority, requiresApproval: kind !== 'info' && approval, steps: kind === 'info' ? [] : steps });
+      const made = await assigned.create({ kind, title, details, assigneeIds: chosen, dueDate: due || null, isRequired: kind !== 'info', priority, requiresApproval: kind !== 'info' && approval, steps: kind === 'info' ? [] : steps });
       setSent(`${ASSIGNED_ITEM_KIND_LABEL[kind]} sent to ${made.length} ${made.length === 1 ? 'person' : 'people'}. They have been notified.`);
       setText(''); setSteps([]); setDue(''); setChosen([]); setPriority('normal'); setApproval(false);
       await reload({ silent: true });
@@ -144,12 +143,6 @@ export default function Tasks() {
           <DateField label="Or pick a date" value={due} onChange={setDue} min={today} optional hint="Stops check-out only on the day it is due. After that it carries forward as not done." />
           <Text style={{ fontWeight: '700', color: colors.ink, marginBottom: 6 }}>How important?</Text>
           <Segmented value={priority} onChange={setPriority} options={[{ value: 'normal', label: 'Normal' }, { value: 'high', label: 'Urgent' }]} />
-          {kind !== 'info' ? (
-            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
-              <Text style={{ color: colors.ink }}>Required: managers are told if it is left at check-out</Text>
-              <Switch value={required} onValueChange={setRequired} accessibilityLabel="Required task" />
-            </View>
-          ) : null}
           {kind !== 'info' ? (
             <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
               <Text style={{ color: colors.ink, flex: 1 }}>Needs my approval when done</Text>

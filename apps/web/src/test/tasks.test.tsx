@@ -159,7 +159,7 @@ describe('Tasks page', () => {
 })
 
 describe('Checklists: per-person settings and copying duties', () => {
-  it('saves one person\'s own time and required flag, and copies duties to another person', async () => {
+  it('saves one person\'s own time, and copies duties to another person', async () => {
     let clock = NOW - DAY
     const { services } = renderApp({ requireMfa: false, now: () => clock })
     const user = userEvent.setup()
@@ -170,13 +170,13 @@ describe('Checklists: per-person settings and copying duties', () => {
     await user.click(await screen.findByRole('tab', { name: 'Shared duties' }))
     await user.click(await screen.findByRole('button', { name: 'Own settings for Demo Employee' }))
     fireEvent.change(await screen.findByLabelText('Target time'), { target: { value: '07:30' } })
-    await user.selectOptions(screen.getByLabelText('Required?'), 'optional')
+    expect(screen.queryByLabelText('Required?')).toBeNull() // 0079: every task is compulsory
     await user.click(screen.getByRole('button', { name: /^Save for Demo Employee/ }))
     await waitFor(async () =>
       expect(await services.checklists.listAssignments()).toMatchObject([
-        { itemId: item.id, employeeId: empId, recurrence: null, targetTime: '07:30', isRequired: false },
+        { itemId: item.id, employeeId: empId, recurrence: null, targetTime: '07:30', isRequired: null },
       ]))
-    expect(await screen.findByText('by 07:30 · optional')).toBeTruthy()
+    expect(await screen.findByText('by 07:30')).toBeTruthy()
   })
 })
 

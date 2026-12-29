@@ -100,13 +100,16 @@ describe('one-time tasks, follow-ups and information (in-memory adapter mirrors 
     w.setTime(at('2026-12-16', '17:30'));
     const err = await w.punch('check_out').catch((e) => e);
     expect(err).toMatchObject({ code: 'CONFLICT' });
-    expect(err.blockedItems).toEqual([expect.objectContaining({ type: 'task', title: 'Count the cash box' })]);
+    // 0079: a task sent as optional is compulsory too
+    const open = [expect.objectContaining({ type: 'task', title: 'Count the cash box' }), expect.objectContaining({ type: 'task', title: 'Optional tidy' })];
+    expect(err.blockedItems).toHaveLength(2);
+    expect(err.blockedItems).toEqual(expect.arrayContaining(open));
     await expect(w.punch('check_out', { exceptionReason: 'ok' })).rejects.toMatchObject({ code: 'CONFLICT' });
     const out = await w.punch('check_out', { exceptionReason: 'Bank was closed, will count tomorrow' });
     expect(out.eventType).toBe('check_out');
     await w.as('superUser');
     const [x] = await w.s.checklists.listExceptions();
-    expect(x!.blockedItems).toEqual([expect.objectContaining({ type: 'task', title: 'Count the cash box' })]);
+    expect(x!.blockedItems).toEqual(expect.arrayContaining(open));
     const early = (await w.s.notifications.listMine()).find((n) => n.kind === 'attendance_early');
     expect(early!.body).toContain('Count the cash box');
   });

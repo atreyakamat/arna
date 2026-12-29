@@ -2,8 +2,8 @@ import { useState } from 'react';
 import { Share, Text, View } from 'react-native';
 import { addDays, formatTimeIst, istDate } from '@arna/business-logic';
 import {
-  dailyReportText, describeRecurrence, monthlyReportText, WORK_DAY_STATUS_LABEL,
-  type DailyReportRow, type WorkDayStatus,
+  dailyReportText, describeRecurrence, monthlyReportText, taskLogText, tickedText, WORK_DAY_STATUS_LABEL,
+  type DailyReportRow, type TaskLogRow, type WorkDayStatus,
 } from '@arna/validation';
 import { DateField } from '../../components/DateField';
 import { Badge, Button, Card, Empty, ErrorBanner, Grid, Loading, SectionTitle, Segmented, StatCard, colors, type Tone } from '../../components/ui';
@@ -37,6 +37,7 @@ function Daily() {
   const today = istDate();
   const [date, setDate] = useState(today);
   const q = useAsync(() => reports.daily(date), [date]);
+  const times = useAsync(() => reports.taskLog(date, date), [date]);
   return (
     <>
       <DateField label="Day" value={date} max={today} min={addDays(today, -366)} onChange={(v) => v && setDate(v)} />
@@ -52,14 +53,21 @@ function Daily() {
         <>
           <Button title="Share report" variant="secondary" icon="share-outline" onPress={() => void Share.share({ message: dailyReportText(date, q.data!) })} />
           <View style={{ height: 12 }} />
-          {q.data.map((r) => <DayCard key={r.employeeId} r={r} />)}
+          {times.data && times.data.length > 0 ? (
+            <>
+              <Button title="Share task times" variant="secondary" icon="time-outline" onPress={() => void Share.share({ message: taskLogText(`Task times ${date}`, times.data!) })} />
+              <View style={{ height: 12 }} />
+            </>
+          ) : null}
+          <ErrorBanner message={times.error ? errorMessage(times.error) : null} />
+          {q.data.map((r) => <DayCard key={r.employeeId} r={r} tasks={(times.data ?? []).filter((t) => t.employeeId === r.employeeId)} />)}
         </>
       ) : null}
     </>
   );
 }
 
-function DayCard({ r }: { r: DailyReportRow }) {
+function DayCard({ r, tasks }: { r: DailyReportRow; tasks: TaskLogRow[] }) {
   return (
     <Card>
       <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
@@ -79,7 +87,10 @@ function DayCard({ r }: { r: DailyReportRow }) {
           {r.checklistDoneLate > 0 ? ` · ${r.checklistDoneLate} ticked later` : ''}
         </Text>
       ) : null}
-      {r.missed.length > 0 ? <Text style={{ color: colors.danger, marginTop: 4 }}>Not done: {r.missed.join(', ')}</Text> : null}
+      {tasks.map((t) => (
+        <Text key={t.id} style={{ color: t.completedAt ? colors.ink : colors.danger, marginTop: 4 }}>{t.title}: {tickedText(t)}</Text>
+      ))}
+      {tasks.length === 0 && r.missed.length > 0 ? <Text style={{ color: colors.danger, marginTop: 4 }}>Not done: {r.missed.join(', ')}</Text> : null}
       {r.checkoutNote ? <Text style={{ color: colors.muted, marginTop: 4, fontStyle: 'italic' }}>“{r.checkoutNote}”</Text> : null}
     </Card>
   );
@@ -94,6 +105,12 @@ function Monthly() {
     return { rows, duties, tasks };
   }, [month]);
   const earliest = shiftMonth(thisMonth, -12);
+  const shareTimes = async () => {
+    const last = new Date(Date.UTC(+month.slice(0, 4), +month.slice(5, 7), 0)).toISOString().slice(0, 10);
+    const rows = await reports.taskLog(`${month}-01`, month === thisMonth ? istDate() : last);
+    await Share.share({ message: taskLogText(`Task times ${monthName(month)}`, rows) });
+  };
+  const [timesError, setTimesError] = useState<string | null>(null);
   const sum = (k: 'checklistDue' | 'checklistDone' | 'checklistMissed' | 'tasksGiven' | 'followUpsGiven' | 'doneLate' | 'stillOpen') =>
     (q.data?.rows ?? []).reduce((n, r) => n + r[k], 0);
   const short = (q.data?.duties ?? []).filter((d) => d.missed > 0);
@@ -119,6 +136,9 @@ function Monthly() {
           </Grid>
           <Button title="Share report" variant="secondary" icon="share-outline"
             onPress={() => void Share.share({ message: monthlyReportText(month, q.data!.rows, q.data!.duties, q.data!.tasks) })} />
+          <View style={{ height: 8 }} />
+          <Button title="Share task times" variant="secondary" icon="time-outline" onPress={() => { setTimesError(null); shareTimes().catch((e) => setTimesError(errorMessage(e))); }} />
+          <ErrorBanner message={timesError} />
           <SectionTitle>Per person</SectionTitle>
           {q.data.rows.map((r) => (
             <Card key={r.employeeId}>

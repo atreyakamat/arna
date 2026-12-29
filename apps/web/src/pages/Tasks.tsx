@@ -28,7 +28,6 @@ function Give({ presetAssignee }: { presetAssignee?: string }) {
   const [details, setDetails] = useState('')
   const [dueDate, setDueDate] = useState('')
   const [steps, setSteps] = useState<string[]>([])
-  const [required, setRequired] = useState(true)
   const [priority, setPriority] = useState<'normal' | 'high'>('normal')
   const [approval, setApproval] = useState(false)
   const [chosen, setChosen] = useState<string[]>(presetAssignee ? [presetAssignee] : [])
@@ -36,7 +35,7 @@ function Give({ presetAssignee }: { presetAssignee?: string }) {
   const people = useQuery({ queryKey: ['employees'], queryFn: () => employees.list() })
   const staff = useMemo(() => people.data?.filter((p) => p.role === 'employee' && p.isActive) ?? [], [people.data])
   const send = useMutation({
-    mutationFn: () => assigned.create({ kind: 'task', title, details: details.trim() || null, assigneeIds: chosen, dueDate: dueDate || null, isRequired: required, priority, requiresApproval: approval, steps }),
+    mutationFn: () => assigned.create({ kind: 'task', title, details: details.trim() || null, assigneeIds: chosen, dueDate: dueDate || null, isRequired: true, priority, requiresApproval: approval, steps }),
     onSuccess: (made) => {
       setSent(`Sent to ${made.length} ${made.length === 1 ? 'person' : 'people'}. It is on their phone now.`)
       setTitle(''); setDetails(''); setSteps([]); setDueDate(''); setChosen(presetAssignee ? [presetAssignee] : []); setPriority('normal'); setApproval(false)
@@ -95,10 +94,6 @@ function Give({ presetAssignee }: { presetAssignee?: string }) {
               ))}
             </div>
           </div>
-          <label className="flex items-start gap-3 rounded-lg border border-slate-200 px-3 py-2.5 text-sm">
-            <input type="checkbox" className="mt-0.5 size-4" checked={required} onChange={(e) => setRequired(e.target.checked)} />
-            <span><span className="font-medium">Required</span><span className="block text-xs text-slate-500">Blocks check-out until done or a reason is given</span></span>
-          </label>
           <label className="flex items-start gap-3 rounded-lg border border-slate-200 px-3 py-2.5 text-sm">
             <input type="checkbox" className="mt-0.5 size-4" checked={approval} onChange={(e) => setApproval(e.target.checked)} />
             <span><span className="font-medium">Check it before it counts as done</span><span className="block text-xs text-slate-500">When they finish, you approve it or send it back</span></span>

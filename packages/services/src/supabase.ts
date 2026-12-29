@@ -82,12 +82,13 @@ import {
   type PayRate,
   type SalaryLine,
   type SalaryMonth,
-  type MySalary,
+  type MySalary, type TaskLogRow
 } from '@arna/validation';
 import { ADMIN_ONLY_LOGIN, canManageLogin, isManagement, type AppRole } from '@arna/shared';
-import { istDate, resolveDay, type DayHours, type DayKind, type LeaveKind } from '@arna/business-logic';
+import { istDate, resolveDay, type DayHours, type DayKind, type LeaveKind, addDays } from '@arna/business-logic';
 import { ServiceError, type AppErrorEntry, type AuditEntry, type ProvisionEmployeeInput, type Services, type Session, type StatementPerson } from './types';
 import type { KeyValueStore } from './offlineQueue';
+import { sortTaskLog } from './taskLog';
 
 /**
  * Supabase-backed Services. The browser/app only ever holds the public (publishable) key: every
@@ -1759,6 +1760,30 @@ export function createSupabaseServices(client: SupabaseClient, opts: SupabaseSer
         const rows = await allPages<Record<string, unknown>>((from, to) =>
           client.rpc('monthly_task_list', { p_month: monthStart(month) }).order('full_name').order('id').range(from, to) as never);
         return rows.map((r) => camelRow<MonthlyTaskRow>(r));
+      },
+      async taskLog(from, to) {
+        requireManagement();
+        const f = parse(() => isoDateSchema.parse(from));
+        const t = parse(() => isoDateSchema.parse(to));
+        if (t < f || Date.parse(t) - Date.parse(f) > 30 * 86_400_000) throw new ServiceError('VALIDATION', 'Choose at most 31 days');
+        type Name = { full_name: string } | null;
+        type Line = { id: string; employee_id: string; scheduled_date: string; title_snapshot: string; status: string; completed_at: string | null; source: string | null; extra: boolean | null; employee: Name; item: { recurrence_rule: { kind: string } } | null };
+        type Once = { id: string; assignee_id: string; title: string; completed_at: string; assignee: Name };
+        const lines = await allPages<Line>((a, b) => client.from('checklist_occurrences')
+          .select('id, employee_id, scheduled_date, title_snapshot, status, completed_at, source, extra, employee:profiles!checklist_occurrences_employee_id_fkey(full_name), item:checklist_items(recurrence_rule)')
+          .gte('scheduled_date', f).lte('scheduled_date', t).neq('status', 'waived').order('id').range(a, b) as never);
+        const once = await allPages<Once>((a, b) => client.from('assigned_items')
+          .select('id, assignee_id, title, completed_at, assignee:profiles!assigned_items_assignee_id_fkey(full_name)')
+          .neq('kind', 'info').eq('status', 'done').gte('completed_at', `${f}T00:00:00+05:30`).lt('completed_at', `${addDays(t, 1)}T00:00:00+05:30`).order('id').range(a, b) as never);
+        const kindOf = (r: Line): TaskLogRow['kind'] => (r.source === 'as_required' ? 'as_required' : r.item?.recurrence_rule.kind === 'monthly' ? 'monthly' : 'daily');
+        return sortTaskLog([
+          ...lines.filter((r) => r.status === 'completed' || (r.source !== 'as_required' && !r.extra)).map((r) => ({
+            id: r.id, employeeId: r.employee_id, fullName: r.employee?.full_name ?? '', date: r.scheduled_date, title: r.title_snapshot, kind: kindOf(r), completedAt: r.completed_at,
+          })),
+          ...once.map((r) => ({
+            id: r.id, employeeId: r.assignee_id, fullName: r.assignee?.full_name ?? '', date: istDate(new Date(r.completed_at)), title: r.title, kind: 'one_time' as const, completedAt: r.completed_at,
+          })),
+        ]);
       },
       async employeeDays(employeeId, from, to) {
         requireReady();

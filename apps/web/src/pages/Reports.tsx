@@ -7,6 +7,7 @@ import {
 } from '@arna/validation'
 import { loadFlagReport, type FlagPeriod } from '@arna/services'
 import { Badge, Button, Card, Empty, ErrorBanner, Field, Loading, PageHeader } from '../components/ui'
+import { TaskTimes } from '../components/TaskTimes'
 import { errorMessage } from '../lib/errors'
 import { useServices } from '../lib/services'
 
@@ -139,6 +140,7 @@ function Daily() {
           </Card>
         </>
       )}
+      <TaskTimes from={date} to={date} />
     </>
   )
 }
@@ -174,6 +176,8 @@ function DailyRow({ r }: Readonly<{ r: DailyReportRow }>) {
 }
 
 // ---------------- Monthly ----------------
+const lastDayOf = (m: string) => new Date(Date.UTC(Number(m.slice(0, 4)), Number(m.slice(5, 7)), 0)).toISOString().slice(0, 10)
+
 function Monthly() {
   const { reports } = useServices()
   const thisMonth = istDate().slice(0, 7)
@@ -199,6 +203,7 @@ function Monthly() {
           <ShortFall duties={duties.data} tasks={tasks.data} />
         </>
       )}
+      <TaskTimes from={`${month}-01`} to={month === thisMonth ? istDate() : lastDayOf(month)} />
     </>
   )
 }

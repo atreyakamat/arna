@@ -954,6 +954,17 @@ export interface ChecklistBreakdownRow {
   missed: number;
 }
 
+/** One task on one day, with the time it was ticked. completedAt is null when it was not done. */
+export interface TaskLogRow {
+  id: string;
+  employeeId: string;
+  fullName: string;
+  date: string;
+  title: string;
+  kind: 'daily' | 'monthly' | 'as_required' | 'one_time';
+  completedAt: string | null;
+}
+
 /** A one-time task or follow-up given in the month. onTime is null until it is done. */
 export interface MonthlyTaskRow {
   id: string;

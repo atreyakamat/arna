@@ -16,14 +16,13 @@ export function EditTask({ item, onDone }: { item: AssignedItem; onDone: (saved:
   const [steps, setSteps] = useState(item.steps ?? []);
   const [due, setDue] = useState(item.dueDate ?? '');
   const [priority, setPriority] = useState(item.priority);
-  const [required, setRequired] = useState(item.isRequired);
   const [busy, setBusy] = useState(false);
   const [fail, setFail] = useState<string | null>(null);
 
   async function save() {
     setBusy(true); setFail(null);
     try {
-      await assigned.update({ id: item.id, title, details: details.trim() || null, dueDate: due || null, priority, isRequired: required, steps });
+      await assigned.update({ id: item.id, title, details: details.trim() || null, dueDate: due || null, priority, isRequired: true, steps });
       onDone(true);
     } catch (e) { setFail(errorMessage(e)); setBusy(false); }
   }
@@ -36,12 +35,6 @@ export function EditTask({ item, onDone }: { item: AssignedItem; onDone: (saved:
       {item.kind !== 'info' ? <SubtaskEditor value={steps} onChange={setSteps} /> : null}
       <DateField label="Deadline" value={due} onChange={setDue} min={istDate()} optional />
       <Segmented value={priority} onChange={setPriority} options={[{ value: 'normal', label: 'Normal' }, { value: 'high', label: 'Urgent' }]} />
-      {item.kind !== 'info' ? (
-        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
-          <Text style={{ color: colors.ink }}>Required: managers are told if it is left at check-out</Text>
-          <Switch value={required} onValueChange={setRequired} accessibilityLabel="Required task" />
-        </View>
-      ) : null}
       <Button title="Save changes" busy={busy} disabled={!title.trim()} onPress={() => void save()} />
       <Button title="Cancel" variant="ghost" onPress={() => onDone(false)} />
     </View>

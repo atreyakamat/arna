@@ -46,7 +46,7 @@ describe('staff add their own daily tasks (mirrors 0072)', () => {
 });
 
 describe('staff add monthly and as-required tasks (mirrors 0076)', () => {
-  it('saves the list they chose, never required', async () => {
+  it('saves the list they chose; monthly is compulsory, as required is not', async () => {
     const s = createInMemoryServices({ requireCheckIn: false });
     const me = await s.auth.signIn(DEMO_ACCOUNTS.employee.phone, DEMO_ACCOUNTS.employee.password);
     const monthly = await s.checklists.addMyDailyTask({ title: 'Pay the Wi-Fi', kind: 'monthly', day: 20 });
@@ -55,7 +55,7 @@ describe('staff add monthly and as-required tasks (mirrors 0076)', () => {
     await s.auth.signOut();
     await s.auth.signIn(DEMO_ACCOUNTS.superUser.phone, DEMO_ACCOUNTS.superUser.password);
     const items = (await s.checklists.listPersonTasks(me.profileId)).map((t) => t.item);
-    expect(items.find((i) => i.id === monthly)).toMatchObject({ recurrence: { kind: 'monthly', day: 20 }, isRequired: false });
+    expect(items.find((i) => i.id === monthly)).toMatchObject({ recurrence: { kind: 'monthly', day: 20 }, isRequired: true });
     expect(items.find((i) => i.id === asked)).toMatchObject({ recurrence: { kind: 'as_required' }, isRequired: false });
   });
 });
