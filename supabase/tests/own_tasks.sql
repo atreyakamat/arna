@@ -9,8 +9,8 @@ select test.login('00000000-0000-0000-0000-0000000000a3');
 select test.fails('O1 not before check-in', $$select public.create_own_task('Fix the gate')$$, '55000');
 select public.record_attendance('00000000-0000-0000-0000-0000000000c1', 'check_in', 'ok', 15.5, 73.8, 12, null, 'own-task-key-0001');
 select set_config('test.task', (public.create_own_task('Fix the gate', 'Hinge is loose')).id::text, true);
-select test.check('O2 added for themselves and not required',
-  (select assignee_id = assigned_by and not is_required from public.assigned_items where id = current_setting('test.task')::uuid));
+select test.check('O2 added for themselves and compulsory',
+  (select assignee_id = assigned_by and is_required from public.assigned_items where id = current_setting('test.task')::uuid));
 select test.fails('O3 cannot delete it', $$select public.cancel_assigned_item(current_setting('test.task')::uuid)$$, '42501');
 select test.fails('O4 cannot edit it',
   $$select public.update_assigned_item(current_setting('test.task')::uuid, 'x', null, null, 'normal', false)$$, '42501');

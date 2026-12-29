@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { Switch, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
 import { addDays, formatDateShort, istDate } from '@arna/business-logic';
 import { taskStartsToday } from '@arna/shared';
 import { describeTaskChange, describeTaskRule } from '@arna/services';
@@ -69,12 +69,6 @@ function TaskForm({ draft, busy, onSave, onCancel }: { draft: Draft; busy: boole
       {r.kind === 'weekly' ? <ChipRow>{DAYS.map((d, i) => <Chip key={d} label={d} selected={r.day === i} onPress={() => rule({ kind: 'weekly', day: i })} />)}</ChipRow> : null}
       {r.kind === 'monthly' ? <Field label="Day of month (1 to 31)" value={monthDay} onChangeText={setMonthDay} keyboardType="number-pad" maxLength={2} /> : null}
       <Field label="Time (optional, 24-hour like 09:30)" value={v.targetTime} onChangeText={(targetTime) => setV({ ...v, targetTime })} maxLength={5} keyboardType="numbers-and-punctuation" />
-      {r.kind !== 'as_required' ? (
-        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8, gap: 8 }}>
-          <Text style={{ color: colors.ink, flex: 1 }}>Required: managers are told if it is left at check-out</Text>
-          <Switch value={v.isRequired} onValueChange={(isRequired) => setV({ ...v, isRequired })} accessibilityLabel="Required task" />
-        </View>
-      ) : null}
       <Button title="Save changes" busy={busy} disabled={invalid} onPress={() => onSave({ ...v, recurrence: r.kind === 'monthly' ? { kind: 'monthly', day } : r })} />
       <Button title="Cancel" variant="ghost" onPress={onCancel} />
     </View>

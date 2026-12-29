@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { describeRecurrence, monthStart } from '@arna/validation';
+import { describeRecurrence, monthStart, taskLogCsv, tickedText } from '@arna/validation';
 import { createInMemoryServices, DEMO_ACCOUNTS } from './memory';
 import { camelRow, toDailyRow } from './supabase';
 
@@ -48,6 +48,24 @@ describe('work reports (in-memory adapter mirrors 0033)', () => {
     ]) await expect(call()).rejects.toMatchObject({ code: 'FORBIDDEN' });
     await w.s.auth.signOut();
     await expect(w.s.reports.daily('2026-12-16')).rejects.toMatchObject({ code: 'UNAUTHENTICATED' });
+  });
+
+  it('lists each task with the time it was ticked, and "Not done" otherwise', async () => {
+    const w = await world();
+    await w.duties();
+    await w.as('employee');
+    await w.punch('check_in');
+    const first = (await w.s.checklists.myChecklist()).find((o) => o.title === 'Count the cash')!;
+    w.setTime(at('2026-12-16', '11:30'));
+    await w.s.checklists.complete(first.id, true);
+    await expect(w.s.reports.taskLog('2026-12-16', '2026-12-16')).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    await w.as('admin');
+    const rows = (await w.s.reports.taskLog('2026-12-16', '2026-12-16')).filter((r) => r.employeeId === w.empId);
+    const ticked = rows.find((r) => r.title === 'Count the cash')!;
+    expect(tickedText(ticked)).toMatch(/11:30\s?am/i);
+    expect(tickedText(rows.find((r) => r.title === 'Open the shutters')!)).toBe('Not done');
+    expect(taskLogCsv([{ ...ticked, title: '=1+1' }])).toContain('"\'=1+1"');
+    await expect(w.s.reports.taskLog('2026-10-01', '2026-12-16')).rejects.toMatchObject({ code: 'VALIDATION' });
   });
 
   it('refuses future days, bad dates and anything older than a year', async () => {

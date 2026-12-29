@@ -12,14 +12,14 @@ async function world() {
   };
   await s.auth.signIn(DEMO_ACCOUNTS.superUser.phone, DEMO_ACCOUNTS.superUser.password);
   const empId = (await s.employees.list()).find((p) => p.role === 'employee')!.id;
-  const [task] = await s.assigned.create({ kind: 'task', title: 'Water plants', assigneeIds: [empId], isRequired: false });
+  const [task] = await s.assigned.create({ kind: 'task', title: 'Water plants', assigneeIds: [empId] });
   const item = await s.checklists.saveItem({ title: 'Check towels', recurrence: { kind: 'as_required' } });
   await s.checklists.sendAsRequired({ itemId: item.id, employeeIds: [empId] });
   await as('employee');
   const [shop] = await s.workplaces.listForEmployee(empId);
   let n = 0;
   const punch = (eventType: 'check_in' | 'check_out') => s.attendance.record({
-    workplaceId: shop!.id, eventType, gpsState: 'ok', latitude: 15.594, longitude: 73.8081, accuracyM: 10, reason: null, idempotencyKey: `lock-key-${++n}-pad`,
+    workplaceId: shop!.id, eventType, gpsState: 'ok', latitude: 15.594, longitude: 73.8081, accuracyM: 10, reason: null, exceptionReason: eventType === 'check_out' ? 'Will finish tomorrow' : null, idempotencyKey: `lock-key-${++n}-pad`,
   } as never);
   return { s, task: task!, punch };
 }

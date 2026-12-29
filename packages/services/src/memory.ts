@@ -89,7 +89,7 @@ import {
   respondPenaltySchema,
   decideDisputeSchema,
   cancelAdjustmentSchema,
-  adjustmentCounts,
+  adjustmentCounts, type TaskLogRow
 } from '@arna/validation';
 import { ADMIN_ONLY_LOGIN, canManageAccount, canManageLogin, isManagement, type AppRole, isDeletedAccount, taskStartsToday } from '@arna/shared';
 import {
@@ -106,6 +106,7 @@ import {
   type Session,
   type StatementPerson,
 } from './types';
+import { sortTaskLog } from './taskLog';
 
 /**
  * In-memory Services for development, demos and tests. It enforces the same role rules the
@@ -1410,7 +1411,7 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
         const today = istDate(new Date(now()));
         const item: ChecklistItem = {
           id: newId(), title: v.title, instructions: v.instructions || null, recurrence: v.kind === 'monthly' ? { kind: 'monthly', day: v.day! } : { kind: v.kind }, targetTime: null,
-          isRequired: false, status: 'active', version: 1, ownerId: s.profileId, steps: [],
+          isRequired: v.kind !== 'as_required', status: 'active', version: 1, ownerId: s.profileId, steps: [],
         };
         checklistItems.set(item.id, item);
         const a = { id: newId(), itemId: item.id, employeeId: s.profileId, startsOn: today, endsOn: null, active: true, recurrence: null, targetTime: null, isRequired: null };
@@ -1436,7 +1437,7 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
         const before = old && a ? snapshot(old, a) : null;
         const item: ChecklistItem = {
           id: newId(), title: v.title, instructions: v.instructions || null, recurrence: v.recurrence, targetTime: v.targetTime,
-          isRequired: v.isRequired && v.recurrence.kind !== 'as_required', status: 'active', version: (old?.version ?? 0) + 1, ownerId: v.employeeId,
+          isRequired: v.recurrence.kind !== 'as_required', status: 'active', version: (old?.version ?? 0) + 1, ownerId: v.employeeId,
           steps: v.steps ?? old?.steps ?? [],
         };
         // the old version runs to the end of today; one that never started is simply dropped
@@ -1792,7 +1793,7 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
             id: newId(), kind: v.kind, title: v.title, details: v.details && v.details.length > 0 ? v.details : null,
             assigneeId: id, assigneeName: profiles.get(id)?.fullName ?? null, assignedById: s.profileId,
             assignedByName: profiles.get(s.profileId)?.fullName ?? null, dueDate: v.dueDate,
-            isRequired: v.kind === 'info' ? false : v.isRequired, priority: v.priority, status: 'open', completedAt: null, completedNote: null,
+            isRequired: v.kind !== 'info', priority: v.priority, status: 'open', completedAt: null, completedNote: null,
             createdAt: new Date(now()).toISOString(),
             requiresApproval: v.kind === 'info' ? false : v.requiresApproval, submittedAt: null, decidedAt: null, decisionNote: null,
             parentItemId: null, followUpEnabled: true, maxOverdueReminders: 3,
@@ -2637,6 +2638,25 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
             title: i.title, dueDate: i.dueDate, status: i.status, requiresApproval: i.requiresApproval, completedAt: i.completedAt,
             onTime: i.status !== 'done' ? null : i.dueDate === null || (istDay(i.completedAt) ?? '') <= i.dueDate,
           })));
+      },
+      async taskLog(from, to) {
+        requireManagement();
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to) || to < from || Date.parse(to) - Date.parse(from) > 30 * 86_400_000) {
+          throw new ServiceError('VALIDATION', 'Choose at most 31 days');
+        }
+        const today = istDate(new Date(now()));
+        fillChecklistDays(from, to < today ? to : today);
+        const name = (id: string) => profiles.get(id)?.fullName ?? '';
+        const inRange = (d: string) => d >= from && d <= to;
+        return clone(sortTaskLog([
+          ...occurrences.filter((o) => inRange(o.date) && o.status !== 'waived' && (o.status === 'completed' || (o.source !== 'as_required' && !o.extra)))
+            .map((o): TaskLogRow => ({
+              id: o.id, employeeId: o.employeeId, fullName: name(o.employeeId), date: o.date, title: o.title, completedAt: o.completedAt,
+              kind: o.source === 'as_required' ? 'as_required' : checklistItems.get(o.itemId)?.recurrence.kind === 'monthly' ? 'monthly' : 'daily',
+            })),
+          ...assignedItems.filter((i) => i.kind !== 'info' && i.status === 'done' && i.completedAt !== null && inRange(istDay(i.completedAt)!))
+            .map((i): TaskLogRow => ({ id: i.id, employeeId: i.assigneeId, fullName: name(i.assigneeId), date: istDay(i.completedAt)!, title: i.title, kind: 'one_time', completedAt: i.completedAt })),
+        ]));
       },
       async employeeDays(employeeId, from, to) {
         requireManagement();

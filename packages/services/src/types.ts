@@ -54,7 +54,7 @@ import type {
   DailyReportRow,
   MonthlyReportRow,
   ChecklistBreakdownRow,
-  MonthlyTaskRow,
+  MonthlyTaskRow, TaskLogRow,
   UpcomingMonthly,
   SendAsRequiredResult,
   PaySettings,
@@ -552,6 +552,8 @@ export interface ReportService {
   checklistBreakdown(month: string): Promise<ChecklistBreakdownRow[]>;
   /** One-time tasks and follow-ups given in the month. */
   tasks(month: string): Promise<MonthlyTaskRow[]>;
+  /** Every task from one day to another (at most 31 days), with the time each was ticked. */
+  taskLog(from: string, to: string): Promise<TaskLogRow[]>;
   /** One person's days (0043): kind of day, hours worked, late in/out, short, overtime. At most 92 days. */
   employeeDays(employeeId: string, from: string, to: string): Promise<DayHours[]>;
 }

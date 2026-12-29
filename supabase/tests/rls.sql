@@ -450,8 +450,8 @@ select test.check('recurrence validation accepts good shapes and rejects bad one
 select test.login('00000000-0000-0000-0000-0000000000a2', 'aal2');
 select test.check('management creates a required daily item',
   (select version = 1 and is_required and status = 'active' from public.save_checklist_item(null, '  Open the shop  ', 'Lights, till, sign', '{"kind":"daily"}', '09:00', true, 'active')));
-select test.check('management creates an optional daily item',
-  (select not is_required from public.save_checklist_item(null, 'Wipe counter', null, '{"kind":"daily"}', null, false, 'active')));
+select test.check('0079: a daily item sent as optional is saved compulsory',
+  (select is_required from public.save_checklist_item(null, 'Wipe counter', null, '{"kind":"daily"}', null, false, 'active')));
 select test.fails('bad recurrence is refused',
   $$select public.save_checklist_item(null, 'x', null, '{"kind":"weekdays","days":[]}', null, true, 'active')$$, '22023');
 select test.fails('empty title is refused',
@@ -517,7 +517,7 @@ select test.new_day('00000000-0000-0000-0000-0000000000b4');
 select test.login('00000000-0000-0000-0000-0000000000a4');
 select test.check('b4 starts a fresh session (check-in)',
   (select event_type = 'check_in' from public.record_attendance('00000000-0000-0000-0000-0000000000c2', 'check_in', 'ok', 15.60002, 73.90002, 5, null, 'key-b4-0200')));
-select test.check('an optional item does not block: complete only the required one, then check out normally',
+select test.check('0079: every item is compulsory: complete both, then check out normally',
   (select status = 'completed' and completed_by = '00000000-0000-0000-0000-0000000000b4'
      from public.complete_checklist_item((select id from public.checklist_occurrences where title_snapshot = 'Open the shop'), true)));
 select test.check('completing again changes nothing',
@@ -528,6 +528,8 @@ select test.check('undo is allowed before check-out and is kept in history',
   (select status = 'pending' from public.complete_checklist_item((select id from public.checklist_occurrences where title_snapshot = 'Open the shop'), false)));
 select test.check('...and the complete + undo are both kept in the history',
   (select count(*) from public.checklist_completions) = 2);
+select test.check('the second item is ticked too',
+  (select status = 'completed' from public.complete_checklist_item((select id from public.checklist_occurrences where title_snapshot = 'Wipe counter'), true)));
 select test.check('complete again, then a normal check-out succeeds with no exception row',
   (select status = 'completed' from public.complete_checklist_item((select id from public.checklist_occurrences where title_snapshot = 'Open the shop'), true))
   and (select event_type = 'check_out' from public.record_attendance('00000000-0000-0000-0000-0000000000c2', 'check_out', 'ok', 15.60002, 73.90002, 5, null, 'key-b4-0202')));
@@ -547,8 +549,8 @@ select test.check('b7 is already checked in from the 0009 tests, so a check-out 
 select test.check('b7: exception check-out with a reason succeeds',
   (select event_type = 'check_out' from public.record_attendance('00000000-0000-0000-0000-0000000000c1', 'check_out', 'ok', 15.50002, 73.80002, 5, null, 'key-b7-0302', 'Family emergency, leaving now')));
 select test.check('the exception is recorded with a snapshot of what was blocking',
-  (select reason = 'Family emergency, leaving now' and status = 'pending' and jsonb_array_length(blocked_items) = 1
-          and blocked_items -> 0 ->> 'title' = 'Open the shop' from public.checkout_exceptions));
+  (select reason = 'Family emergency, leaving now' and status = 'pending' and jsonb_array_length(blocked_items) = 2
+          and blocked_items @> '[{"title":"Open the shop"}]'::jsonb from public.checkout_exceptions));
 select test.check('a retried exception check-out returns the original and adds no second exception',
   (select (public.record_attendance('00000000-0000-0000-0000-0000000000c1', 'check_out', 'ok', 15.50002, 73.80002, 5, null, 'key-b7-0302', 'Family emergency, leaving now')).event_type = 'check_out')
   and (select count(*) from public.checkout_exceptions) = 1);
@@ -816,7 +818,7 @@ select test.check('an exception check-out with a reason works and names what was
 select test.logout();
 select test.login('00000000-0000-0000-0000-0000000000a2', 'aal2');
 select test.check('the early-leave record lists the follow-up as a task',
-  (select blocked_items -> 0 ->> 'type' = 'task' and blocked_items -> 0 ->> 'title' = 'Call the supplier back' and jsonb_array_length(blocked_items) = 1
+  (select blocked_items @> '[{"type":"task","title":"Call the supplier back"},{"type":"task","title":"Fix the sign"}]'::jsonb and jsonb_array_length(blocked_items) = 2
      from public.checkout_exceptions where employee_id = '00000000-0000-0000-0000-0000000000bb'));
 select test.check('management was told the person left early',
   exists (select 1 from public.notifications where kind = 'attendance_early' and body like '%Call the supplier back%'));
@@ -872,7 +874,7 @@ select test.fails('an invalid rule is refused',
 select public.set_checklist_assignment_options((select id from public.checklist_items where title = 'Sweep the yard'), '00000000-0000-0000-0000-0000000000bb',
   jsonb_build_object('kind', 'weekly', 'day', extract(dow from (now() at time zone 'Asia/Kolkata')::date + 8)::int), '07:30', false);
 select test.check('the person''s own rule, time and required flag are stored (assignment created from tomorrow)',
-  (select target_time_override = '07:30' and required_override = false and starts_on = (now() at time zone 'Asia/Kolkata')::date + 1
+  (select target_time_override = '07:30' and required_override is null and starts_on = (now() at time zone 'Asia/Kolkata')::date + 1
      from public.checklist_assignments where employee_id = '00000000-0000-0000-0000-0000000000bb'
       and item_id = (select id from public.checklist_items where title = 'Sweep the yard') and is_active));
 select test.logout();
@@ -881,7 +883,7 @@ select test.check('generation follows the person''s own rule: not due 7 days ahe
 select test.check('...due 8 days ahead (one made)',
   public.generate_checklist_occurrences('00000000-0000-0000-0000-0000000000bb', (now() at time zone 'Asia/Kolkata')::date + 8) = 1);
 select test.check('...with the person''s own time and required flag',
-  (select not required_snapshot and target_time_snapshot = '07:30' from public.checklist_occurrences
+  (select required_snapshot and target_time_snapshot = '07:30' from public.checklist_occurrences
         where employee_id = '00000000-0000-0000-0000-0000000000bb' and title_snapshot = 'Sweep the yard'));
 select test.login('00000000-0000-0000-0000-0000000000a2', 'aal2');
 select test.check('copying duties gives another person the duties', public.copy_checklist_assignments('00000000-0000-0000-0000-0000000000bb', '00000000-0000-0000-0000-0000000000bc') = 1);

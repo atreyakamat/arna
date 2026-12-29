@@ -10,14 +10,13 @@ import { useAsync } from '../useAsync';
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
 
-/** One person's own repeat days, time and "required" for an item. "As item" = the item's own setting. Starts tomorrow. */
+/** One person's own repeat days and time for an item. "As item" = the item's own setting. Starts tomorrow. */
 function PersonSettings({ item, employeeId, name, current, onSaved, onClose }: {
   item: ChecklistItem; employeeId: string; name: string; current: ChecklistAssignment | undefined; onSaved: () => Promise<void>; onClose: () => void;
 }) {
   const { checklists } = useServices();
   const [rule, setRule] = useState<ChecklistRecurrence | null>(current?.recurrence ?? null);
   const [time, setTime] = useState(current?.targetTime ?? '');
-  const [req, setReq] = useState<'item' | 'required' | 'optional'>(current?.isRequired == null ? 'item' : current.isRequired ? 'required' : 'optional');
   const [busy, setBusy] = useState(false);
   const [fail, setFail] = useState<string | null>(null);
   const days = rule?.kind === 'weekdays' ? rule.days : [];
@@ -25,7 +24,7 @@ function PersonSettings({ item, employeeId, name, current, onSaved, onClose }: {
   async function save() {
     setBusy(true); setFail(null);
     try {
-      await checklists.setAssignmentOptions({ itemId: item.id, employeeId, recurrence: rule, targetTime: time.trim() || null, isRequired: req === 'item' ? null : req === 'required' });
+      await checklists.setAssignmentOptions({ itemId: item.id, employeeId, recurrence: rule, targetTime: time.trim() || null, isRequired: null });
       await onSaved();
       onClose();
     } catch (e) { setFail(errorMessage(e)); } finally { setBusy(false); }
@@ -44,12 +43,6 @@ function PersonSettings({ item, employeeId, name, current, onSaved, onClose }: {
         <ChipRow>{DAYS.map((d, i) => <Chip key={d} label={d} selected={days.includes(i)} onPress={() => toggle(i)} />)}</ChipRow>
       ) : null}
       <Field label="Time (optional, 24-hour like 09:30)" hint={item.targetTime ? `Empty = ${item.targetTime}` : 'Empty = none'} value={time} onChangeText={setTime} maxLength={5} keyboardType="numbers-and-punctuation" />
-      <Text style={{ color: colors.muted, marginBottom: 4 }}>Required? Managers are told when a required task is left at check-out.</Text>
-      <ChipRow>
-        <Chip label={`As item (${item.isRequired ? 'required' : 'optional'})`} selected={req === 'item'} onPress={() => setReq('item')} />
-        <Chip label="Required" selected={req === 'required'} onPress={() => setReq('required')} />
-        <Chip label="Optional" selected={req === 'optional'} onPress={() => setReq('optional')} />
-      </ChipRow>
       <Text style={{ color: colors.muted, fontSize: 12, marginBottom: 6 }}>Starts tomorrow. Today's list stays as it is.</Text>
       <Button title="Save" busy={busy} disabled={rule?.kind === 'weekdays' && days.length === 0} onPress={() => void save()} />
       <Button title="Close" variant="ghost" onPress={onClose} />
@@ -74,7 +67,6 @@ export default function ChecklistSetup() {
   const reload = shared.reload;
   const [search, setSearch] = useState('');
   const [title, setTitle] = useState('');
-  const [required, setRequired] = useState(true);
   const [busy, setBusy] = useState(false);
   const [fail, setFail] = useState<string | null>(null);
   const [from, setFrom] = useState<string | null>(null);
@@ -89,7 +81,7 @@ export default function ChecklistSetup() {
     try { await fn(); await reload(); } catch (e) { setFail(errorMessage(e)); } finally { setBusy(false); }
   }
   const add = () => run(async () => {
-    await checklists.saveItem({ title, recurrence: { kind: 'daily' }, isRequired: required } as never);
+    await checklists.saveItem({ title, recurrence: { kind: 'daily' }, isRequired: true } as never);
     setTitle('');
   });
   const describe = describeRule;
@@ -120,10 +112,6 @@ export default function ChecklistSetup() {
       <Card>
         <Text style={{ fontWeight: '700', color: colors.ink, marginBottom: 6 }}>Add a shared daily duty</Text>
         <Field label="What should be done?" value={title} onChangeText={setTitle} maxLength={120} />
-        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
-          <Text style={{ color: colors.ink }}>Required: managers are told if it is left at check-out</Text>
-          <Switch value={required} onValueChange={setRequired} accessibilityLabel="Required task" />
-        </View>
         <Button title="Add item" disabled={busy || title.trim().length === 0} onPress={() => void add()} />
         <Text style={{ color: colors.muted, fontSize: 12, marginTop: 6 }}>Weekly, monthly and weekday rules are set on the web dashboard.</Text>
       </Card>
@@ -144,13 +132,12 @@ export default function ChecklistSetup() {
         <Card key={i.id}>
           <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
             <Text style={{ color: colors.ink, fontWeight: '700', flex: 1 }}>{i.title}</Text>
-            <Badge text={i.isRequired ? 'Required' : 'Optional'} tone={i.isRequired ? 'info' : 'neutral'} icon={null} />
           </View>
           <Text style={{ color: colors.muted, marginBottom: 6 }}>{describe(i.recurrence)}{i.status === 'paused' ? ' · Paused' : i.status === 'inactive' ? ' · Stopped' : ''}</Text>
           {data.staff.map((p) => {
             const a = data.assignments.find((x) => x.itemId === i.id && x.employeeId === p.id);
             const key = `${i.id}|${p.id}`;
-            const own = a ? [a.recurrence ? describeRule(a.recurrence) : null, a.targetTime ? `by ${a.targetTime}` : null, a.isRequired == null ? null : a.isRequired ? 'required' : 'optional'].filter(Boolean).join(' · ') : '';
+            const own = a ? [a.recurrence ? describeRule(a.recurrence) : null, a.targetTime ? `by ${a.targetTime}` : null].filter(Boolean).join(' · ') : '';
             return (
               <View key={p.id}>
                 <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', minHeight: 44 }}>

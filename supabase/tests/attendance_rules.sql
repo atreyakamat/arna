@@ -356,9 +356,9 @@ select test.login('00000000-0000-0000-0000-0000000000a3');
 select test.check('Q2 a checked-in person is offered the property', (select name = 'W1' from public.my_request_site()));
 select test.fails('Q3 an empty note is refused', $$select public.create_site_request('  ')$$, '22023');
 create temp table r57 as select * from public.create_site_request('Tap is leaking in room 4');
-select test.check('Q4 it is a one-time task from the sender to the first tagged person, never required',
+select test.check('Q4 it is a one-time task from the sender to the first tagged person, compulsory (0079)',
   (select assignee_id = '00000000-0000-0000-0000-0000000000b4' and assigned_by = '00000000-0000-0000-0000-0000000000b3'
-      and not is_required and due_date is null and status = 'open' and source_workplace_id = '00000000-0000-0000-0000-0000000000c1' from r57));
+      and is_required and due_date is null and status = 'open' and source_workplace_id = '00000000-0000-0000-0000-0000000000c1' from r57));
 select test.check('Q5 the sender sees it with the site name',
   (select count(*) = 1 and min(site) = 'W1' and min(box) = 'sent' from public.site_requests()));
 select test.check('Q6 the sender can add a photo',
@@ -439,7 +439,7 @@ create temp table e58 as select * from public.create_assigned_items('task', 'Cou
   array['00000000-0000-0000-0000-0000000000b3']::uuid[], null, true);
 grant select on e58 to authenticated, anon;
 select test.check('E58-1 management changes the words, date and importance',
-  (select title = 'Count towels' and details = 'Both floors' and due_date = test.day(-2) and priority = 'high' and not is_required
+  (select title = 'Count towels' and details = 'Both floors' and due_date = test.day(-2) and priority = 'high' and is_required
      from public.update_assigned_item((select id from e58), '  Count towels ', 'Both floors', test.day(-2), 'high', false)));
 select test.fails('E58-2 a title is needed', $$select public.update_assigned_item((select id from e58), '  ', null, null, 'normal', true)$$, '22023');
 select test.fails('E58-3 no deadline in the past', $$select public.update_assigned_item((select id from e58), 'x', null, test.day(1), 'normal', true)$$, '22023');

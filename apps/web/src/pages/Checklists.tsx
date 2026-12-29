@@ -68,7 +68,6 @@ function ItemForm({ initial, onDone }: { initial: ChecklistItemInput; onDone: ()
         </fieldset>
       )}
       <div className="flex flex-wrap items-center gap-4 text-sm">
-        <label className="flex items-center gap-2"><input type="checkbox" checked={v.isRequired} onChange={(e) => setV({ ...v, isRequired: e.target.checked })} /> Required (blocks check-out)</label>
         <label className="flex items-center gap-2">Status
           <select className="rounded-lg border border-slate-300 bg-surface px-2 py-1" value={v.status} onChange={(e) => setV({ ...v, status: e.target.value as ChecklistItem['status'] })}>
             <option value="active">Active</option><option value="paused">Paused</option><option value="inactive">Inactive</option>
@@ -91,15 +90,14 @@ function ItemForm({ initial, onDone }: { initial: ChecklistItemInput; onDone: ()
 }
 
 
-/** One person's own repeat rule, time and "required" for an item. Empty = the item's own setting. Applies from tomorrow. */
+/** One person's own repeat rule and time for an item. Empty = the item's own setting. Applies from tomorrow. */
 function PersonSettings({ item, employeeId, name, current, onDone }: { item: ChecklistItem; employeeId: string; name: string; current: ChecklistAssignment | undefined; onDone: () => void }) {
   const { checklists } = useServices()
   const qc = useQueryClient()
   const [own, setOwn] = useState<ChecklistRecurrence | null>(current?.recurrence ?? null)
   const [time, setTime] = useState(current?.targetTime ?? '')
-  const [req, setReq] = useState<'item' | 'required' | 'optional'>(current?.isRequired == null ? 'item' : current.isRequired ? 'required' : 'optional')
   const save = useMutation({
-    mutationFn: () => checklists.setAssignmentOptions({ itemId: item.id, employeeId, recurrence: own, targetTime: time || null, isRequired: req === 'item' ? null : req === 'required' }),
+    mutationFn: () => checklists.setAssignmentOptions({ itemId: item.id, employeeId, recurrence: own, targetTime: time || null, isRequired: null }),
     onSuccess: () => { void qc.invalidateQueries({ queryKey: ['checklist-assignments'] }); onDone() },
   })
   const r = own ?? item.recurrence
@@ -137,14 +135,7 @@ function PersonSettings({ item, employeeId, name, current, onDone }: { item: Che
           <Field label="Day of month" type="number" min={1} max={31} value={own.day} onChange={(e) => setOwn({ kind: 'monthly', day: Number(e.target.value) })} />
         )}
         <Field label="Target time" type="time" value={time} hint={item.targetTime ? `Empty = ${item.targetTime}` : 'Empty = none'} onChange={(e) => setTime(e.target.value)} />
-        <label className="text-sm font-medium text-slate-700">Required?
-          <select className={selectClass} value={req} onChange={(e) => setReq(e.target.value as typeof req)}>
-            <option value="item">As the item: {item.isRequired ? 'required' : 'optional'}</option>
-            <option value="required">Required for {name}</option>
-            <option value="optional">Optional for {name}</option>
-          </select>
-        </label>
-      </div>
+              </div>
       {own?.kind === 'weekdays' && (
         <fieldset className="flex flex-wrap gap-3 text-sm"><legend className="font-medium text-slate-700">Days</legend>
           {DAY_NAMES.map((n, i) => (
@@ -164,7 +155,7 @@ function PersonSettings({ item, employeeId, name, current, onDone }: { item: Che
 /** A short "own settings" note beside a person's name. */
 function ownNote(a: ChecklistAssignment | undefined): string | null {
   if (!a) return null
-  const bits = [a.recurrence ? describeRecurrence(a.recurrence) : null, a.targetTime ? `by ${a.targetTime}` : null, a.isRequired == null ? null : a.isRequired ? 'required' : 'optional'].filter(Boolean)
+  const bits = [a.recurrence ? describeRecurrence(a.recurrence) : null, a.targetTime ? `by ${a.targetTime}` : null].filter(Boolean)
   return bits.length ? bits.join(' · ') : null
 }
 
@@ -269,7 +260,7 @@ function Items({ editing, setEditing }: { editing: ChecklistItemInput | null; se
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="font-medium text-slate-900">{i.title}</span>
                   <Badge tone="blue">{TASK_TYPE_LABEL[taskTypeOfRule(i.recurrence)]}</Badge>
-                  {i.isRequired ? <Badge tone="red">Required</Badge> : <Badge>Optional</Badge>}
+                  
                   {i.status !== 'active' && <Badge tone="amber">{i.status}</Badge>}
                 </div>
                 <p className="mt-1 text-sm text-slate-600">{describeRecurrence(i.recurrence)}{i.targetTime ? ` · by ${i.targetTime}` : ''}</p>

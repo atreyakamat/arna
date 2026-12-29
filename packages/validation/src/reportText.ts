@@ -1,6 +1,6 @@
 import {
   describeRecurrence, WORK_DAY_STATUS_LABEL,
-  type ChecklistBreakdownRow, type DailyReportRow, type MonthlyReportRow, type MonthlyTaskRow,
+  type ChecklistBreakdownRow, type DailyReportRow, type MonthlyReportRow, type MonthlyTaskRow, type TaskLogRow,
 } from './domain';
 
 const timeFmt = new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', hour: 'numeric', minute: '2-digit' });
@@ -38,4 +38,38 @@ export function monthlyReportText(month: string, rows: MonthlyReportRow[], dutie
     for (const x of lateTasks) lines.push(`- ${x.fullName}: ${x.title} done late`);
   }
   return lines.join('\n');
+}
+
+const istTime = new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', hour: 'numeric', minute: '2-digit', hour12: true });
+const istDayOf = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' });
+const shortDay = new Intl.DateTimeFormat('en-IN', { timeZone: 'UTC', day: 'numeric', month: 'short' });
+const dayName = (d: string) => shortDay.format(new Date(`${d}T00:00:00Z`));
+export const TASK_LOG_KIND_LABEL: Record<TaskLogRow['kind'], string> = { daily: 'Daily', monthly: 'Monthly', as_required: 'As required', one_time: 'One-time' };
+
+/** "5:42 pm", with the day added when it was ticked on a later day than the task's own; "Not done" otherwise. */
+export function tickedText(r: Pick<TaskLogRow, 'date' | 'completedAt'>): string {
+  if (!r.completedAt) return 'Not done';
+  const at = new Date(r.completedAt);
+  const on = istDayOf.format(at);
+  return on === r.date ? istTime.format(at) : `${istTime.format(at)} on ${dayName(on)}`;
+}
+
+/** Task times as plain text (to share): by person, then by day. */
+export function taskLogText(title: string, rows: TaskLogRow[]): string {
+  const out = [title];
+  let person = '';
+  let day = '';
+  for (const r of rows) {
+    if (r.employeeId !== person) { person = r.employeeId; day = ''; out.push('', r.fullName); }
+    if (r.date !== day) { day = r.date; out.push(dayName(day)); }
+    out.push(`- ${r.title}: ${tickedText(r)}`);
+  }
+  return out.join('\n');
+}
+
+/** Task times as a spreadsheet. A leading = + - @ is quoted so a task title is never run as a formula. */
+export function taskLogCsv(rows: TaskLogRow[]): string {
+  const cell = (v: string) => `"${(/^[=+\-@\t\r]/.test(v) ? `'${v}` : v).replace(/"/g, '""')}"`;
+  return [['Person', 'Date', 'Task', 'Type', 'Ticked at'], ...rows.map((r) => [r.fullName, r.date, r.title, TASK_LOG_KIND_LABEL[r.kind], tickedText(r)])]
+    .map((line) => line.map(cell).join(',')).join('\r\n');
 }

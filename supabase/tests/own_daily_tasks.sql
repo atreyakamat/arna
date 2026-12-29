@@ -23,12 +23,12 @@ select set_config('test.r', public.create_own_daily_task('Fix a tap', null, 'as_
 select test.fails('D6 monthly needs a day', $$select public.create_own_daily_task('No day', null, 'monthly')$$, '22023');
 select test.fails('D7 no other kind', $$select public.create_own_daily_task('Odd', null, 'weekly', 2)$$, '22023');
 select test.logout();
-select test.check('D8 monthly and as required are saved as chosen, never required',
-  (select recurrence_rule = '{"kind":"monthly","day":20}'::jsonb and not is_required from public.checklist_items where id = current_setting('test.m')::uuid)
+select test.check('D8 monthly and as required are saved as chosen, as sent (0079: monthly is compulsory)',
+  (select recurrence_rule = '{"kind":"monthly","day":20}'::jsonb and is_required from public.checklist_items where id = current_setting('test.m')::uuid)
   and (select recurrence_rule = '{"kind":"as_required"}'::jsonb and not is_required from public.checklist_items where id = current_setting('test.r')::uuid));
 
-select test.check('D2 added for themselves, daily and not required',
-  (select owner_id = created_by and not is_required and recurrence_rule ->> 'kind' = 'daily'
+select test.check('D2 added for themselves, daily and compulsory',
+  (select owner_id = created_by and is_required and recurrence_rule ->> 'kind' = 'daily'
      from public.checklist_items where id = current_setting('test.item')::uuid));
 
 select test.check('D4 management is told, pointing at the person',
