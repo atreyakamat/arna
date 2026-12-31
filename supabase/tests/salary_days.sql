@@ -3,17 +3,17 @@
 \ir fixtures.sql
 
 set local session_replication_role = replica;
-delete from public.attendance_events;
-delete from public.employee_schedules;
-delete from public.schedule_overrides;
+delete from public.attendance_events where id is not null;
+delete from public.employee_schedules where employee_id is not null;
+delete from public.schedule_overrides where employee_id is not null;
 insert into public.employee_schedules(employee_id, weekday, shift_id, valid_from)
   select e, w, '00000000-0000-0000-0000-0000000000d1', '2020-01-01'
     from generate_series(0, 6) w, unnest(array['00000000-0000-0000-0000-0000000000b3', '00000000-0000-0000-0000-0000000000b4']::uuid[]) e;
-update public.profiles set created_at = now() - interval '400 days';
+update public.profiles set created_at = now() - interval '400 days' where created_at is not null;
 set local session_replication_role = origin;
 
 create temp table m as select (date_trunc('month', now() at time zone 'Asia/Kolkata') - interval '1 month')::date m0;
-alter table m add dim int; update m set dim = extract(day from m0 + interval '1 month - 1 day');
+alter table m add dim int; update m set dim = extract(day from m0 + interval '1 month - 1 day') where dim is null;
 grant select on m to authenticated, anon;
 create function test.d(n int) returns date language sql stable as $$ select m0 + n - 1 from m $$;
 create function test.punch(emp int, n int, t time, kind text, verif text default 'verified', why text default null) returns void language sql as $$
@@ -58,8 +58,8 @@ select test.check('S4 the month: salary less one unpaid leave day and every abse
      and absent_days = (select dim from m) - 22 from public.salary_lines_for((select m0 from m)) where employee_id = '00000000-0000-0000-0000-0000000000b3'));
 select test.check('S5 the days add up to the total', test.adds_up(3));
 -- the other setting: the days in the month. An amount that does not divide evenly still adds up to the paisa
-update public.pay_settings set salary_day_basis = 0;
-update public.pay_rates set amount_paise = 2999999;
+update public.pay_settings set salary_day_basis = 0 where id;
+update public.pay_rates set amount_paise = 2999999 where basis = 'monthly';
 select test.check('S6 salary / days in the month: a day is worth salary / that month''s days',
   (select bool_and(day_paise = round(2999999.0 / (select dim from m))) from public.salary_day_rows('00000000-0000-0000-0000-0000000000b3', (select m0 from m))));
 select test.check('S7 ...uneven paise are shared out and the days still add up', test.adds_up(3)
@@ -70,11 +70,11 @@ select public.set_pay_rate('00000000-0000-0000-0000-0000000000b4', 'monthly', 30
 select test.logout();
 select test.check('S8 absent every day of the month, by the days in the month: exactly 0', test.adds_up(4)
   and (select base_paise = 0 and total_paise = 0 from public.salary_lines_for((select m0 from m)) where employee_id = '00000000-0000-0000-0000-0000000000b4'));
-update public.pay_settings set salary_day_basis = 26;
+update public.pay_settings set salary_day_basis = 26 where id;
 select test.check('S9 with 26 days the deduction stops at the salary, never below 0', test.adds_up(4)
   and (select base_paise = 0 and total_paise = 0 from public.salary_lines_for((select m0 from m)) where employee_id = '00000000-0000-0000-0000-0000000000b4'));
-update public.pay_settings set salary_day_basis = 30;
-update public.pay_rates set amount_paise = 3000000;
+update public.pay_settings set salary_day_basis = 30 where id;
+update public.pay_rates set amount_paise = 3000000 where basis = 'monthly';
 -- joining inside the month
 insert into public.employee_details(employee_id, joined_on) values ('00000000-0000-0000-0000-0000000000b3', test.d(11))
   on conflict (employee_id) do update set joined_on = excluded.joined_on;
@@ -85,7 +85,7 @@ update public.employee_details set joined_on = test.d(1) - 200 where employee_id
 update public.profiles set created_at = (test.d(15) + time '10:00') at time zone 'Asia/Kolkata' where id = '00000000-0000-0000-0000-0000000000b4';
 select test.check('S11 an old employee added to the app mid-month: earlier days are paid, not absent', test.kind(4, 14) = 'not_tracked' and test.change(4, 14) = 0
   and test.kind(4, 15) = 'absent' and test.adds_up(4));
-update public.employee_details set joined_on = null;
+update public.employee_details set joined_on = null where joined_on is not null;
 update public.profiles set created_at = now() - interval '400 days' where id = '00000000-0000-0000-0000-0000000000b4';
 -- a raise inside the month
 select test.login('00000000-0000-0000-0000-0000000000a1', 'aal2');

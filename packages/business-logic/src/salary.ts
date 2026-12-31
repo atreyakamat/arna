@@ -126,10 +126,11 @@ export const SALARY_DAY_LABEL: Record<SalaryDayKind, string> = {
   before_start: 'Before joining', worked: 'Worked', worked_off: 'Worked on a day off', paid_leave: 'Paid leave', unpaid_leave: 'Unpaid leave',
   day_off: 'Day off', absent: 'Absent', not_tracked: 'Before they were in the app', today: 'Not in yet', upcoming: 'Still to come',
 };
-export const salaryDayLabel = (d: Pick<SalaryDay, 'kind' | 'leaveType'>): string =>
-  d.leaveType && (d.kind === 'paid_leave' || d.kind === 'unpaid_leave')
-    ? `${d.leaveType === 'sick' ? 'Sick' : 'Casual'} leave, ${d.kind === 'paid_leave' ? 'paid' : 'unpaid'}`
-    : SALARY_DAY_LABEL[d.kind];
+export function salaryDayLabel(d: Pick<SalaryDay, 'kind' | 'leaveType'>): string {
+  if (d.leaveType === null || (d.kind !== 'paid_leave' && d.kind !== 'unpaid_leave')) return SALARY_DAY_LABEL[d.kind];
+  const type = d.leaveType === 'sick' ? 'Sick' : 'Casual';
+  return `${type} leave, ${d.kind === 'paid_leave' ? 'paid' : 'unpaid'}`;
+}
 
 /** Minutes worked so far: the closed sessions, plus the open one up to now when the day is today. */
 export function minutesSoFar(d: Pick<DayHours, 'date' | 'workedMinutes' | 'openSince'>, today: string, now: number): number {
