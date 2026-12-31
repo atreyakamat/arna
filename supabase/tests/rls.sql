@@ -1652,7 +1652,7 @@ select test.check('0037 a Super User sets the switch and the limit', (select not
 select test.fails('0037 8 overdue reminders is refused', $$select public.set_item_followup('00000000-0000-0000-0000-00000000f101', true, 8)$$, '22023');
 select test.fails('0037 -1 overdue reminders is refused', $$select public.set_item_followup('00000000-0000-0000-0000-00000000f101', true, -1)$$, '22023');
 select test.fails('0037 an unknown task is refused', $$select public.set_item_followup('00000000-0000-0000-0000-00000000ffff', true, 1)$$, 'P0002');
-create temp table fu_child as select * from public.create_follow_up_item('00000000-0000-0000-0000-00000000f101', '  Check it arrived ', 'Call them', '2026-12-30', true);
+create temp table fu_child as select * from public.create_follow_up_item('00000000-0000-0000-0000-00000000f101', '  Check it arrived ', 'Call them', (now() at time zone 'Asia/Kolkata')::date + 3, true);
 grant select on fu_child to authenticated;
 select test.check('0037 the follow-up is for the same person and linked to the original',
   (select kind = 'follow_up' and assignee_id = '00000000-0000-0000-0000-0000000000e2' and parent_item_id = '00000000-0000-0000-0000-00000000f101' and title = 'Check it arrived' from fu_child));
