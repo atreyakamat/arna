@@ -3,22 +3,24 @@ import { STAFF_CAN_ADD_DAILY_TASKS } from '@arna/shared';
 import { Text, View } from 'react-native';
 import { useReloadOnFocus } from '../useAsync';
 import { Checklist } from './Checklist';
+import { AllTasks } from '../components/AllTasks';
 import { AssignedList } from '../components/AssignedList';
 import { AddMyTask } from '../components/AddMyTask';
 import { SiteRequests } from '../components/SiteRequests';
 import { Page, Segmented, colors } from '../components/ui';
 
-type Tab = 'daily' | 'monthly' | 'one_time';
+type Tab = 'daily' | 'monthly' | 'as_required' | 'one_time';
 
 const TABS: { value: Tab; label: string }[] = [
   { value: 'daily', label: 'Daily' },
   { value: 'monthly', label: 'Monthly' },
+  { value: 'as_required', label: 'As required' },
   { value: 'one_time', label: 'One-time' },
 ];
 
 /**
- * Everything this person has been given, in one place: the duties that repeat (daily with as required, and monthly)
- * and the one-time jobs a manager sent. Home still shows the whole checklist, because required duties decide
+ * Everything this person has been given, in one place: every repeating duty, due or not (daily, weekly, monthly,
+ * as required), and the one-time jobs a manager sent. Home still shows the whole checklist, because required duties decide
  * whether check-out is allowed; this screen is for looking at one kind of work at a time.
  */
 export default function Tasks() {
@@ -35,11 +37,16 @@ export default function Tasks() {
           {STAFF_CAN_ADD_DAILY_TASKS && <AddMyTask daily onAdded={() => setVersion((v) => v + 1)} />}
           <Checklist version={version} sources={['schedule', 'as_required', 'monthly']} comingUp={false}
             title="Today" emptyHint="No daily tasks for today." />
+          <AllTasks version={version} kinds={['weekly', 'weekdays']} title="Weekly" />
         </>
       )}
       {tab === 'monthly' && (
-        <Checklist version={version} sources={['monthly']}
-          title="Monthly" emptyHint="No monthly duty due today. Anything due in the next week shows below." />
+        <AllTasks version={version} kinds={['monthly']} title="Monthly" emptyHint="No monthly tasks." canTick
+          note="Tick a task when it is done, even before its date. It is then done for this month." />
+      )}
+      {tab === 'as_required' && (
+        <AllTasks version={version} kinds={['as_required']} title="As required" emptyHint="No as required tasks." canTick
+          note="Tick a task on the day you do it." />
       )}
       {tab === 'one_time' && (
         <>
