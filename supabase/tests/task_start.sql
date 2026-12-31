@@ -4,9 +4,8 @@
 select test.login('00000000-0000-0000-0000-0000000000a2', 'aal2');
 select set_config('test.item', public.save_person_task('00000000-0000-0000-0000-0000000000b3', null, 'Sweep', null, '{"kind":"daily"}', null, true)::text, true);
 select test.logout();
-select test.check('S1 up to 31 Dec a Super User''s task starts the same day',
-  (select starts_on = case when (now() at time zone 'Asia/Kolkata')::date <= date '2026-12-31' then (now() at time zone 'Asia/Kolkata')::date
-                           else (now() at time zone 'Asia/Kolkata')::date + 1 end
+select test.check('S1 a Super User''s task starts the same day',
+  (select starts_on = (now() at time zone 'Asia/Kolkata')::date
      from public.checklist_assignments where item_id = current_setting('test.item')::uuid and is_active));
 
 select test.login('00000000-0000-0000-0000-0000000000a2', 'aal2');

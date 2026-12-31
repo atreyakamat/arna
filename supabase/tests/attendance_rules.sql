@@ -158,8 +158,15 @@ create function test.told(p_title text) returns bigint language sql as $$
   select count(*) from public.notifications where kind = 'shift_end' and title = p_title
      and recipient_id = '00000000-0000-0000-0000-0000000000b4' $$;
 select test.came_in('00000000-0000-0000-0000-0000000000b4', 0, '09:00');
-select public.notify_shift_ending(test.at(0, '17:29'));
-select test.check('N9 nothing 31 minutes before', not exists (select 1 from public.notifications where kind = 'shift_end'));
+select public.notify_shift_ending(test.at(0, '16:59'));
+select test.check('N9 nothing 61 minutes before', not exists (select 1 from public.notifications where kind = 'shift_end'));
+select public.notify_shift_ending(test.at(0, '17:00'));
+select public.notify_shift_ending(test.at(0, '17:05'));
+select test.check('N13 one reminder 1 hour before',
+  test.told('Your shift ends in 1 hour') = 1 and test.told('Your shift ends in 45 minutes') = 0);
+select public.notify_shift_ending(test.at(0, '17:15'));
+select public.notify_shift_ending(test.at(0, '17:20'));
+select test.check('N14 one reminder 45 minutes before', test.told('Your shift ends in 45 minutes') = 1);
 select public.notify_shift_ending(test.at(0, '17:30'));
 select public.notify_shift_ending(test.at(0, '17:35'));
 select test.check('N10 one reminder 30 minutes before, saying when the shift ends',
@@ -169,12 +176,26 @@ select public.notify_shift_ending(test.at(0, '17:45'));
 select public.notify_shift_ending(test.at(0, '17:50'));
 select test.check('N11 one reminder 15 minutes before',
   test.told('Your shift ends in 30 minutes') = 1 and test.told('Your shift ends in 15 minutes') = 1);
+select public.notify_shift_ending(test.at(0, '18:00'));
+select public.notify_shift_ending(test.at(0, '18:25'));
+select test.check('N15 nothing more until 30 minutes after the end',
+  test.told('Your shift is ending') = 1 and test.told('Please check your tasks and check out') = 0);
+select public.notify_shift_ending(test.at(0, '18:30'));
+select public.notify_shift_ending(test.at(0, '18:35'));
+select test.check('N16 30 minutes after the end, still checked in: one reminder, saying when the shift ended',
+  test.told('Please check your tasks and check out') = 1
+  and exists (select 1 from public.notifications where title = 'Please check your tasks and check out' and body like '%6:00 PM%'));
+select public.notify_shift_ending(test.at(0, '19:00'));
+select public.notify_shift_ending(test.at(0, '19:30'));
+select test.check('N17 and again every 30 minutes', test.told('Please check your tasks and check out') = 3);
 insert into public.attendance_events(employee_id, workplace_id, event_type, occurred_at, ist_date, verification, idempotency_key) values
   ('00000000-0000-0000-0000-0000000000b4', '00000000-0000-0000-0000-0000000000c1', 'check_out', test.at(0, '17:20'), test.day(0), 'verified', 'early-out-0078');
 delete from public.notifications where kind = 'shift_end';
 select public.notify_shift_ending(test.at(0, '17:30'));
 select public.notify_shift_ending(test.at(0, '17:45'));
-select test.check('N12 already checked out: neither reminder', not exists (select 1 from public.notifications where kind = 'shift_end'));
+select public.notify_shift_ending(test.at(0, '17:00'));
+select public.notify_shift_ending(test.at(0, '18:30'));
+select test.check('N12 already checked out: no reminder at all', not exists (select 1 from public.notifications where kind = 'shift_end'));
 set local session_replication_role = replica;
 delete from public.attendance_events where idempotency_key = 'early-out-0078';
 set local session_replication_role = origin;
