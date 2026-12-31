@@ -69,3 +69,20 @@ Still open: Arpan's own confirmation of the half-day rule and what `L` should me
 - **Tickets and written daily reports** can no longer be written through the database either. Old rows are kept.
 - **Production is not used for now** (owner, 25 Dec): the staging project is the live system, on the free plan, so the
   nightly encrypted backup is the only backup. It needs its two secrets (docs/backup-setup.md).
+
+## Salary by day and signed penalties, 31 Dec 2026 (owner; migration 0082)
+
+- **A penalty comes off pay only when the employee signs for it.** They see the amount, the day and the reason, and type
+  their own name. Who signed, when, and those exact words are kept and cannot be changed. If they refuse, a manager
+  cancels it or asks again with a note; asking again takes nothing off. A month closes once every penalty in it is signed
+  or cancelled. Incentives still count at once. Accept in an app from before this change is refused ("Update the app").
+- **Salary is the sum of its days.** A day is worth the salary ÷ 30, 26 or the days in that month (Settings). Absent days,
+  unpaid leave and days before joining take one day off each; paid leave and days off take nothing. A raise inside a
+  month pays each part of the month at its own salary (it used to apply to the whole month).
+- **Hours per person per day** (`team_hours`) are check-in to check-out, all sessions added, whatever the shift. With no
+  check-out the day counts to the end of the shift, or to the last task ticked in the two hours after it.
+- **Order of release:** the migration first, then the web dashboard, then the phone update.
+- **Open:** ÷ 30 or the days in the month. With ÷ 30, someone who joins on the 31st is paid nothing for that day, and in
+  February a person away all month still gets two days' pay. Neither happens with the days in the month.
+- **Open:** half days are paid in full; Arna's own sheet counts them as half.
+- **Open:** the 100 m limit ignores how accurate the phone's position is. Proposed: allow for the accuracy, up to 50 m.
