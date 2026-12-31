@@ -1,9 +1,9 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import {
   addMinutesToTime, formatDuration, formatTimeIst, istDate, lateExplanation, summarizeDay,
 } from '@arna/business-logic';
-import { checkoutTally, latestTap, ServiceError, type CheckoutTally, type KnownTap } from '@arna/services';
+import { answeredInTime, checkoutTally, latestTap, outOfDateText, todaysRecords, ServiceError, type CheckoutTally, type KnownTap } from '@arna/services';
 import type { AttendanceEvent, RecordAttendanceInput, Shift, Workplace } from '@arna/validation';
 import { Badge, Button, Card, ErrorBanner, Field, Icon, InfoLine, Loading, StatTile, colors, mono } from '../components/ui';
 import { errorMessage } from '../errors';
@@ -22,11 +22,17 @@ export interface TodayPlan {
 }
 
 /** Check in / out, as often as needed; repeats are flagged for management. Nothing about position is shown (0053). */
-export function CheckIn({ workplaces, plan, onChanged, refreshKey = 0 }: { workplaces: Workplace[]; plan: TodayPlan; onChanged?: () => void; refreshKey?: number }) {
+export function CheckIn({ workplaces, plan, onChanged, refreshKey = 0, version = 0 }: { workplaces: Workplace[]; plan: TodayPlan; onChanged?: () => void; refreshKey?: number; version?: number }) {
   const services = useServices();
   const { attendance } = services;
   const today = istDate();
-  const { data: mine, error: loadError, reload } = useAsync(() => attendance.listMine({ from: today, to: today }), [refreshKey]);
+  const [result, setResult] = useState<AttendanceEvent | null>(null); // the line "Checked in at …" under the button
+  const [saved, setSaved] = useState<AttendanceEvent | null>(null); // the newest record from this phone, until the list has it
+  // read again when the day changes: an app left open overnight must not keep yesterday's button
+  const { data: loaded, error: loadError, reload } = useAsync(() => attendance.listMine({ from: today, to: today }), [refreshKey, today]);
+  const mine = useMemo(() => todaysRecords(loaded, saved, today), [loaded, saved, today]);
+  // and quietly whenever the screen refreshes: the system or a manager may have checked them out meanwhile
+  useEffect(() => { if (version > 0) void reload({ silent: true }); }, [version, reload]);
   const offline = useOfflineCheckIns(() => { void reload(); onChanged?.(); });
   // with no signal, the last records seen today (kept on the phone) still tell whether this person is checked in
   const [known, setKnown] = useState<KnownTap[] | null>(null);
@@ -43,7 +49,6 @@ export function CheckIn({ workplaces, plan, onChanged, refreshKey = 0 }: { workp
   const [workplaceId, setWorkplaceId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [result, setResult] = useState<AttendanceEvent | null>(null);
   const [note, setNote] = useState('');
   const [closing, setClosing] = useState(false);
   const [tally, setTally] = useState<CheckoutTally | null>(null);
@@ -73,19 +78,19 @@ export function CheckIn({ workplaces, plan, onChanged, refreshKey = 0 }: { workp
   }
 
   /** No signal: keep the tap on the phone; it is sent with the same key when back online. */
-  async function keepOnPhone(input: RecordAttendanceInput) {
+  async function keepOnPhone(input: RecordAttendanceInput, tappedAt: string) {
     if (input.eventType === 'check_out') {
       // the same request key is kept, so tapping Check out again once connected is a safe retry
       setError('Checking out needs internet. Connect and check out again.');
       return;
     }
-    await offline.save({ ...input, capturedAt: new Date().toISOString() });
+    await offline.save({ ...input, capturedAt: tappedAt });
     clearForm();
     setResult(null);
     setSavedOnPhone(true);
   }
 
-  async function submit(fix: Fix, wpId: string, type: 'check_in' | 'check_out', key: string) {
+  async function submit(fix: Fix, wpId: string, type: 'check_in' | 'check_out', key: string, tappedAt: string) {
     setBusy(true);
     setError(null);
     setSavedOnPhone(false);
@@ -97,26 +102,33 @@ export function CheckIn({ workplaces, plan, onChanged, refreshKey = 0 }: { workp
     try {
       // taps saved earlier go first, so the server sees them in the order they happened
       if (offline.waiting.length > 0 && !(await offline.sync())) {
-        await keepOnPhone(input);
+        await keepOnPhone(input, tappedAt);
         return;
       }
       let ev: AttendanceEvent;
       try {
-        ev = await attendance.record(input);
+        ev = await answeredInTime(attendance.record(input));
       } catch (e) {
         if (e instanceof ServiceError && e.code === 'OFFLINE') {
-          await keepOnPhone(input);
+          await keepOnPhone(input, tappedAt);
           return;
         }
         throw e;
       }
       clearForm();
       setResult(ev);
+      setSaved(ev);
       void services.notifications.dispatchPush(); // tell management now; best effort, never blocks the employee
-      await reload();
+      // the card already shows the new record; a slow refresh must not hold the button
+      void reload({ silent: true });
       onChanged?.();
     } catch (e) {
-      setError(errorMessage(e)); // the same key is kept, so tapping again is a safe retry
+      const stale = outOfDateText(e);
+      setError(stale ?? errorMessage(e)); // the same key is kept, so tapping again is a safe retry
+      if (stale) {
+        clearForm();
+        void reload({ silent: true });
+      }
     } finally {
       setBusy(false);
     }
@@ -127,6 +139,7 @@ export function CheckIn({ workplaces, plan, onChanged, refreshKey = 0 }: { workp
     setBusy(true);
     setError(null);
     setResult(null);
+    const tappedAt = new Date().toISOString(); // finding the position and waiting for an answer take time; the tap is what counts
     attemptKey.current ??= newKey();
     const key = attemptKey.current;
     try {
@@ -136,7 +149,7 @@ export function CheckIn({ workplaces, plan, onChanged, refreshKey = 0 }: { workp
         return;
       }
       const fix = await acquireFix();
-      await submit(fix, place.id, eventType, key);
+      await submit(fix, place.id, eventType, key, tappedAt);
     } catch (e) {
       setError(errorMessage(e));
       setBusy(false);

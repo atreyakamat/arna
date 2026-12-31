@@ -10,6 +10,7 @@ import { downloadBytes, downloadCsv } from '../../lib/download'
 import { errorMessage } from '../../lib/errors'
 import { useServices } from '../../lib/services'
 import { useSession } from '../../lib/session'
+import { SalaryDays } from './SalaryDays'
 
 const selectClass = 'mt-1 block w-full rounded-lg border border-slate-300 bg-surface px-3 py-2 text-sm'
 const longMonth = new Intl.DateTimeFormat('en-IN', { timeZone: 'UTC', month: 'long', year: 'numeric' })
@@ -35,7 +36,7 @@ function warningsOf(l: SalaryLine): string[] {
     l.basis === null ? 'No pay set (nothing to pay)' : null,
     l.openSessions > 0 ? `${plural(l.openSessions, 'check-in')} never checked out (counted 0)` : null,
     l.missingRateDays > 0 && l.basis !== null ? `${plural(l.missingRateDays, 'day')} not covered by this pay (no rate, or a different pay type that month; counted 0)` : null,
-    l.pendingPenalties > 0 ? `${l.pendingPenalties} penalt${l.pendingPenalties === 1 ? 'y' : 'ies'} still waiting (not counted)` : null,
+    l.pendingPenalties > 0 ? `${l.pendingPenalties} penalt${l.pendingPenalties === 1 ? 'y' : 'ies'} not signed (not counted)` : null,
   ].filter((x): x is string => x !== null)
 }
 const payText = (basis: PayBasis | null, amount: number | null) =>
@@ -53,6 +54,7 @@ export function Salary() {
   const [confirming, setConfirming] = useState(false)
   const [reopening, setReopening] = useState(false)
   const [reason, setReason] = useState('')
+  const [person, setPerson] = useState<string | null>(null)
   const q = useQuery({ queryKey: ['salary', month], queryFn: () => pay.salaryMonth(month) })
   const done = (m: SalaryMonth) => { qc.setQueryData(['salary', month], m); setConfirming(false); setReopening(false); setReason('') }
   const finalise = useMutation({ mutationFn: () => pay.finalise(month), onSuccess: done })
@@ -138,7 +140,7 @@ export function Salary() {
                     const w = warningsOf(l)
                     return (
                       <tr key={l.employeeId} className="border-b border-slate-100 align-top last:border-0">
-                        <td className="px-3 py-2"><span className="font-medium">{l.fullName}</span>{l.employeeCode && <span className="block text-xs text-slate-500">{l.employeeCode}</span>}</td>
+                        <td className="px-3 py-2"><button type="button" className="text-left font-medium text-brand-ink underline-offset-2 hover:underline" aria-expanded={person === l.employeeId} onClick={() => setPerson(person === l.employeeId ? null : l.employeeId)}>{l.fullName}</button>{l.employeeCode && <span className="block text-xs text-slate-500">{l.employeeCode}</span>}</td>
                         <td className="px-3 py-2">{payText(l.basis, l.amountPaise)}{l.rateChanges > 0 && <span className="block text-xs text-slate-500">changed in the month</span>}</td>
                         <td className="px-3 py-2">{l.daysPresent}{l.paidLeaveDays > 0 && <span className="block text-xs text-slate-500">+{plural(l.paidLeaveDays, 'paid leave day')}</span>}</td>
                         <td className="px-3 py-2">{lineDays(l)}</td>
@@ -161,10 +163,11 @@ export function Salary() {
               </table>
             </Card>
           )}
+          {person && lines.some((l) => l.employeeId === person) && <SalaryDays line={lines.find((l) => l.employeeId === person)!} month={month} onClose={() => setPerson(null)} />}
           <p className="mt-2 text-xs text-slate-500">
-            Monthly salary: a day&apos;s pay (salary ÷ {lines[0]?.dayBasis ?? 30}) comes off for each absent working day, unpaid leave day and day before the person started.
-            Paid leave, weekly offs and holidays are paid. Late days are only flagged. Hourly pay: hours worked × the rate.
-            {warnings > 0 && ' Fix a missed check-out with an attendance correction, set pay under Pay per person, and ask people to answer waiting penalties.'}
+            Choose a name to follow the salary day by day. Monthly salary: a day&apos;s pay (salary ÷ {lines[0]?.dayBasis ?? 30}) comes off for each absent working day, unpaid leave day and day before the person started.
+            Paid leave, weekly offs and holidays are paid. Late days are only flagged. Hourly pay: hours worked × the rate. A penalty comes off only after the employee signs for it.
+            {warnings > 0 && ' Fix a missed check-out with an attendance correction, set pay under Pay per person, and ask people to sign waiting penalties, or cancel them.'}
           </p>
         </div>
       )}
@@ -253,7 +256,7 @@ function RaiseForm() {
         </label>
         <label className="text-sm font-medium text-slate-700"><span className="block">Type</span>
           <select className={selectClass} value={kind} onChange={(e) => { setKind(e.target.value as PayAdjustmentKind); setAmount('') }}>
-            <option value="penalty">Penalty (the employee accepts or disputes)</option>
+            <option value="penalty">Penalty (counts only when the employee signs)</option>
             <option value="incentive">Incentive (counts at once)</option>
           </select>
         </label>
@@ -267,7 +270,7 @@ function RaiseForm() {
         <Button disabled={!employeeId || reason.trim().length < 3 || shown === null || raise.isPending} onClick={() => raise.mutate()}>
           {kind === 'penalty' ? `Raise ${shown ?? ''} penalty` : `Give ${shown ?? 'an'} incentive`}
         </Button>
-        {raise.isSuccess && <span role="status" className="text-sm text-slate-600">{raise.data.kind === 'penalty' ? 'Penalty sent. It counts once the employee accepts it.' : 'Incentive given.'}</span>}
+        {raise.isSuccess && <span role="status" className="text-sm text-slate-600">{raise.data.kind === 'penalty' ? 'Penalty sent. It counts only once the employee signs for it.' : 'Incentive given.'}</span>}
       </div>
     </Card>
   )
@@ -279,7 +282,7 @@ function AdjustmentRow({ a, me }: Readonly<{ a: PayAdjustment; me: string }>) {
   const [mode, setMode] = useState<'none' | 'decide' | 'cancel'>('none')
   const [note, setNote] = useState('')
   const after = () => { setMode('none'); setNote(''); void qc.invalidateQueries({ queryKey: ['pay-adjustments'] }); void qc.invalidateQueries({ queryKey: ['salary'] }) }
-  const decide = useMutation({ mutationFn: (uphold: boolean) => pay.decideDispute({ id: a.id, uphold, note }), onSuccess: after })
+  const decide = useMutation({ mutationFn: (askAgain: boolean) => pay.decideDispute({ id: a.id, askAgain, note }), onSuccess: after })
   const cancel = useMutation({ mutationFn: () => pay.cancel({ id: a.id, note }), onSuccess: after })
   const mine = a.raisedById === me
   const failure = firstError(decide.error, cancel.error)
@@ -293,26 +296,27 @@ function AdjustmentRow({ a, me }: Readonly<{ a: PayAdjustment; me: string }>) {
           </p>
           <p className="text-sm text-slate-700">{dayTitle(a.workDate)} · “{a.reason}”</p>
           <p className="text-xs text-slate-500">Raised by {a.raisedByName ?? 'a manager'}, {stamp.format(new Date(a.createdAt))}</p>
-          {a.disputeReason && <p className="text-sm text-amber-800">Employee disputes: “{a.disputeReason}”</p>}
+          {a.disputeReason && <p className="text-sm text-amber-800">Employee does not agree: “{a.disputeReason}”</p>}
+          {a.signature && <p className="text-xs text-slate-600">Signed by {a.signature.signedName}, {stamp.format(new Date(a.signature.signedAt))}: “{a.signature.statement}”</p>}
           {a.decisionNote && <p className="text-xs text-slate-500">{a.decidedByName ?? 'Manager'}: “{a.decisionNote}”</p>}
         </div>
         {mode === 'none' && (
           <div className="flex gap-2">
             {a.status === 'disputed' && (mine
-              ? <span className="text-xs text-slate-500">Another manager decides this, because you raised it.</span>
-              : <Button onClick={() => setMode('decide')}>Decide…</Button>)}
+              ? <span className="text-xs text-slate-500">Another manager answers this, because you raised it.</span>
+              : <Button onClick={() => setMode('decide')}>Answer…</Button>)}
             {a.status !== 'cancelled' && <Button variant="secondary" onClick={() => setMode('cancel')}>Cancel…</Button>}
           </div>
         )}
       </div>
       {mode !== 'none' && (
         <div className="mt-3 space-y-2">
-          <label htmlFor={`note-${a.id}`} className="text-sm font-medium text-slate-700">{mode === 'decide' ? 'Your decision note (the employee sees this)' : 'Why cancel it? (the employee sees this)'}</label>
+          <label htmlFor={`note-${a.id}`} className="text-sm font-medium text-slate-700">{mode === 'decide' ? 'Your answer (the employee sees this). Asking again does not make it count: only their signature does.' : 'Why cancel it? (the employee sees this)'}</label>
           <textarea id={`note-${a.id}`} rows={2} maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} className="block w-full rounded-lg border border-slate-300 bg-surface px-3 py-2 text-sm" />
           <div className="flex flex-wrap gap-2">
             {mode === 'decide' ? (
               <>
-                <Button disabled={decide.isPending || note.trim().length < 3} onClick={() => decide.mutate(true)}>Uphold penalty</Button>
+                <Button disabled={decide.isPending || note.trim().length < 3} onClick={() => decide.mutate(true)}>Ask them again</Button>
                 <Button variant="secondary" disabled={decide.isPending || note.trim().length < 3} onClick={() => decide.mutate(false)}>Cancel penalty</Button>
               </>
             ) : <Button variant="danger" disabled={cancel.isPending || note.trim().length < 3} onClick={() => cancel.mutate()}>Cancel this {a.kind}</Button>}
@@ -334,14 +338,14 @@ export function Adjustments() {
   const q = useQuery({ queryKey: ['pay-adjustments', month], queryFn: () => pay.listAdjustments({ month }) })
   const rows = (q.data ?? []).filter((a) => filter === 'all' || a.status === filter)
   const disputed = (q.data ?? []).filter((a) => a.status === 'disputed').length
-  const disputedLabel = disputed > 0 ? `Disputed (${disputed})` : 'Disputed'
+  const disputedLabel = disputed > 0 ? `Refused (${disputed})` : 'Refused'
   return (
     <>
       <RaiseForm />
       <div className="mb-3 flex flex-wrap items-end gap-3">
         <div className="w-48"><Field label="Month" type="month" max={today.slice(0, 7)} value={month} onChange={(e) => e.target.value && setMonth(e.target.value)} /></div>
         <div role="tablist" aria-label="Filter" className="flex flex-wrap gap-2">
-          {([['all', 'All'], ['disputed', disputedLabel], ['pending', 'Waiting for the employee']] as const).map(([k, label]) => (
+          {([['all', 'All'], ['disputed', disputedLabel], ['pending', 'Waiting for a signature']] as const).map(([k, label]) => (
             <Button key={k} role="tab" aria-selected={filter === k} variant={filter === k ? 'primary' : 'secondary'} onClick={() => setFilter(k)}>{label}</Button>
           ))}
         </div>

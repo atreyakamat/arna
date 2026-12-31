@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor } from '@testing-library/react'
+import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { DEMO_ACCOUNTS, ServiceError } from '@arna/services'
@@ -73,15 +73,81 @@ describe('Performance page', () => {
     fireEvent.change(screen.getByLabelText('Day it is about'), { target: { value: '2026-12-15' } }) // the page's own "today" is the real clock
     await user.type(screen.getByLabelText('Reason (the employee sees this)'), 'Did not check out')
     await user.click(await screen.findByRole('button', { name: 'Raise ₹200 penalty' }))
-    expect(await screen.findByText('Penalty sent. It counts once the employee accepts it.')).toBeTruthy()
-    expect(await screen.findByText('Waiting for the employee', { selector: 'span' })).toBeTruthy()
+    expect(await screen.findByText('Penalty sent. It counts only once the employee signs for it.')).toBeTruthy()
+    expect(await screen.findByText('Waiting for a signature', { selector: 'span' })).toBeTruthy()
 
     await user.click(screen.getByRole('tab', { name: 'Salary' }))
     expect(await screen.findByText('Draft')).toBeTruthy()
     expect(await screen.findAllByText('₹30,000 a month')).not.toHaveLength(0)
     expect(screen.getByText('1 check-in never checked out (counted 0)')).toBeTruthy()
-    expect(screen.getByText('1 penalty still waiting (not counted)')).toBeTruthy()
+    expect(screen.getByText('1 penalty not signed (not counted)')).toBeTruthy()
     expect(screen.queryByRole('button', { name: /Finalise/ })).toBeNull() // December is not over
+  })
+
+  it('salary day by day: from the salary to the total, with the signed penalty and its words; a refused one takes nothing', async () => {
+    const services = await world()
+    const signInAs = async (who: 'employee' | 'superUser' | 'admin') => { await services.auth.signOut(); await services.auth.signIn(DEMO_ACCOUNTS[who].phone, DEMO_ACCOUNTS[who].password) }
+    await signInAs('superUser')
+    const empId = (await services.employees.list()).find((p) => p.fullName === 'Demo Employee')!.id
+    await services.pay.setRate({ employeeId: empId, rupees: 30_000, effectiveFrom: '2026-12-01' })
+    const raise = (reason: string, rupees: number, kind: 'penalty' | 'incentive' = 'penalty') => services.pay.raise({ employeeId: empId, kind, workDate: '2026-12-15', reason, rupees })
+    const signedOne = await raise('Did not check out', 200)
+    const refusedOne = await raise('Till left open', 900)
+    await raise('Stock count', 500, 'incentive')
+    await signInAs('employee')
+    await services.pay.sign({ id: signedOne.id, name: 'Demo Employee', amountPaise: 20_000, workDate: '2026-12-15', reason: 'Did not check out' })
+    await services.pay.refuse({ id: refusedOne.id, reason: 'It was not me' })
+    await signInAs('admin')
+    const line = (await services.pay.salaryMonth('2026-12')).lines.find((l) => l.employeeId === empId)!
+    expect(line).toMatchObject({ penaltyPaise: 20_000, incentivePaise: 50_000, pendingPenalties: 1 })
+    await services.auth.signOut()
+
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(NOW)
+    onTestFinished(() => { vi.useRealTimers() })
+    const user = userEvent.setup()
+    await signIn(user, 'admin')
+    await user.click(await screen.findByRole('link', { name: 'Performance' }))
+    await user.click(await screen.findByRole('tab', { name: 'Salary' }, { timeout: 4000 }))
+    await user.click(await screen.findByRole('button', { name: 'Demo Employee' }))
+    const table = await screen.findByRole('table', { name: 'Demo Employee, salary day by day' })
+    const rows = within(table).getAllByRole('row').map((r) => r.textContent ?? '')
+    expect(rows[1]).toContain('Monthly salary₹30,000')
+    expect(rows.filter((r) => r.includes('Absent')).every((r) => r.includes('−₹1,000'))).toBe(true)
+    expect(rows.some((r) => r.includes('Penalty, signed: Did not check out') && r.includes('−₹200'))).toBe(true)
+    expect(rows.some((r) => r.includes('Incentive: Stock count') && r.includes('+₹500'))).toBe(true)
+    expect(rows.some((r) => r.includes('Till left open'))).toBe(false)
+    // the last line before the total already shows the total
+    const total = rows.at(-1)!.replace('Total', '')
+    expect(rows.at(-2)!.endsWith(total)).toBe(true)
+
+    await user.click(screen.getByRole('tab', { name: 'Penalties and incentives' }))
+    expect(await screen.findByText(/^Signed by Demo Employee.*I agree to this penalty of ₹200\.00 for 15 Dec 2026/)).toBeTruthy()
+    await user.click(screen.getByRole('button', { name: 'Answer…' }))
+    await user.type(screen.getByLabelText(/Asking again does not make it count/), 'Please look again')
+    await user.click(screen.getByRole('button', { name: 'Ask them again' }))
+    expect(await screen.findByText('Waiting for a signature', { selector: 'span' })).toBeTruthy()
+    expect((await services.pay.salaryMonth('2026-12')).lines.find((l) => l.employeeId === empId)).toMatchObject({ penaltyPaise: 20_000, pendingPenalties: 1 })
+  })
+
+  it('hours by day: everyone on one day, and the day before with a forgotten check-out marked', async () => {
+    await world()
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(NOW)
+    onTestFinished(() => { vi.useRealTimers() })
+    const user = userEvent.setup()
+    await signIn(user)
+    await user.click(await screen.findByRole('link', { name: 'Performance' }))
+    await user.click(await screen.findByRole('tab', { name: 'Hours by day' }, { timeout: 4000 }))
+    const row = () => screen.getByText('Demo Employee').closest('tr')!.textContent
+    await screen.findByText('Demo Employee')
+    expect(row()).toContain('Not in yet')
+    expect((screen.getByRole('button', { name: 'Next day' }) as HTMLButtonElement).disabled).toBe(true)
+    await user.click(screen.getByRole('button', { name: 'Previous day' }))
+    await waitFor(() => expect(row()).toContain('Never checked out: not counted'))
+    fireEvent.change(screen.getByLabelText('Day'), { target: { value: '2026-12-14' } })
+    await waitFor(() => expect(row()).toContain('4 h'))
+    expect(screen.getByRole('heading', { name: /Monday,? 14 December 2026: 4 h in all/ })).toBeTruthy()
   })
 
   it('a Super User changes the settings', async () => {

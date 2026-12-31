@@ -38,6 +38,13 @@ language sql stable security definer set search_path = '' as
 $$ select exists (select 1 from public.penalty_signatures where adjustment_id = p_id) $$;
 revoke all on function public.penalty_is_signed(uuid) from public, anon, authenticated;
 
+-- The exact words a person signs. penaltyStatement() in packages/business-logic shows the same ones on the phone.
+create function public.penalty_statement(p_paise integer, p_date date, p_reason text) returns text
+language sql stable set search_path = '' as
+$$ select format('I agree to this penalty of ₹%s for %s: "%s". It will be taken from my %s salary.', to_char(p_paise / 100.0, 'FM9999990.00'),
+                 to_char(p_date, 'FMDD Mon YYYY'), p_reason, to_char(p_date, 'FMMonth YYYY')) $$;
+revoke all on function public.penalty_statement(integer, date, text) from public, anon, authenticated;
+
 -- Answers given before signing existed: put them back to the person, in months that are not closed.
 with back as (
   update public.pay_adjustments x set status = 'pending'
@@ -95,8 +102,7 @@ begin
   end if;
   insert into public.penalty_signatures(adjustment_id, employee_id, signed_name, amount_paise, work_date, reason, statement)
   values (x.id, me, typed, x.amount_paise, x.work_date, x.reason,
-          format('I agree to this penalty of ₹%s for %s: "%s". It will be taken from my %s salary.', to_char(x.amount_paise / 100.0, 'FM9999990.00'),
-                 to_char(x.work_date, 'FMDD Mon YYYY'), x.reason, to_char(x.work_date, 'FMMonth YYYY')));
+          public.penalty_statement(x.amount_paise, x.work_date, x.reason));
   update public.pay_adjustments set status = 'accepted', responded_at = now() where id = x.id returning * into x;
   insert into public.audit_logs(actor_id, action, entity_type, entity_id, summary)
   values (me, 'pay.penalty_signed', 'pay_adjustment', x.id,

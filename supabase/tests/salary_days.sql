@@ -175,6 +175,8 @@ select test.fails('P25 a refused one is not signed by accident', $$select public
 select test.logout();
 select test.fails('P26 not even the database owner can rewrite a signature', $$update public.penalty_signatures set amount_paise = 1$$);
 select test.fails('P27 ...or delete it', $$delete from public.penalty_signatures$$);
+select test.check('P27b the words signed are the ones the phone shows (same text in salary.test.ts)',
+  public.penalty_statement(1234550, '2026-12-05', 'Shop "A" opened late') = 'I agree to this penalty of ₹12345.50 for 5 Dec 2026: "Shop "A" opened late". It will be taken from my December 2026 salary.');
 select test.check('P28 a refused penalty never comes off', (test.line()).penalty_paise = 20000);
 
 select test.login('00000000-0000-0000-0000-0000000000a1', 'aal2');

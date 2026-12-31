@@ -25,7 +25,7 @@ export interface PersonSummary {
 /** Totals for one person over the days loaded (days after today are not counted). */
 export function summarise(p: Pick<Profile, 'id' | 'fullName'>, days: DayHours[], today: string, report: MonthlyReportRow | null, adjustments: PayAdjustment[]): PersonSummary {
   const past = days.filter((d) => d.date <= today)
-  const counted = adjustments.filter((a) => a.employeeId === p.id && adjustmentCounts(a.status))
+  const counted = adjustments.filter((a) => a.employeeId === p.id && adjustmentCounts(a))
   const inc = counted.filter((a) => a.kind === 'incentive')
   const pen = counted.filter((a) => a.kind === 'penalty')
   return {

@@ -1075,15 +1075,25 @@ export type PayAdjustmentKind = (typeof PAY_ADJUSTMENT_KINDS)[number];
 export const PAY_ADJUSTMENT_STATUSES = ['pending', 'accepted', 'disputed', 'upheld', 'given', 'cancelled'] as const;
 export type PayAdjustmentStatus = (typeof PAY_ADJUSTMENT_STATUSES)[number];
 export const PAY_ADJUSTMENT_STATUS_LABEL: Record<PayAdjustmentStatus, string> = {
-  pending: 'Waiting for the employee',
-  accepted: 'Accepted',
-  disputed: 'Disputed',
-  upheld: 'Upheld after dispute',
+  pending: 'Waiting for a signature',
+  accepted: 'Signed',
+  disputed: 'Refused',
+  // (only in months closed before signing existed)
+  upheld: 'Not signed',
   given: 'Given',
   cancelled: 'Cancelled',
 };
-/** Counts in salary. Pending and disputed penalties do not count until accepted or upheld. */
-export const adjustmentCounts = (s: PayAdjustmentStatus): boolean => s === 'accepted' || s === 'upheld' || s === 'given';
+/** Counts in salary: an incentive once given, a penalty only once the employee has signed for it. */
+export const adjustmentCounts = (a: Pick<PayAdjustment, 'kind' | 'status' | 'signature'>): boolean =>
+  a.kind === 'incentive' ? a.status === 'given' : a.status === 'accepted' && a.signature !== null;
+
+/** The employee's own acceptance of a penalty. Written once, never changed. */
+export interface PenaltySignature {
+  signedName: string;
+  signedAt: string;
+  /** The words they agreed to, with the amount, the day and the reason. */
+  statement: string;
+}
 
 export interface PayAdjustment {
   id: string;
@@ -1105,6 +1115,7 @@ export interface PayAdjustment {
   decidedByName: string | null;
   decidedAt: string | null;
   decisionNote: string | null;
+  signature: PenaltySignature | null;
 }
 const reasonText = z.string().trim().min(3, 'Write a reason (at least 3 characters)').max(500, 'Keep it under 500 characters');
 export const raiseAdjustmentSchema = z.object({
@@ -1118,10 +1129,27 @@ export const raiseAdjustmentSchema = z.object({
   rupees: rupeesToPaise.nullable().default(null),
 }).refine((v) => v.kind !== 'incentive' || v.rupees !== null, { message: 'Choose or type the amount', path: ['rupees'] });
 export type RaiseAdjustmentInput = z.input<typeof raiseAdjustmentSchema>;
-export const respondPenaltySchema = z.object({ id: z.string().min(1), accept: z.boolean(), reason: z.string().trim().max(500).nullable().default(null) })
-  .refine((v) => v.accept || (v.reason ?? '').length >= 3, { message: 'Say why you dispute it (at least 3 characters)', path: ['reason'] });
-export type RespondPenaltyInput = z.input<typeof respondPenaltySchema>;
-export const decideDisputeSchema = z.object({ id: z.string().min(1), uphold: z.boolean(), note: reasonText });
+/** What was on the screen goes back with the signature, so nobody signs for something else. */
+export const signPenaltySchema = z.object({
+  id: z.string().min(1),
+  name: z.string().trim().min(1, 'Type your full name to sign').max(200),
+  amountPaise: z.number().int().positive(),
+  workDate: isoDateSchema,
+  reason: z.string().min(1),
+});
+export type SignPenaltyInput = z.input<typeof signPenaltySchema>;
+/** "asha  NAIK " signs for "Asha Naik": capitals and extra spaces do not matter (sign_penalty() checks the same way). */
+export const sameName = (typed: string, own: string): boolean => {
+  const plain = (x: string) => x.trim().replace(/\s+/g, ' ').toLowerCase();
+  return plain(typed) !== '' && plain(typed) === plain(own);
+};
+export const refusePenaltySchema = z.object({
+  id: z.string().min(1),
+  reason: z.string().trim().min(3, 'Say why you do not agree (at least 3 characters)').max(500, 'Keep it under 500 characters'),
+});
+export type RefusePenaltyInput = z.input<typeof refusePenaltySchema>;
+/** askAgain puts it to the person once more with the note; it still counts only if they sign. Otherwise it is cancelled. */
+export const decideDisputeSchema = z.object({ id: z.string().min(1), askAgain: z.boolean(), note: reasonText });
 export type DecideDisputeInput = z.input<typeof decideDisputeSchema>;
 export const cancelAdjustmentSchema = z.object({ id: z.string().min(1), note: reasonText });
 export type CancelAdjustmentInput = z.input<typeof cancelAdjustmentSchema>;
@@ -1158,7 +1186,7 @@ export interface SalaryLine {
   incentives: number;
   penaltyPaise: number;
   penalties: number;
-  /** Penalties still pending or disputed: not counted. */
+  /** Penalties the person has not signed: not counted. */
   pendingPenalties: number;
   totalPaise: number;
 }

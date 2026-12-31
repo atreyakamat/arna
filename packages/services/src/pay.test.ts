@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createInMemoryServices, DEMO_ACCOUNTS } from './memory';
-import { toDayHours, toPayAdjustment, toSalaryLine, toUpcoming } from './supabase';
+import { toDayHours, toPayAdjustment, toSalaryDay, toSalaryLine, toUpcoming } from './supabase';
 
 // Demo shift Mon-Sat 09:00-18:00; 19 Dec 2026 is a holiday (Goa Liberation Day); Sundays are off.
 const at = (date: string, hhmm: string) => Date.parse(`${date}T${hhmm}:00+05:30`);
@@ -60,20 +60,35 @@ describe('pay (in-memory adapter mirrors 0042/0043)', () => {
     expect(inc).toMatchObject({ status: 'given', amountPaise: 50_000 });
 
     await as('employee');
-    expect((await s.notifications.listMine()).map((x) => x.title)).toEqual(expect.arrayContaining(['Penalty of ₹200: please accept or dispute', 'Incentive of ₹500']));
+    expect((await s.notifications.listMine()).map((x) => x.title)).toEqual(expect.arrayContaining(['Penalty of ₹200: sign it if you agree', 'Incentive of ₹500']));
     expect(await s.pay.myAdjustments()).toHaveLength(2);
     expect(await s.pay.listRates()).toHaveLength(1);
-    await expect(s.pay.respond({ id: pen.id, accept: false })).rejects.toMatchObject({ code: 'VALIDATION' });
-    expect(await s.pay.respond({ id: pen.id, accept: false, reason: 'My phone died, I left at 6' })).toMatchObject({ status: 'disputed' });
-    await expect(s.pay.respond({ id: pen.id, accept: true })).rejects.toMatchObject({ code: 'CONFLICT' });
+    await expect(s.pay.refuse({ id: pen.id, reason: ' ' })).rejects.toMatchObject({ code: 'VALIDATION' });
+    expect(await s.pay.refuse({ id: pen.id, reason: 'My phone died, I left at 6' })).toMatchObject({ status: 'disputed' });
+    const shown = { id: pen.id, amountPaise: 20_000, workDate: '2026-11-06', reason: 'Did not check out' };
+    await expect(s.pay.sign({ ...shown, name: 'Demo Employee' })).rejects.toMatchObject({ code: 'CONFLICT' });
 
     await as('superUser');
-    await expect(s.pay.decideDispute({ id: pen.id, uphold: true, note: 'Rules' })).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    await expect(s.pay.decideDispute({ id: pen.id, askAgain: true, note: 'Rules' })).rejects.toMatchObject({ code: 'FORBIDDEN' });
     nov = await s.pay.salaryMonth('2026-11');
     expect(nov.lines.find((l) => l.employeeId === empId)).toMatchObject({ pendingPenalties: 1, penaltyPaise: 0, incentivePaise: 50_000, totalPaise: 650_000 });
     await as('admin');
     expect((await s.notifications.listMine()).some((x) => x.kind === 'pay_dispute' && x.flagged)).toBe(true);
-    expect(await s.pay.decideDispute({ id: pen.id, uphold: true, note: 'Please fix it with a correction next time' })).toMatchObject({ status: 'upheld' });
+    expect(await s.pay.decideDispute({ id: pen.id, askAgain: true, note: 'Please fix it with a correction next time' })).toMatchObject({ status: 'pending' });
+    // asked again is still not signed: nothing comes off and the month stays open
+    expect((await s.pay.salaryMonth('2026-11')).lines.find((l) => l.employeeId === empId)).toMatchObject({ pendingPenalties: 1, penaltyPaise: 0 });
+    await expect(s.pay.finalise('2026-11')).rejects.toMatchObject({ code: 'CONFLICT' });
+    await expect(s.pay.sign({ ...shown, name: 'Demo Employee' })).rejects.toMatchObject({ code: 'NOT_FOUND' }); // a manager cannot sign
+    await as('employee');
+    await expect(s.pay.sign({ ...shown, name: 'Someone Else' })).rejects.toMatchObject({ code: 'VALIDATION' });
+    await expect(s.pay.sign({ ...shown, name: 'Demo Employee', amountPaise: 10_000 })).rejects.toMatchObject({ code: 'VALIDATION' });
+    await expect(s.pay.sign({ ...shown, name: 'Demo Employee', reason: 'Other' })).rejects.toMatchObject({ code: 'VALIDATION' });
+    const signed = await s.pay.sign({ ...shown, name: ' demo  EMPLOYEE ' });
+    expect(signed).toMatchObject({ status: 'accepted', signature: { signedName: 'demo EMPLOYEE',
+      statement: 'I agree to this penalty of ₹200.00 for 6 Nov 2026: "Did not check out". It will be taken from my November 2026 salary.' } });
+    await expect(s.pay.sign({ ...shown, name: 'Demo Employee' })).rejects.toMatchObject({ code: 'CONFLICT' });
+    await expect(s.pay.refuse({ id: pen.id, reason: 'Changed my mind' })).rejects.toMatchObject({ code: 'CONFLICT' });
+    await as('admin');
     expect(await s.pay.setSettings({ penaltyRupees: 250 })).toMatchObject({ adjustmentPaise: 25_000 });
 
     await expect(s.pay.finalise('2026-12')).rejects.toMatchObject({ code: 'VALIDATION' });
@@ -93,6 +108,31 @@ describe('pay (in-memory adapter mirrors 0042/0043)', () => {
     expect((await s.pay.cancel({ id: inc.id, note: 'Counted twice' })).status).toBe('cancelled');
     await as('employee');
     expect(await s.pay.mySalary()).toEqual([]);
+  });
+
+  it('salary day by day adds up to the line, and stays as it was once the month is finalised', async () => {
+    const { s, as, empId, punch, setTime } = await world();
+    await punch(at('2026-11-05', '09:00'), 'check_in');
+    await punch(at('2026-11-05', '18:00'), 'check_out');
+    setTime(at('2026-12-16', '10:00'));
+    await as('employee');
+    await expect(s.pay.salaryDays(empId, '2026-11')).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    await expect(s.reports.teamHours('2026-11-05', '2026-11-05')).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    await as('superUser');
+    await s.pay.setRate({ employeeId: empId, rupees: 29_999.99, effectiveFrom: '2026-11-01' });
+    const line = (await s.pay.salaryMonth('2026-11')).lines.find((l) => l.employeeId === empId)!;
+    const days = await s.pay.salaryDays(empId, '2026-11');
+    expect(days).toHaveLength(30);
+    expect(days.slice(3, 8).map((d) => d.kind)).toEqual(['before_start', 'worked', 'absent', 'absent', 'day_off']);
+    expect(line.basePaise + line.deductionPaise + days.reduce((t, d) => t + d.changePaise, 0)).toBe(line.totalPaise);
+    await s.pay.finalise('2026-11');
+    await s.leave.balances(2026);
+    expect(await s.pay.salaryDays(empId, '2026-11')).toEqual(days);
+    const [d] = await s.reports.teamHours('2026-11-05', '2026-11-05').then((x) => x.filter((y) => y.employeeId === empId));
+    expect(d).toMatchObject({ fullName: 'Demo Employee', workedMinutes: 540, autoOut: false, openSession: false });
+    await expect(s.reports.teamHours('2026-10-01', '2026-11-05')).rejects.toMatchObject({ code: 'VALIDATION' });
+    const su = (await s.employees.list()).find((p) => p.role === 'super_user')!;
+    await expect(s.pay.salaryDays(su.id, '2026-11')).rejects.toMatchObject({ code: 'NOT_FOUND' });
   });
 
   it('a day\'s pay can be salary / days in the month', async () => {
@@ -177,7 +217,7 @@ describe('review fixes (in-memory adapter mirrors 0042/0043)', () => {
     const pen = await s.pay.raise({ employeeId: empId, kind: 'penalty', workDate: '2026-11-20', reason: 'Late' });
     await expect(s.pay.finalise('2026-11')).rejects.toMatchObject({ code: 'CONFLICT' });
     await as('employee');
-    await s.pay.respond({ id: pen.id, accept: true });
+    await s.pay.sign({ id: pen.id, name: 'Demo Employee', amountPaise: pen.amountPaise, workDate: pen.workDate, reason: pen.reason });
     await as('superUser');
     expect((await s.pay.finalise('2026-11')).status).toBe('final');
   });
@@ -296,6 +336,13 @@ describe('row mappers', () => {
       .toMatchObject({ date: '2026-12-01', overtimeMinutes: 120, lateOut: true });
     expect(toPayAdjustment({ id: 'x', employee_id: 'e', kind: 'penalty', amount_paise: 20000, work_date: '2026-12-01', reason: 'Late', occurrence_id: null, item_id: null,
       status: 'pending', raised_by: 'm', created_at: 'c', responded_at: null, dispute_reason: null, decided_at: null, decision_note: null, raiser: { full_name: 'Boss' } }))
-      .toMatchObject({ kind: 'penalty', amountPaise: 20_000, raisedByName: 'Boss', employeeName: null });
+      .toMatchObject({ kind: 'penalty', amountPaise: 20_000, raisedByName: 'Boss', employeeName: null, signature: null });
+    const row = { signed_name: 'A B', signed_at: 't', statement: 'I agree' };
+    for (const signature of [row, [row]]) {
+      expect(toPayAdjustment({ id: 'x', employee_id: 'e', kind: 'penalty', amount_paise: 1, work_date: 'd', reason: 'r', occurrence_id: null, item_id: null, status: 'accepted', raised_by: 'm',
+        created_at: 'c', responded_at: 't', dispute_reason: null, decided_at: null, decision_note: null, signature }).signature).toEqual({ signedName: 'A B', signedAt: 't', statement: 'I agree' });
+    }
+    expect(toSalaryDay({ work_date: '2026-12-01', kind: 'absent', leave_type: null, basis: 'monthly', rate_paise: 3000000, day_paise: '100000', change_paise: '-100000', worked_minutes: 0,
+      overtime_minutes: 0, first_in: null, last_out: null, late_in: false, open_session: false, auto_out: false })).toMatchObject({ date: '2026-12-01', kind: 'absent', dayPaise: 100_000, changePaise: -100_000 });
   });
 });

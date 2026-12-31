@@ -157,23 +157,24 @@ function Money({ data, busy, run }: Shared & { data: Data }) {
         <DateField label="Day it is about" value={day} onChange={setDay} max={istDate()} />
         <Field label="Reason (the employee sees this)" value={reason} onChangeText={setReason} maxLength={500} multiline />
         <Button title={kind === 'penalty' ? 'Send penalty' : 'Give incentive'} busy={busy === 'raise'} disabled={!who || reason.trim().length < 3 || (kind === 'incentive' && !(Number(rupees) > 0))}
-          onPress={() => void run('raise', () => pay.raise({ employeeId: who, kind, workDate: day, reason, rupees: amount(rupees) ?? null }), kind === 'penalty' ? 'Penalty sent. It counts once they accept it.' : 'Incentive given').then((ok) => { if (ok) { setReason(''); setRupees(''); } })} />
+          onPress={() => void run('raise', () => pay.raise({ employeeId: who, kind, workDate: day, reason, rupees: amount(rupees) ?? null }), kind === 'penalty' ? 'Penalty sent. It counts only once they sign for it.' : 'Incentive given').then((ok) => { if (ok) { setReason(''); setRupees(''); } })} />
       </Card>
       {data.adjustments.length === 0 ? <Empty title="Nothing this month" /> : null}
       {data.adjustments.map((a) => (
         <Card key={a.id}>
           <Text style={{ color: colors.ink, fontWeight: '700' }}>{a.employeeName ?? 'Employee'}: {a.kind === 'penalty' ? 'Penalty' : 'Incentive'} {formatRupees(a.amountPaise)}</Text>
           <Text style={{ color: colors.muted }}>{PAY_ADJUSTMENT_STATUS_LABEL[a.status]} · {a.workDate} · “{a.reason}”</Text>
-          {a.disputeReason ? <Text style={{ color: colors.ink, marginTop: 4 }}>Disputed: “{a.disputeReason}”</Text> : null}
-          {a.status === 'disputed' && a.raisedById === session?.profileId ? <Text style={{ color: colors.muted, fontSize: 12 }}>Another manager decides this, because you raised it.</Text> : null}
+          {a.disputeReason ? <Text style={{ color: colors.ink, marginTop: 4 }}>Does not agree: “{a.disputeReason}”</Text> : null}
+          {a.signature ? <Text style={{ color: colors.muted, fontSize: 12, marginTop: 4 }}>Signed by {a.signature.signedName}</Text> : null}
+          {a.status === 'disputed' && a.raisedById === session?.profileId ? <Text style={{ color: colors.muted, fontSize: 12 }}>Another manager answers this, because you raised it.</Text> : null}
           {a.status === 'cancelled' ? null : acting === a.id ? (
             <View style={{ marginTop: 8 }}>
               <Field label="Note (the employee sees this)" value={why} onChangeText={setWhy} maxLength={500} multiline />
-              {a.status === 'disputed' && a.raisedById !== session?.profileId ? <Button title="Uphold penalty" busy={busy === a.id} disabled={why.trim().length < 3} onPress={() => void run(a.id, () => pay.decideDispute({ id: a.id, uphold: true, note: why }), 'Penalty upheld').then((ok) => ok && closed())} /> : null}
+              {a.status === 'disputed' && a.raisedById !== session?.profileId ? <Button title="Ask them again" busy={busy === a.id} disabled={why.trim().length < 3} onPress={() => void run(a.id, () => pay.decideDispute({ id: a.id, askAgain: true, note: why }), 'Asked again. It counts only if they sign.').then((ok) => ok && closed())} /> : null}
               <Button title={`Cancel this ${a.kind}`} variant="danger" busy={busy === a.id} disabled={why.trim().length < 3} onPress={() => void run(a.id, () => pay.cancel({ id: a.id, note: why }), 'Cancelled').then((ok) => ok && closed())} />
               <Button title="Back" variant="ghost" onPress={closed} />
             </View>
-          ) : <Button title={a.status === 'disputed' ? 'Decide…' : 'Cancel…'} variant="secondary" onPress={() => { setActing(a.id); setWhy(''); }} />}
+          ) : <Button title={a.status === 'disputed' ? 'Answer…' : 'Cancel…'} variant="secondary" onPress={() => { setActing(a.id); setWhy(''); }} />}
         </Card>
       ))}
     </>

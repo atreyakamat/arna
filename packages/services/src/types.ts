@@ -64,14 +64,15 @@ import type {
   PayAdjustment,
   PayAdjustmentStatus,
   RaiseAdjustmentInput,
-  RespondPenaltyInput,
+  SignPenaltyInput,
+  RefusePenaltyInput,
   DecideDisputeInput,
   CancelAdjustmentInput,
   SalaryMonth,
   MySalary,
 } from '@arna/validation';
 import type { AppRole } from '@arna/shared';
-import type { DayHours, ResolvedDay, StatementDay } from '@arna/business-logic';
+import type { DayHours, SalaryDay, ResolvedDay, StatementDay } from '@arna/business-logic';
 
 export type ServiceErrorCode =
   | 'UNAUTHENTICATED'
@@ -456,8 +457,8 @@ export interface LeaveService {
 
 /**
  * Pay (0042/0043, change request). Admin and Super User set each person's monthly salary (or an hourly rate), raise
- * penalties (₹200 to start) and give incentives of any amount. Employees accept or dispute penalties; a manager other
- * than the one who raised it settles a dispute. Monthly salary loses a day's pay for each unpaid day; hourly pay is
+ * penalties (₹200 to start) and give incentives of any amount. A penalty counts only once the
+ * employee signs for it (0082); refused, a manager other than the one who raised it cancels it or asks again. Monthly salary loses a day's pay for each unpaid day; hourly pay is
  * hours worked x rate; both add incentives and take off penalties. Finalising freezes a finished month.
  */
 export interface PayService {
@@ -475,14 +476,18 @@ export interface PayService {
   myAdjustments(): Promise<PayAdjustment[]>;
   /** Management only. A penalty waits for the employee; an incentive counts at once. */
   raise(input: RaiseAdjustmentInput): Promise<PayAdjustment>;
-  /** Employee only, own pending penalty: accept, or dispute with a reason. */
-  respond(input: RespondPenaltyInput): Promise<PayAdjustment>;
-  /** Management only, not the manager who raised it (unless nobody else is active). Upholding counts it; otherwise it is cancelled. */
+  /** Employee only, own waiting penalty: sign for it, with their own name and exactly what was shown. */
+  sign(input: SignPenaltyInput): Promise<PayAdjustment>;
+  /** Employee only, own waiting penalty: refuse it with a reason. It does not count. */
+  refuse(input: RefusePenaltyInput): Promise<PayAdjustment>;
+  /** Management only, not the manager who raised it (unless nobody else is active). Ask the person again, or cancel it. Never imposed. */
   decideDispute(input: DecideDisputeInput): Promise<PayAdjustment>;
   /** Management only. Cancels a penalty or incentive with a note (kept, never deleted). */
   cancel(input: CancelAdjustmentInput): Promise<PayAdjustment>;
   /** Management only. The finalised snapshot when there is one, otherwise the live draft (up to today). */
   salaryMonth(month: string): Promise<SalaryMonth>;
+  /** Management only. One person's month, day by day: what each day was and what it adds or takes. Frozen once finalised. */
+  salaryDays(employeeId: string, month: string): Promise<SalaryDay[]>;
   /** Management only. The facts for the Excel monthly statement (0048): every person, every day of the month. */
   monthlyStatement(month: string): Promise<MonthlyStatement>;
   /** Management only. Freezes a month that is over. */
@@ -491,6 +496,12 @@ export interface PayService {
   reopen(month: string, reason: string): Promise<SalaryMonth>;
   /** Employee only. Their own finalised months, newest first. */
   mySalary(): Promise<MySalary[]>;
+}
+
+/** One person's hours on one day, with whose they are. */
+export interface TeamDay extends DayHours {
+  employeeId: string;
+  fullName: string;
 }
 
 /** One person's row on the monthly statement: who, where, and the facts of each day (codes and totals come from business-logic). */
@@ -560,6 +571,8 @@ export interface ReportService {
   taskLog(from: string, to: string): Promise<TaskLogRow[]>;
   /** One person's days (0043): kind of day, hours worked, late in/out, short, overtime. At most 92 days. */
   employeeDays(employeeId: string, from: string, to: string): Promise<DayHours[]>;
+  /** Management only. Everyone's hours for each day of a range of at most 31 days, by name then date. */
+  teamHours(from: string, to: string): Promise<TeamDay[]>;
 }
 
 /** SOW 6.1: the employee's own end-of-day report, with private attachments. */

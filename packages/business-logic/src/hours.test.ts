@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { dayHours, daySessions, effectiveBreak, monthlyBase, shiftPaidMinutes, type HoursEvent } from './hours';
+import { dayHours, daySessions, effectiveBreak, shiftPaidMinutes, type HoursEvent } from './hours';
 
 const D = '2026-11-05';
 const at = (t: string, eventType: 'check_in' | 'check_out', isCorrection = false): HoursEvent => ({
@@ -65,14 +65,5 @@ describe('shift helpers', () => {
   it('a shift of 5 hours or less has no break', () => {
     expect(effectiveBreak('09:00', '14:00', 60)).toBe(0);
     expect(effectiveBreak('09:00', '14:01', 60)).toBe(60);
-  });
-});
-
-describe('monthlyBase', () => {
-  it('takes a day of pay off for each unpaid day', () => {
-    expect(monthlyBase(3_000_000, 30, 12)).toEqual({ deductionPaise: 1_200_000, basePaise: 1_800_000 });
-  });
-  it('never goes below zero', () => {
-    expect(monthlyBase(3_000_000, 26, 40)).toEqual({ deductionPaise: 3_000_000, basePaise: 0 });
   });
 });

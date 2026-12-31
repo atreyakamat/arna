@@ -1,5 +1,6 @@
 import { Linking, Platform } from 'react-native';
 import * as Location from 'expo-location';
+import { finerReading, isRough, type Reading } from '@arna/services';
 import type { GpsState } from '@arna/validation';
 
 export interface Fix {
@@ -13,37 +14,37 @@ export interface Fix {
 
 /** Indoors a phone can search for a position for minutes. Nobody should stand at the door that long: give up and send "unavailable". */
 const FIX_MS = 15_000;
-const inTime = <T,>(p: Promise<T>) => {
+/** A second look for a finer position is only a bonus, so it gets less time. */
+const FINER_MS = 6_000;
+const inTime = <T,>(p: Promise<T>, ms: number) => {
   let t: ReturnType<typeof setTimeout> | undefined;
-  return Promise.race([p, new Promise<never>((_ok, no) => { t = setTimeout(() => no(new Error('no position in time')), FIX_MS); })]).finally(() => clearTimeout(t));
+  return Promise.race([p, new Promise<never>((_ok, no) => { t = setTimeout(() => no(new Error('no position in time')), ms); })]).finally(() => clearTimeout(t));
 };
 
 const NONE = { latitude: null, longitude: null, accuracyM: null, mocked: false };
 
 /**
  * One foreground fix for a check-in/out [SOW 3.2]. Permission refused -> 'denied'. A failed or empty
- * reading is retried exactly once, then reported as 'unavailable'. No background tracking, ever.
+ * reading is retried exactly once, then reported as 'unavailable'. A rough one (the first reading indoors often is) is
+ * also retried once and the finer of the two is sent. No background tracking, ever.
  */
 export async function acquireFix(): Promise<Fix> {
   let perm = await Location.getForegroundPermissionsAsync();
   if (perm.status !== 'granted') perm = await Location.requestForegroundPermissionsAsync();
   if (perm.status !== 'granted') return { gpsState: 'denied', ...NONE };
 
+  let best: Reading | null = null;
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
-      const p = await inTime(Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High }));
-      return {
-        gpsState: 'ok',
-        latitude: p.coords.latitude,
-        longitude: p.coords.longitude,
-        accuracyM: p.coords.accuracy ?? null,
-        mocked: p.mocked === true,
-      };
+      const p = await inTime(Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High }), best ? FINER_MS : FIX_MS);
+      const read: Reading = { latitude: p.coords.latitude, longitude: p.coords.longitude, accuracyM: p.coords.accuracy ?? null, mocked: p.mocked === true };
+      best = best ? finerReading(best, read) : read;
+      if (!isRough(best)) break;
     } catch {
       // fall through to the single retry
     }
   }
-  return { gpsState: 'unavailable', ...NONE };
+  return best ? { gpsState: 'ok', ...best } : { gpsState: 'unavailable', ...NONE };
 }
 
 /**
