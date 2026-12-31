@@ -55,7 +55,7 @@ import type {
   MonthlyReportRow,
   ChecklistBreakdownRow,
   MonthlyTaskRow, TaskLogRow,
-  UpcomingMonthly,
+  MyTask, UpcomingMonthly,
   SendAsRequiredResult,
   PaySettings,
   PaySettingsInput,
@@ -365,6 +365,10 @@ export interface ChecklistService {
   myUpcoming(): Promise<UpcomingMonthly[]>;
   /** Employee only (0041). Tick (or untick) a monthly duty early, in the 7 days before it is due. */
   completeEarly(itemId: string, done: boolean): Promise<UpcomingMonthly>;
+  /** Employee only (0081). Every task they have, due or not. */
+  myAllTasks(): Promise<MyTask[]>;
+  /** Employee only (0081). Tick a monthly task at any time in its month, or mark an "as required" one done today. */
+  tickMyTask(itemId: string, done: boolean): Promise<void>;
   /** Management only. Check-outs made with required items still pending, newest first. */
   /** Latest 200, or everything raised on or after `from` (IST date). */
   listExceptions(range?: { from: string }): Promise<CheckoutException[]>;

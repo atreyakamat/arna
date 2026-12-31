@@ -78,6 +78,7 @@ import {
   cancelAdjustmentSchema,
   type TaskSnapshot,
   type UpcomingMonthly,
+  type MyTask,
   type PayAdjustment,
   type PayRate,
   type SalaryLine,
@@ -1167,6 +1168,18 @@ export function createSupabaseServices(client: SupabaseClient, opts: SupabaseSer
         if (res.error) throw mapAttendanceError(res.error);
         const o = toOccurrence(res.data as OccurrenceRow);
         return { itemId: o.itemId, title: o.title, dueDate: o.date, isRequired: o.isRequired, targetTime: o.targetTime, status: o.status };
+      },
+      async myAllTasks() {
+        requireReady();
+        const res = await client.rpc('my_all_tasks');
+        if (res.error) throw mapAttendanceError(res.error);
+        return (res.data as { item_id: string; title: string; instructions: string | null; recurrence: MyTask['recurrence']; due_date: string | null; done_at: string | null; can_undo: boolean }[])
+          .map((r) => ({ itemId: r.item_id, title: r.title, instructions: r.instructions, recurrence: r.recurrence, dueDate: r.due_date, doneAt: r.done_at, canUndo: r.can_undo }));
+      },
+      async tickMyTask(itemId, done) {
+        requireReady();
+        const res = await client.rpc('tick_my_task', { p_item: itemId, p_done: done });
+        if (res.error) throw mapAttendanceError(res.error);
       },
       async listExceptions(range) {
         requireManagement();

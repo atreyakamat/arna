@@ -501,6 +501,20 @@ export interface UpcomingMonthly {
   status: ChecklistOccurrenceStatus;
 }
 
+/** One task a person has, whether or not it is due now (0081). */
+export interface MyTask {
+  itemId: string;
+  title: string;
+  instructions: string | null;
+  recurrence: ChecklistRecurrence;
+  /** Monthly only: this month's day for it. */
+  dueDate: string | null;
+  /** When it was done: this month for a monthly task, today for the others. */
+  doneAt: string | null;
+  /** A tick made today can be removed. */
+  canUndo: boolean;
+}
+
 /** Result of sending an "as required" item: sent, skipped because the person does not work today, or already had it. */
 export interface SendAsRequiredResult {
   sent: number;

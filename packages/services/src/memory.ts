@@ -420,6 +420,29 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
     itemId: u.item.id, title: u.item.title, dueDate: u.due, isRequired: u.a.isRequired ?? u.item.isRequired,
     targetTime: u.a.targetTime ?? u.item.targetTime, status: u.occ?.status ?? 'pending',
   });
+  /** Mirrors my_all_tasks() (0081). */
+  const myAssignments = (employeeId: string, today: string) => checklistAssignments.flatMap((a) => {
+    const item = checklistItems.get(a.itemId);
+    if (a.employeeId !== employeeId || !a.active || item?.status !== 'active' || a.startsOn > today || (a.endsOn !== null && a.endsOn < today)) return [];
+    return [{ a, item, rule: a.recurrence ?? item.recurrence }];
+  });
+  /** This month's line for a monthly task, today's for any other. */
+  const myTaskLine = (employeeId: string, a: StoredAssignment, rule: ChecklistItem['recurrence'], today: string) => {
+    let due: string | null = null;
+    let from = today;
+    let to = today;
+    if (rule.kind === 'monthly') {
+      const first = `${today.slice(0, 7)}-01`;
+      const nominal = monthlyNominalOnOrAfter(rule.day, first);
+      due = monthlyEffectiveDue(nominal, (d) => isWorkingDay(employeeId, d)) ?? nominal;
+      from = due < first ? due : first;
+      to = `${today.slice(0, 7)}-31`;
+    }
+    const occ = occurrences.filter((o) => occurrenceAssignment.get(o.id) === a.id && o.date >= from && o.date <= to)
+      .sort((x, y) => Number(y.status === 'completed') - Number(x.status === 'completed') || Number(x.extra ?? false) - Number(y.extra ?? false) || y.date.localeCompare(x.date))[0];
+    return { due, occ };
+  };
+
   /** Mirrors notify_monthly_due() (0041, pg_cron): once a day inside work hours, from 7 days before, until ticked. */
   const monthlySent = new Set<string>();
   const createMonthlyReminders = () => {
@@ -1650,6 +1673,50 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
           o.status = 'pending'; o.completedAt = null;
         }
         return toUpcoming({ ...u, occ: o });
+      },
+      async myAllTasks() {
+        const s = requireSession();
+        if (s.role !== 'employee') throw new ServiceError('FORBIDDEN', 'Only employees have a checklist');
+        const today = istDate(new Date(now()));
+        return myAssignments(s.profileId, today).map(({ a, item, rule }) => {
+          const { due, occ } = myTaskLine(s.profileId, a, rule, today);
+          const done = occ?.status === 'completed' ? occ : undefined;
+          return {
+            itemId: item.id, title: item.title, instructions: item.instructions ?? null, recurrence: rule, dueDate: due,
+            doneAt: done?.completedAt ?? null, canUndo: !!done?.completedAt && istDate(new Date(done.completedAt)) === today,
+          };
+        }).sort((a, b) => (a.dueDate ?? '9999').localeCompare(b.dueDate ?? '9999') || a.title.localeCompare(b.title));
+      },
+      async tickMyTask(itemId, done) {
+        const s = requireSession();
+        if (s.role !== 'employee') throw new ServiceError('FORBIDDEN', 'Only employees complete checklist items');
+        const today = istDate(new Date(now()));
+        const mine = myAssignments(s.profileId, today).find((x) => x.item.id === itemId);
+        if (!mine) throw new ServiceError('NOT_FOUND', 'Item not found');
+        const { a, item, rule } = mine;
+        if (rule.kind !== 'monthly' && rule.kind !== 'as_required') throw new ServiceError('VALIDATION', 'Tick this task on today\'s list');
+        assertDayOpen(s.profileId);
+        const { due, occ } = myTaskLine(s.profileId, a, rule, today);
+        const at = new Date(now()).toISOString();
+        if (!done) {
+          if (occ?.status !== 'completed') return;
+          if (!occ.completedAt || istDate(new Date(occ.completedAt)) !== today) throw new ServiceError('CONFLICT', 'Only a tick made today can be removed');
+          occ.status = 'pending'; occ.completedAt = null; occ.stepsDone = [];
+        } else if (!occ) {
+          const ahead = due !== null && due >= today;
+          const o: ChecklistOccurrence = {
+            id: newId(), itemId, employeeId: s.profileId, employeeName: profiles.get(s.profileId)?.fullName ?? null, date: ahead ? due : today,
+            title: item.title, isRequired: ahead, targetTime: a.targetTime ?? item.targetTime, status: 'completed', completedAt: at,
+            source: rule.kind, extra: rule.kind === 'monthly' && !ahead,
+            instructions: item.instructions, steps: [...(item.steps ?? [])], stepsDone: [...(item.steps ?? [])],
+          };
+          occurrences.push(o);
+          occurrenceAssignment.set(o.id, a.id);
+        } else if (occ.status === 'waived') {
+          throw new ServiceError('CONFLICT', 'This item was waived by management');
+        } else if (occ.status === 'pending') {
+          occ.status = 'completed'; occ.completedAt = at; occ.stepsDone = [...(occ.steps ?? [])];
+        }
       },
       async listExceptions(range) {
         requireManagement();
