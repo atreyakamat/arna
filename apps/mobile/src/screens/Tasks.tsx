@@ -6,6 +6,7 @@ import { Checklist } from './Checklist';
 import { AllTasks } from '../components/AllTasks';
 import { AssignedList } from '../components/AssignedList';
 import { AddMyTask } from '../components/AddMyTask';
+import { RefusedTasks } from '../components/MyTaskRequests';
 import { SiteRequests } from '../components/SiteRequests';
 import { Page, Segmented, colors } from '../components/ui';
 
@@ -32,9 +33,15 @@ export default function Tasks() {
       <Text style={{ fontSize: 24, fontWeight: '700', color: colors.ink, marginBottom: 12 }}>My work</Text>
       <Segmented value={tab} options={TABS} onChange={setTab} />
     </View>}>
+      {tab !== 'one_time' && (
+        <>
+          {/* what was added shows on the list it was added to */}
+          {STAFF_CAN_ADD_DAILY_TASKS && <AddMyTask key={tab} kind={tab} onAdded={(kind) => { if (kind) setTab(kind); setVersion((v) => v + 1); }} />}
+          <RefusedTasks version={version} kind={tab} />
+        </>
+      )}
       {tab === 'daily' && (
         <>
-          {STAFF_CAN_ADD_DAILY_TASKS && <AddMyTask daily onAdded={() => setVersion((v) => v + 1)} />}
           <Checklist version={version} sources={['schedule', 'as_required', 'monthly']} comingUp={false}
             title="Today" emptyHint="No daily tasks for today." />
           <AllTasks version={version} kinds={['weekly', 'weekdays']} title="Weekly" />

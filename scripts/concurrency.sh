@@ -69,5 +69,15 @@ uniq=$(q -c "select count(distinct (m->>'to')||(m->>'tag')) from net.http_reques
 left=$(q -c "select count(*) from public.notifications where sent_at is null")
 [ "$sent" = "$want" ] && [ "$uniq" = "$want" ] && [ "$left" = 0 ] && [ "$want" -ge $((N * 4)) ] \
   && echo "ok - $want pushes from parallel sessions, each sent exactly once" || { echo "FAILED - want=$want sent=$sent unique=$uniq unsent=$left"; fail=1; }
+# 6. a task an employee asked for (0083), approved by N manager sessions at once -> one task on their list, one notice
+q -c "insert into public.own_task_requests(id,employee_id,title,recurrence_rule) values
+  ('00000000-0000-0000-0000-0000000004a1','00000000-0000-0000-0000-000000000201','Race task','{\"kind\":\"daily\"}')" >/dev/null
+for i in $(seq 1 "$N"); do
+  "$DB" psql -At -c "set role authenticated; select set_config('request.jwt.claims','{\"sub\":\"00000000-0000-0000-0000-0000000003a1\",\"aal\":\"aal2\"}',false);
+    select 'ok' from public.decide_own_task('00000000-0000-0000-0000-0000000004a1', true);" 2>&1 | tr '\n' ' ' &
+done > /tmp/conc6.out; wait
+made=$(q -c "select count(*) from public.checklist_items where title='Race task'")
+told=$(q -c "select count(*) from public.notifications where kind='own_task_decision'")
+[ "$made" = 1 ] && [ "$told" = 1 ] && echo "ok - $N approvals of one task at once -> 1 task, 1 notice" || { echo "FAILED - tasks=$made notices=$told"; fail=1; }
 [ $fail = 0 ] && echo "ALL CONCURRENCY TESTS PASSED"
 exit $fail

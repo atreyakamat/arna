@@ -45,6 +45,7 @@ import {
   PHOTO_MAX_PER_TASK,
   postItemMessageSchema,
   type LeaveRequest,
+  type OwnTaskRequest,
   leaveRequestSchema,
   LEAVE_NOTICE_DAYS,
   LEAVE_MAX_DAYS,
@@ -245,6 +246,7 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
   const taskPhotos: TaskPhoto[] = [];
   const employeeReports: EmployeeReport[] = [];
   const leaves: LeaveRequest[] = [];
+  const ownTasks: OwnTaskRequest[] = []; // mirror 0083
   const tickets: (Ticket & { closedById: string | null })[] = [];
   const ticketMessages: TicketMessage[] = [];
   // pay (0042)
@@ -1421,22 +1423,63 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
         if (s.role !== 'employee') throw new ServiceError('FORBIDDEN', 'Only employees add their own tasks');
         const v = parse(() => ownDailyTaskSchema.parse(input));
         assertDayOpen(s.profileId);
-        const today = istDate(new Date(now()));
-        const item: ChecklistItem = {
-          id: newId(), title: v.title, instructions: v.instructions || null, recurrence: v.kind === 'monthly' ? { kind: 'monthly', day: v.day! } : { kind: v.kind }, targetTime: null,
-          isRequired: v.kind !== 'as_required', status: 'active', version: 1, ownerId: s.profileId, steps: [],
-        };
-        checklistItems.set(item.id, item);
-        const a = { id: newId(), itemId: item.id, employeeId: s.profileId, startsOn: today, endsOn: null, active: true, recurrence: null, targetTime: null, isRequired: null };
-        checklistAssignments.push(a);
-        recordChange(s.profileId, s.profileId, 'add', null, snapshot(item, a), today);
-        generateChecklist(s.profileId, today);
-        const name = profiles.get(s.profileId)?.fullName ?? 'Employee';
-        for (const p of profiles.values()) {
-          if (p.isActive && isManagement(p.role)) addNotice(p.id, 'own_daily_task', s.profileId, `${name} added ${v.kind === 'as_required' ? 'an as required' : `a ${v.kind}`} task: ${item.title}`, item.instructions ?? 'You can edit or delete it');
+        if (ownTasks.some((r) => r.employeeId === s.profileId && r.status === 'pending' && r.recurrence.kind === v.kind && r.title.toLowerCase() === v.title.toLowerCase())) {
+          throw new ServiceError('CONFLICT', 'You already added this. It is waiting for approval.');
         }
-        audit(s.profileId, 'checklist.own_daily_add', 'checklist_item', item.id, `Added their own ${v.kind === 'as_required' ? 'as required' : v.kind} task "${item.title}"`);
-        return item.id;
+        const name = profiles.get(s.profileId)?.fullName ?? 'Employee';
+        const r: OwnTaskRequest = {
+          id: newId(), employeeId: s.profileId, employeeName: name, title: v.title, instructions: v.instructions || null,
+          recurrence: v.kind === 'monthly' ? { kind: 'monthly', day: v.day! } : { kind: v.kind },
+          status: 'pending', createdAt: new Date(now()).toISOString(), decidedByName: null, decidedAt: null, decisionNote: null,
+        };
+        ownTasks.push(r);
+        const kind = v.kind === 'as_required' ? 'an as required' : `a ${v.kind}`;
+        for (const p of profiles.values()) {
+          if (p.isActive && isManagement(p.role)) addNotice(p.id, 'own_daily_task', s.profileId, `${name} wants to add ${kind} task: ${r.title}`, r.instructions ?? 'Approve it or say no');
+        }
+        audit(s.profileId, 'checklist.own_task_ask', 'own_task_request', r.id, `Asked for ${kind} task "${r.title}"`);
+        return r.id;
+      },
+      async listMyOwnTaskRequests() {
+        const s = requireSession();
+        return clone(ownTasks.filter((r) => r.employeeId === s.profileId).reverse());
+      },
+      async listOwnTaskRequests(filter = {}) {
+        requireManagement();
+        return clone(ownTasks.filter((r) => profiles.get(r.employeeId)?.isActive && (!filter.status || r.status === filter.status)));
+      },
+      async decideOwnTask(input) {
+        const s = requireManagement();
+        const v = parse(() => decideCorrectionSchema.parse(input));
+        const note = v.note && v.note.length > 0 ? v.note : null;
+        const r = mustFind(ownTasks.find((x) => x.id === v.id), 'Request');
+        if (r.status !== 'pending') throw new ServiceError('CONFLICT', 'Already decided');
+        if (!v.approve && !note) throw new ServiceError('VALIDATION', 'Say why it was not approved');
+        const today = istDate(new Date(now()));
+        let starts = today;
+        if (v.approve) {
+          const emp = profiles.get(r.employeeId);
+          if (!emp || emp.role !== 'employee' || !emp.isActive) throw new ServiceError('NOT_FOUND', 'Employee not found or inactive');
+          // someone who has left for the day can no longer do it today, so it must not count as left undone
+          const last = attendance.reduce<(typeof attendance)[number] | undefined>((found, e) => (e.employeeId === r.employeeId && e.istDate === today ? e : found), undefined);
+          if (last?.eventType === 'check_out') starts = addDays(today, 1);
+          const item: ChecklistItem = {
+            id: newId(), title: r.title, instructions: r.instructions, recurrence: r.recurrence, targetTime: null,
+            isRequired: r.recurrence.kind !== 'as_required', status: 'active', version: 1, ownerId: r.employeeId, steps: [],
+          };
+          checklistItems.set(item.id, item);
+          const a = { id: newId(), itemId: item.id, employeeId: r.employeeId, startsOn: starts, endsOn: null, active: true, recurrence: null, targetTime: null, isRequired: null };
+          checklistAssignments.push(a);
+          recordChange(r.employeeId, s.profileId, 'add', null, snapshot(item, a), starts);
+          if (starts === today) generateChecklist(r.employeeId, today);
+        }
+        r.status = v.approve ? 'approved' : 'rejected';
+        r.decidedByName = profiles.get(s.profileId)?.fullName ?? null;
+        r.decidedAt = new Date(now()).toISOString();
+        r.decisionNote = note;
+        addNotice(r.employeeId, 'own_task_decision', r.id, `${v.approve ? 'Approved' : 'Not approved'}: ${r.title}`,
+          note?.slice(0, 200) ?? (starts > today ? 'It is on your list from tomorrow' : 'It is on your list now'));
+        audit(s.profileId, v.approve ? 'checklist.own_task_approve' : 'checklist.own_task_reject', 'own_task_request', r.id, `${v.approve ? 'Approved' : 'Said no to'} "${r.title}" for ${r.employeeName ?? 'employee'}`);
       },
       async savePersonTask(input) {
         const s = requireManagement();

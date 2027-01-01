@@ -46,7 +46,7 @@ import type {
   LeaveRequest,
   LeaveRequestInput,
   LeaveStatus,
-  AssignedItemInput, OwnTaskInput, OwnDailyTaskInput, AccountEdit, AssignedItemEdit,
+  AssignedItemInput, OwnTaskInput, OwnDailyTaskInput, OwnTaskRequest, AccountEdit, AssignedItemEdit,
   AssignmentOptionsInput,
   CheckoutException,
   BlockedItem,
@@ -318,8 +318,15 @@ export interface AttendanceService {
 }
 
 export interface ChecklistService {
-  /** Employees only (0072): add a daily task for yourself. Management is told; only they can change it. */
+  /** Employees only (0083): ask for a daily, monthly or as-required task of your own. It is on no list until a manager
+   *  approves it, and the employee cannot change or take it back. Returns the request's id. */
   addMyDailyTask(input: OwnDailyTaskInput): Promise<string>;
+  /** Employees only (0083). Their own requests, newest first. */
+  listMyOwnTaskRequests(): Promise<OwnTaskRequest[]>;
+  /** Management only (0083). What active staff asked to add, oldest first. */
+  listOwnTaskRequests(filter?: { status?: OwnTaskRequest['status'] }): Promise<OwnTaskRequest[]>;
+  /** Management only (0083). Approving puts it on the person's checklist; saying no needs a note. */
+  decideOwnTask(input: { id: string; approve: boolean; note?: string | null }): Promise<void>;
   /** Employee only. Tick one subtask of today's line; the last one finishes the task. */
   tickStep(occurrenceId: string, step: string, done: boolean): Promise<ChecklistOccurrence>;
   /** Management only. Create (id null) or edit. Edits apply from the next generated day; past days keep their snapshot. */

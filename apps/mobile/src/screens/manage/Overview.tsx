@@ -15,7 +15,7 @@ export const STATUS_TONE = { working: 'ok', done: 'info', not_in: 'warn', off: '
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
 const ATTENTION_ICON: Record<AttentionKey, Parameters<typeof Banner>[0]['icon']> = {
-  corrections: 'document-text-outline', leave: 'calendar-outline', approvals: 'checkmark-done-outline', disputes: 'scale-outline',
+  corrections: 'document-text-outline', leave: 'calendar-outline', own_tasks: 'add-circle-outline', approvals: 'checkmark-done-outline', disputes: 'scale-outline',
   reset_requests: 'key-outline', not_in: 'time-outline', overdue: 'alarm-outline', flagged: 'flag-outline',
 };
 

@@ -18,6 +18,14 @@ select set_config('test.m', public.create_own_daily_task('Salary sheet', null, '
   case when extract(day from now() at time zone 'Asia/Kolkata') < 15 then 28 else 1 end)::text, true);
 select set_config('test.r', public.create_own_daily_task('Fix a tap', null, 'as_required')::text, true);
 select set_config('test.d', public.create_own_daily_task('Office cash')::text, true);
+-- each waits for a manager (0083); from here on test.m, .r and .d are the approved tasks
+select test.logout();
+select test.login('00000000-0000-0000-0000-0000000000a1', 'aal2');
+select set_config('test.m', (public.decide_own_task(current_setting('test.m')::uuid, true)).item_id::text, true);
+select set_config('test.r', (public.decide_own_task(current_setting('test.r')::uuid, true)).item_id::text, true);
+select set_config('test.d', (public.decide_own_task(current_setting('test.d')::uuid, true)).item_id::text, true);
+select test.logout();
+select test.login('00000000-0000-0000-0000-0000000000a3');
 select test.check('M1 every task is listed, due or not',
   (select count(*) = 3 from public.my_all_tasks() where item_id in (current_setting('test.m')::uuid, current_setting('test.r')::uuid, current_setting('test.d')::uuid)));
 select test.check('M2 a monthly task has this month''s date and is not done',

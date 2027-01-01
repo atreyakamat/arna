@@ -4,7 +4,7 @@ import type { TeamToday } from './teamToday';
 import type { Services } from './types';
 
 export type AttentionKey =
-  | 'corrections' | 'leave' | 'approvals' | 'disputes' | 'not_in' | 'overdue' | 'flagged' | 'reset_requests';
+  | 'corrections' | 'leave' | 'own_tasks' | 'approvals' | 'disputes' | 'not_in' | 'overdue' | 'flagged' | 'reset_requests';
 
 /** One thing on the management board that is waiting for someone to look at it, with where to open it. */
 export interface AttentionItem {
@@ -31,17 +31,18 @@ async function safe<T>(p: Promise<T>, fallback: T): Promise<T> {
 
 /**
  * What needs the manager's attention now, most urgent first: decisions people are waiting on (corrections, leave,
- * task approvals, penalty disputes), then today's attendance (not in yet, flagged) and overdue tasks.
+ * tasks staff want to add, finished tasks, penalty disputes), then today's attendance (not in yet, flagged) and overdue tasks.
  * Only rows with something in them are returned.
  */
 export async function loadAttention(
   services: Services,
-  // may still be loading: the four lists below are fetched meanwhile
+  // may still be loading: the lists below are fetched meanwhile
   board: AttentionContext | Promise<AttentionContext>,
 ): Promise<AttentionItem[]> {
-  const [ctx, leave, items, disputes, resets] = await Promise.all([
+  const [ctx, leave, ownTasks, items, disputes, resets] = await Promise.all([
     board,
     safe(services.leave.list({ status: 'pending' }), []),
+    safe(services.checklists.listOwnTaskRequests({ status: 'pending' }), []),
     safe(services.assigned.list(), []),
     safe(services.pay.listAdjustments({ status: 'disputed' }), []),
     safe(services.passwordResets.list(), []),
@@ -58,6 +59,8 @@ export async function loadAttention(
       detail: 'Missed or wrong check-in or check-out times', web: '/attendance', mobile: { pathname: '/requests' } },
     { key: 'leave', count: leave.length, tone: 'bad', title: n(leave.length, 'leave request to decide', 'leave requests to decide'),
       detail: sickSoon ? `${n(sickSoon, 'is', 'are')} sick leave` : 'Casual leave', web: '/leave', mobile: { pathname: '/more/leave' } },
+    { key: 'own_tasks', count: ownTasks.length, tone: 'bad', title: n(ownTasks.length, 'new task from staff to approve', 'new tasks from staff to approve'),
+      detail: [...new Set(ownTasks.map((r) => r.employeeName ?? 'Employee'))].join(', '), web: '/checklists', mobile: { pathname: '/more/own-tasks' } },
     { key: 'approvals', count: waiting, tone: 'bad', title: n(waiting, 'finished task to approve', 'finished tasks to approve'),
       detail: 'Done and waiting for your OK', web: '/tasks', mobile: { pathname: '/more/tasks', params: { tab: 'approve' } } },
     { key: 'disputes', count: disputes.length, tone: 'bad', title: n(disputes.length, 'refused penalty', 'refused penalties'),

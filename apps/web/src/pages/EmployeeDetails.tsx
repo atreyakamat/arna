@@ -6,6 +6,7 @@ import { canManageAccount, isDeletedAccount, type AppRole } from '@arna/shared'
 import { istDate } from '@arna/business-logic'
 import { EMPLOYMENT_STATUSES, EMPLOYMENT_STATUS_LABEL, SCHEDULE_MODES, SCHEDULE_MODE_LABEL, type EmployeeDetails as Details } from '@arna/validation'
 import { AccountForm } from '../components/AccountForm'
+import { OwnTaskRequests } from '../components/OwnTaskRequests'
 import { PersonTasks } from '../components/PersonTasks'
 import { DepartmentPicker } from '../components/DepartmentPicker'
 import { Badge, Button, Card, ErrorBanner, Field, Loading, PageHeader } from '../components/ui'
@@ -71,7 +72,7 @@ export default function EmployeeDetails() {
 
       {p.role === 'employee' && p.isActive && details.data?.scheduleMode !== 'flexible' && <div className="mb-4"><EmployeeSchedule employeeId={p.id} /></div>}
 
-      {p.role === 'employee' && p.isActive && <div className="mb-4"><PersonTasks employeeId={p.id} name={p.fullName} /></div>}
+      {p.role === 'employee' && p.isActive && <div className="mb-4"><OwnTaskRequests employeeId={p.id} /><PersonTasks employeeId={p.id} name={p.fullName} /></div>}
 
       <Card>
         <h2 className="mb-3 font-medium">Work details</h2>

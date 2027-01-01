@@ -88,3 +88,16 @@ Still open: Arpan's own confirmation of the half-day rule and what `L` should me
   the person's account was made, when the app could not see the morning. Arpan has not confirmed the rule yet.
 - **Chosen by the owner, 1 Jan 2027:** the work area allows for the accuracy the phone reports, up to 50 m. At 100 m, a
   phone 102 m away and unsure by 27 m is inside; 234 m away and unsure by 100 m is not. Past records are not judged again.
+
+## Tasks staff add wait for approval, 1 Jan 2027 (owner; migration 0083)
+
+- **Staff can add daily, monthly and as-required tasks** from each of those tabs under My work. An Admin or any Super
+  User approves each one, or says no with a reason. Before this, an added task was live at once and managers were told.
+- **While it waits** it shows in the person's list as "Not approved yet". It cannot be ticked, is never missed, and is in
+  no count, report or reminder: it is a row in `own_task_requests`, not on the checklist.
+- **Approved**, it is a normal task from that day, or from the next day if the person has already checked out.
+  **Refused**, it leaves the list and the person sees the reason for 7 days.
+- **Staff only add.** They cannot change, take back or delete a task, waiting or approved. Managers can, once approved.
+- **Left as they were:** one-time tasks staff add start at once, and tasks staff added before this need no approval.
+- **Order of release:** the migration first, then the phone update and the web dashboard. Until a phone updates, what it
+  adds waits too, but it cannot show the waiting task.

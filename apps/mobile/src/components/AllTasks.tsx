@@ -5,6 +5,7 @@ import { errorMessage } from '../errors';
 import { useServices } from '../services';
 import { useAsync } from '../useAsync';
 import { CheckedOutNotice } from './CheckedOutNotice';
+import { WaitingTasks } from './MyTaskRequests';
 import { Card, ErrorBanner, Icon, Loading, colors } from './ui';
 
 const shortDay = new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short' });
@@ -63,6 +64,7 @@ export function AllTasks({ version, kinds, title, note, emptyHint, canTick = fal
           </Pressable>
         );
       })}
+      <WaitingTasks version={version} kinds={kinds} />
     </Card>
   );
 }
