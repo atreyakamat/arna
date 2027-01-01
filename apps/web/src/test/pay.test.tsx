@@ -57,6 +57,9 @@ describe('Performance page', () => {
   })
 
   it('sets a monthly salary, raises a penalty and shows the salary draft with its warnings', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(NOW) // the page opens on its own "today"
+    onTestFinished(() => { vi.useRealTimers() })
     await world()
     const user = userEvent.setup()
     await signIn(user)

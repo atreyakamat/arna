@@ -243,7 +243,7 @@ interface StatementRow {
 type PaySettingsRow = { adjustment_paise: number; salary_day_basis: number; annual_leave_days: number; casual_leave_days: number | null; sick_leave_days: number | null };
 const PAY_SETTINGS_COLS = 'adjustment_paise, salary_day_basis, annual_leave_days, casual_leave_days, sick_leave_days';
 export const toPaySettings = (r: PaySettingsRow | null): PaySettings => ({
-  adjustmentPaise: Number(r?.adjustment_paise ?? 20_000), dayBasis: (r?.salary_day_basis ?? 30) as PaySettings['dayBasis'],
+  adjustmentPaise: Number(r?.adjustment_paise ?? 20_000), dayBasis: (r?.salary_day_basis ?? 0) as PaySettings['dayBasis'],
   annualLeaveDays: r?.annual_leave_days ?? 15, casualLeaveDays: r?.casual_leave_days ?? null, sickLeaveDays: r?.sick_leave_days ?? null,
 });
 type DayRow = {
@@ -293,13 +293,13 @@ type SalaryLineRow = {
   days_present: number; absent_days: number; paid_leave_days: number; unpaid_leave_days: number; unpaid_days: number; late_days: number;
   worked_minutes: number; overtime_minutes: number; open_sessions: number; missing_rate_days: number; rate_changes: number;
   deduction_paise: number | string; base_paise: number | string; incentive_paise: number | string; incentives: number;
-  penalty_paise: number | string; penalties: number; pending_penalties: number; total_paise: number | string; month?: string;
+  penalty_paise: number | string; penalties: number; pending_penalties: number; total_paise: number | string; half_days?: number; month?: string;
 };
-const SALARY_LINE_COLS = 'employee_id, full_name, employee_code, basis, amount_paise, day_basis, days_present, absent_days, paid_leave_days, unpaid_leave_days, unpaid_days, late_days, worked_minutes, overtime_minutes, open_sessions, missing_rate_days, rate_changes, deduction_paise, base_paise, incentive_paise, incentives, penalty_paise, penalties, pending_penalties, total_paise';
+const SALARY_LINE_COLS = 'employee_id, full_name, employee_code, basis, amount_paise, day_basis, days_present, absent_days, paid_leave_days, unpaid_leave_days, unpaid_days, late_days, worked_minutes, overtime_minutes, open_sessions, missing_rate_days, rate_changes, deduction_paise, base_paise, incentive_paise, incentives, penalty_paise, penalties, pending_penalties, total_paise, half_days';
 export const toSalaryLine = (r: SalaryLineRow): SalaryLine => ({
   employeeId: r.employee_id, fullName: r.full_name, employeeCode: r.employee_code, basis: r.basis,
   amountPaise: r.amount_paise === null ? null : Number(r.amount_paise), dayBasis: r.day_basis, daysPresent: r.days_present,
-  absentDays: r.absent_days, paidLeaveDays: r.paid_leave_days, unpaidLeaveDays: r.unpaid_leave_days, unpaidDays: r.unpaid_days,
+  absentDays: r.absent_days, paidLeaveDays: r.paid_leave_days, unpaidLeaveDays: r.unpaid_leave_days, unpaidDays: r.unpaid_days, halfDays: r.half_days ?? 0,
   lateDays: r.late_days, workedMinutes: r.worked_minutes, overtimeMinutes: r.overtime_minutes, openSessions: r.open_sessions,
   missingRateDays: r.missing_rate_days, rateChanges: r.rate_changes, deductionPaise: Number(r.deduction_paise), basePaise: Number(r.base_paise),
   incentivePaise: Number(r.incentive_paise), incentives: r.incentives, penaltyPaise: Number(r.penalty_paise), penalties: r.penalties,

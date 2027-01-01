@@ -5,6 +5,12 @@ import { isLate } from './rules';
 const W = { latitude: 15.5, longitude: 73.8, geofenceRadiusM: 200 };
 
 describe('decideGps', () => {
+  it('allows for the accuracy the phone reports, up to 50 m', () => {
+    const at = (metres: number, accuracyM: number | null) =>
+      decideGps({ gpsState: 'ok', latitude: 15.5 + metres / 111_194.93, longitude: 73.8, accuracyM, workplace: { ...W, latitude: 15.5, longitude: 73.8, geofenceRadiusM: 100 } }).verification;
+    expect([at(102, 27), at(149, 100), at(100, null)]).toEqual(['verified', 'verified', 'verified']);
+    expect([at(102, 1), at(151, 100), at(234, 100), at(400, 5000), at(102, null), at(102, -30)]).toEqual(Array(6).fill('outside_geofence'));
+  });
   it('verifies a position inside the fence', () => {
     const d = decideGps({ gpsState: 'ok', latitude: 15.5005, longitude: 73.8, workplace: W });
     expect(d.verification).toBe('verified');

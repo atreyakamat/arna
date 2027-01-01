@@ -9,7 +9,7 @@ const weekday = new Intl.DateTimeFormat('en-IN', { timeZone: 'UTC', weekday: 'sh
 const dayName = (d: string) => weekday.format(new Date(`${d}T00:00:00Z`))
 const signed = (paise: number) => (paise > 0 ? `+${formatRupees(paise)}` : formatRupees(paise))
 const TONE: Partial<Record<SalaryDay['kind'], 'slate' | 'green' | 'red' | 'amber' | 'blue'>> = {
-  worked: 'green', worked_off: 'green', absent: 'red', unpaid_leave: 'red', before_start: 'red', paid_leave: 'blue',
+  worked: 'green', worked_off: 'green', absent: 'red', unpaid_leave: 'red', before_start: 'red', half_day: 'amber', paid_leave: 'blue',
 }
 
 /** One person's salary for a month, line by line: the start, each day, each incentive and signed penalty, and the total. */
@@ -37,7 +37,7 @@ export function SalaryDays({ line, month, onClose }: Readonly<{ line: SalaryLine
           <h2 className="text-lg font-semibold">{line.fullName}: day by day</h2>
           <p className="text-sm text-slate-600">
             {line.basis === null ? 'No pay set, so nothing is worked out yet.'
-              : monthly ? `${formatRupees(start)} for the month${line.rateChanges === 0 && oneDay !== null ? `, ÷ ${line.dayBasis} = ${formatRupees(oneDay)} a day` : ''}. Unpaid days take a day's pay off.`
+              : monthly ? `${formatRupees(start)} for the month${line.rateChanges === 0 && oneDay !== null ? `, ÷ ${line.dayBasis} = ${formatRupees(oneDay)} a day` : ''}. Unpaid days take a day's pay off, half days half of it.`
                 : 'Paid by the hour. Each day adds its hours × the rate.'}
           </p>
         </div>

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { dayHours, daySessions, type DayHours, type HoursEvent } from './hours';
-import { minutesSoFar, penaltyStatement, salaryDayLabel, salaryMonthDays, type SalaryMonthInput } from './salary';
+import { minutesSoFar, penaltyStatement, salaryDayLabel, salaryMonthDays, unpaidDaysText, type SalaryMonthInput } from './salary';
 
 const SHIFT = { startTime: '09:00', endTime: '18:00', graceMinutes: 15, breakMinutes: 0 };
 const iso = (d: string, t: string) => new Date(`${d}T${t}:00+05:30`).toISOString();
@@ -48,6 +48,26 @@ describe('salary day by day', () => {
   it('by the hour each day adds hours x that day\'s rate, thirds of a rupee included', () => {
     const m = month({ rates: [{ basis: 'hourly', amountPaise: 10_001, effectiveFrom: '2026-01-01' }], day: (d) => ({ ...worked(d), workedMinutes: 20 }) });
     expect(pay(m)).toBe(Math.round((10_001 * 20 * 31) / 60));
+  });
+  it('a half day takes half: half the shift or less, closed, not today, not the day the account was made', () => {
+    const until = (d: string, t: string | null) => dayHours({ date: d, kind: 'working', shift: SHIFT, events: [ev(d, '09:00', 'check_in'), ...(t ? [ev(d, t, 'check_out')] : [])] });
+    const ends: Record<string, string | null> = { '2026-12-02': '13:30', '2026-12-03': '13:31', '2026-12-04': null, '2026-12-06': '10:00', '2026-12-20': '10:00' };
+    const day = (d: string) => d === '2026-12-05' ? idle(d) : d in ends ? until(d, ends[d]!) : worked(d);
+    const m = month({ dayBasis: 0, day, created: '2026-12-06' });
+    expect(m.days.slice(1, 6).map((d) => d.kind)).toEqual(['worked', 'worked', 'worked', 'not_tracked', 'worked']); // all up to the account's first day
+    const old = month({ dayBasis: 0, day });
+    expect(old.days.slice(1, 6).map((d) => d.kind)).toEqual(['half_day', 'worked', 'worked', 'absent', 'half_day']);
+    expect(pay(old)).toBe(3_000_000 - Math.round((3_000_000 * 2.5) / 31));
+    expect(month({ day, today: '2026-12-20' }).days[19]).toMatchObject({ kind: 'worked', changePaise: 0 });
+    expect(salaryDayLabel(old.days[1]!)).toBe('Half day');
+  });
+  it('a whole month of half days pays half', () => {
+    const half = (d: string) => dayHours({ date: d, kind: 'working', shift: SHIFT, events: [ev(d, '09:00', 'check_in'), ev(d, '12:00', 'check_out')] });
+    expect(pay(month({ dayBasis: 0, day: half }))).toBe(1_500_000);
+  });
+  it('says the days that take something off', () => {
+    expect([[0, 0], [1, 0], [0, 1], [2, 3]].map(([u, h]) => unpaidDaysText({ unpaidDays: u!, halfDays: h! })))
+      .toEqual([null, '1 unpaid day', '1 half day', '2 unpaid days, 3 half days']);
   });
   it('no pay set pays nothing, and today and later days take nothing', () => {
     expect(pay(month({ rates: [], day: (d) => idle(d) }))).toBe(0);

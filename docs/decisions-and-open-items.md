@@ -82,7 +82,9 @@ Still open: Arpan's own confirmation of the half-day rule and what `L` should me
 - **Hours per person per day** (`team_hours`) are check-in to check-out, all sessions added, whatever the shift. With no
   check-out the day counts to the end of the shift, or to the last task ticked in the two hours after it.
 - **Order of release:** the migration first, then the web dashboard, then the phone update.
-- **Open:** ÷ 30 or the days in the month. With ÷ 30, someone who joins on the 31st is paid nothing for that day, and in
-  February a person away all month still gets two days' pay. Neither happens with the days in the month.
-- **Open:** half days are paid in full; Arna's own sheet counts them as half.
-- **Open:** the 100 m limit ignores how accurate the phone's position is. Proposed: allow for the accuracy, up to 50 m.
+- **Chosen by the owner, 1 Jan 2027:** a day's pay is the salary ÷ the days in that month (30 and 26 stay in Settings).
+- **Chosen by the owner, 1 Jan 2027:** a half day is paid half. It is the same rule as HD on Arna's sheet: a closed
+  working day with half the shift's paid hours or less. Not today (still running), not a day left open, and not the day
+  the person's account was made, when the app could not see the morning. Arpan has not confirmed the rule yet.
+- **Chosen by the owner, 1 Jan 2027:** the work area allows for the accuracy the phone reports, up to 50 m. At 100 m, a
+  phone 102 m away and unsure by 27 m is inside; 234 m away and unsure by 100 m is not. Past records are not judged again.

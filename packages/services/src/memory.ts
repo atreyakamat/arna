@@ -248,7 +248,7 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
   const tickets: (Ticket & { closedById: string | null })[] = [];
   const ticketMessages: TicketMessage[] = [];
   // pay (0042)
-  const paySettings: PaySettings = { adjustmentPaise: DEFAULT_ADJUSTMENT_PAISE, dayBasis: 30, annualLeaveDays: 15, casualLeaveDays: null, sickLeaveDays: null };
+  const paySettings: PaySettings = { adjustmentPaise: DEFAULT_ADJUSTMENT_PAISE, dayBasis: 0, annualLeaveDays: 15, casualLeaveDays: null, sickLeaveDays: null };
   const payRates: (PayRate & { setById: string })[] = [];
   const payAdjustments: PayAdjustment[] = [];
   type SalaryRun = { id: string; month: string; status: 'final' | 'reopened'; finalisedById: string; finalisedAt: string; reopenedAt: string | null; reopenReason: string | null; days: Map<string, SalaryDay[]>; lines: SalaryLine[] };
@@ -750,7 +750,7 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
         employeeId: p.id, fullName: p.fullName, employeeCode: details.get(p.id)?.employeeCode ?? null,
         basis, amountPaise, dayBasis: paySettings.dayBasis === 0 ? Number(m1.slice(8, 10)) : paySettings.dayBasis,
         daysPresent: days.filter((d) => d.firstIn !== null).length, absentDays: count('absent'),
-        paidLeaveDays: count('paid_leave'), unpaidLeaveDays: count('unpaid_leave'), unpaidDays: count('absent', 'unpaid_leave', 'before_start'),
+        paidLeaveDays: count('paid_leave'), unpaidLeaveDays: count('unpaid_leave'), unpaidDays: count('absent', 'unpaid_leave', 'before_start'), halfDays: count('half_day'),
         lateDays: days.filter((d) => d.lateIn).length,
         workedMinutes: days.reduce((t, d) => t + d.workedMinutes, 0), overtimeMinutes: days.reduce((t, d) => t + d.overtimeMinutes, 0),
         openSessions: days.filter((d) => d.openSession && d.date < today).length,
@@ -1238,7 +1238,7 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
             throw new ServiceError('CONFLICT', 'Complete your required items first, or check out as an exception with a reason', blocked);
           }
         }
-        const d = decideGps({ gpsState: v.gpsState, latitude: v.latitude, longitude: v.longitude, workplace: w });
+        const d = decideGps({ gpsState: v.gpsState, latitude: v.latitude, longitude: v.longitude, accuracyM: v.accuracyM, workplace: w });
         const reason = v.reason && v.reason.trim().length > 0 ? v.reason.trim() : null;
         if (d.reasonRequired && (!reason || reason.length < 3)) throw new ServiceError('VALIDATION', 'A reason is required');
         // 0045: signs of a faked position only flag the record for a look; it still counts until a manager says otherwise

@@ -50,7 +50,7 @@ describe('pay (in-memory adapter mirrors 0042/0043)', () => {
       deductionPaise: 2_400_000, basePaise: 600_000, totalPaise: 600_000,
     });
 
-    expect((await s.pay.settings())).toMatchObject({ adjustmentPaise: 20_000, dayBasis: 30, annualLeaveDays: 15, casualLeaveDays: null });
+    expect((await s.pay.settings())).toMatchObject({ adjustmentPaise: 20_000, dayBasis: 0, annualLeaveDays: 15, casualLeaveDays: null });
     const pen = await s.pay.raise({ employeeId: empId, kind: 'penalty', workDate: '2026-11-06', reason: 'Did not check out' });
     expect(pen).toMatchObject({ status: 'pending', amountPaise: 20_000 });
     await expect(s.pay.raise({ employeeId: empId, kind: 'penalty', workDate: '2026-12-20', reason: 'Future' })).rejects.toMatchObject({ code: 'VALIDATION' });
@@ -135,14 +135,15 @@ describe('pay (in-memory adapter mirrors 0042/0043)', () => {
     await expect(s.pay.salaryDays(su.id, '2026-11')).rejects.toMatchObject({ code: 'NOT_FOUND' });
   });
 
-  it('a day\'s pay can be salary / days in the month', async () => {
+  it('a day\'s pay is salary / days in the month, unless 30 or 26 is chosen', async () => {
     const { s, as, empId, setTime } = await world();
     setTime(at('2026-12-16', '10:00'));
     await as('superUser');
     await s.pay.setRate({ employeeId: empId, rupees: 30_000, effectiveFrom: '2026-11-01' });
-    await s.pay.setSettings({ dayBasis: 0 });
     expect((await s.pay.salaryMonth('2026-11')).lines.find((l) => l.employeeId === empId)).toMatchObject({ dayBasis: 30, unpaidDays: 26 });
     expect((await s.pay.salaryMonth('2026-12')).lines.find((l) => l.employeeId === empId)).toMatchObject({ dayBasis: 31 });
+    await s.pay.setSettings({ dayBasis: 30 });
+    expect((await s.pay.salaryMonth('2026-12')).lines.find((l) => l.employeeId === empId)).toMatchObject({ dayBasis: 30 });
   });
 
   it('hourly pay: hours worked (no break taken off) x the rate that applied that day', async () => {

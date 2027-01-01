@@ -8,6 +8,8 @@
 --     days with the lines. A raise inside a month pays each part of the month at its own salary.
 --  3. Hours: attendance_days() also says when a check-out was automatic and since when a session is open; team_hours()
 --     gives managers everyone's hours for any days in one call. A first-ever check-in is no longer "late" on the day.
+--  4. Owner's choices of 1 Jan 2027: a day's pay is the salary / the days in that month; a half day is paid half; the
+--     work area allows for how unsure the phone says its position is, up to 50 m.
 -- Apply this before deploying the web dashboard that uses it.
 
 -- ---------- 1. signed penalties ----------
@@ -386,6 +388,9 @@ grant execute on function public.team_hours(date, date) to authenticated;
 -- One row for every day of the month. kind:
 --   before_start  before the person started (unpaid)          absent       working day, never came in (unpaid)
 --   worked        a working day they came in                   paid_leave / unpaid_leave   approved leave
+--   half_day      a closed working day with half the shift's paid hours or less: half a day comes off a monthly salary.
+--                 The same rule as HD on the monthly sheet (STATEMENT_RULES). Not today, which is still running, and not
+--                 the day the account was made, when the app could not see the whole day.
 --   worked_off    came in on a day off                         day_off      weekly off (paid in a monthly salary)
 --   not_tracked   a working day before their account existed (not counted against them)
 --   today         a working day, not in yet                    upcoming     still to come
@@ -444,7 +449,10 @@ begin
       when d.day > upto then case when d.day < started then 'before_start' else 'upcoming' end
       when d.day < started then 'before_start'
       when d.day_kind = 'leave' then case when d.leave_paid then 'paid_leave' else 'unpaid_leave' end
-      when d.first_in is not null then case when d.day_kind = 'working' then 'worked' else 'worked_off' end
+      when d.first_in is not null and d.day_kind <> 'working' then 'worked_off'
+      when d.first_in is not null then case
+        when d.day < today and d.day > created and not open_session and d.paid_minutes > 0 and worked_minutes * 2 <= d.paid_minutes then 'half_day'
+        else 'worked' end
       when d.day_kind <> 'working' then 'day_off'
       when d.day < tracked then 'not_tracked'
       when d.day >= today then 'today'
@@ -453,9 +461,10 @@ begin
     if line_basis = 'monthly' then
       rate_paise := d.month_rate;
       day_paise := round(rate_paise::numeric / divisor);
-      if d.day <= upto and kind in ('before_start', 'absent', 'unpaid_leave') then
-        running := running + rate_paise::numeric / divisor;
-        now_total := least(month_paise, round(running)::bigint);
+      if d.day <= upto and kind in ('before_start', 'absent', 'unpaid_leave', 'half_day') then
+        -- counted in halves and divided once, so nothing is lost to rounding on the way
+        running := running + rate_paise::numeric * case when kind = 'half_day' then 1 else 2 end;
+        now_total := least(month_paise, round(running / (2 * divisor))::bigint);
         change_paise := given - now_total;
         given := now_total;
       end if;
@@ -500,8 +509,12 @@ begin
 end $$;
 revoke all on function public.salary_day_rows(uuid, date), public.salary_month_paise(uuid, date) from public, anon, authenticated;
 
-create or replace FUNCTION public.salary_lines_for(p_month date)
- RETURNS TABLE(employee_id uuid, full_name text, employee_code text, basis text, amount_paise integer, day_basis integer, days_present integer, absent_days integer, paid_leave_days integer, unpaid_leave_days integer, unpaid_days integer, late_days integer, worked_minutes integer, overtime_minutes integer, open_sessions integer, missing_rate_days integer, rate_changes integer, deduction_paise bigint, base_paise bigint, incentive_paise bigint, incentives integer, penalty_paise bigint, penalties integer, pending_penalties integer, total_paise bigint)
+-- both gain half_days
+alter table public.salary_lines add column half_days integer not null default 0;
+drop function public.salary_draft(date);
+drop function public.salary_lines_for(date);
+create FUNCTION public.salary_lines_for(p_month date)
+ RETURNS TABLE(employee_id uuid, full_name text, employee_code text, basis text, amount_paise integer, day_basis integer, days_present integer, absent_days integer, paid_leave_days integer, unpaid_leave_days integer, unpaid_days integer, late_days integer, worked_minutes integer, overtime_minutes integer, open_sessions integer, missing_rate_days integer, rate_changes integer, deduction_paise bigint, base_paise bigint, incentive_paise bigint, incentives integer, penalty_paise bigint, penalties integer, pending_penalties integer, total_paise bigint, half_days integer)
  LANGUAGE plpgsql
  STABLE SECURITY DEFINER
  SET search_path TO ''
@@ -547,9 +560,10 @@ begin
              (salary_lines_for.basis is distinct from 'monthly' and dd.worked_minutes > 0 and dd.basis is null)
              or (dd.kind <> 'before_start' and dd.basis is distinct from salary_lines_for.basis and dd.basis is not null
                  and (salary_lines_for.basis = 'monthly' or dd.worked_minutes > 0))))::int,
-           sum(dd.change_paise)::bigint
+           sum(dd.change_paise)::bigint,
+           count(*) filter (where dd.kind = 'half_day')::int
       into days_present, absent_days, paid_leave_days, unpaid_leave_days, unpaid_days, late_days, worked_minutes, overtime_minutes,
-           open_sessions, missing_rate_days, moved
+           open_sessions, missing_rate_days, moved, half_days
       from public.salary_day_rows(p.id, m0) dd;
     if basis = 'monthly' then
       deduction_paise := -moved;
@@ -569,6 +583,28 @@ begin
     return next;
   end loop;
 end $function$;
+revoke all on function public.salary_lines_for(date) from public, anon, authenticated;
+
+create function public.salary_draft(p_month date)
+returns table(employee_id uuid, full_name text, employee_code text, basis text, amount_paise integer, day_basis integer,
+              days_present integer, absent_days integer, paid_leave_days integer, unpaid_leave_days integer, unpaid_days integer,
+              late_days integer, worked_minutes integer, overtime_minutes integer, open_sessions integer,
+              missing_rate_days integer, rate_changes integer, deduction_paise bigint, base_paise bigint,
+              incentive_paise bigint, incentives integer, penalty_paise bigint, penalties integer, pending_penalties integer,
+              total_paise bigint, half_days integer)
+language plpgsql stable security definer set search_path = '' as
+$$
+declare today date := (now() at time zone 'Asia/Kolkata')::date;
+begin
+  if not public.can_manage() then raise exception 'Management only' using errcode = '42501'; end if;
+  if p_month is null or date_trunc('month', p_month) > date_trunc('month', today)
+     or date_trunc('month', p_month) < date_trunc('month', today) - interval '24 months' then
+    raise exception 'Choose a month in the last two years' using errcode = '22023';
+  end if;
+  return query select * from public.salary_lines_for(p_month);
+end $$;
+revoke all on function public.salary_draft(date) from public, anon;
+grant execute on function public.salary_draft(date) to authenticated;
 
 -- the days of a finalised month, frozen with its lines
 create table public.salary_days (
@@ -630,12 +666,12 @@ begin
                                   days_present, absent_days, paid_leave_days, unpaid_leave_days, unpaid_days, late_days,
                                   worked_minutes, overtime_minutes, open_sessions, missing_rate_days, rate_changes,
                                   deduction_paise, base_paise, incentive_paise, incentives, penalty_paise, penalties,
-                                  pending_penalties, total_paise)
+                                  pending_penalties, total_paise, half_days)
   select r.id, m0, l.employee_id, l.full_name, l.employee_code, l.basis, l.amount_paise, l.day_basis,
          l.days_present, l.absent_days, l.paid_leave_days, l.unpaid_leave_days, l.unpaid_days, l.late_days,
          l.worked_minutes, l.overtime_minutes, l.open_sessions, l.missing_rate_days, l.rate_changes,
          l.deduction_paise, l.base_paise, l.incentive_paise, l.incentives, l.penalty_paise, l.penalties,
-         l.pending_penalties, l.total_paise
+         l.pending_penalties, l.total_paise, l.half_days
     from public.salary_lines_for(m0) l;
   insert into public.salary_days(run_id, employee_id, work_date, kind, leave_type, basis, rate_paise, day_paise, change_paise,
                                  worked_minutes, overtime_minutes, first_in, last_out, late_in, open_session, auto_out)
@@ -679,3 +715,25 @@ begin
 end $$;
 revoke all on function public.salary_by_day(uuid, date) from public, anon;
 grant execute on function public.salary_by_day(uuid, date) to authenticated;
+
+-- ---------- 4. the owner's choices of 1 Jan 2027 ----------
+-- a day's pay is the salary / the days in that month (closed months keep the figure they were closed with)
+alter table public.pay_settings alter column salary_day_basis set default 0;
+with changed as (update public.pay_settings set salary_day_basis = 0, updated_at = now() where id and salary_day_basis <> 0 returning 1)
+insert into public.audit_logs(action, entity_type, summary)
+select 'pay.settings', 'pay_settings', 'A day''s pay is now the salary divided by the days in the month (owner, 1 Jan 2027)' from changed;
+
+-- The work area allows for the accuracy the phone reports, up to 50 m: 102 m away and unsure by 27 m is inside a 100 m
+-- area; 234 m away and unsure by 100 m is not. The distance and accuracy are kept as they came, and signs of a faked or
+-- very rough position are still flagged. Past records are not judged again.
+do $patch$
+declare
+  fn regprocedure := 'public.record_attendance(uuid,public.attendance_event_type,text,double precision,double precision,double precision,text,text,text,text,timestamptz,timestamptz,boolean,boolean)';
+  src text := pg_get_functiondef(fn);
+  old text := 'dist <= w.geofence_radius_m then';
+begin
+  if (length(src) - length(replace(src, old, ''))) / length(old) <> 1 then
+    raise exception '0082: expected exactly one distance check in record_attendance';
+  end if;
+  execute replace(src, old, 'dist <= w.geofence_radius_m + least(coalesce(p_accuracy_m, 0), 50) then');
+end $patch$;

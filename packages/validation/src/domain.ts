@@ -1171,6 +1171,8 @@ export interface SalaryLine {
   unpaidLeaveDays: number;
   /** absent + unpaid leave + days before the person started: each takes a day's pay off a monthly salary. */
   unpaidDays: number;
+  /** Closed working days with half the shift's hours or less: each takes half a day's pay off a monthly salary. */
+  halfDays: number;
   lateDays: number;
   workedMinutes: number;
   overtimeMinutes: number;

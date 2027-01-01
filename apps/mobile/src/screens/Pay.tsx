@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
-import { formatHours, formatRupees, istDate, penaltyStatement } from '@arna/business-logic';
+import { formatHours, formatRupees, istDate, penaltyStatement, unpaidDaysText } from '@arna/business-logic';
 import { PAY_ADJUSTMENT_STATUS_LABEL, sameName, type MySalary, type PayAdjustment, type PayAdjustmentStatus, type PayRate } from '@arna/validation';
 import { prettyDate } from '../components/DateField';
 import { BackLink, Badge, Button, Card, Empty, ErrorBanner, Field, Loading, Page, SectionTitle, Title, colors } from '../components/ui';
@@ -98,9 +98,10 @@ function AdjustmentCard({ a }: Readonly<{ a: PayAdjustment }>) {
 }
 
 function StatementCard({ l }: Readonly<{ l: MySalary }>) {
+  const unpaid = unpaidDaysText(l);
   const extras = [
     `${l.daysPresent} days present`, l.basis === 'hourly' ? formatHours(l.workedMinutes) : null,
-    l.unpaidDays > 0 ? `${l.unpaidDays} unpaid ${l.unpaidDays === 1 ? 'day' : 'days'} (−${formatRupees(l.deductionPaise)})` : null,
+    unpaid !== null ? `${unpaid} (−${formatRupees(l.deductionPaise)})` : null,
     l.overtimeMinutes > 0 ? `${formatHours(l.overtimeMinutes)} overtime` : null, `base ${formatRupees(l.basePaise)}`,
     l.incentives > 0 ? `+${formatRupees(l.incentivePaise)} incentives` : null,
     l.penalties > 0 ? `−${formatRupees(l.penaltyPaise)} penalties` : null,

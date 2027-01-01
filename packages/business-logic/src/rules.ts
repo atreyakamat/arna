@@ -27,8 +27,11 @@ export function distanceMetres(
   return 2 * R * Math.asin(Math.sqrt(h));
 }
 
-export function isInsideGeofence(distanceM: number, radiusM: number = DEFAULT_GEOFENCE_RADIUS_M) {
-  return distanceM <= radiusM;
+/** How far the work area stretches, at most, for a phone that is unsure of its position. */
+export const GPS_ALLOWANCE_MAX_M = 50;
+/** Inside the work area, allowing for the accuracy the phone reports, up to 50 m (owner, 1 Jan 2027). */
+export function isInsideGeofence(distanceM: number, radiusM: number = DEFAULT_GEOFENCE_RADIUS_M, accuracyM: number | null = null) {
+  return distanceM <= radiusM + Math.min(Math.max(accuracyM ?? 0, 0), GPS_ALLOWANCE_MAX_M);
 }
 
 /** Today's (or a given instant's) calendar date in Asia/Kolkata as YYYY-MM-DD. */

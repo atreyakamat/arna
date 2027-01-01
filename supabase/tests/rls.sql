@@ -2014,6 +2014,10 @@ select test.check('0043 corrections win both ways (9:00-17:00), and the unused b
   (select worked_minutes = 420 and not late_in from public.attendance_days('00000000-0000-0000-0000-000000000b42', (select m0 from t42) + 4, (select m0 from t42) + 4)));
 
 select test.login('00000000-0000-0000-0000-000000000a41');
+select test.check('0082 a day''s pay starts as the salary / the days in the month', (select salary_day_basis = 0 from public.pay_settings where id));
+select test.logout();
+update public.pay_settings set salary_day_basis = 30 where id; -- the figures below are worked out by 30
+select test.login('00000000-0000-0000-0000-000000000a41');
 select test.fails('0042 an employee cannot set pay', $$select public.set_pay_rate('00000000-0000-0000-0000-000000000b41', 'monthly', 3000000, current_date)$$, '42501');
 select test.fails('0042 an employee cannot see the salary draft', $$select * from public.salary_draft(current_date)$$, '42501');
 select test.fails('0043 an employee cannot see anyone''s days', $$select * from public.employee_days('00000000-0000-0000-0000-000000000b41', current_date, current_date)$$, '42501');
@@ -2028,10 +2032,10 @@ select test.check('0042 the same start date again replaces it',
 select test.fails('0042 an amount below Rs 1 is refused', $$select public.set_pay_rate('00000000-0000-0000-0000-000000000b41', 'monthly', 50, current_date)$$, '22023');
 select test.fails('0042 monthly or hourly only', $$select public.set_pay_rate('00000000-0000-0000-0000-000000000b41', 'weekly', 5000, current_date)$$, '22023');
 select test.check('0043 management sees one person''s days', (select count(*) = 7 from public.employee_days('00000000-0000-0000-0000-000000000b41', (select m0 from t42) + 4, (select m0 from t42) + 10)));
-select test.check('0043 monthly salary: 11 absent days and 1 unpaid leave day come off at salary / 30 a day (Rs 18,000)',
+select test.check('0043 monthly salary: 11 absent days, 1 unpaid leave day and 1 half day come off at salary / 30 a day (Rs 17,500)',
   (select basis = 'monthly' and day_basis = 30 and days_present = 7 and absent_days = 11 and paid_leave_days = 1 and unpaid_leave_days = 1
-          and unpaid_days = 12 and deduction_paise = 1200000 and base_paise = 1800000 and late_days = 2 and worked_minutes = 2700
-          and overtime_minutes = 120 and open_sessions = 1 and total_paise = 1800000
+          and unpaid_days = 12 and half_days = 1 and deduction_paise = 1250000 and base_paise = 1750000 and late_days = 2 and worked_minutes = 2700
+          and overtime_minutes = 120 and open_sessions = 1 and total_paise = 1750000
      from public.salary_draft((select m0 from t42)) where employee_id = '00000000-0000-0000-0000-000000000b41'));
 select test.check('0042 someone with no pay set shows nothing to pay, not a guess',
   (select basis is null and base_paise = 0 and missing_rate_days = 2 from public.salary_draft((select m0 from t42)) where employee_id = '00000000-0000-0000-0000-000000000b42'));
@@ -2043,7 +2047,7 @@ select test.check('0043 hourly pay: 7 h at Rs 100 and 8 h at Rs 120 after a rais
 select public.set_pay_settings(p_day_basis => 0);
 select test.check('0043 a day''s pay can be salary / days in the month',
   (select day_basis = extract(day from (m0 + interval '1 month - 1 day'))::int
-          and deduction_paise = round(3000000.0 * 12 / extract(day from (m0 + interval '1 month - 1 day')))
+          and deduction_paise = round(3000000.0 * 12.5 / extract(day from (m0 + interval '1 month - 1 day')))
      from public.salary_draft((select m0 from t42)) s, t42 where employee_id = '00000000-0000-0000-0000-000000000b41'));
 select public.set_pay_settings(p_day_basis => 30);
 select test.fails('0042 only 30, 26 or the days in the month', $$select public.set_pay_settings(p_day_basis => 31)$$, '22023');
@@ -2084,7 +2088,7 @@ select test.check('0082 another manager can only ask again: it waits for the emp
 insert into t41 select 'inc1', id from public.raise_pay_adjustment('00000000-0000-0000-0000-000000000b41', 'incentive', (select m0 from t42) + 8, 'Two hours overtime', null, null, 50000);
 select test.check('0042 an incentive of a chosen amount (Rs 500) counts at once', (select status = 'given' and amount_paise = 50000 from public.pay_adjustments where id = (select id from t41 where k = 'inc1')));
 select test.check('0042 the draft adds the incentive; neither unsigned penalty comes off',
-  (select penalty_paise = 0 and penalties = 0 and incentive_paise = 50000 and incentives = 1 and pending_penalties = 2 and total_paise = 1850000
+  (select penalty_paise = 0 and penalties = 0 and incentive_paise = 50000 and incentives = 1 and pending_penalties = 2 and total_paise = 1800000
      from public.salary_draft((select m0 from t42)) where employee_id = '00000000-0000-0000-0000-000000000b41'));
 select test.fails('0042 cancelling needs a note', $$select public.cancel_pay_adjustment((select id from t41 where k = 'inc1'), '')$$, '22023');
 select test.check('0042 the settings change the penalty for new entries only', (select adjustment_paise = 25000 from public.set_pay_settings(25000))
@@ -2099,7 +2103,7 @@ select test.logout();
 select test.login('00000000-0000-0000-0000-0000000000a1', 'aal2');
 select test.check('0042 last month is finalised with a snapshot line per person',
   (select status = 'final' from public.finalise_salary_month((select m0 from t42))));
-select test.check('0042 ...the snapshot keeps the numbers', (select total_paise = 1810000 and pending_penalties = 0 and unpaid_days = 12 and overtime_minutes = 120
+select test.check('0042 ...the snapshot keeps the numbers', (select total_paise = 1760000 and pending_penalties = 0 and unpaid_days = 12 and half_days = 1 and overtime_minutes = 120
   from public.salary_lines where employee_id = '00000000-0000-0000-0000-000000000b41'));
 select test.fails('0042 finalising twice is refused', $$select public.finalise_salary_month((select m0 from t42))$$, '55000');
 select test.fails('0042 a finalised month is locked for new penalties', $$select public.raise_pay_adjustment('00000000-0000-0000-0000-000000000b41', 'penalty', (select m0 from t42) + 4, 'Late again', null, null)$$, '55000');
@@ -2108,7 +2112,7 @@ select test.fails('0042 ...and for cancelling', $$select public.cancel_pay_adjus
 select test.fails('0042 snapshot lines cannot be changed', $$update public.salary_lines set total_paise = 1$$, '42501');
 select test.logout();
 select test.login('00000000-0000-0000-0000-000000000a41');
-select test.check('0042 the employee sees their own finalised line only', (select count(*) = 1 and bool_and(total_paise = 1810000) from public.salary_lines));
+select test.check('0042 the employee sees their own finalised line only', (select count(*) = 1 and bool_and(total_paise = 1760000) from public.salary_lines));
 select test.logout();
 select test.login('00000000-0000-0000-0000-0000000000a2', 'aal2');
 select test.fails('0042 reopening needs a reason', $$select public.reopen_salary_month((select m0 from t42), null)$$, '22023');
@@ -2119,7 +2123,7 @@ select test.check('0042 a reopened month is hidden from the employee', (select c
 select test.logout();
 select test.login('00000000-0000-0000-0000-0000000000a2', 'aal2');
 select test.check('0042 finalised again', (select status = 'final' from public.finalise_salary_month((select m0 from t42))));
-select test.check('0042 ...with the accepted penalty counted', (select l.total_paise = 1810000 and l.pending_penalties = 0 from public.salary_lines l join public.salary_runs r on r.id = l.run_id and r.status = 'final'
+select test.check('0042 ...with the accepted penalty counted', (select l.total_paise = 1760000 and l.pending_penalties = 0 from public.salary_lines l join public.salary_runs r on r.id = l.run_id and r.status = 'final'
         where l.employee_id = '00000000-0000-0000-0000-000000000b41'));
 select test.logout();
 

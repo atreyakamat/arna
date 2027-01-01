@@ -210,7 +210,7 @@ function Month({ data, month, busy, run }: Shared & { data: Data; month: string 
             <Text style={{ color: colors.ink, fontWeight: '700', flex: 1 }}>{l.fullName}</Text>
             <Text style={{ color: colors.ink, fontWeight: '700' }}>{formatRupees(l.totalPaise)}</Text>
           </View>
-          <Text style={{ color: colors.muted }}>{l.basis === null ? 'No pay set' : `Present ${l.daysPresent}, paid leave ${l.paidLeaveDays}, unpaid ${l.unpaidDays}`}</Text>
+          <Text style={{ color: colors.muted }}>{l.basis === null ? 'No pay set' : `Present ${l.daysPresent}, paid leave ${l.paidLeaveDays}, unpaid ${l.unpaidDays}${l.halfDays > 0 ? `, half days ${l.halfDays}` : ''}`}</Text>
         </Card>
       ))}
     </>

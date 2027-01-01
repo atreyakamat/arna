@@ -1,15 +1,16 @@
 import type { DayHours, LeaveKind } from './hours';
+import { STATEMENT_RULES } from './statement';
 
 /**
  * Salary for one person and one month, day by day (0082). Mirrors salary_day_rows() and salary_month_paise(), so the total
  * is always the sum of lines a person can check.
  *  - Monthly salary: a day is worth salary / divisor (30, 26 or the days in that month). Absent days, unpaid leave and days
- *    before the person started each take one day off. Paid leave and days off take nothing.
+ *    before the person started each take one day off, a half day takes half. Paid leave and days off take nothing.
  *  - By the hour: each day adds its hours x that day's rate.
  *  - A raise inside the month pays each part of the month at its own salary.
  */
 export const SALARY_DAY_KINDS = [
-  'before_start', 'worked', 'worked_off', 'paid_leave', 'unpaid_leave', 'day_off', 'absent', 'not_tracked', 'today', 'upcoming',
+  'before_start', 'worked', 'half_day', 'worked_off', 'paid_leave', 'unpaid_leave', 'day_off', 'absent', 'not_tracked', 'today', 'upcoming',
 ] as const;
 export type SalaryDayKind = (typeof SALARY_DAY_KINDS)[number];
 
@@ -68,7 +69,7 @@ export function salaryMonthDays(input: SalaryMonthInput): { days: SalaryDay[]; m
   const monthPaise = monthly ? Math.round(dates.reduce((t, d) => t + monthRate(d), 0) / dates.length) : 0;
   const byDate = new Map(input.hours.map((h) => [h.date, h]));
 
-  let running = 0; // whole numbers until the division, so paise are shared out exactly
+  let running = 0; // counted in halves and divided once, so paise are shared out exactly
   let given = 0;
   const days = dates.map((date): SalaryDay => {
     const h = date <= upto ? byDate.get(date) : undefined;
@@ -76,7 +77,13 @@ export function salaryMonthDays(input: SalaryMonthInput): { days: SalaryDay[]; m
       if (date < started) return 'before_start';
       if (date > upto) return 'upcoming';
       if (h?.kind === 'leave') return h.leavePaid === false ? 'unpaid_leave' : 'paid_leave';
-      if (h?.firstIn) return h.kind === 'working' ? 'worked' : 'worked_off';
+      if (h?.firstIn) {
+        if (h.kind !== 'working') return 'worked_off';
+        // the same rule as HD on the monthly sheet; not today (still running), nor the day the account was made
+        const half = date < today && date > input.created && !h.openSession && h.paidMinutes > 0
+          && h.workedMinutes <= h.paidMinutes * STATEMENT_RULES.halfDayUpToShare;
+        return half ? 'half_day' : 'worked';
+      }
       if (h?.kind !== 'working') return 'day_off';
       if (date < tracked) return 'not_tracked';
       return date >= today ? 'today' : 'absent';
@@ -88,9 +95,9 @@ export function salaryMonthDays(input: SalaryMonthInput): { days: SalaryDay[]; m
     if (monthly) {
       ratePaise = monthRate(date);
       dayPaise = Math.round(ratePaise / divisor);
-      if (date <= upto && (kind === 'before_start' || kind === 'absent' || kind === 'unpaid_leave')) {
-        running += ratePaise;
-        const total = Math.min(monthPaise, Math.round(running / divisor));
+      if (date <= upto && (kind === 'before_start' || kind === 'absent' || kind === 'unpaid_leave' || kind === 'half_day')) {
+        running += ratePaise * (kind === 'half_day' ? 1 : 2);
+        const total = Math.min(monthPaise, Math.round(running / (2 * divisor)));
         changePaise = given - total;
         given = total;
       }
@@ -123,13 +130,20 @@ export function penaltyStatement(p: { amountPaise: number; workDate: string; rea
 
 /** What a day was, in plain words. Leave names its kind separately. */
 export const SALARY_DAY_LABEL: Record<SalaryDayKind, string> = {
-  before_start: 'Before joining', worked: 'Worked', worked_off: 'Worked on a day off', paid_leave: 'Paid leave', unpaid_leave: 'Unpaid leave',
+  before_start: 'Before joining', worked: 'Worked', half_day: 'Half day', worked_off: 'Worked on a day off', paid_leave: 'Paid leave', unpaid_leave: 'Unpaid leave',
   day_off: 'Day off', absent: 'Absent', not_tracked: 'Before they were in the app', today: 'Not in yet', upcoming: 'Still to come',
 };
 export function salaryDayLabel(d: Pick<SalaryDay, 'kind' | 'leaveType'>): string {
   if (d.leaveType === null || (d.kind !== 'paid_leave' && d.kind !== 'unpaid_leave')) return SALARY_DAY_LABEL[d.kind];
   const type = d.leaveType === 'sick' ? 'Sick' : 'Casual';
   return `${type} leave, ${d.kind === 'paid_leave' ? 'paid' : 'unpaid'}`;
+}
+
+/** "2 unpaid days, 1 half day": the days that take something off a monthly salary. Null when there are none. */
+export function unpaidDaysText(l: { unpaidDays: number; halfDays: number }): string | null {
+  const parts = [l.unpaidDays > 0 ? `${l.unpaidDays} unpaid ${l.unpaidDays === 1 ? 'day' : 'days'}` : null,
+    l.halfDays > 0 ? `${l.halfDays} half ${l.halfDays === 1 ? 'day' : 'days'}` : null].filter((x) => x !== null);
+  return parts.length > 0 ? parts.join(', ') : null;
 }
 
 /** Minutes worked so far: the closed sessions, plus the open one up to now when the day is today. */

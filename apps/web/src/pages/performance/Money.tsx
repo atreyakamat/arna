@@ -43,7 +43,7 @@ const payText = (basis: PayBasis | null, amount: number | null) =>
   basis === null || amount === null ? 'No pay set' : basis === 'monthly' ? `${formatRupees(amount)} a month` : `${formatRupees(amount)} an hour`
 const lineDays = (l: SalaryLine) => l.basis === 'monthly'
   ? `${l.unpaidDays} unpaid (${[l.absentDays > 0 ? `${l.absentDays} absent` : '', l.unpaidLeaveDays > 0 ? `${l.unpaidLeaveDays} unpaid leave` : '',
-    l.unpaidDays - l.absentDays - l.unpaidLeaveDays > 0 ? `${l.unpaidDays - l.absentDays - l.unpaidLeaveDays} before starting` : ''].filter(Boolean).join(', ') || 'none'})`
+    l.unpaidDays - l.absentDays - l.unpaidLeaveDays > 0 ? `${l.unpaidDays - l.absentDays - l.unpaidLeaveDays} before starting` : ''].filter(Boolean).join(', ') || 'none'})${l.halfDays > 0 ? `, ${plural(l.halfDays, 'half day')}` : ''}`
   : formatHours(l.workedMinutes)
 
 export function Salary() {
@@ -77,11 +77,11 @@ export function Salary() {
 
   const exportCsv = () => {
     const rows = lines.map((l) => [l.employeeCode, l.fullName, l.basis === null ? 'none' : l.basis, l.amountPaise === null ? null : rupeesPlain(l.amountPaise),
-      l.daysPresent, l.absentDays, l.paidLeaveDays, l.unpaidLeaveDays, l.unpaidDays, l.lateDays, (l.workedMinutes / 60).toFixed(2), (l.overtimeMinutes / 60).toFixed(2),
+      l.daysPresent, l.absentDays, l.paidLeaveDays, l.unpaidLeaveDays, l.unpaidDays, l.halfDays, l.lateDays, (l.workedMinutes / 60).toFixed(2), (l.overtimeMinutes / 60).toFixed(2),
       l.openSessions, rupeesPlain(l.deductionPaise), rupeesPlain(l.basePaise), rupeesPlain(l.incentivePaise), rupeesPlain(l.penaltyPaise),
       l.pendingPenalties, rupeesPlain(l.totalPaise)])
     downloadCsv(`arna-salary-${month}${data?.status === 'final' ? '' : '-draft'}.csv`, toCsv([
-      ['Employee code', 'Name', 'Pay basis', 'Monthly salary or hourly rate (₹)', 'Days present', 'Absent days', 'Paid leave days', 'Unpaid leave days', 'Unpaid days',
+      ['Employee code', 'Name', 'Pay basis', 'Monthly salary or hourly rate (₹)', 'Days present', 'Absent days', 'Paid leave days', 'Unpaid leave days', 'Unpaid days', 'Half days',
         'Late days', 'Hours worked', 'Overtime hours', 'Never checked out', 'Deduction (₹)', 'Base (₹)', 'Incentives (₹)', 'Penalties (₹)', 'Penalties waiting', 'Total (₹)'],
       ...rows,
     ]))
@@ -165,7 +165,7 @@ export function Salary() {
           )}
           {person && lines.some((l) => l.employeeId === person) && <SalaryDays line={lines.find((l) => l.employeeId === person)!} month={month} onClose={() => setPerson(null)} />}
           <p className="mt-2 text-xs text-slate-500">
-            Choose a name to follow the salary day by day. Monthly salary: a day&apos;s pay (salary ÷ {lines[0]?.dayBasis ?? 30}) comes off for each absent working day, unpaid leave day and day before the person started.
+            Choose a name to follow the salary day by day. Monthly salary: a day&apos;s pay (salary ÷ {lines[0]?.dayBasis ?? 30}) comes off for each absent working day, unpaid leave day and day before the person started, and half of it for a half day (half the shift or less).
             Paid leave, weekly offs and holidays are paid. Late days are only flagged. Hourly pay: hours worked × the rate. A penalty comes off only after the employee signs for it.
             {warnings > 0 && ' Fix a missed check-out with an attendance correction, set pay under Pay per person, and ask people to sign waiting penalties, or cancel them.'}
           </p>
@@ -192,6 +192,7 @@ function Statements({ data }: Readonly<{ data: SalaryMonth }>) {
                 ['Days present', String(l.daysPresent)],
                 ['Paid leave days', String(l.paidLeaveDays)],
                 ['Unpaid days', String(l.unpaidDays)],
+                ['Half days (half paid)', String(l.halfDays)],
                 ['Late days (not deducted)', String(l.lateDays)],
                 ['Hours worked', formatHours(l.workedMinutes)],
                 ['Overtime', formatHours(l.overtimeMinutes)],

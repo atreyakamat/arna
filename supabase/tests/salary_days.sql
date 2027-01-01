@@ -44,6 +44,7 @@ insert into public.schedule_overrides(employee_id, override_date, is_off, leave_
 select test.punch(3, n, '09:00', 'check_in'), test.punch(3, n, '18:00', 'check_out') from generate_series(1, 20) n where n <> 7;
 
 -- ================= S. salary by day =================
+update public.pay_settings set salary_day_basis = 30 where id;
 select test.login('00000000-0000-0000-0000-0000000000a1', 'aal2');
 select public.set_pay_rate('00000000-0000-0000-0000-0000000000b3', 'monthly', 3000000, (select m0 from m));
 select test.logout();
@@ -130,6 +131,61 @@ select test.login('00000000-0000-0000-0000-0000000000a2', 'aal2');
 select test.check('S19 a Super User can', (select count(*) = (select dim from m) from public.salary_by_day('00000000-0000-0000-0000-0000000000b3', (select m0 from m))));
 select test.fails('S20 a Super User has no salary to show', $$select * from public.salary_by_day('00000000-0000-0000-0000-0000000000b2', (select m0 from m))$$, 'P0002');
 select test.fails('S21 not a month to come', $$select * from public.salary_by_day('00000000-0000-0000-0000-0000000000b3', current_date + 62)$$, '22023');
+
+-- ================= D. half days (owner, 1 Jan 2027) =================
+-- Emp Two, 30,000 a month by the days in the month. The shift is 9 hours (540 minutes), so half is 270.
+select test.logout();
+update public.pay_settings set salary_day_basis = 0 where id;
+delete from public.pay_rates where employee_id = '00000000-0000-0000-0000-0000000000b4';
+set local session_replication_role = replica;
+delete from public.attendance_events where employee_id = '00000000-0000-0000-0000-0000000000b4';
+set local session_replication_role = origin;
+insert into public.schedule_overrides(employee_id, override_date, is_off) values ('00000000-0000-0000-0000-0000000000b4', test.d(8), true);
+select test.punch(4, n, '09:00', 'check_in'), test.punch(4, n, '18:00', 'check_out') from generate_series(1, (select dim from m)) n where n not between 2 and 9;
+select test.punch(4, 2, '09:00', 'check_in'), test.punch(4, 2, '13:30', 'check_out'); -- exactly half
+select test.punch(4, 3, '09:00', 'check_in'), test.punch(4, 3, '13:31', 'check_out'); -- a minute more
+select test.punch(4, 4, '09:00', 'check_in');                                         -- never checked out
+select test.punch(4, 5, '09:00', 'check_in'), test.punch(4, 5, '11:00', 'check_out'), test.punch(4, 5, '15:00', 'check_in'), test.punch(4, 5, '18:00', 'check_out'); -- 2 h + 3 h
+select test.punch(4, 6, '15:00', 'check_in'), test.punch(4, 6, '18:00', 'check_out', 'automatic'); -- came at three
+select test.punch(4, 8, '09:00', 'check_in'), test.punch(4, 8, '10:00', 'check_out'); -- an hour on a day off
+select test.punch(4, 9, '09:00', 'check_in'), test.punch(4, 9, '18:00', 'check_out'); -- day 7: absent
+select test.login('00000000-0000-0000-0000-0000000000a1', 'aal2');
+select public.set_pay_rate('00000000-0000-0000-0000-0000000000b4', 'monthly', 3000000, (select m0 from m));
+select test.logout();
+select test.check('D1 half the shift or less is a half day, a minute more is a full day', test.kind(4, 2) = 'half_day' and test.kind(4, 3) = 'worked');
+select test.check('D2 a day never checked out is not called a half day', test.kind(4, 4) = 'worked' and test.change(4, 4) = 0);
+select test.check('D3 two sessions are added before deciding (5 of 9 hours is a full day)', test.kind(4, 5) = 'worked');
+select test.check('D4 a late start closed automatically is judged on its hours', test.kind(4, 6) = 'half_day');
+select test.check('D5 an hour on a day off is never a half day', test.kind(4, 8) = 'worked_off' and test.change(4, 8) = 0);
+select test.check('D6 two half days and one absence take two days'' pay, to the paisa, and the days add up', test.adds_up(4)
+  and (select half_days = 2 and unpaid_days = 1 and deduction_paise = round(3000000.0 * 2 / (select dim from m)) and day_basis = (select dim from m)
+         from public.salary_lines_for((select m0 from m)) where employee_id = '00000000-0000-0000-0000-0000000000b4'));
+update public.pay_rates set amount_paise = 2999999 where employee_id = '00000000-0000-0000-0000-0000000000b4';
+select test.check('D7 ...also when halves do not divide evenly', test.adds_up(4));
+update public.profiles set created_at = (test.d(6) + time '15:00') at time zone 'Asia/Kolkata' where id = '00000000-0000-0000-0000-0000000000b4';
+select test.check('D8 the day the account was made at three is a full day: the app could not see the morning', test.kind(4, 6) = 'worked');
+update public.profiles set created_at = now() - interval '400 days' where id = '00000000-0000-0000-0000-0000000000b4';
+select test.punch(4, 2, '18:00', 'check_out', 'manual_correction');
+select test.check('D9 a correction to the full day gives the half back', test.kind(4, 2) = 'worked' and test.change(4, 2) = 0);
+update public.pay_rates set basis = 'hourly', amount_paise = 10000 where employee_id = '00000000-0000-0000-0000-0000000000b4';
+select test.check('D10 by the hour a short day pays its hours and loses nothing more', test.change(4, 6) = 30000 and test.adds_up(4));
+-- today: short so far, but the day is not over
+select test.login('00000000-0000-0000-0000-0000000000a1', 'aal2');
+select public.set_pay_rate('00000000-0000-0000-0000-0000000000b3', 'monthly', 3000000, (select m0 from m));
+select test.check('D11 the salary draft carries the half days (one left after the correction)', (select half_days = 1 from public.salary_draft((select m0 from m)) where employee_id = '00000000-0000-0000-0000-0000000000b4'));
+select test.logout();
+insert into public.attendance_events(employee_id, workplace_id, event_type, verification, occurred_at, ist_date)
+select '00000000-0000-0000-0000-0000000000b3', '00000000-0000-0000-0000-0000000000c1', k::public.attendance_event_type, 'verified', now() + s * interval '1 second', (now() at time zone 'Asia/Kolkata')::date
+  from (values ('check_in', 0), ('check_out', 1)) v(k, s);
+select test.check('D12 today is never a half day while it is still running',
+  (select kind = 'worked' and change_paise = 0 from public.salary_day_rows('00000000-0000-0000-0000-0000000000b3', (now() at time zone 'Asia/Kolkata')::date)
+    where work_date = (now() at time zone 'Asia/Kolkata')::date));
+set local session_replication_role = replica;
+delete from public.attendance_events where employee_id = '00000000-0000-0000-0000-0000000000b4' or ist_date = (now() at time zone 'Asia/Kolkata')::date;
+delete from public.schedule_overrides where employee_id = '00000000-0000-0000-0000-0000000000b4';
+set local session_replication_role = origin;
+update public.pay_settings set salary_day_basis = 30 where id;
+select test.login('00000000-0000-0000-0000-0000000000a2', 'aal2');
 
 -- ================= P. penalties need a signature =================
 insert into pen select k, (public.raise_pay_adjustment('00000000-0000-0000-0000-0000000000b3', 'penalty', test.d(n), why, null, null, paise)).id
@@ -288,4 +344,29 @@ select test.logout();
 select test.anon();
 select test.fails('H15 nor a stranger', $$select * from public.team_hours('2026-12-01', '2026-12-01')$$, '42501');
 select test.logout();
+
+-- ================= G. the work area allows for the phone's accuracy, up to 50 m (owner, 1 Jan 2027) =================
+-- W1 is at 15.5, 73.8. 0.001 degrees of latitude is 111.2 m; the area is 100 m.
+update public.workplaces set geofence_radius_m = 100 where id = '00000000-0000-0000-0000-0000000000c1';
+create function test.near(metres numeric, accuracy double precision, key text) returns public.attendance_events language plpgsql as $$
+declare r public.attendance_events;
+begin
+  -- each try stands alone: the same person, no earlier record today
+  perform set_config('session_replication_role', 'replica', true);
+  delete from public.attendance_events where employee_id = '00000000-0000-0000-0000-0000000000b3' and ist_date = (now() at time zone 'Asia/Kolkata')::date;
+  perform set_config('session_replication_role', 'origin', true);
+  perform test.login('00000000-0000-0000-0000-0000000000a3');
+  r := public.record_attendance('00000000-0000-0000-0000-0000000000c1', 'check_in', 'ok', 15.5 + metres / 111194.93, 73.8, accuracy, 'Round the corner', key);
+  perform test.logout();
+  return r;
+end $$;
+select test.check('G1 102 m away, unsure by 27 m: inside', (select verification = 'verified' and round(distance_from_workplace_m) = 102 and location_accuracy_m = 27 from test.near(102, 27, 'gps-allow-01')));
+select test.check('G2 102 m away and sure of it (1 m): outside', (select verification = 'outside_geofence' and review_required from test.near(102, 1, 'gps-allow-02')));
+select test.check('G3 234 m away, unsure by 100 m: still outside', (select verification = 'outside_geofence' and review_required from test.near(234, 100, 'gps-allow-03')));
+select test.check('G4 149 m with 100 m: inside, the most it stretches to', (select verification = 'verified' from test.near(149, 100, 'gps-allow-04')));
+select test.check('G5 151 m with 100 m: outside', (select verification = 'outside_geofence' from test.near(151, 100, 'gps-allow-05')));
+select test.check('G6 a very rough position gets no more than 50 m and is flagged', (select verification = 'outside_geofence' from test.near(400, 5000, 'gps-allow-06'))
+  and (select verification = 'verified' and review_required and exception_reason like '%too rough%' from test.near(120, 5000, 'gps-allow-07')));
+select test.check('G7 no accuracy sent: no allowance', (select verification = 'outside_geofence' from test.near(102, null, 'gps-allow-08')));
+select test.check('G8 well inside is inside as before', (select verification = 'verified' and not coalesce(exception_reason, '') like '%too rough%' from test.near(20, 10, 'gps-allow-09')));
 rollback;
