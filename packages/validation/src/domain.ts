@@ -624,7 +624,7 @@ export type AssignedItemInput = z.input<typeof assignedItemInputSchema>;
 export const ownTaskSchema = assignedItemInputSchema.pick({ title: true, details: true, dueDate: true });
 export type OwnTaskInput = z.input<typeof ownTaskSchema>;
 
-/** A daily task a person adds for themselves (0072). */
+/** A daily, monthly or as-required task a person adds for themselves (0076); it waits for a manager (0083). */
 export const ownDailyTaskSchema = z.object({
   title: z.string().trim().min(1, 'Please enter a title').max(120),
   instructions: z.string().trim().max(500).nullable().default(null),
@@ -633,6 +633,21 @@ export const ownDailyTaskSchema = z.object({
   day: z.number().int().min(1).max(31).nullable().default(null),
 }).refine((v) => v.kind !== 'monthly' || v.day !== null, { message: 'Choose a day of the month, 1 to 31', path: ['day'] });
 export type OwnDailyTaskInput = z.input<typeof ownDailyTaskSchema>;
+
+/** A task a person asked to add to their own checklist (0083). It is on no list until a manager approves it. */
+export interface OwnTaskRequest {
+  id: string;
+  employeeId: string;
+  employeeName: string | null;
+  title: string;
+  instructions: string | null;
+  recurrence: ChecklistRecurrence;
+  status: 'pending' | 'approved' | 'rejected';
+  createdAt: string;
+  decidedByName: string | null;
+  decidedAt: string | null;
+  decisionNote: string | null;
+}
 
 /** What management may change on a task after giving it (0058). */
 export const assignedItemEditSchema = assignedItemInputSchema

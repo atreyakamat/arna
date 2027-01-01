@@ -14,5 +14,5 @@ export const INSTANT_TASKS_UNTIL = '2026-12-31';
 /** Whether a manager's task added or changed on `today` shows today: always, for Admin and Super Users (0075). */
 export const taskStartsToday = (role: string | undefined, today: string): boolean => today <= INSTANT_TASKS_UNTIL || role === 'admin' || role === 'super_user';
 
-/** Lets staff add daily tasks for themselves in the app (0072). Set to false and publish an update to switch it off. */
+/** Lets staff add daily, monthly and as-required tasks for themselves in the app; a manager approves each (0083). Set to false and publish an update to switch it off. */
 export const STAFF_CAN_ADD_DAILY_TASKS: boolean = true;

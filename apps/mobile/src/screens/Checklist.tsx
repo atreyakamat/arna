@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { ActivityIndicator, Pressable, Text, View } from 'react-native';
 import type { ChecklistOccurrence, ChecklistOccurrenceSource } from '@arna/validation';
 import { CheckedOutNotice } from '../components/CheckedOutNotice';
+import { WaitingTasks } from '../components/MyTaskRequests';
 import { SubtaskList } from '../components/Subtasks';
 import { Card, ErrorBanner, Icon, Loading, ProgressBar, colors } from '../components/ui';
 import { errorMessage } from '../errors';
@@ -22,7 +23,8 @@ function lineDetail(o: ChecklistOccurrence): string {
 /**
  * Today's checklist. Tapping toggles done; the server refuses changes after check-out (0068) and for waived items.
  * `sources` narrows it to one kind of duty (the Tasks tab shows Daily, Monthly and As required separately);
- * left out, it shows everything, which is what the Home screen wants before check-out.
+ * left out, it shows everything, which is what the Home screen wants before check-out. Daily tasks the person added that
+ * no manager has approved yet show at the end, not tickable and not counted (0083).
  */
 export function Checklist({ version = 0, sources, title = "Today's checklist", emptyHint, comingUp = true, onChanged }: {
   onChanged?: () => void; version?: number; sources?: readonly ChecklistOccurrenceSource[]; title?: string; emptyHint?: string; comingUp?: boolean;
@@ -84,6 +86,7 @@ export function Checklist({ version = 0, sources, title = "Today's checklist", e
         <Text style={{ color: colors.muted, marginTop: 4 }}>
           {emptyHint ?? 'Nothing to do today. Tasks your manager adds appear here.'}
         </Text>
+        <WaitingTasks version={version} kinds={['daily']} />
         {comingUp ? <ComingUp version={version} /> : null}
       </Card>
     );
@@ -142,6 +145,7 @@ export function Checklist({ version = 0, sources, title = "Today's checklist", e
           </View>
         );
       })}
+      <WaitingTasks version={version} kinds={['daily']} />
       {comingUp ? <ComingUp version={version} /> : null}
     </Card>
   );

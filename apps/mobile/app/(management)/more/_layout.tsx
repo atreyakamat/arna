@@ -16,6 +16,7 @@ export default function MoreLayout() {
       <Stack.Screen name="person" options={sub('Team')} />
       <Stack.Screen name="add-person" options={sub('Team')} />
       <Stack.Screen name="checklists" options={sub('More')} />
+      <Stack.Screen name="own-tasks" options={sub('More')} />
       <Stack.Screen name="leave" options={sub('More')} />
       <Stack.Screen name="setup" options={sub('More')} />
       <Stack.Screen name="pay" options={sub('More')} />

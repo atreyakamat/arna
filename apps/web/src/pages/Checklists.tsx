@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useSearchParams } from 'react-router'
+import { OwnTaskRequests } from '../components/OwnTaskRequests'
 import { PersonTasks } from '../components/PersonTasks'
 import { istDate } from '@arna/business-logic'
 import { TASK_TYPE_LABEL, taskTypeOfRule, type ChecklistAssignment, type ChecklistItem, type ChecklistItemInput, type ChecklistRecurrence, type Profile } from '@arna/validation'
@@ -410,6 +411,7 @@ export default function Checklists() {
         description="Choose an employee to see and change their tasks. One-time tasks are under Tasks."
         actions={tab === 'items' ? <Button onClick={() => setEditing(BLANK)}>New checklist item</Button> : undefined}
       />
+      <OwnTaskRequests />
       <SegmentedTabs label="Checklist sections" value={tab} onChange={setTab} options={tabs} />
       {tab === 'people' ? <People /> : tab === 'items' ? <Items editing={editing} setEditing={setEditing} /> : tab === 'day' ? <Day /> : <Exceptions />}
     </>

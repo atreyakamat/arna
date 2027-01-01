@@ -15,7 +15,7 @@ export function createArrivals() {
   };
 }
 
-export type WebNoticeRoute = '/today' | '/tasks' | '/leave' | '/attendance' | '/performance' | '/employees';
+export type WebNoticeRoute = '/today' | '/tasks' | '/leave' | '/attendance' | '/performance' | '/employees' | '/checklists';
 
 /** Where a tapped pop-up goes on the web dashboard. */
 export function webRouteForNotification(kind: string): WebNoticeRoute {
@@ -24,5 +24,6 @@ export function webRouteForNotification(kind: string): WebNoticeRoute {
   if (kind.startsWith('pay')) return '/performance';
   if (kind.startsWith('password')) return '/employees';
   if (/^(assigned_item|item_message|task_|site_request)/.test(kind)) return '/tasks';
+  if (kind.startsWith('own_')) return '/checklists';
   return '/today';
 }

@@ -80,6 +80,7 @@ import {
   type TaskSnapshot,
   type UpcomingMonthly,
   type MyTask,
+  type OwnTaskRequest,
   type PayAdjustment,
   type PayRate,
   type SalaryLine,
@@ -396,6 +397,17 @@ export const toLeave = (r: LeaveRow): LeaveRequest => ({
   reason: r.reason, status: r.status, decidedByName: r.decider?.full_name ?? null, decidedAt: r.decided_at, decisionNote: r.decision_note, createdAt: r.created_at,
   leaveType: r.leave_type ?? 'casual', paidDays: r.paid_days ?? 0, unpaidDays: r.unpaid_days ?? 0,
 });
+type OwnTaskRow = {
+  id: string; employee_id: string; title: string; instructions: string | null; recurrence_rule: OwnTaskRequest['recurrence'];
+  status: OwnTaskRequest['status']; created_at: string; decided_at: string | null; decision_note: string | null;
+  employee?: { full_name: string } | null; decider?: { full_name: string } | null;
+};
+const OWN_TASK_COLS = 'id, employee_id, title, instructions, recurrence_rule, status, created_at, decided_at, decision_note';
+const toOwnTask = (r: OwnTaskRow): OwnTaskRequest => ({
+  id: r.id, employeeId: r.employee_id, employeeName: r.employee?.full_name ?? null, title: r.title, instructions: r.instructions,
+  recurrence: r.recurrence_rule, status: r.status, createdAt: r.created_at, decidedByName: r.decider?.full_name ?? null,
+  decidedAt: r.decided_at, decisionNote: r.decision_note,
+});
 type BalanceRow = { employee_id?: string; leave_type: LeaveBalance['leaveType']; allowance: number; used: number; remaining: number };
 const toBalance = (r: BalanceRow): LeaveBalance => ({
   ...(r.employee_id ? { employeeId: r.employee_id } : {}), leaveType: r.leave_type, allowance: r.allowance, used: r.used, remaining: r.remaining,
@@ -518,7 +530,7 @@ export async function allPages<T>(page: (from: number, to: number) => PromiseLik
 }
 
 export const LIVE_TABLES = [
-  'property_managers', 'attendance_events', 'attendance_corrections', 'password_reset_requests', 'assigned_item_messages', 'checkout_exceptions', 'notifications', 'checklist_occurrences', 'assigned_items', 'leave_requests', 'pay_adjustments', 'tickets', 'ticket_messages',
+  'property_managers', 'attendance_events', 'attendance_corrections', 'password_reset_requests', 'assigned_item_messages', 'checkout_exceptions', 'notifications', 'checklist_occurrences', 'assigned_items', 'leave_requests', 'pay_adjustments', 'tickets', 'ticket_messages', 'own_task_requests',
   'profiles', 'employee_details', 'departments', 'workplaces', 'employee_workplaces', 'employee_schedules', 'schedule_overrides',
 ] as const;
 
@@ -1059,6 +1071,26 @@ export function createSupabaseServices(client: SupabaseClient, opts: SupabaseSer
         const res = await client.rpc('create_own_daily_task', { p_title: v.title, p_instructions: v.instructions, p_kind: v.kind, p_day: v.kind === 'monthly' ? v.day : null });
         if (res.error) throw rpcError(res);
         return res.data as string;
+      },
+      async listMyOwnTaskRequests() {
+        const s = requireReady();
+        return check<OwnTaskRow[]>(
+          (await client.from('own_task_requests').select(OWN_TASK_COLS).eq('employee_id', s.profileId).order('created_at', { ascending: false }).limit(100)) as never,
+        ).map(toOwnTask);
+      },
+      async listOwnTaskRequests(filter = {}) {
+        requireManagement();
+        let q = client.from('own_task_requests')
+          .select(`${OWN_TASK_COLS}, employee:profiles!own_task_requests_employee_id_fkey!inner(full_name, is_active), decider:profiles!own_task_requests_decided_by_fkey(full_name)`)
+          .eq('employee.is_active', true);
+        if (filter.status) q = q.eq('status', filter.status);
+        return check<OwnTaskRow[]>((await q.order('created_at').limit(500)) as never).map(toOwnTask);
+      },
+      async decideOwnTask(input) {
+        requireManagement();
+        const v = parse(() => decideCorrectionSchema.parse(input));
+        const res = await client.rpc('decide_own_task', { p_id: v.id, p_approve: v.approve, p_note: v.note });
+        if (res.error) throw rpcError(res);
       },
       async savePersonTask(input) {
         requireManagement();

@@ -5,6 +5,7 @@ import { taskStartsToday } from '@arna/shared';
 import { describeTaskChange, describeTaskRule } from '@arna/services';
 import type { ChecklistAssignment, ChecklistItem, ChecklistRecurrence } from '@arna/validation';
 import { Button, Card, Chip, ChipRow, ErrorBanner, Field, Loading, ProgressBar, colors } from './ui';
+import { OwnTaskRequests } from './OwnTaskRequests';
 import { SubtaskEditor, SubtaskList } from './Subtasks';
 import { errorMessage } from '../errors';
 import { useServices } from '../services';
@@ -146,6 +147,8 @@ export function PersonTasks({ employeeId, name }: Readonly<{ employeeId: string;
     .sort((a, b) => (a.d.targetTime || '99').localeCompare(b.d.targetTime || '99') || a.d.title.localeCompare(b.d.title));
 
   return (
+    <>
+    <OwnTaskRequests employeeId={employeeId} onDecided={() => void reload({ silent: true })} />
     <Card>
       <Text style={{ fontWeight: '700', color: colors.ink, fontSize: 16 }}>{name}&apos;s checklist</Text>
       <Text style={{ color: colors.muted, fontSize: 12, marginBottom: 8 }}>Add, edit or delete below. {taskStartsToday(session?.role, today) ? 'Changes show today. A task already done today stays on the list.' : `Changes start tomorrow (${day(addDays(today, 1))}); today’s list stays the same.`}</Text>
@@ -217,5 +220,6 @@ export function PersonTasks({ employeeId, name }: Readonly<{ employeeId: string;
         </View>
       )) : null}
     </Card>
+    </>
   );
 }
