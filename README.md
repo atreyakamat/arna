@@ -1,54 +1,97 @@
-# Workforce Management System — Starter Pack
+# Arna Workforce
 
-Starter repository for the agreed first release: attendance, recurring employee checklists, task management, daily reports, and management oversight.
+Staff attendance, daily checklists, tasks, leave and pay for Arna Luxury Living. Staff use an Android app. Managers use the same app or a web dashboard.
 
-## Stack
-- Web: React + TypeScript (Admin and Super User)
-- Mobile: React Native + Expo (Admin, Super User, Employees)
-- Backend: Supabase — PostgreSQL, Auth, Storage, Edge Functions
-- Android first; iOS later
-- Timezone: Asia/Kolkata
+## Who uses it
 
-## Structure
-- `apps/web` — management dashboard
-- `apps/mobile` — employee and management mobile app
-- `packages/shared` (enums, constants), `validation` (Zod), `business-logic` (pure rules), `services` (interface + adapters); see docs/adr/ADR-005-package-layout.md
-- `supabase/migrations` — database migrations
-- `supabase/functions` — trusted server-side operations
-- `docs` — product, architecture, workflows, backlog and QA
+| Role | Web dashboard | Mobile app |
+|---|---|---|
+| Admin | Yes | Yes |
+| Super User | Yes | Yes |
+| Employee | No | Yes |
 
-## Start in this order
-1. Create a private GitHub monorepo.
-2. Scaffold React/Vite web and Expo mobile apps.
-3. Create a development Supabase project.
-4. Apply `supabase/migrations/0001_initial_schema.sql`.
-5. Add and test RLS policies before connecting either client.
-6. Implement authentication, roles and first-login password change.
-7. Implement workplaces and employee assignments.
-8. Implement attendance and exception review.
-9. Implement recurring checklist occurrences.
-10. Implement tasks, notifications, daily reports and monthly reports.
+There is no public sign-up. Managers create every account. People sign in with a +91 phone number and a password, and managers also use a code from an authenticator app.
 
-Never expose the Supabase service-role key in web/mobile apps. Use development, staging and production environments. Read `docs/decisions-and-open-items.md` before locking unresolved behaviour.
+## What it does
 
-## Getting started
-Requires Node 22+ and npm 11+ (`npm i -g npm@latest`; npm 10 fails on the Expo dependency tree).
+- **Attendance:** check-in and check-out with GPS against each workplace's radius. Check-ins outside the radius, or without GPS, go to a manager for review. A check-in made with no signal is saved on the phone and sent later.
+- **Shifts:** employee schedules, flexible hours, weekly days off and holidays.
+- **Checklists and tasks:** repeating checklists, one-time and repeating tasks, subtasks, reminders and approvals.
+- **Requests and reports:** leave, tickets, attendance corrections and daily reports with attachments.
+- **Pay:** hours and salary by day, penalties, incentives and a monthly statement.
+- **Oversight:** overview, employee summaries, an audit log and app error reports.
+- **Notifications:** in the app and by push.
+
+Permissions and business rules are enforced in the database, not only on the screens.
+
+## Built with
+
+- **Web:** React 19, TypeScript, Vite, Tailwind CSS, TanStack Query, Leaflet
+- **Mobile:** React Native with Expo and Expo Router. Android first
+- **Backend:** Supabase (Postgres, Auth, Storage, Edge Functions)
+- **Checks:** Vitest, Oxlint, and database tests on a local Postgres 16
+
+All dates and times use Asia/Kolkata.
+
+## Folders
+
+| Folder | What is in it |
+|---|---|
+| `apps/web` | Management dashboard |
+| `apps/mobile` | Staff and management app |
+| `packages/shared` | Enums and constants |
+| `packages/validation` | Input checks (Zod) |
+| `packages/business-logic` | Attendance, schedule, pay and salary rules |
+| `packages/services` | Data access for both apps |
+| `supabase/migrations` | Database changes, in order |
+| `supabase/functions` | Server functions for accounts, password requests, push and photo clean-up |
+| `scripts` | Local database, tests and production setup |
+| `docs` | Design, decisions, setup guides and test plans |
+
+## Run it on your computer
+
+You need Node 22 or newer and npm 11 or newer. npm 10 fails on the Expo packages.
 
 ```bash
+git clone https://github.com/atreyakamat/arna.git
+cd arna
 npm install
-cp .env.example .env.local   # fill in the dev Supabase URL + anon key only
-npm run check                # lint + typecheck + tests
-npm run db:test              # RLS tests on an isolated local Postgres 16 (see docs/prototype-increments.md)
-npm run dev:web              # Vite dashboard
-npm run dev:mobile           # Expo (Android first)
+cp .env.example .env.local   # fill in a development Supabase URL and its public key
+npm run dev:web              # web dashboard
+npm run dev:mobile           # mobile app in Expo
 ```
 
-Packages: `@arna/web`, `@arna/mobile`, `@arna/shared` (enums, Zod schemas, attendance/geofence rules with tests).
+Expo reads settings from its own folder, so put the two `EXPO_PUBLIC_` values in `apps/mobile/.env.local` too.
 
-## Going live
-Production setup, backups, Play Store and the privacy policy: `docs/production-setup.md` (`scripts/prod-init.sh`,
-`.github/workflows/db-backup.yml`, `apps/web/public/privacy.html`).
+Use a development Supabase project, never the live one. Keep the service-role key out of the web and mobile apps.
 
-## Status
-Status and plan: see `docs/sprint-plan.md` (SOW-aligned sprints, demo on 29 Dec 2026). The prototype increments are described in `docs/prototype-increments.md`.
-`project.md` is the earlier brief (mentions Firebase and a fixed six-item checklist); the starter pack in `docs/` supersedes it (Supabase, no fixed item count).
+## Commands
+
+| Command | What it does |
+|---|---|
+| `npm run check` | Dependency check, lint, types and tests |
+| `npm run build` | Builds every package that has a build step |
+| `npm run db:test` | Database and permission tests on a local Postgres 16 |
+| `npm run db:reset` | Wipes and rebuilds the local test database. Never point `DATABASE_URL` at a real project |
+| `npm run db:stop` | Stops the local test database |
+| `npm run deploy:web` | Puts the built dashboard on Cloudflare Workers. This changes the live site |
+
+## Releases
+
+- **Every pull request:** `ci.yml` runs the checks, the mobile bundle and the database tests.
+- **Android app file:** run the "Android APK" workflow by hand.
+- **App update without a new install:** run "Publish app update" by hand. See [docs/app-updates.md](docs/app-updates.md).
+- **Database backup:** `db-backup.yml` runs every night once its two secrets are set. See [docs/backup-setup.md](docs/backup-setup.md).
+
+Apply new database migrations before publishing an app update that needs them.
+
+## Read next
+
+- [Architecture](docs/architecture.md) and [data model](docs/data-model.md)
+- [Decisions and open items](docs/decisions-and-open-items.md)
+- [Workflows](docs/workflows.md)
+- [Going live](docs/production-setup.md)
+- [Push notifications](docs/push-setup.md)
+- [Handoff notes](docs/handoff/README.md), written on 25 December 2026
+
+`project.md` is the first brief. Where it differs from `docs/`, go by `docs/`.
