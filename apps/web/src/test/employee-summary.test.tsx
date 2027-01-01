@@ -1,6 +1,6 @@
 import { screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { DEMO_ACCOUNTS } from '@arna/services'
 import { renderApp } from './render'
 
@@ -48,6 +48,9 @@ describe('one employee, one month, in one place', () => {
   })
 
   it('lists the person\u2019s flags and narrows them to one day', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(Date.parse('2026-12-17T10:00:00+05:30')) // the page opens on its own "today"
+    onTestFinished(() => { vi.useRealTimers() })
     let now = Date.parse('2026-12-15T09:05:00+05:30')
     const { services } = renderApp({ requireMfa: false, now: () => now }, '/employees')
     await services.auth.signIn(DEMO_ACCOUNTS.employee.phone, DEMO_ACCOUNTS.employee.password)

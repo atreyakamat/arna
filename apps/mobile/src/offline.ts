@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AppState } from 'react-native';
 import {
-  clockMovedBack, createOfflineQueue, type ClockMark, type FailedCheckIn, type KnownTap, type QueuedCheckIn,
+  answeredInTime, clockMovedBack, createOfflineQueue, type ClockMark, type FailedCheckIn, type KnownTap, type QueuedCheckIn,
 } from '@arna/services';
 import type { RecordAttendanceInput } from '@arna/validation';
 import { secureStorage, useServices } from './services';
@@ -23,7 +23,7 @@ export function useOfflineCheckIns(onSent?: () => void) {
   const services = useServices();
   const userId = services.auth.getSession()?.profileId ?? null;
   const queue = useMemo(
-    () => (userId ? createOfflineQueue({ store: secureStorage, userId, record: (i) => services.attendance.record(i) }) : null),
+    () => (userId ? createOfflineQueue({ store: secureStorage, userId, record: (i) => answeredInTime(services.attendance.record(i)) }) : null),
     [services, userId],
   );
   const [waiting, setWaiting] = useState<QueuedCheckIn[]>([]);

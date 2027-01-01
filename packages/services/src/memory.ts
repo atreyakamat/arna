@@ -86,7 +86,9 @@ import {
   type LeaveType,
   type LeaveBalance,
   raiseAdjustmentSchema,
-  respondPenaltySchema,
+  signPenaltySchema,
+  refusePenaltySchema,
+  sameName,
   decideDisputeSchema,
   cancelAdjustmentSchema,
   adjustmentCounts, type TaskLogRow
@@ -95,7 +97,7 @@ import { ADMIN_ONLY_LOGIN, canManageAccount, canManageLogin, isManagement, type 
 import {
   addDays, attendanceNotificationText, NEW_HIRE_NOTE, decideGps, earlyCheckoutNotificationText, istDate, isLate, isChecklistDue, resolveDay, shiftStartInstant,
   monthlyEffectiveDue, monthlyNominalOnOrAfter, formatRupees,
-  dayHours, monthlyBase, type DayHours, type DayKind, type DayShift,
+  dayHours, salaryMonthDays, penaltyStatement, type SalaryDay, type DayHours, type DayKind, type DayShift,
 } from '@arna/business-logic';
 import {
   ServiceError,
@@ -246,10 +248,10 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
   const tickets: (Ticket & { closedById: string | null })[] = [];
   const ticketMessages: TicketMessage[] = [];
   // pay (0042)
-  const paySettings: PaySettings = { adjustmentPaise: DEFAULT_ADJUSTMENT_PAISE, dayBasis: 30, annualLeaveDays: 15, casualLeaveDays: null, sickLeaveDays: null };
+  const paySettings: PaySettings = { adjustmentPaise: DEFAULT_ADJUSTMENT_PAISE, dayBasis: 0, annualLeaveDays: 15, casualLeaveDays: null, sickLeaveDays: null };
   const payRates: (PayRate & { setById: string })[] = [];
   const payAdjustments: PayAdjustment[] = [];
-  type SalaryRun = { id: string; month: string; status: 'final' | 'reopened'; finalisedById: string; finalisedAt: string; reopenedAt: string | null; reopenReason: string | null; lines: SalaryLine[] };
+  type SalaryRun = { id: string; month: string; status: 'final' | 'reopened'; finalisedById: string; finalisedAt: string; reopenedAt: string | null; reopenReason: string | null; days: Map<string, SalaryDay[]>; lines: SalaryLine[] };
   const salaryRuns: SalaryRun[] = [];
   const leaveDays = new Map<string, string[]>(); // leave id -> the day-off overrides it created (`${employeeId}|${date}`)
   const leavePaid = new Map<string, boolean>(); // `${employeeId}|${date}` -> paid from the allowance (0043)
@@ -701,14 +703,25 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
         else kind = 'off';
       }
       const events = attendance.filter((e) => e.employeeId === employeeId && e.istDate === date && e.reviewOutcome !== 'rejected')
-        .map((e) => ({ eventType: e.eventType, occurredAt: e.occurredAt, isCorrection: e.verification === 'manual_correction', graceMinutes: e.graceMinutes }));
+        .map((e) => ({ eventType: e.eventType, occurredAt: e.occurredAt, isCorrection: e.verification === 'manual_correction', graceMinutes: e.graceMinutes,
+          isAutomatic: e.verification === 'automatic', isFirstEver: (e.reason ?? '').includes('New to the job') }));
       out.push(dayHours({ date, kind, shift, leaveType: lv?.type ?? null, leavePaid: lv?.paid ?? null, events }));
     }
     return out;
   };
-  const payOn = (employeeId: string, date: string) =>
-    payRates.filter((r) => r.employeeId === employeeId && r.effectiveFrom <= date).sort((a, b) => b.effectiveFrom.localeCompare(a.effectiveFrom))[0];
-  /** Mirrors salary_lines_for() (0043): live lines for a month, up to today. */
+  /** Mirrors salary_day_rows() (0082): the month, day by day, up to today. */
+  const salaryDaysFor = (employeeId: string, m0: string) => {
+    const today = istDate(new Date(now()));
+    const m1 = monthEndOf(m0);
+    const created = istDate(new Date(profiles.get(employeeId)?.createdAt ?? 0));
+    const dates: string[] = [];
+    for (let d = m0; d <= m1; d = addDays(d, 1)) dates.push(d);
+    return salaryMonthDays({
+      dates, today, created, started: details.get(employeeId)?.joinedOn ?? created, dayBasis: paySettings.dayBasis,
+      hours: daysFor(employeeId, m0, m1 < today ? m1 : today), rates: payRates.filter((r) => r.employeeId === employeeId),
+    });
+  };
+  /** Mirrors salary_lines_for() (0082): each line is the sum of its days. */
   const salaryLinesFor = (m0: string): SalaryLine[] => {
     const today = istDate(new Date(now()));
     const m1 = monthEndOf(m0);
@@ -719,54 +732,31 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
       const hasEvents = attendance.some((e) => e.employeeId === p.id && e.istDate >= m0 && e.istDate <= m1);
       const adj = payAdjustments.filter((x) => x.employeeId === p.id && x.workDate >= m0 && x.workDate <= m1);
       if (!p.isActive && !hasEvents && adj.length === 0) continue;
-      const created = istDate(new Date(p.createdAt ?? 0));
-      const started = details.get(p.id)?.joinedOn ?? created;
-      const tracked = started > created ? started : created;
-      const days = daysFor(p.id, m0, upto);
-      const rate = payOn(p.id, upto);
-      const dayBasis = paySettings.dayBasis === 0 ? Number(m1.slice(8, 10)) : paySettings.dayBasis;
-      const absentDays = days.filter((d) => d.kind === 'working' && d.firstIn === null && d.date < today && d.date >= tracked).length;
-      const unpaidLeaveDays = days.filter((d) => d.kind === 'leave' && d.leavePaid === false).length;
-      const beforeStart = Math.max(0, Math.min(Date.parse(started), Date.parse(addDays(upto, 1))) - Date.parse(m0)) / 86_400_000;
-      const unpaidDays = absentDays + unpaidLeaveDays + beforeStart;
-      let basePaise = 0;
-      let deductionPaise = 0;
-      let missingRateDays = 0;
-      // days whose own rate is on the other basis are not paid by this line, so they are flagged
-      const mismatch = rate ? days.filter((d) => {
-        const r = payOn(p.id, d.date)
-        return d.date >= started && r !== undefined && r.basis !== rate.basis && (rate.basis === 'monthly' || d.workedMinutes > 0)
-      }).length : 0;
-      if (rate?.basis === 'monthly') {
-        ({ basePaise, deductionPaise } = monthlyBase(rate.amountPaise, dayBasis, unpaidDays));
-        missingRateDays = mismatch;
-      } else {
-        let sum = 0;
-        for (const d of days) {
-          if (d.workedMinutes <= 0) continue;
-          const r = payOn(p.id, d.date);
-          if (!r) missingRateDays++;
-          else if (r.basis === 'hourly') sum += d.workedMinutes * r.amountPaise;
-        }
-        basePaise = Math.round(sum / 60);
-        if (rate) missingRateDays += mismatch;
-      }
-      const counted = adj.filter((x) => adjustmentCounts(x.status));
+      const { days: all, monthPaise, basis, amountPaise } = salaryDaysFor(p.id, m0);
+      const days = all.filter((d) => d.date <= upto);
+      const count = (...kinds: SalaryDay['kind'][]) => days.filter((d) => kinds.includes(d.kind)).length;
+      const moved = days.reduce((t, d) => t + d.changePaise, 0);
+      const deductionPaise = basis === 'monthly' ? 0 - moved : 0;
+      const basePaise = monthPaise + moved;
+      // days this line does not pay: worked with no pay set, or on the other basis
+      const missingRateDays = days.filter((d) => (basis !== 'monthly' && d.workedMinutes > 0 && d.basis === null)
+        || (d.kind !== 'before_start' && d.basis !== null && d.basis !== basis && (basis === 'monthly' || d.workedMinutes > 0))).length;
+      const counted = adj.filter((x) => adjustmentCounts(x));
       const inc = counted.filter((x) => x.kind === 'incentive');
       const pen = counted.filter((x) => x.kind === 'penalty');
       const incentivePaise = inc.reduce((t, x) => t + x.amountPaise, 0);
       const penaltyPaise = pen.reduce((t, x) => t + x.amountPaise, 0);
       lines.push({
         employeeId: p.id, fullName: p.fullName, employeeCode: details.get(p.id)?.employeeCode ?? null,
-        basis: rate?.basis ?? null, amountPaise: rate?.amountPaise ?? null, dayBasis,
-        daysPresent: days.filter((d) => d.firstIn !== null).length, absentDays,
-        paidLeaveDays: days.filter((d) => d.kind === 'leave' && d.leavePaid === true).length, unpaidLeaveDays, unpaidDays,
+        basis, amountPaise, dayBasis: paySettings.dayBasis === 0 ? Number(m1.slice(8, 10)) : paySettings.dayBasis,
+        daysPresent: days.filter((d) => d.firstIn !== null).length, absentDays: count('absent'),
+        paidLeaveDays: count('paid_leave'), unpaidLeaveDays: count('unpaid_leave'), unpaidDays: count('absent', 'unpaid_leave', 'before_start'), halfDays: count('half_day'),
         lateDays: days.filter((d) => d.lateIn).length,
         workedMinutes: days.reduce((t, d) => t + d.workedMinutes, 0), overtimeMinutes: days.reduce((t, d) => t + d.overtimeMinutes, 0),
         openSessions: days.filter((d) => d.openSession && d.date < today).length,
         missingRateDays, rateChanges: payRates.filter((r) => r.employeeId === p.id && r.effectiveFrom > m0 && r.effectiveFrom <= upto).length,
         deductionPaise, basePaise, incentivePaise, incentives: inc.length, penaltyPaise, penalties: pen.length,
-        pendingPenalties: adj.filter((x) => x.kind === 'penalty' && (x.status === 'pending' || x.status === 'disputed')).length,
+        pendingPenalties: adj.filter((x) => x.kind === 'penalty' && x.status !== 'cancelled' && x.signature === null).length,
         totalPaise: basePaise + incentivePaise - penaltyPaise,
       });
     }
@@ -1248,7 +1238,7 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
             throw new ServiceError('CONFLICT', 'Complete your required items first, or check out as an exception with a reason', blocked);
           }
         }
-        const d = decideGps({ gpsState: v.gpsState, latitude: v.latitude, longitude: v.longitude, workplace: w });
+        const d = decideGps({ gpsState: v.gpsState, latitude: v.latitude, longitude: v.longitude, accuracyM: v.accuracyM, workplace: w });
         const reason = v.reason && v.reason.trim().length > 0 ? v.reason.trim() : null;
         if (d.reasonRequired && (!reason || reason.length < 3)) throw new ServiceError('VALIDATION', 'A reason is required');
         // 0045: signs of a faked position only flag the record for a look; it still counts until a manager says otherwise
@@ -2196,33 +2186,51 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
           id: newId(), employeeId: v.employeeId, employeeName: emp.fullName, kind: v.kind, amountPaise: v.rupees ?? paySettings.adjustmentPaise, workDate: v.workDate, reason: v.reason,
           occurrenceId: v.occurrenceId, itemId: v.itemId, status: v.kind === 'penalty' ? 'pending' : 'given', raisedById: s.profileId,
           raisedByName: profiles.get(s.profileId)?.fullName ?? null, createdAt: new Date(now()).toISOString(), respondedAt: null, disputeReason: null,
-          decidedByName: null, decidedAt: null, decisionNote: null,
+          decidedByName: null, decidedAt: null, decisionNote: null, signature: null,
         };
         payAdjustments.push(x);
         const money = formatRupees(x.amountPaise);
-        addNotice(x.employeeId, `pay_${x.kind}`, x.id, x.kind === 'penalty' ? `Penalty of ${money}: please accept or dispute` : `Incentive of ${money}`, `${x.workDate} · ${x.reason.slice(0, 200)}`);
+        addNotice(x.employeeId, `pay_${x.kind}`, x.id, x.kind === 'penalty' ? `Penalty of ${money}: sign it if you agree` : `Incentive of ${money}`, `${x.workDate} · ${x.reason.slice(0, 200)}`);
         audit(s.profileId, `pay.${x.kind}`, 'pay_adjustment', x.id, `${x.kind === 'penalty' ? 'Penalty' : 'Incentive'} of ${money} for ${emp.fullName} on ${x.workDate}: ${x.reason.slice(0, 200)}`);
         return clone(x);
       },
-      async respond(input) {
+      async sign(input) {
         const s = requireSession();
-        const v = parse(() => respondPenaltySchema.parse(input));
+        const v = parse(() => signPenaltySchema.parse(input));
+        const x = payAdjustments.find((a) => a.id === v.id && a.employeeId === s.profileId && a.kind === 'penalty');
+        if (!x) throw new ServiceError('NOT_FOUND', 'Penalty not found');
+        if (x.signature) throw new ServiceError('CONFLICT', 'You have already signed this');
+        if (x.status !== 'pending') throw new ServiceError('CONFLICT', x.status === 'cancelled' ? 'This penalty was cancelled' : 'You have already answered this');
+        payLock(x.workDate);
+        if (v.amountPaise !== x.amountPaise || v.workDate !== x.workDate || v.reason !== x.reason) {
+          throw new ServiceError('VALIDATION', 'This is not what was sent to you. Open it again and check it before you sign.');
+        }
+        const own = profiles.get(s.profileId)!.fullName;
+        if (!sameName(v.name, own)) throw new ServiceError('VALIDATION', `Type your full name as it is in the app: ${own}`);
+        const signedAt = new Date(now()).toISOString();
+        x.signature = { signedName: v.name.replace(/\s+/g, ' '), signedAt, statement: penaltyStatement(x) };
+        x.status = 'accepted';
+        x.respondedAt = signedAt;
+        audit(s.profileId, 'pay.penalty_signed', 'pay_adjustment', x.id, `Signed for a penalty of ${formatRupees(x.amountPaise)} on ${x.workDate}`);
+        return clone(x);
+      },
+      async refuse(input) {
+        const s = requireSession();
+        const v = parse(() => refusePenaltySchema.parse(input));
         const x = payAdjustments.find((a) => a.id === v.id && a.employeeId === s.profileId && a.kind === 'penalty');
         if (!x) throw new ServiceError('NOT_FOUND', 'Penalty not found');
         if (x.status !== 'pending') throw new ServiceError('CONFLICT', 'You have already answered this');
         payLock(x.workDate);
-        x.status = v.accept ? 'accepted' : 'disputed';
+        x.status = 'disputed';
         x.respondedAt = new Date(now()).toISOString();
-        x.disputeReason = v.accept ? null : v.reason;
-        if (!v.accept) {
-          const managers = [...profiles.values()].filter((m) => (m.role === 'admin' || m.role === 'super_user') && m.isActive);
-          const others = managers.filter((m) => m.id !== x.raisedById);
-          for (const m of others.length > 0 ? others : managers) {
-            notifications.push({ id: newId(), recipientId: m.id, kind: 'pay_dispute', entityId: x.id, flagged: true, readAt: null, createdAt: new Date(now()).toISOString(),
-              title: `${profiles.get(s.profileId)?.fullName ?? 'Employee'} disputes a penalty`, body: `${x.workDate} · "${(v.reason ?? '').slice(0, 200)}"` });
-          }
+        x.disputeReason = v.reason;
+        const managers = [...profiles.values()].filter((m) => (m.role === 'admin' || m.role === 'super_user') && m.isActive);
+        const others = managers.filter((m) => m.id !== x.raisedById);
+        for (const m of others.length > 0 ? others : managers) {
+          notifications.push({ id: newId(), recipientId: m.id, kind: 'pay_dispute', entityId: x.id, flagged: true, readAt: null, createdAt: new Date(now()).toISOString(),
+            title: `${profiles.get(s.profileId)?.fullName ?? 'Employee'} disputes a penalty`, body: `${x.workDate} · "${v.reason.slice(0, 200)}"` });
         }
-        audit(s.profileId, v.accept ? 'pay.penalty_accepted' : 'pay.penalty_disputed', 'pay_adjustment', x.id, v.accept ? 'Accepted a penalty' : `Disputed a penalty: ${(v.reason ?? '').slice(0, 200)}`);
+        audit(s.profileId, 'pay.penalty_disputed', 'pay_adjustment', x.id, `Disputed a penalty: ${v.reason.slice(0, 200)}`);
         return clone(x);
       },
       async decideDispute(input) {
@@ -2233,12 +2241,12 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
         const otherManagers = [...profiles.values()].some((m) => (m.role === 'admin' || m.role === 'super_user') && m.isActive && m.id !== s.profileId);
         if (x.raisedById === s.profileId && otherManagers) throw new ServiceError('FORBIDDEN', 'Another manager decides, because you raised this penalty');
         payLock(x.workDate);
-        x.status = v.uphold ? 'upheld' : 'cancelled';
+        x.status = v.askAgain ? 'pending' : 'cancelled';
         x.decidedByName = profiles.get(s.profileId)?.fullName ?? null;
         x.decidedAt = new Date(now()).toISOString();
         x.decisionNote = v.note;
-        addNotice(x.employeeId, 'pay_decision', x.id, v.uphold ? 'Your penalty dispute was not accepted' : 'Your penalty was cancelled', `${x.workDate} · ${v.note.slice(0, 200)}`);
-        audit(s.profileId, v.uphold ? 'pay.dispute_upheld' : 'pay.dispute_cancelled', 'pay_adjustment', x.id, `${v.uphold ? 'Upheld' : 'Cancelled'} a disputed penalty: ${v.note.slice(0, 200)}`);
+        addNotice(x.employeeId, 'pay_decision', x.id, v.askAgain ? 'Your manager answered about a penalty' : 'Your penalty was cancelled', `${x.workDate} · ${v.note.slice(0, 200)}`);
+        audit(s.profileId, v.askAgain ? 'pay.dispute_asked_again' : 'pay.dispute_cancelled', 'pay_adjustment', x.id, `${v.askAgain ? 'Asked again about' : 'Cancelled'} a disputed penalty: ${v.note.slice(0, 200)}`);
         return clone(x);
       },
       async cancel(input) {
@@ -2258,6 +2266,13 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
       async salaryMonth(month) {
         requireManagement();
         return salaryMonthOf(checkSalaryMonth(month));
+      },
+      async salaryDays(employeeId, month) {
+        requireManagement();
+        const m0 = checkSalaryMonth(month);
+        if (profiles.get(employeeId)?.role !== 'employee') throw new ServiceError('NOT_FOUND', 'Employee not found');
+        const run = salaryRuns.find((x) => x.month === m0 && x.status === 'final');
+        return clone(run ? run.days.get(employeeId) ?? [] : salaryDaysFor(employeeId, m0).days);
       },
       /** Mirrors monthly_statement() (0048). */
       async monthlyStatement(month) {
@@ -2295,11 +2310,12 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
         const m0 = checkSalaryMonth(month);
         if (m0 >= monthStart(istDate(new Date(now())))) throw new ServiceError('VALIDATION', 'A month can be finalised once it is over');
         if (salaryRuns.some((r) => r.month === m0 && r.status === 'final')) throw new ServiceError('CONFLICT', 'This month is already finalised');
-        if (payAdjustments.some((x) => x.kind === 'penalty' && (x.status === 'pending' || x.status === 'disputed') && x.workDate >= m0 && x.workDate <= monthEndOf(m0))) {
-          throw new ServiceError('CONFLICT', 'Some penalties for this month are still waiting for an answer or a decision');
+        if (payAdjustments.some((x) => x.kind === 'penalty' && x.status !== 'cancelled' && x.signature === null && x.workDate >= m0 && x.workDate <= monthEndOf(m0))) {
+          throw new ServiceError('CONFLICT', 'Some penalties for this month are not signed. Ask the person to sign, or cancel them.');
         }
         const run: SalaryRun = { id: newId(), month: m0, status: 'final', finalisedById: s.profileId, finalisedAt: new Date(now()).toISOString(),
-          reopenedAt: null, reopenReason: null, lines: salaryLinesFor(m0) };
+          reopenedAt: null, reopenReason: null, lines: salaryLinesFor(m0),
+          days: new Map([...profiles.values()].filter((p) => p.role === 'employee').map((p) => [p.id, salaryDaysFor(p.id, m0).days])) };
         salaryRuns.push(run);
         audit(s.profileId, 'pay.finalised', 'salary_run', run.id, `Finalised salary for ${monthName(m0)}`);
         return salaryMonthOf(m0);
@@ -2730,6 +2746,16 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
         if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to) || to < from) throw new ServiceError('VALIDATION', 'Choose a valid date range');
         if (Date.parse(to) - Date.parse(from) > 92 * 86_400_000) throw new ServiceError('VALIDATION', 'Choose a range of at most 92 days');
         return clone(daysFor(employeeId, from, to));
+      },
+      async teamHours(from, to) {
+        requireManagement();
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to) || to < from || Date.parse(to) - Date.parse(from) > 30 * 86_400_000) {
+          throw new ServiceError('VALIDATION', 'Choose a range of at most 31 days');
+        }
+        return clone([...profiles.values()]
+          .filter((p) => p.role === 'employee' && (p.isActive || attendance.some((e) => e.employeeId === p.id && e.istDate >= from && e.istDate <= to)))
+          .sort((a, b) => a.fullName.localeCompare(b.fullName) || a.id.localeCompare(b.id))
+          .flatMap((p) => daysFor(p.id, from, to).map((d) => ({ ...d, employeeId: p.id, fullName: p.fullName }))));
       },
     },
     passwordResets: {

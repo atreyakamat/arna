@@ -17,6 +17,10 @@ export interface HoursEvent {
   isCorrection: boolean;
   /** Grace snapshot on the first check-in of the day (the workplace's, else the shift's). */
   graceMinutes?: number | null;
+  /** Closed by the system because the person did not check out. */
+  isAutomatic?: boolean;
+  /** The person's first check-in ever: never late. */
+  isFirstEver?: boolean;
 }
 
 export interface DayShift {
@@ -46,6 +50,10 @@ export interface DayHours {
   overtimeMinutes: number;
   /** The day ends with a check-in never checked out (that session counts 0). */
   openSession: boolean;
+  /** At least one check-out that day was made by the system. */
+  autoOut: boolean;
+  /** When the open session began. */
+  openSince: string | null;
 }
 
 /** Work on more than this many minutes on site has the unused part of the break taken off. */
@@ -69,6 +77,9 @@ export interface DaySessions {
   firstIn: string | null;
   lastOut: string | null;
   open: boolean;
+  openSince: string | null;
+  autoOut: boolean;
+  firstEver: boolean;
   /** First grace snapshot seen that day, if any. */
   graceMinutes: number | null;
 }
@@ -87,6 +98,8 @@ export function daySessions(events: readonly HoursEvent[]): DaySessions {
   let firstIn: string | null = null;
   let lastOut: string | null = null;
   let grace: number | null = null;
+  let eAuto = false;
+  let autoOut = false;
   const ms = (a: string, b: string) => Date.parse(b) - Date.parse(a);
   for (const ev of sorted) {
     if (grace === null && ev.graceMinutes !== null && ev.graceMinutes !== undefined) grace = ev.graceMinutes;
@@ -98,17 +111,18 @@ export function daySessions(events: readonly HoursEvent[]): DaySessions {
           gross += ms(sAt, eAt);
           gaps += Math.max(0, ms(eAt, ev.occurredAt));
           lastOut = eAt;
+          autoOut ||= eAuto;
         }
         isOpen = true; haveClosed = false; sAt = ev.occurredAt; sCorr = ev.isCorrection;
       }
     } else if (isOpen) {
-      isOpen = false; haveClosed = true; eAt = ev.occurredAt; eCorr = ev.isCorrection;
+      isOpen = false; haveClosed = true; eAt = ev.occurredAt; eCorr = ev.isCorrection; eAuto = ev.isAutomatic === true;
       firstIn ??= sAt;
     } else if (haveClosed && (ev.isCorrection || !eCorr)) {
-      eAt = ev.occurredAt; eCorr = ev.isCorrection;
+      eAt = ev.occurredAt; eCorr = ev.isCorrection; eAuto = ev.isAutomatic === true;
     }
   }
-  if (haveClosed) { gross += ms(sAt, eAt); lastOut = eAt; }
+  if (haveClosed) { gross += ms(sAt, eAt); lastOut = eAt; autoOut ||= eAuto; }
   if (isOpen) firstIn ??= sAt;
   return {
     grossMinutes: Math.floor(gross / 60_000),
@@ -116,6 +130,9 @@ export function daySessions(events: readonly HoursEvent[]): DaySessions {
     firstIn,
     lastOut,
     open: isOpen,
+    openSince: isOpen ? sAt : null,
+    autoOut,
+    firstEver: sorted.some((e) => e.isFirstEver === true),
     graceMinutes: grace,
   };
 }
@@ -155,6 +172,8 @@ export function dayHours(input: DayHoursInput): DayHours {
     shortMinutes: 0,
     overtimeMinutes: working ? 0 : worked,
     openSession: s.open,
+    autoOut: s.autoOut,
+    openSince: s.openSince,
   };
   if (!working) return out;
   const sh = input.shift!;
@@ -162,16 +181,10 @@ export function dayHours(input: DayHoursInput): DayHours {
   const grace = s.graceMinutes ?? sh.graceMinutes;
   out.paidMinutes = paid;
   if (s.firstIn) {
-    out.lateIn = Date.parse(s.firstIn) > istInstant(input.date, sh.startTime) + grace * 60_000;
+    out.lateIn = !s.firstEver && Date.parse(s.firstIn) > istInstant(input.date, sh.startTime) + grace * 60_000;
     out.lateOut = !s.open && s.lastOut !== null && Date.parse(s.lastOut) > istInstant(input.date, sh.endTime) + grace * 60_000;
     if (!s.open && worked < paid - grace) out.shortMinutes = paid - worked;
   }
   out.overtimeMinutes = Math.max(0, worked - paid);
   return out;
-}
-
-/** Monthly salary rule (0043): salary - salary / dayBasis x unpaid days, never below 0. */
-export function monthlyBase(amountPaise: number, dayBasis: number, unpaidDays: number): { deductionPaise: number; basePaise: number } {
-  const deductionPaise = Math.min(amountPaise, Math.round((amountPaise * unpaidDays) / dayBasis));
-  return { deductionPaise, basePaise: amountPaise - deductionPaise };
 }

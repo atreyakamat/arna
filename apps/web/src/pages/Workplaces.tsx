@@ -1,7 +1,7 @@
 import { lazy, Suspense, useState, type FormEvent } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { DEFAULT_GEOFENCE_RADIUS_M } from '@arna/shared'
-import { parseCoordinates } from '@arna/business-logic'
+import { GPS_ALLOWANCE_MAX_M, parseCoordinates } from '@arna/business-logic'
 import { DEFAULT_WORKPLACE_GRACE_MINUTES, type Workplace } from '@arna/validation'
 import { Badge, Button, Card, Empty, ErrorBanner, Field, Loading, PageHeader } from '../components/ui'
 import { errorMessage } from '../lib/errors'
@@ -183,7 +183,7 @@ function WorkplaceForm({ workplace, onCancel, onSaved }: { workplace: Workplace 
         <Field label="Address" value={address} onChange={(e) => setAddress(e.target.value)} />
         <Field label="Coordinates" placeholder="15.5937, 73.8081" hint="Click the map below, use your current location, or paste coordinates." error={coordError}
           value={coords} onChange={(e) => setCoords(e.target.value)} required />
-        <Field label="Geofence radius (metres)" type="number" min={1} step={1} hint={`Default ${DEFAULT_GEOFENCE_RADIUS_M} m`} value={radius} onChange={(e) => setRadius(e.target.value)} required />
+        <Field label="Geofence radius (metres)" type="number" min={1} step={1} hint={`Default ${DEFAULT_GEOFENCE_RADIUS_M} m. Up to ${GPS_ALLOWANCE_MAX_M} m more is allowed when the phone is unsure of its position.`} value={radius} onChange={(e) => setRadius(e.target.value)} required />
         <Field label="Late after (minutes of grace)" type="number" min={0} max={60} step={1} hint="A check-in here this many minutes after work starts is late. Leave empty to use each person’s own minutes."
           value={grace} onChange={(e) => setGrace(e.target.value)} />
         <div className="sm:col-span-2">

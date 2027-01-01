@@ -73,7 +73,8 @@ import {
   type PaySettings,
   type LeaveBalance,
   raiseAdjustmentSchema,
-  respondPenaltySchema,
+  signPenaltySchema,
+  refusePenaltySchema,
   decideDisputeSchema,
   cancelAdjustmentSchema,
   type TaskSnapshot,
@@ -86,8 +87,8 @@ import {
   type MySalary, type TaskLogRow
 } from '@arna/validation';
 import { ADMIN_ONLY_LOGIN, canManageLogin, isManagement, type AppRole } from '@arna/shared';
-import { istDate, resolveDay, type DayHours, type DayKind, type LeaveKind, addDays } from '@arna/business-logic';
-import { ServiceError, type AppErrorEntry, type AuditEntry, type ProvisionEmployeeInput, type Services, type Session, type StatementPerson } from './types';
+import { istDate, resolveDay, type DayHours, type SalaryDay, type DayKind, type LeaveKind, addDays } from '@arna/business-logic';
+import { ServiceError, type AppErrorEntry, type AuditEntry, type ProvisionEmployeeInput, type Services, type Session, type StatementPerson, type TeamDay } from './types';
 import type { KeyValueStore } from './offlineQueue';
 import { sortTaskLog } from './taskLog';
 
@@ -242,45 +243,63 @@ interface StatementRow {
 type PaySettingsRow = { adjustment_paise: number; salary_day_basis: number; annual_leave_days: number; casual_leave_days: number | null; sick_leave_days: number | null };
 const PAY_SETTINGS_COLS = 'adjustment_paise, salary_day_basis, annual_leave_days, casual_leave_days, sick_leave_days';
 export const toPaySettings = (r: PaySettingsRow | null): PaySettings => ({
-  adjustmentPaise: Number(r?.adjustment_paise ?? 20_000), dayBasis: (r?.salary_day_basis ?? 30) as PaySettings['dayBasis'],
+  adjustmentPaise: Number(r?.adjustment_paise ?? 20_000), dayBasis: (r?.salary_day_basis ?? 0) as PaySettings['dayBasis'],
   annualLeaveDays: r?.annual_leave_days ?? 15, casualLeaveDays: r?.casual_leave_days ?? null, sickLeaveDays: r?.sick_leave_days ?? null,
 });
 type DayRow = {
   work_date: string; day_kind: DayHours['kind']; leave_type: DayHours['leaveType']; leave_paid: boolean | null; paid_minutes: number;
   worked_minutes: number; first_in: string | null; last_out: string | null; late_in: boolean; late_out: boolean;
-  short_minutes: number; overtime_minutes: number; open_session: boolean;
+  short_minutes: number; overtime_minutes: number; open_session: boolean; auto_out?: boolean; open_since?: string | null;
 };
 export const toDayHours = (r: DayRow): DayHours => ({
   date: r.work_date, kind: r.day_kind, leaveType: r.leave_type, leavePaid: r.leave_paid, paidMinutes: r.paid_minutes,
   workedMinutes: r.worked_minutes, firstIn: r.first_in, lastOut: r.last_out, lateIn: r.late_in, lateOut: r.late_out,
   shortMinutes: r.short_minutes, overtimeMinutes: r.overtime_minutes, openSession: r.open_session,
+  autoOut: r.auto_out ?? false, openSince: r.open_since ?? null,
 });
+export const toTeamDay = (r: DayRow & { employee_id: string; full_name: string }): TeamDay => ({ ...toDayHours(r), employeeId: r.employee_id, fullName: r.full_name });
+type SalaryDayRow = {
+  work_date: string; kind: SalaryDay['kind']; leave_type: SalaryDay['leaveType']; basis: SalaryDay['basis']; rate_paise: number | null;
+  day_paise: number | string | null; change_paise: number | string; worked_minutes: number; overtime_minutes: number; first_in: string | null;
+  last_out: string | null; late_in: boolean; open_session: boolean; auto_out: boolean;
+};
+export const toSalaryDay = (r: SalaryDayRow): SalaryDay => ({
+  date: r.work_date, kind: r.kind, leaveType: r.leave_type, basis: r.basis, ratePaise: r.rate_paise === null ? null : Number(r.rate_paise),
+  dayPaise: r.day_paise === null ? null : Number(r.day_paise), changePaise: Number(r.change_paise), workedMinutes: r.worked_minutes,
+  overtimeMinutes: r.overtime_minutes, firstIn: r.first_in, lastOut: r.last_out, lateIn: r.late_in, openSession: r.open_session, autoOut: r.auto_out,
+});
+type SignatureRow = { signed_name: string; signed_at: string; statement: string };
 type PayAdjustmentRow = {
   id: string; employee_id: string; kind: PayAdjustment['kind']; amount_paise: number; work_date: string; reason: string;
   occurrence_id: string | null; item_id: string | null; status: PayAdjustment['status']; raised_by: string; created_at: string;
   responded_at: string | null; dispute_reason: string | null; decided_at: string | null; decision_note: string | null;
   employee?: { full_name: string } | null; raiser?: { full_name: string } | null; decider?: { full_name: string } | null;
+  signature?: SignatureRow | SignatureRow[] | null;
 };
-const PAY_ADJ_COLS = 'id, employee_id, kind, amount_paise, work_date, reason, occurrence_id, item_id, status, raised_by, created_at, responded_at, dispute_reason, decided_at, decision_note';
+const PAY_ADJ_COLS = 'id, employee_id, kind, amount_paise, work_date, reason, occurrence_id, item_id, status, raised_by, created_at, responded_at, dispute_reason, decided_at, decision_note, signature:penalty_signatures(signed_name, signed_at, statement)';
 const PAY_ADJ_NAMES = 'employee:profiles!pay_adjustments_employee_id_fkey(full_name), raiser:profiles!pay_adjustments_raised_by_fkey(full_name), decider:profiles!pay_adjustments_decided_by_fkey(full_name)';
+/** One signature per penalty; some versions of the API hand a single linked row over as a list. */
+const oneOf = <T>(x: T | T[] | null | undefined): T | null => (Array.isArray(x) ? x[0] ?? null : x ?? null);
+const toSignature = (r: SignatureRow | null) => (r ? { signedName: r.signed_name, signedAt: r.signed_at, statement: r.statement } : null);
 export const toPayAdjustment = (r: PayAdjustmentRow): PayAdjustment => ({
   id: r.id, employeeId: r.employee_id, employeeName: r.employee?.full_name ?? null, kind: r.kind, amountPaise: Number(r.amount_paise),
   workDate: r.work_date, reason: r.reason, occurrenceId: r.occurrence_id, itemId: r.item_id, status: r.status,
   raisedById: r.raised_by, raisedByName: r.raiser?.full_name ?? null, createdAt: r.created_at, respondedAt: r.responded_at,
   disputeReason: r.dispute_reason, decidedByName: r.decider?.full_name ?? null, decidedAt: r.decided_at, decisionNote: r.decision_note,
+  signature: toSignature(oneOf(r.signature)),
 });
 type SalaryLineRow = {
   employee_id: string; full_name: string; employee_code: string | null; basis: SalaryLine['basis']; amount_paise: number | null; day_basis: number;
   days_present: number; absent_days: number; paid_leave_days: number; unpaid_leave_days: number; unpaid_days: number; late_days: number;
   worked_minutes: number; overtime_minutes: number; open_sessions: number; missing_rate_days: number; rate_changes: number;
   deduction_paise: number | string; base_paise: number | string; incentive_paise: number | string; incentives: number;
-  penalty_paise: number | string; penalties: number; pending_penalties: number; total_paise: number | string; month?: string;
+  penalty_paise: number | string; penalties: number; pending_penalties: number; total_paise: number | string; half_days?: number; month?: string;
 };
-const SALARY_LINE_COLS = 'employee_id, full_name, employee_code, basis, amount_paise, day_basis, days_present, absent_days, paid_leave_days, unpaid_leave_days, unpaid_days, late_days, worked_minutes, overtime_minutes, open_sessions, missing_rate_days, rate_changes, deduction_paise, base_paise, incentive_paise, incentives, penalty_paise, penalties, pending_penalties, total_paise';
+const SALARY_LINE_COLS = 'employee_id, full_name, employee_code, basis, amount_paise, day_basis, days_present, absent_days, paid_leave_days, unpaid_leave_days, unpaid_days, late_days, worked_minutes, overtime_minutes, open_sessions, missing_rate_days, rate_changes, deduction_paise, base_paise, incentive_paise, incentives, penalty_paise, penalties, pending_penalties, total_paise, half_days';
 export const toSalaryLine = (r: SalaryLineRow): SalaryLine => ({
   employeeId: r.employee_id, fullName: r.full_name, employeeCode: r.employee_code, basis: r.basis,
   amountPaise: r.amount_paise === null ? null : Number(r.amount_paise), dayBasis: r.day_basis, daysPresent: r.days_present,
-  absentDays: r.absent_days, paidLeaveDays: r.paid_leave_days, unpaidLeaveDays: r.unpaid_leave_days, unpaidDays: r.unpaid_days,
+  absentDays: r.absent_days, paidLeaveDays: r.paid_leave_days, unpaidLeaveDays: r.unpaid_leave_days, unpaidDays: r.unpaid_days, halfDays: r.half_days ?? 0,
   lateDays: r.late_days, workedMinutes: r.worked_minutes, overtimeMinutes: r.overtime_minutes, openSessions: r.open_sessions,
   missingRateDays: r.missing_rate_days, rateChanges: r.rate_changes, deductionPaise: Number(r.deduction_paise), basePaise: Number(r.base_paise),
   incentivePaise: Number(r.incentive_paise), incentives: r.incentives, penaltyPaise: Number(r.penalty_paise), penalties: r.penalties,
@@ -1480,17 +1499,26 @@ export function createSupabaseServices(client: SupabaseClient, opts: SupabaseSer
         if (res.error) throw mapAttendanceError(res.error);
         return toPayAdjustment(res.data as PayAdjustmentRow);
       },
-      async respond(input) {
+      async sign(input) {
         requireReady();
-        const v = parse(() => respondPenaltySchema.parse(input));
-        const res = await client.rpc('respond_penalty', { p_id: v.id, p_accept: v.accept, p_reason: v.reason });
+        const v = parse(() => signPenaltySchema.parse(input));
+        const res = await client.rpc('sign_penalty', {
+          p_id: v.id, p_signed_name: v.name, p_amount_paise: v.amountPaise, p_work_date: v.workDate, p_reason: v.reason,
+        });
+        if (res.error) throw rpcError({ status: res.status, error: res.error });
+        return check<PayAdjustmentRow[]>((await client.from('pay_adjustments').select(PAY_ADJ_COLS).eq('id', v.id).limit(1)) as never).map(toPayAdjustment)[0]!;
+      },
+      async refuse(input) {
+        requireReady();
+        const v = parse(() => refusePenaltySchema.parse(input));
+        const res = await client.rpc('respond_penalty', { p_id: v.id, p_accept: false, p_reason: v.reason });
         if (res.error) throw mapAttendanceError(res.error);
         return toPayAdjustment(res.data as PayAdjustmentRow);
       },
       async decideDispute(input) {
         requireManagement();
         const v = parse(() => decideDisputeSchema.parse(input));
-        const res = await client.rpc('decide_penalty_dispute', { p_id: v.id, p_uphold: v.uphold, p_note: v.note });
+        const res = await client.rpc('decide_penalty_dispute', { p_id: v.id, p_uphold: v.askAgain, p_note: v.note });
         if (res.error) throw mapAttendanceError(res.error);
         return toPayAdjustment(res.data as PayAdjustmentRow);
       },
@@ -1504,6 +1532,13 @@ export function createSupabaseServices(client: SupabaseClient, opts: SupabaseSer
       async salaryMonth(month) {
         requireManagement();
         return loadSalaryMonth(parse(() => isoDateSchema.parse(monthStart(month))));
+      },
+      async salaryDays(employeeId, month) {
+        requireManagement();
+        const m0 = parse(() => isoDateSchema.parse(monthStart(month)));
+        const res = await client.rpc('salary_by_day', { p_employee: employeeId, p_month: m0 });
+        if (res.error) throw mapAttendanceError(res.error);
+        return (res.data as SalaryDayRow[]).map(toSalaryDay);
       },
       async monthlyStatement(month) {
         requireManagement();
@@ -1803,6 +1838,11 @@ export function createSupabaseServices(client: SupabaseClient, opts: SupabaseSer
         const res = await client.rpc('employee_days', { p_employee: employeeId, p_from: from, p_to: to });
         if (res.error) throw mapDbError(res.error);
         return (res.data as DayRow[]).map(toDayHours);
+      },
+      async teamHours(from, to) {
+        requireManagement();
+        const rows = await allPages<DayRow & { employee_id: string; full_name: string }>((a, b) => client.rpc('team_hours', { p_from: from, p_to: to }).range(a, b) as never);
+        return rows.map(toTeamDay);
       },
     },
     passwordResets: {

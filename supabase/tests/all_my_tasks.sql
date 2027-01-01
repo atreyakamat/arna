@@ -2,6 +2,10 @@
 \ir fixtures.sql
 set local session_replication_role = replica;
 delete from public.attendance_events;
+-- working every day, so a monthly date never moves back into the month before (1 Dec 2026 is not a Monday)
+insert into public.employee_schedules(employee_id, weekday, shift_id, valid_from)
+  select '00000000-0000-0000-0000-0000000000b3', w, '00000000-0000-0000-0000-0000000000d1', '2026-01-01'
+    from unnest(array[0, 2, 3, 4, 5, 6]) w;
 set local session_replication_role = origin;
 insert into public.schedule_overrides(employee_id, override_date, is_off, shift_id)
   values ('00000000-0000-0000-0000-0000000000b3', (now() at time zone 'Asia/Kolkata')::date, false, '00000000-0000-0000-0000-0000000000d1')

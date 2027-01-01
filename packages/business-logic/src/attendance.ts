@@ -9,11 +9,13 @@ export interface GpsDecision {
   reviewRequired: boolean;
 }
 
-/** The four outcomes of SOW 3.2. Mirrors the server (record_attendance in 0009); the server is the authority. */
+/** The four outcomes of SOW 3.2. Mirrors the server (record_attendance in 0009, accuracy in 0082); the server is the authority. */
 export function decideGps(input: {
   gpsState: GpsState;
   latitude: number | null;
   longitude: number | null;
+  /** How far out the phone says it may be, in metres. */
+  accuracyM?: number | null;
   workplace: { latitude: number; longitude: number; geofenceRadiusM: number };
 }): GpsDecision {
   if (input.gpsState === 'ok' && input.latitude !== null && input.longitude !== null) {
@@ -21,7 +23,7 @@ export function decideGps(input: {
       { latitude: input.latitude, longitude: input.longitude },
       input.workplace,
     );
-    const inside = isInsideGeofence(distanceM, input.workplace.geofenceRadiusM);
+    const inside = isInsideGeofence(distanceM, input.workplace.geofenceRadiusM, input.accuracyM);
     return {
       verification: inside ? 'verified' : 'outside_geofence',
       distanceM,

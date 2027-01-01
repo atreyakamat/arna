@@ -13,6 +13,7 @@ export * from './pushRoute';
 export * from './onboarding';
 export * from './bulkImport';
 export * from './offlineQueue';
+export * from './checkIn';
 export * from './tally';
 export * from './arrivals';
 export * from './leaveSummary';

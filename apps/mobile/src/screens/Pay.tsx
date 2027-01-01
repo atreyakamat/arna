@@ -1,11 +1,11 @@
 import { useState } from 'react';
 import { Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
-import { formatHours, formatRupees, istDate } from '@arna/business-logic';
-import { PAY_ADJUSTMENT_STATUS_LABEL, type MySalary, type PayAdjustment, type PayAdjustmentStatus, type PayRate } from '@arna/validation';
+import { formatHours, formatRupees, istDate, penaltyStatement, unpaidDaysText } from '@arna/business-logic';
+import { PAY_ADJUSTMENT_STATUS_LABEL, sameName, type MySalary, type PayAdjustment, type PayAdjustmentStatus, type PayRate } from '@arna/validation';
 import { prettyDate } from '../components/DateField';
 import { BackLink, Badge, Button, Card, Empty, ErrorBanner, Field, Loading, Page, SectionTitle, Title, colors } from '../components/ui';
-import { confirm } from '../confirm';
+import { useMe } from '../components/Header';
 import { errorMessage } from '../errors';
 import { useServices } from '../services';
 import { useAsync } from '../useAsync';
@@ -16,34 +16,46 @@ const TONE: Record<PayAdjustmentStatus, 'warn' | 'ok' | 'bad' | 'neutral'> = {
 const longMonth = new Intl.DateTimeFormat('en-IN', { timeZone: 'UTC', month: 'long', year: 'numeric' });
 const monthTitle = (m: string) => longMonth.format(new Date(`${m.slice(0, 7)}-01T00:00:00Z`));
 
-/** A penalty waiting for the employee: accept it, or dispute it with a reason. */
-function Waiting({ a, onDone }: Readonly<{ a: PayAdjustment; onDone: () => Promise<void> }>) {
+/** A penalty waiting for the employee: sign for it with their own name, or refuse it with a reason. */
+function Waiting({ a, name, onDone }: Readonly<{ a: PayAdjustment; name: string; onDone: () => Promise<void> }>) {
   const { pay } = useServices();
-  const [disputing, setDisputing] = useState(false);
+  const [mode, setMode] = useState<'choose' | 'sign' | 'refuse'>('choose');
+  const [typed, setTyped] = useState('');
   const [why, setWhy] = useState('');
-  const [busy, setBusy] = useState<'accept' | 'dispute' | null>(null);
+  const [busy, setBusy] = useState(false);
   const [fail, setFail] = useState<string | null>(null);
-  async function answer(accept: boolean) {
-    setBusy(accept ? 'accept' : 'dispute'); setFail(null);
-    try { await pay.respond({ id: a.id, accept, reason: accept ? null : why }); await onDone(); }
-    catch (e) { setFail(errorMessage(e)); } finally { setBusy(null); }
+  async function send(work: () => Promise<unknown>) {
+    setBusy(true); setFail(null);
+    // reload after a failure too: it may have been cancelled or changed meanwhile
+    try { await work(); } catch (e) { setFail(errorMessage(e)); } finally { setBusy(false); void onDone(); }
   }
   return (
     <Card tone="primary">
       <Text style={{ color: colors.ink, fontWeight: '700' }}>Penalty of {formatRupees(a.amountPaise)}</Text>
       <Text style={{ color: colors.muted, marginTop: 2 }}>{prettyDate(a.workDate)} · {a.reason}</Text>
-      <Text style={{ color: colors.muted, fontSize: 12, marginTop: 2, marginBottom: 8 }}>From {a.raisedByName ?? 'your manager'}. It counts in your salary only once you accept it, or a manager decides a dispute.</Text>
+      <Text style={{ color: colors.muted, fontSize: 12, marginTop: 2, marginBottom: 8 }}>From {a.raisedByName ?? 'your manager'}. Nothing is taken from your salary unless you sign.</Text>
+      {a.disputeReason ? <Text style={{ color: colors.ink, marginBottom: 4 }}>You said: “{a.disputeReason}”</Text> : null}
+      {a.decisionNote ? <Text style={{ color: colors.ink, marginBottom: 8 }}>{a.decidedByName ?? 'Manager'}: “{a.decisionNote}”</Text> : null}
       <ErrorBanner message={fail} />
-      {disputing ? (
+      {mode === 'sign' ? (
         <>
-          <Field label="Why do you dispute it?" value={why} onChangeText={setWhy} maxLength={500} multiline />
-          <Button title="Send dispute" busy={busy === 'dispute'} disabled={why.trim().length < 3} onPress={() => void answer(false)} />
-          <Button title="Back" variant="secondary" onPress={() => setDisputing(false)} />
+          <Text style={{ color: colors.ink, marginBottom: 10 }}>{penaltyStatement(a)}</Text>
+          <Field label="Type your full name to sign" value={typed} onChangeText={setTyped} maxLength={200} hint={`Your name in the app: ${name}`} />
+          <Button title={`Sign for ${formatRupees(a.amountPaise)}`} busy={busy} disabled={!sameName(typed, name)}
+            onPress={() => void send(() => pay.sign({ id: a.id, name: typed, amountPaise: a.amountPaise, workDate: a.workDate, reason: a.reason }))} />
+          <Text style={{ color: colors.muted, fontSize: 12, marginTop: 4 }}>Once signed, you cannot take it back yourself.</Text>
+          <Button title="Back" variant="secondary" disabled={busy} onPress={() => setMode('choose')} />
+        </>
+      ) : mode === 'refuse' ? (
+        <>
+          <Field label="Why do you not agree?" value={why} onChangeText={setWhy} maxLength={500} multiline />
+          <Button title="Send" busy={busy} disabled={why.trim().length < 3} onPress={() => void send(() => pay.refuse({ id: a.id, reason: why }))} />
+          <Button title="Back" variant="secondary" disabled={busy} onPress={() => setMode('choose')} />
         </>
       ) : (
         <>
-          <Button title="Accept" busy={busy === 'accept'} onPress={() => confirm(`Accept ${formatRupees(a.amountPaise)} penalty?`, 'It will count in your salary. You cannot dispute it afterwards.', 'Accept', () => void answer(true))} />
-          <Button title="Dispute" variant="secondary" onPress={() => setDisputing(true)} />
+          <Button title="I agree, sign" onPress={() => setMode('sign')} />
+          <Button title="I do not agree" variant="secondary" onPress={() => setMode('refuse')} />
         </>
       )}
     </Card>
@@ -62,8 +74,8 @@ function RateCard({ rates, today, adjustmentPaise }: Readonly<{ rates: PayRate[]
       {next ? <Text style={{ color: colors.muted, marginTop: 2 }}>{payWords(next)} from {prettyDate(next.effectiveFrom)}</Text> : null}
       <Text style={{ color: colors.muted, fontSize: 12, marginTop: 6 }}>
         {rateNow?.basis === 'hourly'
-          ? 'Pay = hours checked in × your rate + incentives − penalties. A day you forget to check out counts 0 hours until your manager fixes it.'
-          : 'A day\'s pay comes off for each working day you are absent without leave, and for leave beyond your allowance. Paid leave, weekly offs and holidays are paid. Incentives are added and penalties taken off.'}
+          ? 'Pay = hours checked in × your rate + incentives − penalties you signed for. A day you forget to check out counts 0 hours until your manager fixes it.'
+          : 'A day\'s pay comes off for each working day you are absent without leave, and for leave beyond your allowance. Paid leave, weekly offs and holidays are paid. Incentives are added. A penalty comes off only if you sign for it.'}
         {adjustmentPaise === null ? '' : ` A penalty is usually ${formatRupees(adjustmentPaise)}.`}
       </Text>
     </Card>
@@ -79,15 +91,17 @@ function AdjustmentCard({ a }: Readonly<{ a: PayAdjustment }>) {
       </View>
       <Text style={{ color: colors.muted, marginTop: 2 }}>{prettyDate(a.workDate)} · {a.reason}</Text>
       {a.disputeReason ? <Text style={{ color: colors.ink, marginTop: 4 }}>You said: “{a.disputeReason}”</Text> : null}
+      {a.signature ? <Text style={{ color: colors.muted, fontSize: 12, marginTop: 4 }}>You signed: “{a.signature.statement}”</Text> : null}
       {a.decisionNote ? <Text style={{ color: colors.ink, marginTop: 4 }}>{a.decidedByName ?? 'Manager'}: “{a.decisionNote}”</Text> : null}
     </Card>
   );
 }
 
 function StatementCard({ l }: Readonly<{ l: MySalary }>) {
+  const unpaid = unpaidDaysText(l);
   const extras = [
     `${l.daysPresent} days present`, l.basis === 'hourly' ? formatHours(l.workedMinutes) : null,
-    l.unpaidDays > 0 ? `${l.unpaidDays} unpaid ${l.unpaidDays === 1 ? 'day' : 'days'} (−${formatRupees(l.deductionPaise)})` : null,
+    unpaid !== null ? `${unpaid} (−${formatRupees(l.deductionPaise)})` : null,
     l.overtimeMinutes > 0 ? `${formatHours(l.overtimeMinutes)} overtime` : null, `base ${formatRupees(l.basePaise)}`,
     l.incentives > 0 ? `+${formatRupees(l.incentivePaise)} incentives` : null,
     l.penalties > 0 ? `−${formatRupees(l.penaltyPaise)} penalties` : null,
@@ -106,6 +120,7 @@ export default function Pay() {
   const { pay } = useServices();
   const router = useRouter();
   const today = istDate();
+  const me = useMe();
   const { data, error, loading, reload } = useAsync(() => Promise.all([pay.listRates(), pay.myAdjustments(), pay.mySalary(), pay.settings()]));
   const [rates, adjustments, salary, settings] = data ?? [[], [], [], null];
   const waiting = adjustments.filter((a) => a.kind === 'penalty' && a.status === 'pending');
@@ -120,8 +135,8 @@ export default function Pay() {
       {data ? (
         <>
           <RateCard rates={rates} today={today} adjustmentPaise={settings?.adjustmentPaise ?? null} />
-          {waiting.length > 0 ? <SectionTitle>To answer</SectionTitle> : null}
-          {waiting.map((a) => <Waiting key={a.id} a={a} onDone={refresh} />)}
+          {waiting.length > 0 ? <SectionTitle>To sign or refuse</SectionTitle> : null}
+          {waiting.map((a) => <Waiting key={a.id} a={a} name={me.name} onDone={refresh} />)}
           <SectionTitle>Penalties and incentives</SectionTitle>
           {others.length === 0 ? <Empty title="None yet" icon="wallet-outline" /> : null}
           {others.map((a) => <AdjustmentCard key={a.id} a={a} />)}

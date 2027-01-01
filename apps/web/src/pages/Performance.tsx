@@ -8,6 +8,7 @@ import { Badge, Button, Card, Empty, ErrorBanner, Field, Loading, PageHeader } f
 import { downloadCsv } from '../lib/download'
 import { errorMessage } from '../lib/errors'
 import { useServices } from '../lib/services'
+import { Hours } from './performance/Hours'
 import { Adjustments, AmountPicker, Rates, Salary, Settings } from './performance/Money'
 
 const selectClass = 'mt-1 block w-full rounded-lg border border-slate-300 bg-surface px-3 py-2 text-sm'
@@ -17,9 +18,9 @@ const clock = new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', hour:
 const monthTitle = (m: string) => longMonth.format(new Date(`${m.slice(0, 7)}-01T00:00:00Z`))
 const monthEnd = (m: string) => { const d = new Date(`${m.slice(0, 7)}-01T00:00:00Z`); d.setUTCMonth(d.getUTCMonth() + 1); d.setUTCDate(0); return d.toISOString().slice(0, 10) }
 
-type Tab = 'overview' | 'adjustments' | 'salary' | 'rates' | 'settings'
+type Tab = 'overview' | 'hours' | 'adjustments' | 'salary' | 'rates' | 'settings'
 const TABS: [Tab, string][] = [
-  ['overview', 'Overview'], ['adjustments', 'Penalties and incentives'], ['salary', 'Salary'], ['rates', 'Pay per person'], ['settings', 'Settings'],
+  ['overview', 'Overview'], ['hours', 'Hours by day'], ['adjustments', 'Penalties and incentives'], ['salary', 'Salary'], ['rates', 'Pay per person'], ['settings', 'Settings'],
 ]
 
 export default function Performance() {
@@ -39,6 +40,7 @@ export default function Performance() {
         ))}
       </div>
       {tab === 'overview' && <Overview />}
+      {tab === 'hours' && <Hours />}
       {tab === 'adjustments' && <Adjustments />}
       {tab === 'salary' && <Salary />}
       {tab === 'rates' && <Rates />}
@@ -265,6 +267,7 @@ function dayFlags(d: DayHours, today: string): { text: string; tone: 'slate' | '
   if (d.shortMinutes > 0) out.push({ text: `Short ${formatHours(d.shortMinutes)}`, tone: 'amber' })
   if (d.overtimeMinutes > 0) out.push({ text: `Overtime ${formatHours(d.overtimeMinutes)}`, tone: 'green' })
   if (d.openSession && d.date < today) out.push({ text: 'Never checked out', tone: 'red' })
+  if (d.autoOut) out.push({ text: 'Checked out automatically', tone: 'amber' })
   return out
 }
 

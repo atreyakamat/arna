@@ -65,7 +65,7 @@ export default function Today() {
       ) : null}
       {data ? (
         <>
-          <CheckIn refreshKey={refreshKey} workplaces={data.workplaces} plan={planFor(data.today, data.shifts)} onChanged={() => setVersion((v) => v + 1)} />
+          <CheckIn refreshKey={refreshKey} version={version} workplaces={data.workplaces} plan={planFor(data.today, data.shifts)} onChanged={() => setVersion((v) => v + 1)} />
           <SiteRequests version={version} focusId={focusItem} />
           <Checklist version={version} onChanged={() => setVersion((v) => v + 1)} />
           <MissedDuties version={version} />
