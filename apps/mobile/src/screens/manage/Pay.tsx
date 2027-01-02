@@ -224,7 +224,7 @@ function Month({ data, month, busy, run }: Shared & { data: Data; month: string 
             <Text style={{ color: colors.ink, fontWeight: '700', fontVariant: ['tabular-nums'] }}>{formatRupees(l.totalPaise)}</Text>
           </View>
           <Text style={{ color: colors.muted }}>{l.basis === 'hourly' ? `${formatHours(l.workedMinutes)} on ${l.daysPresent} days` : `Present ${l.daysPresent} · Paid leave ${l.paidLeaveDays} · Unpaid ${l.unpaidDays}`}</Text>
-          {l.basis === 'monthly' && l.deductionPaise > 0 ? <Text style={{ color: colors.muted }}>−{formatRupees(l.deductionPaise)} for {unpaidWhy(l)}</Text> : null}
+          {l.basis === 'monthly' && l.deductionPaise > 0 ? <Text style={{ color: colors.muted }}>−{formatRupees(l.deductionPaise)} ({unpaidWhy(l)})</Text> : null}
           {l.penaltyPaise > 0 || l.incentivePaise > 0 ? <Text style={{ color: colors.muted }}>{[l.incentivePaise > 0 ? `Incentives +${formatRupees(l.incentivePaise)}` : '', l.penaltyPaise > 0 ? `Penalties −${formatRupees(l.penaltyPaise)}` : ''].filter(Boolean).join(' · ')}</Text> : null}
           {salaryWarnings(l).map((w) => <Text key={w} style={{ color: colors.warn }}>{w}</Text>)}
         </Card>
