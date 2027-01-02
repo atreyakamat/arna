@@ -1,11 +1,11 @@
 import { useState } from 'react';
 import { Linking, RefreshControl, Text } from 'react-native';
+import { useRouter } from 'expo-router';
 import { isManagement } from '@arna/shared';
 import { type Workplace } from '@arna/validation';
-import { Header } from '../components/Header';
 import { NewWorkplace } from '../components/NewWorkplace';
 import { PropertySettings } from '../components/PropertySettings';
-import { Button, Card, Empty, ErrorBanner, Loading, Page, Title, colors, mono } from '../components/ui';
+import { BackLink, Button, Card, Empty, ErrorBanner, Loading, Page, Title, colors, mono } from '../components/ui';
 import { errorMessage } from '../errors';
 import { useServices } from '../services';
 import { useSession } from '../session';
@@ -15,12 +15,14 @@ import { useAsync } from '../useAsync';
 export default function Workplaces() {
   const { workplaces } = useServices();
   const { session } = useSession();
+  const router = useRouter();
   const manager = isManagement(session!.role);
   const { data, error, loading, reload } = useAsync<Workplace[]>(() => workplaces.list());
   const [adding, setAdding] = useState(false);
 
   return (
-    <Page header={manager ? undefined : <Header />} refreshControl={<RefreshControl refreshing={loading && !!data} onRefresh={() => void reload()} />}>
+    <Page refreshControl={<RefreshControl refreshing={loading && !!data} onRefresh={() => void reload()} />}>
+      {manager ? null : <BackLink onPress={() => router.back()} />}
       <Title>{manager ? 'Workplaces' : 'My workplaces'}</Title>
       <ErrorBanner message={error ? errorMessage(error) : null} onRetry={() => void reload()} />
       {manager ? (adding

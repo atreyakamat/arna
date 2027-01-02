@@ -90,13 +90,13 @@ export function Avatar({ name, tone = 'primary', size = 40, seed }: { name: stri
 }
 
 /** Top bar: who is signed in and in what role. */
-export function AppHeader({ name, subtitle, management }: { name: string; subtitle: string; management?: boolean }) {
+export function AppHeader({ name, subtitle, management, seed }: { name: string; subtitle: string; management?: boolean; seed?: string }) {
   return (
     <View style={styles.header} accessibilityRole="header">
-      <Avatar name={name || '?'} tone={management ? 'teal' : 'primary'} />
+      <Avatar name={name || '?'} seed={seed} tone={management ? 'teal' : 'primary'} />
       <View style={{ flex: 1 }}>
         <Text style={{ fontSize: 16, fontWeight: '700', color: colors.ink }} numberOfLines={1}>{name}</Text>
-        <Text style={{ fontSize: 13, color: management ? colors.teal : colors.muted, fontWeight: management ? '600' : '400' }} numberOfLines={1}>{subtitle}</Text>
+        <Text style={{ fontSize: 14, color: management ? colors.teal : colors.muted, fontWeight: management ? '600' : '400' }} numberOfLines={1}>{subtitle}</Text>
       </View>
     </View>
   );
@@ -136,7 +136,7 @@ export function Button({
       ]}
     >
       {busy ? <ActivityIndicator color={v.fg} /> : icon ? <Icon name={icon} size={large ? 24 : 18} color={v.fg} /> : null}
-      <Text style={[styles.buttonText, { color: v.fg }, large ? { fontSize: 18 } : null]}>{title}</Text>
+      <Text style={[styles.buttonText, { color: v.fg }, large ? { fontSize: 20 } : null]}>{title}</Text>
     </Pressable>
     </Animated.View>
   );
@@ -275,7 +275,7 @@ export function StatCard({ label, value, caption, tone = 'neutral', onPress }: {
 export function StatTile({ value, label, tone = 'neutral' }: { value: number | string; label: string; tone?: Tone }) {
   return (
     <View accessible accessibilityLabel={`${label}: ${value}`} style={{ flex: 1, minWidth: 90, backgroundColor: colors.subtle, borderRadius: 14, padding: 12 }}>
-      <Text style={{ fontSize: 22, fontWeight: '800', color: tones()[tone].strong }}>{value}</Text>
+      <Text style={{ fontSize: 20, fontWeight: '800', color: tones()[tone].strong }}>{value}</Text>
       <Text style={{ fontSize: 12, color: colors.muted }}>{label}</Text>
     </View>
   );
@@ -309,7 +309,7 @@ export function Segmented<T extends string>({ value, options, onChange }: { valu
         const on = o.value === value;
         return (
           <Pressable key={o.value} accessibilityRole="tab" accessibilityState={{ selected: on }} onPress={() => onChange(o.value)}
-            style={{ flex: 1, paddingVertical: 10, borderRadius: 999, backgroundColor: on ? colors.card : 'transparent', alignItems: 'center' }}>
+            style={{ flex: 1, minHeight: 44, justifyContent: 'center', borderRadius: 999, backgroundColor: on ? colors.card : 'transparent', alignItems: 'center' }}>
             <Text style={{ fontWeight: '700', fontSize: 13, color: on ? colors.accent : colors.muted }} numberOfLines={1}>{o.label}</Text>
           </Pressable>
         );
@@ -324,8 +324,8 @@ export function Chip({ label, selected, onPress }: { label: string; selected: bo
   return (
     <Animated.View style={press.style}>
       <Pressable accessibilityRole="button" accessibilityState={{ selected }} accessibilityLabel={label} onPress={onPress} onPressIn={press.onPressIn} onPressOut={press.onPressOut}
-        style={{ minHeight: 40, justifyContent: 'center', paddingHorizontal: 14, paddingVertical: 8, borderRadius: 999, borderWidth: 1, borderColor: selected ? colors.primary : colors.outline, backgroundColor: selected ? colors.primary : colors.card }}>
-        <Text style={{ color: selected ? colors.onPrimary : colors.ink, fontWeight: '600', fontSize: 13 }}>{selected ? `✓ ${label}` : label}</Text>
+        style={{ minHeight: 44, justifyContent: 'center', paddingHorizontal: 14, paddingVertical: 8, borderRadius: 999, borderWidth: 1, borderColor: selected ? colors.primary : colors.outline, backgroundColor: selected ? colors.primary : colors.card }}>
+        <Text style={{ color: selected ? colors.onPrimary : colors.ink, fontWeight: '600', fontSize: 14 }}>{selected ? `✓ ${label}` : label}</Text>
       </Pressable>
     </Animated.View>
   );
@@ -357,14 +357,14 @@ export function ListRow({ title, detail, icon, onPress }: { title: string; detai
 
 export const Title = ({ children, overline }: { children: ReactNode; overline?: string }) => (
   <View style={{ marginBottom: 16 }}>
-    {overline ? <Text style={{ color: colors.muted, fontWeight: '600', fontSize: 13, marginBottom: 2 }}>{overline}</Text> : null}
+    {overline ? <Text style={{ color: colors.muted, fontWeight: '600', fontSize: 14, marginBottom: 2 }}>{overline}</Text> : null}
     <Text style={styles.title} accessibilityRole="header">{children}</Text>
   </View>
 );
 
 export const SectionTitle = ({ children, right }: { children: ReactNode; right?: ReactNode }) => (
   <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 8, marginBottom: 10 }}>
-    <Text style={{ fontWeight: '700', fontSize: 18, color: colors.ink }} accessibilityRole="header">{children}</Text>
+    <Text style={{ fontWeight: '700', fontSize: 20, color: colors.ink }} accessibilityRole="header">{children}</Text>
     {right}
   </View>
 );
@@ -388,7 +388,7 @@ const makeStyles = () => StyleSheet.create({
   header: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 20, paddingVertical: 12, backgroundColor: colors.card, borderBottomWidth: 1, borderBottomColor: colors.line },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 },
   title: { fontSize: 28, fontWeight: '800', color: colors.ink },
-  label: { fontSize: 13, fontWeight: '600', color: colors.ink, marginBottom: 6 },
+  label: { fontSize: 14, fontWeight: '600', color: colors.ink, marginBottom: 6 },
   input: { borderWidth: 1, borderColor: colors.outline, borderRadius: 12, paddingHorizontal: 14, paddingVertical: 12, fontSize: 16, color: colors.ink, backgroundColor: colors.card },
   hint: { fontSize: 12, color: colors.muted, marginTop: 4 },
   error: { fontSize: 12, color: colors.danger, marginTop: 4 },

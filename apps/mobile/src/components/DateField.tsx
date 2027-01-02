@@ -48,7 +48,7 @@ export function DateField({ label, value, onChange, min, max, optional, hint, er
   const canNext = !max || iso(view.y, view.m, lastOfMonth) < max;
   return (
     <View style={{ marginBottom: 12 }}>
-      <Text style={{ fontSize: 13, fontWeight: '600', color: colors.ink, marginBottom: 4 }}>{label}{optional ? ' (optional)' : ''}</Text>
+      <Text style={{ fontSize: 14, fontWeight: '600', color: colors.ink, marginBottom: 4 }}>{label}{optional ? ' (optional)' : ''}</Text>
       <Pressable
         accessibilityRole="button" accessibilityLabel={`${label}: ${value ? prettyDate(value) : 'not set'}. Tap to choose a date`}
         disabled={disabled} onPress={() => { setView({ y: +start.slice(0, 4), m: +start.slice(5, 7) - 1 }); setOpen(true); }}
@@ -68,7 +68,7 @@ export function DateField({ label, value, onChange, min, max, optional, hint, er
             <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
               <Pressable accessibilityRole="button" accessibilityLabel="Previous year" disabled={!canPrev} onPress={() => shift(-12)} hitSlop={8} style={{ opacity: canPrev ? 1 : 0.3, padding: 6 }}><Icon name="play-back" size={18} /></Pressable>
               <Pressable accessibilityRole="button" accessibilityLabel="Previous month" disabled={!canPrev} onPress={() => shift(-1)} hitSlop={8} style={{ opacity: canPrev ? 1 : 0.3, padding: 6 }}><Icon name="chevron-back" size={22} /></Pressable>
-              <Text accessibilityRole="header" style={{ fontSize: 17, fontWeight: '700', color: colors.ink, minWidth: 140, textAlign: 'center' }}>{MONTHS[view.m]} {view.y}</Text>
+              <Text accessibilityRole="header" style={{ fontSize: 16, fontWeight: '700', color: colors.ink, minWidth: 140, textAlign: 'center' }}>{MONTHS[view.m]} {view.y}</Text>
               <Pressable accessibilityRole="button" accessibilityLabel="Next month" disabled={!canNext} onPress={() => shift(1)} hitSlop={8} style={{ opacity: canNext ? 1 : 0.3, padding: 6 }}><Icon name="chevron-forward" size={22} /></Pressable>
               <Pressable accessibilityRole="button" accessibilityLabel="Next year" disabled={!canNext} onPress={() => shift(12)} hitSlop={8} style={{ opacity: canNext ? 1 : 0.3, padding: 6 }}><Icon name="play-forward" size={18} /></Pressable>
             </View>

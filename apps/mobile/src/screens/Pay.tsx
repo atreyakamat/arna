@@ -70,7 +70,7 @@ function RateCard({ rates, today, adjustmentPaise }: Readonly<{ rates: PayRate[]
   return (
     <Card>
       <Text style={{ color: colors.muted }}>{rateNow?.basis === 'hourly' ? 'Hourly rate' : 'Monthly salary'}</Text>
-      <Text style={{ color: colors.ink, fontSize: 22, fontWeight: '700' }}>{rateNow ? payWords(rateNow) : 'Not set yet'}</Text>
+      <Text style={{ color: colors.ink, fontSize: 20, fontWeight: '700' }}>{rateNow ? payWords(rateNow) : 'Not set yet'}</Text>
       {next ? <Text style={{ color: colors.muted, marginTop: 2 }}>{payWords(next)} from {prettyDate(next.effectiveFrom)}</Text> : null}
       <Text style={{ color: colors.muted, fontSize: 12, marginTop: 6 }}>
         {rateNow?.basis === 'hourly'
@@ -115,10 +115,21 @@ function StatementCard({ l }: Readonly<{ l: MySalary }>) {
   );
 }
 
-/** Employee: my hourly rate, penalties to answer, penalties and incentives, and finalised salary statements (0042). */
+/** Opened from a notice: the same thing with a way back. */
 export default function Pay() {
-  const { pay } = useServices();
   const router = useRouter();
+  return (
+    <Page>
+      <BackLink onPress={() => router.back()} />
+      <Title overline="Salary">My pay</Title>
+      <PayBody />
+    </Page>
+  );
+}
+
+/** Employee: my hourly rate, penalties to answer, penalties and incentives, and finalised salary statements (0042). */
+export function PayBody() {
+  const { pay } = useServices();
   const today = istDate();
   const me = useMe();
   const { data, error, loading, reload } = useAsync(() => Promise.all([pay.listRates(), pay.myAdjustments(), pay.mySalary(), pay.settings()]));
@@ -127,9 +138,7 @@ export default function Pay() {
   const others = adjustments.filter((a) => !(a.kind === 'penalty' && a.status === 'pending'));
   const refresh = () => reload({ silent: true });
   return (
-    <Page>
-      <BackLink onPress={() => router.back()} />
-      <Title overline="Salary">My pay</Title>
+    <>
       <ErrorBanner message={error ? errorMessage(error) : null} onRetry={() => void reload()} />
       {loading && !data ? <Loading /> : null}
       {data ? (
@@ -145,6 +154,6 @@ export default function Pay() {
           {salary.map((l) => <StatementCard key={l.month} l={l} />)}
         </>
       ) : null}
-    </Page>
+    </>
   );
 }

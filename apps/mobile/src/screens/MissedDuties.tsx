@@ -51,7 +51,7 @@ export function MissedDuties({ version = 0, lock = null }: { version?: number; l
         >
           <TickBox busy={busyId === o.id} locked={lock !== null} border={colors.warn} />
           <View style={{ flex: 1 }}>
-            <Text style={{ color: lock ? colors.muted : colors.ink }}>{o.title}</Text>
+            <Text style={{ color: lock ? colors.muted : colors.ink, fontWeight: '600' }}>{o.title}</Text>
             <Text style={{ color: colors.warn, fontSize: 12 }}>Not done {o.date === yesterday ? 'yesterday' : formatDateShort(o.date)}</Text>
           </View>
         </Pressable>

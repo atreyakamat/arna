@@ -47,6 +47,7 @@ function RootNavigator() {
       <Stack.Protected guard={route === 'employee'}>
         {/* only employees have a salary; an Admin or Super User has none */}
         <Stack.Screen name="pay" />
+        <Stack.Screen name="workplaces" />
         <Stack.Screen name="(employee)" />
       </Stack.Protected>
       <Stack.Protected guard={route === 'management'}>

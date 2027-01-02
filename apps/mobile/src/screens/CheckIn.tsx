@@ -14,6 +14,9 @@ import { useAsync } from '../useAsync';
 
 const newKey = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
 
+/** How long a tap may take before the card says so. */
+const SLOW_MS = 5000;
+
 const OFF_TEXT = { override: 'You have the day off', holiday: 'Holiday', weekly_off: 'Weekly day off' } as const;
 
 export interface TodayPlan {
@@ -52,6 +55,15 @@ export function CheckIn({ workplaces, plan, onChanged, refreshKey = 0, version =
   const [note, setNote] = useState('');
   const [closing, setClosing] = useState(false);
   const [tally, setTally] = useState<CheckoutTally | null>(null);
+  const [showLeft, setShowLeft] = useState(false); // the titles of what is not done
+  const [noting, setNoting] = useState(false); // the note box is open
+  // finding the position and sending can take half a minute: after a few seconds, say that it is still working
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    if (!busy) { setSlow(false); return; }
+    const t = setTimeout(() => setSlow(true), SLOW_MS);
+    return () => clearTimeout(t);
+  }, [busy]);
   const attemptKey = useRef<string | null>(null);
 
   const eventType = open ? 'check_out' : 'check_in';
@@ -65,6 +77,8 @@ export function CheckIn({ workplaces, plan, onChanged, refreshKey = 0, version =
     setNote('');
     setClosing(false);
     setTally(null);
+    setShowLeft(false);
+    setNoting(false);
   }
 
   /** Show what is done and what is left, then ask to confirm. With no signal the counts are simply left out. */
@@ -170,29 +184,33 @@ export function CheckIn({ workplaces, plan, onChanged, refreshKey = 0, version =
     return <Card><Loading /></Card>;
   }
 
+  const left = !open && last !== null; // checked out: the card sums up the day
+  const waitText = slow ? 'Still saving…' : 'Just a moment…';
   const status = open ? { text: 'Checked in', tone: 'ok' as const } : last ? { text: 'Checked out', tone: 'info' as const } : { text: 'Not checked in', tone: 'warn' as const };
 
   return (
     <Card>
       <View style={{ flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between' }}>
         <View>
-          <Text style={{ color: colors.muted, fontWeight: '600', fontSize: 13, marginBottom: 6 }}>Attendance</Text>
+          <Text style={{ color: colors.muted, fontWeight: '600', marginBottom: 6 }}>Attendance</Text>
           <Badge text={status.text} tone={status.tone} icon={open ? 'checkmark-circle' : null} />
         </View>
         {!open && !summary?.firstIn && deadline ? (
           <View style={{ alignItems: 'flex-end' }}>
             <Text style={{ color: colors.muted, fontSize: 12 }}>On time until</Text>
-            <Text style={{ fontFamily: mono, fontSize: 18, color: colors.ink, fontWeight: '700' }}>{deadline}</Text>
+            <Text style={{ fontFamily: mono, fontSize: 20, color: colors.ink, fontWeight: '700' }}>{deadline}</Text>
           </View>
-        ) : summary && summary.workedMinutes > 0 ? (
+        ) : open && summary && summary.workedMinutes > 0 ? (
           <View style={{ alignItems: 'flex-end' }}>
-            <Text style={{ color: colors.muted, fontSize: 12 }}>{open ? 'Working for' : 'Worked today'}</Text>
-            <Text style={{ fontFamily: mono, fontSize: 18, color: colors.ink, fontWeight: '700' }}>{formatDuration(summary.workedMinutes)}</Text>
+            <Text style={{ color: colors.muted, fontSize: 12 }}>Working for</Text>
+            <Text style={{ fontFamily: mono, fontSize: 20, color: colors.ink, fontWeight: '700' }}>{formatDuration(summary.workedMinutes)}</Text>
           </View>
         ) : null}
       </View>
 
-      <View style={{ backgroundColor: colors.subtle, borderRadius: 14, padding: 14, marginTop: 14, flexDirection: 'row', gap: 12, alignItems: 'center' }}>
+      {left ? <DayClose workedMinutes={summary?.workedMinutes ?? null} over={dayOver(shift)} version={version} today={today} /> : null}
+
+      {left || closing ? null : <View style={{ backgroundColor: colors.subtle, borderRadius: 14, padding: 14, marginTop: 14, flexDirection: 'row', gap: 12, alignItems: 'center' }}>
         <Icon name="briefcase-outline" color={colors.accent} size={24} />
         <View style={{ flex: 1 }}>
           <Text style={{ fontWeight: '700', color: colors.ink, fontSize: 16 }}>{shift ? 'Today’s hours' : plan.offReason ? OFF_TEXT[plan.offReason] : 'No work hours today'}</Text>
@@ -200,9 +218,9 @@ export function CheckIn({ workplaces, plan, onChanged, refreshKey = 0, version =
             {shift ? `${shift.startTime} – ${shift.endTime}${place ? ` · ${place.name}` : ''}` : 'Working anyway? You can still check in.'}
           </Text>
         </View>
-      </View>
+      </View>}
 
-      {summary?.firstIn ? (
+      {summary?.firstIn && !closing ? (
         <View style={{ marginTop: 12 }}>
           <InfoLine label="Checked in" value={formatTimeIst(summary.firstIn)} />
           {summary.lastOut && !open ? <InfoLine label="Checked out" value={formatTimeIst(summary.lastOut)} /> : null}
@@ -260,40 +278,62 @@ export function CheckIn({ workplaces, plan, onChanged, refreshKey = 0, version =
           <Button title="OK, remove this" variant="ghost" onPress={() => void offline.dismiss(f.item.input.idempotencyKey)} />
         </View>
       ))}
+      {result && !closing ? (
+        <View accessibilityLiveRegion="polite" style={{ flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: colors.okBg, borderRadius: 14, padding: 14, marginBottom: 12 }}>
+          <Icon name="checkmark-circle" color={colors.ok} size={28} />
+          <Text style={{ color: colors.onOkBg, fontWeight: '700', fontSize: 16, flex: 1 }}>{result.eventType === 'check_in' ? 'Checked in' : 'Checked out'} at {formatTimeIst(result.occurredAt)}</Text>
+        </View>
+      ) : null}
       {open && closing ? (
         <View>
           <Text style={{ color: colors.ink, fontWeight: '700', fontSize: 16, marginBottom: 8 }}>Before you check out</Text>
           {tally ? (
-            <View style={{ marginBottom: 12 }} accessibilityLiveRegion="polite">
-              <View style={{ flexDirection: 'row', gap: 8 }}>
-                <StatTile value={tally.done} label="Tasks done" tone="ok" />
-                <StatTile value={tally.notDone} label="Not done" tone={tally.notDone > 0 ? 'warn' : 'neutral'} />
-              </View>
-              {tally.left.map((title, i) => <Text key={`${i}-${title}`} style={{ color: colors.muted, marginTop: 4 }}>• {title}</Text>)}
+            <View style={{ marginBottom: 8 }} accessibilityLiveRegion="polite">
+              <Pressable accessibilityRole="button" accessibilityState={{ expanded: showLeft }} disabled={tally.notDone === 0} onPress={() => setShowLeft(!showLeft)}
+                accessibilityLabel={`${tally.done} done, ${tally.notDone} not done`} accessibilityHint={tally.notDone > 0 ? 'Shows what is not done' : undefined}
+                style={{ flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 48, paddingHorizontal: 14, borderRadius: 14, backgroundColor: colors.subtle }}>
+                <Text style={{ flex: 1, fontWeight: '700', color: colors.ok }}>{tally.done} done{tally.notDone > 0 ? <Text style={{ color: colors.warn }}>{'  ·  '}{tally.notDone} not done</Text> : null}</Text>
+                {tally.notDone > 0 ? <Icon name={showLeft ? 'chevron-up' : 'chevron-down'} color={colors.muted} size={18} /> : null}
+              </Pressable>
+              {showLeft ? tally.left.map((title, i) => <Text key={`${i}-${title}`} style={{ color: colors.muted, marginTop: 4, marginLeft: 14 }}>• {title}</Text>) : null}
             </View>
           ) : null}
-          <Text style={{ color: colors.warn, fontWeight: '600', marginBottom: 10 }}>
-            After you check out, unfinished tasks are locked until you check in again.
-          </Text>
-          <Text style={{ color: colors.muted, marginBottom: 10 }}>
-            Anything your manager should know? What is left, something to update, a problem. You can leave this empty.
-          </Text>
-          <Field label="Note for your manager (optional)" value={note} onChangeText={setNote} maxLength={1000} multiline
-            hint={`${note.length}/1000`} />
-          <Button large icon="log-out-outline" variant="danger" title={busy ? 'Just a moment…' : 'Check out now'} busy={busy}
-            onPress={() => void tap()} />
+          <Text style={{ color: colors.muted, marginBottom: 8 }}>Tasks lock after you check out, until you check in again.</Text>
+          {noting ? (
+            <Field label="Note for your manager (optional)" value={note} onChangeText={setNote} maxLength={1000} multiline
+              hint="What is left, something to update, or a problem." />
+          ) : <Button title="Add a note for your manager" icon="create-outline" variant="ghost" disabled={busy} onPress={() => setNoting(true)} />}
+          <Button large icon="log-out-outline" title={busy ? waitText : 'Check out now'} busy={busy} onPress={() => void tap()} />
           <Button title="Not yet" variant="ghost" disabled={busy} onPress={() => setClosing(false)} />
         </View>
       ) : (
-        <Button large icon={open ? 'log-out-outline' : 'log-in-outline'} variant={open ? 'danger' : 'primary'}
-          title={busy ? 'Just a moment…' : open ? 'Check out' : 'Check in now'} busy={busy}
+        <Button large icon={open ? 'log-out-outline' : 'log-in-outline'} variant={last ? 'secondary' : 'primary'}
+          title={busy ? waitText : open ? 'Check out' : last ? 'Check in again' : 'Check in now'} busy={busy}
           onPress={() => void (open ? review() : tap())} />
       )}
-      {result ? (
-        <Text style={{ color: colors.ok, marginTop: 12, fontWeight: '600' }} accessibilityLiveRegion="polite">
-          {result.eventType === 'check_in' ? 'Checked in' : 'Checked out'} at {formatTimeIst(result.occurredAt)}
-        </Text>
-      ) : null}
+      {slow ? <Text accessibilityLiveRegion="polite" style={{ color: colors.muted, marginTop: 8, textAlign: 'center' }}>This can take up to half a minute. Keep the app open.</Text> : null}
     </Card>
+  );
+}
+
+/** The shift's end has passed. A shift over midnight is never called over on the day it starts. */
+const dayOver = (shift: Shift | null) => !shift || (shift.endTime > shift.startTime && formatTimeIst(new Date().toISOString()) >= shift.endTime);
+
+/** After check-out: the hours and the tasks of the day, in two plain numbers. Neutral when the shift is not over (a break, or an early day). */
+function DayClose({ workedMinutes, over, version, today }: Readonly<{ workedMinutes: number | null; over: boolean; version: number; today: string }>) {
+  const { checklists, assigned } = useServices();
+  const { data } = useAsync(async () => {
+    const [lines, jobs] = await Promise.all([checklists.myChecklist(), assigned.listMine()]);
+    return checkoutTally(lines, jobs, today);
+  }, [version, today]);
+  const total = data ? data.done + data.notDone : 0;
+  return (
+    <View style={{ marginTop: 14 }}>
+      <Text style={{ color: colors.ink, fontWeight: '700', fontSize: 16, marginBottom: 8 }}>{over ? 'Your day is done. Thank you.' : 'Your day so far'}</Text>
+      <View style={{ flexDirection: 'row', gap: 8 }}>
+        {workedMinutes === null ? null : <StatTile value={formatDuration(workedMinutes)} label="Worked" />}
+        {total > 0 ? <StatTile value={`${data!.done} of ${total}`} label="Tasks done" tone={data!.notDone === 0 ? 'ok' : 'neutral'} /> : null}
+      </View>
+    </View>
   );
 }
