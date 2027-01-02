@@ -42,7 +42,7 @@ export default function Summary() {
   if (loading && !data) return <Page><Title>Month summary</Title><Loading /></Page>;
   if (!data) return <Page><Title>Month summary</Title><ErrorBanner message={error ? errorMessage(error) : 'Nothing to show.'} />{header}</Page>;
 
-  const { person, summary: s, trend, leave, flagged, openDays, card, levels, days, tasks, adjustments, salary, salaryFinal } = data;
+  const { person, summary: s, trend, leave, flagged, openDays, card, levels, days, tasks, adjustments, salary, salaryFinal, payPeriod, payPeriodOver } = data;
   const flagDays = new Set([...flagged.map((f) => f.event.istDate), ...openDays]);
   const picked = flagDays.has(day) ? day : '';
   const t = s.totals;
@@ -132,7 +132,7 @@ export default function Summary() {
         ))}
       </Card>
 
-      <SectionTitle>Pay</SectionTitle>
+      <SectionTitle>{`Pay, ${payPeriod.name}`}</SectionTitle>
       <Card>
         {salary === null ? <Text style={{ color: colors.muted }}>Not on this month’s salary sheet.</Text> : (
           <>
@@ -144,7 +144,7 @@ export default function Summary() {
               <Text style={{ color: colors.ink, fontWeight: '700' }}>{salaryFinal ? 'Final pay' : 'Pay so far'}</Text>
               <Text style={{ color: colors.ink, fontWeight: '800' }}>{formatRupees(salary.totalPaise)}</Text>
             </View>
-            {!salaryFinal && salary.basis === 'monthly' && month === thisMonth ? <Text style={{ color: colors.muted, fontSize: 12, marginTop: 4 }}>A full month’s salary, less the days missed until today.</Text> : null}
+            {!salaryFinal && salary.basis === 'monthly' && !payPeriodOver ? <Text style={{ color: colors.muted, fontSize: 12, marginTop: 4 }}>A full month’s salary, less the days missed until today.</Text> : null}
             {salaryWarnings(salary).map((w) => <Text key={w} style={{ color: colors.warn, fontSize: 12, marginTop: 4 }}>{w}</Text>)}
           </>
         )}

@@ -50,7 +50,7 @@ export default function Overview() {
           ))}
           <Grid>
             <StatCard label="Checked in" value={`${c.working + c.done} / ${scheduled}`} caption={`${c.working} at work now`} tone="ok" />
-            <StatCard label="Late" value={c.late} caption="After shift start + grace" tone={c.late > 0 ? 'warn' : 'neutral'} />
+            <StatCard label="Late" value={c.late} caption="After their start time and the minutes allowed" tone={c.late > 0 ? 'warn' : 'neutral'} />
           </Grid>
           <Grid>
             <StatCard label="Not in yet" value={c.notIn} caption="Scheduled, no check-in" tone={c.notIn > 0 ? 'warn' : 'neutral'} />

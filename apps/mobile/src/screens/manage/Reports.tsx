@@ -75,11 +75,11 @@ export function AttendanceReports() {
           </Grid>
           <Grid>
             <StatCard label="Absences" value={t.absentDays} caption="Scheduled, never checked in" tone={t.absentDays > 0 ? 'bad' : 'neutral'} />
-            <StatCard label="Late days" value={t.lateDays} caption="After shift start + grace" tone={t.lateDays > 0 ? 'warn' : 'neutral'} />
+            <StatCard label="Late days" value={t.lateDays} caption="After their start time and the minutes allowed" tone={t.lateDays > 0 ? 'warn' : 'neutral'} />
           </Grid>
           <Grid>
             <StatCard label="Hours worked" value={hours(t.workedMinutes)} caption="Check-in to check-out" tone="info" />
-            <StatCard label="GPS not confirmed" value={t.exceptionDays} caption="Days with a location exception" tone={t.exceptionDays > 0 ? 'warn' : 'neutral'} />
+            <StatCard label="Flagged days" value={t.exceptionDays} caption="A check-in or check-out worth a look" tone={t.exceptionDays > 0 ? 'warn' : 'neutral'} />
           </Grid>
 
           {q.data.series.length > 1 ? (
@@ -108,7 +108,7 @@ export function AttendanceReports() {
           ) : null}
 
           <SectionTitle>Needs attention</SectionTitle>
-          {attention.length === 0 ? <Empty title="Nobody" hint="No absences, repeated late days or location exceptions in this range." /> : null}
+          {attention.length === 0 ? <Empty title="Nobody" hint="No absences, repeated late days or flagged check-ins in this range." /> : null}
           {attention.map((a) => (
             <Card key={a.employeeId}>
               <Text style={{ fontWeight: '700', color: colors.ink }}>{a.name}</Text>

@@ -1,12 +1,12 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { formatHours, formatRupees, istDate, toCsv } from '@arna/business-logic'
+import { formatHours, formatRupees, istDate, payPeriod, payPeriodOf, recentPayPeriods, toCsv } from '@arna/business-logic'
 import {
   INCENTIVE_QUICK_RUPEES, PAY_ADJUSTMENT_STATUS_LABEL, SALARY_DAY_BASES, SALARY_DAY_BASIS_LABEL,
   type PayAdjustment, type PayAdjustmentKind, type PayAdjustmentStatus, type PayBasis, type PayRate, type SalaryDayBasis, type SalaryMonth,
 } from '@arna/validation'
 import { payText, salaryTotals, salaryWarnings, unpaidWhy } from '@arna/services'
-import { Badge, Button, Card, Empty, ErrorBanner, Field, Loading } from '../../components/ui'
+import { Badge, Button, Card, Empty, ErrorBanner, Field, Loading, Th } from '../../components/ui'
 import { downloadBytes, downloadCsv } from '../../lib/download'
 import { errorMessage } from '../../lib/errors'
 import { useServices } from '../../lib/services'
@@ -14,10 +14,10 @@ import { useSession } from '../../lib/session'
 import { SalaryDays } from './SalaryDays'
 
 const selectClass = 'mt-1 block w-full rounded-lg border border-slate-300 bg-surface px-3 py-2 text-sm'
-const longMonth = new Intl.DateTimeFormat('en-IN', { timeZone: 'UTC', month: 'long', year: 'numeric' })
 const shortDay = new Intl.DateTimeFormat('en-IN', { timeZone: 'UTC', day: 'numeric', month: 'short', year: 'numeric' })
 const stamp = new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short' })
-const monthTitle = (m: string) => longMonth.format(new Date(`${m.slice(0, 7)}-01T00:00:00Z`))
+/** What a pay period is called. */
+const monthTitle = (m: string) => payPeriod(m).name
 const dayTitle = (d: string) => shortDay.format(new Date(`${d}T00:00:00Z`))
 const rupeesPlain = (paise: number) => (paise / 100).toFixed(2)
 const STATUS_TONE: Record<PayAdjustmentStatus, 'slate' | 'green' | 'red' | 'amber' | 'blue'> = {
@@ -30,12 +30,24 @@ const firstError = (...errors: unknown[]): string | null => {
   return e === undefined ? null : errorMessage(e)
 }
 
+/** Which pay period: this one and the two years before, by name. */
+function PeriodField({ value, onChange }: Readonly<{ value: string; onChange: (key: string) => void }>) {
+  return (
+    <label className="w-52 text-sm font-medium text-slate-700"><span className="block">Pay period</span>
+      <select className={selectClass} value={value} onChange={(e) => onChange(e.target.value)}>
+        {recentPayPeriods(istDate(), 24).map((p) => <option key={p.key} value={p.key}>{p.name}</option>)}
+      </select>
+    </label>
+  )
+}
+
 // ---------------- Salary ----------------
 export function Salary() {
   const { pay } = useServices()
   const qc = useQueryClient()
   const today = istDate()
-  const [month, setMonth] = useState(today.slice(0, 7))
+  const [month, setMonth] = useState(() => payPeriodOf(today).key)
+  const period = payPeriod(month)
   const [confirming, setConfirming] = useState(false)
   const [reopening, setReopening] = useState(false)
   const [reason, setReason] = useState('')
@@ -49,14 +61,14 @@ export function Salary() {
       const [sheet, st] = await Promise.all([pay.salaryMonth(month), pay.monthlyStatement(month)])
       // loaded only when asked for, so the Excel writer is not in the page's first download
       const { buildSalaryXlsx, salaryFileName, XLSX_MIME } = await import('@arna/services/xlsx')
-      downloadBytes(salaryFileName(sheet), buildSalaryXlsx(sheet, st, monthTitle(month)), XLSX_MIME)
+      downloadBytes(salaryFileName(period, sheet), buildSalaryXlsx(sheet, st, period), XLSX_MIME)
     },
   })
   const data = q.data
   const lines = data?.lines ?? []
   const totals = salaryTotals(lines)
   const warnings = lines.reduce((n, l) => n + salaryWarnings(l).length, 0)
-  const monthOver = month < today.slice(0, 7)
+  const monthOver = period.to < today
 
   const exportCsv = () => {
     const rows = lines.map((l) => [l.employeeCode, l.fullName, l.basis === null ? 'none' : l.basis, l.amountPaise === null ? null : rupeesPlain(l.amountPaise),
@@ -73,7 +85,7 @@ export function Salary() {
   return (
     <>
       <div className="mb-4 flex flex-wrap items-end gap-3 print:hidden">
-        <div className="w-48"><Field label="Month" type="month" max={today.slice(0, 7)} value={month} onChange={(e) => e.target.value && (setMonth(e.target.value), setConfirming(false), setReopening(false))} /></div>
+        <PeriodField value={month} onChange={(m) => { setMonth(m); setConfirming(false); setReopening(false) }} />
         <Button disabled={excel.isPending || lines.length === 0} onClick={() => excel.mutate()}>{excel.isPending ? 'Preparing…' : 'Download salary sheet (Excel)'}</Button>
         {data?.status === 'draft' && monthOver && !confirming && <Button variant="secondary" onClick={() => setConfirming(true)}>Finalise {monthTitle(month)}…</Button>}
         {data?.status === 'final' && !reopening && <Button variant="secondary" onClick={() => setReopening(true)}>Reopen…</Button>}
@@ -112,7 +124,10 @@ export function Salary() {
             <Card className="overflow-x-auto p-0">
               <table className="w-full text-left text-sm">
                 <thead className="border-b border-slate-200 bg-surface-sunk text-xs font-medium text-slate-500">
-                  <tr>{['Employee', 'Present', 'Paid leave', 'Unpaid', 'Penalties', 'Incentives', 'Total'].map((h) => <th key={h} className={`px-3 py-2 ${h === 'Total' ? 'text-right' : ''}`}>{h}</th>)}</tr>
+                  <tr>
+                    <Th label="Employee" /><Th label="Present" help="Days they came in" /><Th label="Paid leave" help="Days, still paid" /><Th label="Unpaid" help="Taken off for days missed" />
+                    <Th label="Penalties" help="Signed by them" /><Th label="Incentives" help="Extra you gave" /><Th label="Total" help="To pay" className="text-right" />
+                  </tr>
                 </thead>
                 <tbody>
                   {lines.map((l) => (
@@ -144,11 +159,18 @@ export function Salary() {
             </Card>
           )}
           {person && lines.some((l) => l.employeeId === person) && <SalaryDays line={lines.find((l) => l.employeeId === person)!} month={month} onClose={() => setPerson(null)} />}
-          <p className="mt-2 text-xs text-slate-500">
-            Choose a name to follow the salary day by day. Monthly salary: a day&apos;s pay (salary ÷ {lines[0]?.dayBasis ?? 30}) comes off for each absent working day, unpaid leave day and day before the person started, and half of it for a half day (half the shift or less).
-            Paid leave and weekly offs are paid. A public holiday is an ordinary working day: with no check-in and no leave, it comes off too. Late days are only flagged. Hourly pay: hours worked × the rate. A penalty comes off only after the employee signs for it.
-            {warnings > 0 && ' Fix a missed check-out with an attendance correction, set pay under Pay per person, and ask people to sign waiting penalties, or cancel them.'}
-          </p>
+          {lines.length > 0 && (
+            <div className="mt-3 max-w-3xl text-sm text-slate-600">
+              <p>Total = salary, less unpaid days, less signed penalties, plus incentives. Choose a name to follow it day by day.</p>
+              <ul className="mt-1 list-disc space-y-0.5 pl-5 text-xs text-slate-500">
+                <li>A missed day takes off one day&apos;s pay (the monthly salary ÷ {lines[0]!.dayBasis}). A half day takes off half of that. So do unpaid leave and days before someone joined.</li>
+                <li>Paid leave and weekly offs are paid. A public holiday is an ordinary working day: with no check-in and no leave, it comes off too.</li>
+                <li>Coming late takes nothing off by itself. A penalty counts only once the employee has signed for it.</li>
+                <li>People paid by the hour get their hours × their rate.</li>
+                {warnings > 0 && <li className="text-amber-800">Lines in amber need you: set the missing pay, sort out a missed check-out, or ask them to sign.</li>}
+              </ul>
+            </div>
+          )}
           {lines.length > 0 && (
             <p className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
               <span className="text-slate-500">Other downloads:</span>
@@ -321,7 +343,7 @@ export function Adjustments() {
   const { pay } = useServices()
   const { session } = useSession()
   const today = istDate()
-  const [month, setMonth] = useState(today.slice(0, 7))
+  const [month, setMonth] = useState(() => payPeriodOf(today).key)
   const [filter, setFilter] = useState<'all' | 'disputed' | 'pending'>('all')
   const q = useQuery({ queryKey: ['pay-adjustments', month], queryFn: () => pay.listAdjustments({ month }) })
   const rows = (q.data ?? []).filter((a) => filter === 'all' || a.status === filter)
@@ -331,7 +353,7 @@ export function Adjustments() {
     <>
       <RaiseForm />
       <div className="mb-3 flex flex-wrap items-end gap-3">
-        <div className="w-48"><Field label="Month" type="month" max={today.slice(0, 7)} value={month} onChange={(e) => e.target.value && setMonth(e.target.value)} /></div>
+        <PeriodField value={month} onChange={setMonth} />
         <div role="tablist" aria-label="Filter" className="flex flex-wrap gap-2">
           {([['all', 'All'], ['disputed', disputedLabel], ['pending', 'Waiting for a signature']] as const).map(([k, label]) => (
             <Button key={k} role="tab" aria-selected={filter === k} variant={filter === k ? 'primary' : 'secondary'} onClick={() => setFilter(k)}>{label}</Button>
@@ -357,7 +379,7 @@ export function Rates() {
   const [employeeId, setEmployeeId] = useState('')
   const [basis, setBasis] = useState<PayBasis>('monthly')
   const [rupees, setRupees] = useState('')
-  const [from, setFrom] = useState(`${today.slice(0, 7)}-01`)
+  const [from, setFrom] = useState(payPeriodOf(today).from)
   const [open, setOpen] = useState<string | null>(null)
   const save = useMutation({
     mutationFn: () => pay.setRate({ employeeId, basis, rupees: Number(rupees), effectiveFrom: from }),

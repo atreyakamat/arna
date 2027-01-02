@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { addDays, formatHours, istDate, minutesSoFar, toCsv, type DayHours } from '@arna/business-logic'
 import { LEAVE_TYPE_LABEL } from '@arna/validation'
-import { Badge, Button, Card, Empty, ErrorBanner, Field, Loading } from '../../components/ui'
+import { Badge, Button, Card, Empty, ErrorBanner, Field, Loading, Th } from '../../components/ui'
 import { downloadCsv } from '../../lib/download'
 import { errorMessage } from '../../lib/errors'
 import { useServices } from '../../lib/services'
@@ -52,7 +52,7 @@ export function Hours() {
           <Card className="overflow-x-auto p-0">
             <table className="w-full text-left text-sm">
               <thead className="border-b border-slate-200 bg-surface-sunk text-xs font-medium text-slate-500">
-                <tr>{['Employee', 'In', 'Out', 'Hours', ''].map((h) => <th key={h} scope="col" className="px-3 py-2">{h}</th>)}</tr>
+                <tr><Th label="Employee" /><Th label="In" help="First check-in" /><Th label="Out" help="Last check-out" /><Th label="Hours" help="Time at work" /><Th label="" /></tr>
               </thead>
               <tbody>
                 {rows.map((d) => {

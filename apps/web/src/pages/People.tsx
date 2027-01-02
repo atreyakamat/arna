@@ -1,12 +1,15 @@
 import { Link, useSearchParams } from 'react-router'
 import { useQuery } from '@tanstack/react-query'
-import { formatDateShort, istDate, SCORECARD_COLOUR_LABEL, SCORECARD_LABEL, SCORECARD_MEASURES, scorecardCount, type ScorecardColour, type ScorecardNumber, type ScorecardVerdict } from '@arna/business-logic'
+import { formatDateShort, istDate, SCORECARD_COLOUR_LABEL, SCORECARD_LABEL, SCORECARD_MEASURES, scorecardCount, type ScorecardColour, type ScorecardMeasure, type ScorecardNumber, type ScorecardVerdict } from '@arna/business-logic'
 import { loadScorecard } from '@arna/services'
 import { Avatar } from '../components/Avatar'
-import { Badge, Card, Empty, ErrorBanner, Field, Loading, PageHeader } from '../components/ui'
+import { Badge, Card, Empty, ErrorBanner, Field, Loading, PageHeader, Th } from '../components/ui'
 import { errorMessage } from '../lib/errors'
 import { useServices } from '../lib/services'
 
+const COLUMN_HELP: Record<ScorecardMeasure, string> = {
+  attendance: 'Working days they came in', onTime: 'Days they were not late', tasks: 'Finished by the deadline', checklist: 'Daily items ticked on time', hours: 'Worked, out of their shift',
+}
 const COLOUR_TONE: Record<ScorecardColour, 'green' | 'amber' | 'red' | 'slate'> = { green: 'green', amber: 'amber', red: 'red', none: 'slate' }
 const VERDICT_CLASS: Record<ScorecardVerdict, string> = { good: 'text-green-800', between: 'text-amber-800', watch: 'text-red-700' }
 
@@ -57,7 +60,7 @@ export default function People() {
           <Card className="overflow-x-auto p-0">
             <table className="stack-phone w-full text-left text-sm">
               <thead className="border-b border-slate-200 bg-surface-sunk text-xs font-medium text-slate-500">
-                <tr><th scope="col" className="px-4 py-2">Person</th>{SCORECARD_MEASURES.map((m) => <th key={m} scope="col" className="whitespace-nowrap px-3 py-2">{SCORECARD_LABEL[m]}</th>)}</tr>
+                <tr><th scope="col" className="px-4 py-2">Person</th>{SCORECARD_MEASURES.map((m) => <Th key={m} label={SCORECARD_LABEL[m]} help={COLUMN_HELP[m]} />)}</tr>
               </thead>
               <tbody>
                 {rows.map(({ employeeId, fullName, card }) => (

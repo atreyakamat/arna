@@ -1,4 +1,4 @@
--- 0085: the Good and Watch levels of the team scorecard. Everything here is rolled back.
+-- 0086: the Good and Watch levels of the team scorecard. Everything here is rolled back.
 \ir fixtures.sql
 
 select test.login('00000000-0000-0000-0000-0000000000a1', 'aal2');

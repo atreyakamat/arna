@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { formatHours, formatRupees, istDate, toCsv, type DayHours } from '@arna/business-logic'
 import { LEAVE_TYPE_LABEL } from '@arna/validation'
 import { summarise, type PersonSummary } from './performance/summary'
-import { Badge, Button, Card, Empty, ErrorBanner, Field, Loading, PageHeader, SegmentedTabs } from '../components/ui'
+import { Badge, Button, Card, Empty, ErrorBanner, Field, Loading, PageHeader, SegmentedTabs, Th } from '../components/ui'
 import { downloadCsv } from '../lib/download'
 import { errorMessage } from '../lib/errors'
 import { useServices } from '../lib/services'
@@ -34,6 +34,11 @@ export default function Performance() {
     </>
   )
 }
+
+const COLUMNS: [label: string, help?: string][] = [
+  ['Employee'], ['Present', 'Days they came in'], ['Absent', 'No check-in, no leave'], ['Leave', 'Approved days'], ['Late in', 'Days'], ['Late out', 'Days, not overtime'],
+  ['Hours', 'Worked'], ['Overtime', 'Beyond their shift'], ['Duties done', 'Checklist items'], ['Tasks on time', 'One-time tasks'], ['Incentives', 'Extra pay'], ['Penalties', 'Signed'], [''],
+]
 
 // ---------------- the overview ----------------
 function Tile({ label, value, sub }: Readonly<{ label: string; value: string; sub?: string }>) {
@@ -133,7 +138,7 @@ function Overview() {
           <Card className="overflow-x-auto p-0">
             <table className="w-full text-left text-sm">
               <thead className="border-b border-slate-200 bg-surface-sunk text-xs font-medium text-slate-500">
-                <tr>{['Employee', 'Present', 'Absent', 'Leave', 'Late in', 'Late out', 'Hours', 'Overtime', 'Duties done', 'Tasks on time', 'Incentives', 'Penalties', ''].map((h) => <th key={h} scope="col" className="px-3 py-2">{h}</th>)}</tr>
+                <tr>{COLUMNS.map(([h, help]) => <Th key={h} label={h} help={help} />)}</tr>
               </thead>
               <tbody>
                 {rows.map((r) => <OverviewRow key={r.employeeId} r={r} month={month} upto={upto} open={selected === r.employeeId} onOpen={() => set({ person: selected === r.employeeId ? null : r.employeeId })} />)}

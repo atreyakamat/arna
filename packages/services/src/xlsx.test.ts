@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { unzipSync, strFromU8 } from 'fflate'
 import type { MonthlyStatement, StatementPerson } from './types'
-import type { StatementDay } from '@arna/business-logic'
+import { payPeriod, type PayPeriod, type StatementDay } from '@arna/business-logic'
 import type { SalaryLine, SalaryMonth } from '@arna/validation'
 import { buildSalaryXlsx, colName, COMPANY_TITLE, salaryFileName } from './xlsx'
 
@@ -24,7 +24,7 @@ const line = (over: Partial<SalaryLine>): SalaryLine => ({
   incentivePaise: 0, incentives: 0, penaltyPaise: 0, penalties: 0, pendingPenalties: 0, totalPaise: 3_100_000, ...over,
 })
 const salary = (lines: SalaryLine[] = [], over: Partial<SalaryMonth> = {}): SalaryMonth => ({ month: MONTH, status: 'draft', finalisedAt: null, finalisedByName: null, reopenedAt: null, reopenReason: null, lines, ...over } as SalaryMonth)
-const buildStatementXlsx = (st: MonthlyStatement, label: string) => buildSalaryXlsx(salary(), st, label)
+const buildStatementXlsx = (st: MonthlyStatement, period: PayPeriod) => buildSalaryXlsx(salary(), st, period)
 
 const sheetOf = (bytes: Uint8Array, n = 2) => strFromU8(unzipSync(bytes)[`xl/worksheets/sheet${n}.xml`]!)
 const cellText = (xml: string, ref: string) => {
@@ -42,10 +42,10 @@ describe('the attendance behind it, on the second sheet', () => {
   const ann = person({ fullName: 'Ann Fernandes', workplaceName: 'Morii' }, (d) => (d.date === '2026-12-10' ? day(d.date, { workedMinutes: 200 }) : d.date === '2026-12-11' ? day(d.date, { firstIn: null, workedMinutes: 0 }) : d))
   const bob = person({ fullName: '=HYPERLINK("http://x")', jobTitle: 'Housekeeping - Parra', workplaceName: 'Morii' })
   const cy = person({ fullName: 'Cy <&> "Q"', workplaceName: null })
-  const xml = sheetOf(buildStatementXlsx(statement([ann, bob, cy]), 'December 2026'))
+  const xml = sheetOf(buildStatementXlsx(statement([ann, bob, cy]), payPeriod('2026-12', 1)))
 
   it('is a zip with the parts Excel needs', () => {
-    const files = Object.keys(unzipSync(buildStatementXlsx(statement([ann]), 'December 2026')))
+    const files = Object.keys(unzipSync(buildStatementXlsx(statement([ann]), payPeriod('2026-12', 1))))
     expect(files.sort()).toEqual(['[Content_Types].xml', '_rels/.rels', 'xl/_rels/workbook.xml.rels', 'xl/styles.xml', 'xl/workbook.xml', 'xl/worksheets/sheet1.xml', 'xl/worksheets/sheet2.xml'])
   })
   it('has the company and month titles in the first two rows', () => {
@@ -97,24 +97,24 @@ describe('the attendance behind it, on the second sheet', () => {
   it('colours the codes and freezes the headers', () => {
     expect(xml).toContain('state="frozen"')
     expect(xml).toContain('orientation="landscape"')
-    const styles = strFromU8(unzipSync(buildStatementXlsx(statement([ann]), 'December 2026'))['xl/styles.xml']!)
+    const styles = strFromU8(unzipSync(buildStatementXlsx(statement([ann]), payPeriod('2026-12', 1)))['xl/styles.xml']!)
     for (const rgb of ['FFFF9999', 'FFFFEB9C', 'FFBDD7EE', 'FFC6E0B4']) expect(styles).toContain(rgb)
   })
   it('strips characters XML cannot hold', () => {
-    const x = sheetOf(buildStatementXlsx(statement([person({ fullName: 'Bad\u0000Name\u0007' })]), 'December 2026'))
+    const x = sheetOf(buildStatementXlsx(statement([person({ fullName: 'Bad\u0000Name\u0007' })]), payPeriod('2026-12', 1)))
     expect(cellText(x, 'B6')).toBe('BadName')
   })
   it('works for an empty month and for 28-day months', () => {
-    expect(() => buildStatementXlsx(statement([]), 'December 2026')).not.toThrow()
+    expect(() => buildStatementXlsx(statement([]), payPeriod('2026-12', 1))).not.toThrow()
     const feb: MonthlyStatement = { month: '2026-02-01', today: '2026-03-05', people: [] }
-    expect(sheetOf(buildStatementXlsx(feb, 'February 2026'))).toContain('<mergeCell ref="A1:AL1"/>')
+    expect(sheetOf(buildStatementXlsx(feb, payPeriod('2026-02', 1)))).toContain('<mergeCell ref="A1:AL1"/>')
   })
 })
 
 describe('the salary sheet, first in the file', () => {
   const ann = line({ fullName: 'Ann', absentDays: 1, unpaidDays: 1, halfDays: 1, deductionPaise: 150_000, basePaise: 2_950_000, incentivePaise: 50_000, penaltyPaise: 20_000, totalPaise: 2_980_000 })
   const bob = line({ fullName: '=1+1', basis: null, amountPaise: null, basePaise: 0, totalPaise: 0, pendingPenalties: 2, openSessions: 1 })
-  const bytes = buildSalaryXlsx(salary([ann, bob]), statement([]), 'December 2026')
+  const bytes = buildSalaryXlsx(salary([ann, bob]), statement([]), payPeriod('2026-12', 1))
   const xml = sheetOf(bytes, 1)
 
   it('opens on the salaries, with the attendance on the next sheet', () => {
@@ -131,7 +131,7 @@ describe('the salary sheet, first in the file', () => {
     expect(xml).toContain('<f>SUM(P4:P5)</f><v>29800</v>')
   })
   it('writes no formula where the stored numbers do not add up, so the sheet never changes a total', () => {
-    const odd = sheetOf(buildSalaryXlsx(salary([line({ totalPaise: 1 })]), statement([]), 'December 2026'), 1)
+    const odd = sheetOf(buildSalaryXlsx(salary([line({ totalPaise: 1 })]), statement([]), payPeriod('2026-12', 1)), 1)
     expect(odd).not.toContain('<f>M4+N4-O4</f>')
     expect(odd).toMatch(/<c r="P4"[^>]*><v>0.01<\/v>/)
   })
@@ -141,8 +141,16 @@ describe('the salary sheet, first in the file', () => {
     expect(cellText(xml, 'E5')).toBe('No pay set')
   })
   it('is named for the month, and says draft until the month is finalised', () => {
-    expect(salaryFileName(salary())).toBe('arna-salary-sheet-2026-12-draft.xlsx')
-    expect(salaryFileName(salary([], { status: 'final' }))).toBe('arna-salary-sheet-2026-12.xlsx')
+    expect(salaryFileName(payPeriod('2026-12', 1), salary())).toBe('arna-salary-sheet-2026-12-draft.xlsx')
+    expect(salaryFileName(payPeriod('2026-12', 1), salary([], { status: 'final' }))).toBe('arna-salary-sheet-2026-12.xlsx')
   })
-  it('an empty month still opens', () => expect(sheetOf(buildSalaryXlsx(salary(), statement([]), 'December 2026'), 1)).not.toContain('SUM('))
+  it('takes a period from the 15th to the 14th as it is', () => {
+    const p = payPeriod('2026-12', 15)
+    const b = buildSalaryXlsx(salary([ann]), { ...statement([]), people: [] }, p)
+    expect(cellText(sheetOf(b, 1), 'A2')).toBe('Salary Sheet - 15 Dec 2026 to 14 Jan 2027 (draft, not final)')
+    const att = sheetOf(b, 2)
+    expect([cellText(att, 'D3'), cellText(att, 'T3'), cellText(att, 'U3'), cellText(att, 'AH3')]).toEqual(['15', '31', '1', '14'])
+    expect(salaryFileName(p, salary())).toBe('arna-salary-sheet-2026-12-15-to-2027-01-14-draft.xlsx')
+  })
+  it('an empty month still opens', () => expect(sheetOf(buildSalaryXlsx(salary(), statement([]), payPeriod('2026-12', 1)), 1)).not.toContain('SUM('))
 })

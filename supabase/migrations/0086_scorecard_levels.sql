@@ -1,4 +1,4 @@
--- 0085 (owner, 2 Jan 2027): what counts as Good and Watch on the team scorecard, so a manager can change it in Settings.
+-- 0086 (owner, 2 Jan 2027): what counts as Good and Watch on the team scorecard, so a manager can change it in Settings.
 -- The scorecard itself is worked out from data that is already there; nothing else changes and nothing is removed.
 -- Until this is applied the apps use these same starting levels and say that they cannot be changed yet, so it can go
 -- before or after the web dashboard and the phone update.

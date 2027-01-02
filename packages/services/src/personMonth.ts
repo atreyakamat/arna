@@ -1,6 +1,6 @@
 import { adjustmentCounts, ASSIGNED_ITEM_STATUS_LABEL, isItemActive, PAY_ADJUSTMENT_STATUS_LABEL, type MonthlyTaskRow, type PayAdjustment, type SalaryLine } from '@arna/validation';
 import type { Scorecard, ScorecardLevels, StatementCode } from '@arna/business-logic';
-import { istDate } from '@arna/business-logic';
+import { istDate, payPeriod, type PayPeriod } from '@arna/business-logic';
 import { loadEmployeeSummary, type EmployeeSummaryView } from './employeeSummary';
 import { loadScorecard } from './scorecard';
 import type { Services } from './types';
@@ -29,6 +29,10 @@ export interface PersonMonth extends EmployeeSummaryView {
   salary: SalaryLine | null;
   /** The month is closed and its pay no longer moves. */
   salaryFinal: boolean;
+  /** The days that pay, those penalties and those incentives belong to. */
+  payPeriod: PayPeriod;
+  /** The period has ended, so the pay no longer grows by itself. */
+  payPeriodOver: boolean;
 }
 
 const WORD: Record<StatementCode, string> = { P: 'In', WO: 'Off', HD: 'Half day', A: 'Absent', CL: 'Casual', SL: 'Sick', L: 'Unpaid', H: 'Holiday', '': '' };
@@ -38,14 +42,15 @@ const clock = (minutes: number) => `${Math.floor(minutes / 60)}:${String(Math.fl
 /** One person's month in one place: how they are doing, every day with its hours, tasks, penalties and incentives, and pay. Management only. */
 export async function loadPersonMonth(services: Services, q: { employeeId: string; month: string; nowMs?: number }): Promise<PersonMonth> {
   const month = q.month.slice(0, 7);
+  const period = payPeriod(month);
   const today = istDate(new Date(q.nowMs ?? Date.now()));
   const started = `${month}-01` <= today;
   const [view, board, tasks, adjustments, sheet] = await Promise.all([
     loadEmployeeSummary(services, { employeeId: q.employeeId, month: `${month}-01` }),
     started ? loadScorecard(services, { month, employeeId: q.employeeId, ...(q.nowMs === undefined ? {} : { nowMs: q.nowMs }) }) : null,
     started ? services.reports.tasks(month) : [],
-    services.pay.listAdjustments({ month, employeeId: q.employeeId }),
-    started ? services.pay.salaryMonth(month) : null,
+    services.pay.listAdjustments({ month: period.key, employeeId: q.employeeId }),
+    started ? services.pay.salaryMonth(period.key) : null,
   ]);
   const facts = new Map(view.person.days.map((d) => [d.date, d]));
   const days = view.strip.map(({ date, code }): PersonDay => {
@@ -72,5 +77,7 @@ export async function loadPersonMonth(services: Services, q: { employeeId: strin
     adjustments: adjustments.map((a) => ({ ...a, counts: adjustmentCounts(a), word: PAY_ADJUSTMENT_STATUS_LABEL[a.status] })),
     salary: sheet?.lines.find((l) => l.employeeId === q.employeeId) ?? null,
     salaryFinal: sheet?.status === 'final',
+    payPeriod: period,
+    payPeriodOver: period.to < today,
   };
 }

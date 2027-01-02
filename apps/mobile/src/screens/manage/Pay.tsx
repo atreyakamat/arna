@@ -1,14 +1,13 @@
 import { useEffect, useState } from 'react';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Pressable, Text, View } from 'react-native';
-import { formatHours, formatRupees, istDate } from '@arna/business-logic';
+import { formatHours, formatRupees, istDate, payPeriod, payPeriodOf, recentPayPeriods } from '@arna/business-logic';
 import { PAY_ADJUSTMENT_STATUS_LABEL, SALARY_DAY_BASES, SALARY_DAY_BASIS_LABEL, type PayAdjustment, type PaySettings, type PayAdjustmentKind, type PayBasis, type SalaryDayBasis } from '@arna/validation';
 import { salaryTotals, salaryWarnings, unpaidWhy } from '@arna/services';
 import { Header } from '../../components/Header';
 import { DateField } from '../../components/DateField';
 import { BackLink, Button, Card, Chip, ChipRow, Empty, ErrorBanner, Field, Loading, Page, SectionTitle, Title, colors, styles } from '../../components/ui';
 import { errorMessage } from '../../errors';
-import { monthName, recentMonths, shortMonth } from '../../months';
 import { saveSalarySheet } from '../../salaryFile';
 import { useServices } from '../../services';
 import { useSession } from '../../session';
@@ -25,7 +24,7 @@ export default function Pay() {
   const asked = useLocalSearchParams<{ tab?: string }>().tab;
   const [tab, setTab] = useState<Tab>('month');
   useEffect(() => { const t = asked === 'rules' ? 'rules' : TABS.find(([k]) => k === asked)?.[0]; if (t) setTab(t); }, [asked]);
-  const [month, setMonth] = useState(istDate().slice(0, 7));
+  const [month, setMonth] = useState(() => payPeriodOf(istDate()).key);
   const { data, error, loading, reload } = useAsync(async () => {
     const [settings, rates, people, adjustments, salary] = await Promise.all([pay.settings(), pay.listRates(), employees.list(), pay.listAdjustments({ month }), pay.salaryMonth(month)]);
     return { settings, rates, staff: people.filter((p) => p.role === 'employee' && p.isActive), adjustments, salary };
@@ -50,7 +49,7 @@ export default function Pay() {
       {loading && !data ? <Loading /> : null}
       {data && tab === 'rules' ? <Rules settings={data.settings} {...shared} /> : null}
       {data && tab === 'rates' ? <Salaries data={data} {...shared} /> : null}
-      {data && (tab === 'money' || tab === 'month') ? <ChipRow>{recentMonths(istDate()).map((m) => <Chip key={m} label={shortMonth(m)} selected={month === m} onPress={() => setMonth(m)} />)}</ChipRow> : null}
+      {data && (tab === 'money' || tab === 'month') ? <ChipRow>{recentPayPeriods(istDate(), 3).map((p) => <Chip key={p.key} label={p.shortName} selected={month === p.key} onPress={() => setMonth(p.key)} />)}</ChipRow> : null}
       {data && tab === 'money' ? <Money data={data} {...shared} /> : null}
       {data && tab === 'month' ? <Month data={data} month={month} {...shared} /> : null}
     </Page>
@@ -112,7 +111,7 @@ function Salaries({ data, busy, run }: Shared & { data: Data }) {
   const [who, setWho] = useState<string | null>(null);
   const [basis, setBasis] = useState<PayBasis>('monthly');
   const [rupees, setRupees] = useState('');
-  const [from, setFrom] = useState(`${today.slice(0, 7)}-01`);
+  const [from, setFrom] = useState(payPeriodOf(today).from);
   if (data.staff.length === 0) return <Empty title="No active employees yet" />;
   return (
     <>
@@ -196,16 +195,17 @@ function Month({ data, month, busy, run }: Shared & { data: Data; month: string 
   const [reason, setReason] = useState('');
   const s = data.salary;
   const totals = salaryTotals(s.lines);
-  const over = month < istDate().slice(0, 7);
+  const period = payPeriod(month);
+  const over = period.to < istDate();
   return (
     <>
       <Card>
         <Text style={{ color: colors.muted }}>{s.status === 'final' ? `Finalised by ${s.finalisedByName ?? 'a manager'}` : over ? 'Draft. Check it, then finalise.' : 'Draft, up to today'}</Text>
         <Text style={{ color: colors.ink, fontWeight: '800', fontSize: 26, fontVariant: ['tabular-nums'] }}>{formatRupees(totals.totalPaise)}</Text>
-        <Text style={{ color: colors.muted, marginBottom: 8 }}>to pay {s.lines.length} {s.lines.length === 1 ? 'person' : 'people'} for {monthName(month)}</Text>
+        <Text style={{ color: colors.muted, marginBottom: 8 }}>to pay {s.lines.length} {s.lines.length === 1 ? 'person' : 'people'} for {period.name}</Text>
         <Button title="Download salary sheet (Excel)" busy={busy === 'excel'} disabled={s.lines.length === 0} onPress={() => void run('excel', async () => {
           const [sheet, attendance] = await Promise.all([pay.salaryMonth(month), pay.monthlyStatement(month)]);
-          return saveSalarySheet(sheet, attendance, monthName(month));
+          return saveSalarySheet(sheet, attendance, period);
         }, (name) => (name ? `Saved in the folder you chose: ${name}` : null))} />
         {s.status === 'draft' && over ? (
           <Button title={confirm ? 'Yes, freeze these numbers' : 'Finalise month…'} variant="secondary" busy={busy === 'fin'} onPress={() => (confirm ? void run('fin', () => pay.finalise(month), 'Month finalised').then(() => setConfirm(false)) : setConfirm(true))} />
@@ -217,6 +217,7 @@ function Month({ data, month, busy, run }: Shared & { data: Data; month: string 
           </>
         ) : null}
       </Card>
+      {s.lines.length > 0 ? <Text style={{ color: colors.muted, fontSize: 12, marginBottom: 10 }}>Total = salary, less unpaid days, less signed penalties, plus incentives. A missed day takes off one day’s pay (the month’s salary ÷ {s.lines[0]!.dayBasis}). Lines in amber need you. Tap a person for their month.</Text> : null}
       {s.lines.length === 0 ? <Empty title="Nobody to pay this month" /> : null}
       {s.lines.map((l) => (
         <Pressable key={l.employeeId} accessibilityRole="button" accessibilityHint="Opens their month" onPress={() => router.push({ pathname: '/people/summary', params: { id: l.employeeId, month } })} style={({ pressed }) => [styles.card, pressed && { opacity: 0.85 }]}>

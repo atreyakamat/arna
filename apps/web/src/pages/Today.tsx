@@ -87,7 +87,7 @@ export default function Today() {
 
       <div className="mb-4 grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-4 2xl:grid-cols-7">
         <Tile label="Checked in" value={`${c.working + c.done} / ${scheduled}`} sub={`${c.working} at work now`} tone="green" />
-        <Tile label="Late" value={c.late} sub="After shift start + grace" tone={c.late ? 'amber' : 'slate'} />
+        <Tile label="Late" value={c.late} sub="After their start time and the minutes allowed" tone={c.late ? 'amber' : 'slate'} />
         <Tile label="Not in yet" value={c.notIn} sub="Scheduled, no check-in" tone={c.notIn ? 'red' : 'slate'} />
         <Tile label="On leave" value={c.onLeave} sub="Approved leave" />
         <Tile label="Day off" value={c.off} sub="Weekly day off" />

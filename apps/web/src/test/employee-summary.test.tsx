@@ -19,7 +19,7 @@ describe('one employee, one month, in one place', () => {
     await user.click(await screen.findByRole('link', { name: 'Demo Employee' }))
     expect(await screen.findByRole('heading', { name: 'Demo Employee' })).toBeTruthy()
     // days, tasks, penalties, incentives and pay, all on the one page
-    for (const name of ['How they are doing', 'Every day', 'Tasks and checklist', 'Pay', 'Penalties and incentives', 'Leave']) {
+    for (const name of ['How they are doing', 'Every day', 'Tasks and checklist', /^Pay, /, 'Penalties and incentives', 'Leave']) {
       expect(await screen.findByRole('heading', { name })).toBeTruthy()
     }
     for (const label of ['Present days', 'Half days', 'Late arrivals', 'Days counted for pay', 'Attendance', 'On time', 'Tasks on time', 'Checklist', 'Hours']) {

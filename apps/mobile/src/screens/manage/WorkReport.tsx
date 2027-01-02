@@ -145,8 +145,8 @@ function Monthly() {
           {q.data.rows.map((r) => (
             <Card key={r.employeeId}>
               <Text style={{ fontWeight: '700', color: colors.ink, fontSize: 16 }}>{r.fullName}</Text>
-              <Text style={{ color: colors.muted, marginTop: 4 }}>Present {r.presentDays}/{r.workingDays} days · late {r.lateDays} · all done {r.completeDays} days</Text>
-              <Text style={{ color: colors.ink, marginTop: 4 }}>Duties {r.checklistDone}/{r.checklistDue}, missed {r.checklistMissed}</Text>
+              <Text style={{ color: colors.muted, marginTop: 4 }}>Came in {r.presentDays} of {r.workingDays} days, late on {r.lateDays}. Finished everything on {r.completeDays}.</Text>
+              <Text style={{ color: colors.ink, marginTop: 4 }}>Ticked {r.checklistDone} of {r.checklistDue} checklist items, missed {r.checklistMissed}</Text>
               <Text style={{ color: colors.ink, marginTop: 2 }}>
                 Tasks {r.tasksGiven}, follow-ups {r.followUpsGiven}: on time {r.doneOnTime}, late {r.doneLate}, open {r.stillOpen}
                 {r.awaitingApproval > 0 ? `, ${r.awaitingApproval} to approve` : ''}

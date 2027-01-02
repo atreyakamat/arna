@@ -50,7 +50,7 @@ export default function EmployeeSummary() {
     return <>{header}<ErrorBanner message={missing ? 'This person is not on that month\u2019s statement. They may not be an employee, or the month may be before they joined.' : errorMessage(q.error)} /></>
   }
 
-  const { person, summary: s, trend, leave, flagged, openDays, card, levels, days, tasks, adjustments, salary, salaryFinal } = q.data
+  const { person, summary: s, trend, leave, flagged, openDays, card, levels, days, tasks, adjustments, salary, salaryFinal, payPeriod, payPeriodOver } = q.data
   const t = s.totals
   const stats = s.stats
   const rep = s.report
@@ -132,7 +132,7 @@ export default function EmployeeSummary() {
           ))}
         </ol>
         <dl className="mt-4 grid grid-cols-2 gap-3 text-sm sm:grid-cols-4">
-          <div><dt className="text-slate-500">{s.flexible ? 'Days worked' : 'Present days'}</dt><dd className="font-medium">{n(t.presentDays)} <span className="font-normal text-slate-500">of {s.employedDays} on the books</span></dd></div>
+          <div><dt className="text-slate-500">{s.flexible ? 'Days worked' : 'Present days'}</dt><dd className="font-medium">{n(t.presentDays)} <span className="font-normal text-slate-500">of {s.employedDays} days</span></dd></div>
           {!s.flexible && <div><dt className="text-slate-500">Absent</dt><dd className="font-medium">{s.absentDates.length}{s.absentDates.length > 0 && <span className="font-normal text-slate-500"> on {s.absentDates.map((d) => Number(d.slice(8))).join(', ')} {monthName(month).split(' ')[0]}</span>}</dd></div>}
           {!s.flexible && <div><dt className="text-slate-500">Half days</dt><dd className="font-medium">{s.halfDays}{s.halfDays > 0 && <span className="font-normal text-slate-500"> counted half</span>}</dd></div>}
           {!s.flexible && <div><dt className="text-slate-500">Late arrivals</dt><dd className="font-medium">{stats?.lateDays ?? '–'}</dd></div>}
@@ -162,7 +162,7 @@ export default function EmployeeSummary() {
         <div className="space-y-4">
           <Card>
             <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-              <h2 className="font-medium">Pay</h2>
+              <h2 className="font-medium">Pay, {payPeriod.name}</h2>
               <Link to="/pay" className="text-sm text-slate-600 underline">Salary sheet</Link>
             </div>
             {salary === null ? <p className="text-sm text-slate-500">Not on this month&apos;s salary sheet.</p> : (
@@ -174,7 +174,7 @@ export default function EmployeeSummary() {
                   {salary.penaltyPaise > 0 && <PayLine label="Penalties they signed for" value={`−${formatRupees(salary.penaltyPaise)}`} />}
                   <PayLine total label={salaryFinal ? 'Final pay' : 'Pay so far'} value={formatRupees(salary.totalPaise)} />
                 </dl>
-                {!salaryFinal && salary.basis === 'monthly' && month === thisMonth && <p className="mt-2 text-xs text-slate-500">A full month&apos;s salary, less the days missed until today.</p>}
+                {!salaryFinal && salary.basis === 'monthly' && !payPeriodOver && <p className="mt-2 text-xs text-slate-500">A full month&apos;s salary, less the days missed until today.</p>}
                 {salaryWarnings(salary).map((w) => <p key={w} className="mt-1 text-xs text-amber-700">{w}</p>)}
               </>
             )}

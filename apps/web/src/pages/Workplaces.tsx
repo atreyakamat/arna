@@ -54,7 +54,7 @@ export default function Workplaces() {
 
       {list.isPending && <Loading />}
       {list.isError && <ErrorBanner message={errorMessage(list.error)} />}
-      {list.isSuccess && list.data.length === 0 && <Empty title="No workplaces yet" hint="Add a workplace with its coordinates to enable geofenced attendance." />}
+      {list.isSuccess && list.data.length === 0 && <Empty title="No workplaces yet" hint="Add a workplace with its coordinates so people can check in there." />}
       <div className="space-y-3">
         {list.data?.map((w) => (
           <Card key={w.id}>
@@ -63,7 +63,7 @@ export default function Workplaces() {
                 <h2 className="font-medium">{w.name} {w.isActive ? <Badge tone="green">Active</Badge> : <Badge tone="red">Inactive</Badge>}</h2>
                 {w.address && <p className="text-sm text-slate-600">{w.address}</p>}
                 <p className="mt-1 text-xs text-slate-500">
-                  {w.latitude}, {w.longitude} · geofence {w.geofenceRadiusM} m · {w.graceMinutes === null || w.graceMinutes === undefined ? "late after each person’s own minutes" : `late after ${w.graceMinutes} min`} ·{' '}
+                  {w.latitude}, {w.longitude} · check-in within {w.geofenceRadiusM} m · {w.graceMinutes === null || w.graceMinutes === undefined ? "late after each person’s own minutes" : `late after ${w.graceMinutes} min`} ·{' '}
                   <a className="underline" target="_blank" rel="noreferrer" href={`https://www.google.com/maps?q=${w.latitude},${w.longitude}`}>Open in Maps</a>
                 </p>
                 <p className="mt-1 text-xs text-slate-500">{countFor(w.id)} employee(s) assigned</p>
@@ -183,7 +183,7 @@ function WorkplaceForm({ workplace, onCancel, onSaved }: { workplace: Workplace 
         <Field label="Address" value={address} onChange={(e) => setAddress(e.target.value)} />
         <Field label="Coordinates" placeholder="15.5937, 73.8081" hint="Click the map below, use your current location, or paste coordinates." error={coordError}
           value={coords} onChange={(e) => setCoords(e.target.value)} required />
-        <Field label="Geofence radius (metres)" type="number" min={1} step={1} hint={`Default ${DEFAULT_GEOFENCE_RADIUS_M} m. Up to ${GPS_ALLOWANCE_MAX_M} m more is allowed when the phone is unsure of its position.`} value={radius} onChange={(e) => setRadius(e.target.value)} required />
+        <Field label="Check-in area (metres around the place)" type="number" min={1} step={1} hint={`Default ${DEFAULT_GEOFENCE_RADIUS_M} m. Up to ${GPS_ALLOWANCE_MAX_M} m more is allowed when the phone is unsure of its position.`} value={radius} onChange={(e) => setRadius(e.target.value)} required />
         <Field label="Late after (minutes of grace)" type="number" min={0} max={60} step={1} hint="A check-in here this many minutes after work starts is late. Leave empty to use each person’s own minutes."
           value={grace} onChange={(e) => setGrace(e.target.value)} />
         <div className="sm:col-span-2">
