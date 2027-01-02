@@ -11,6 +11,7 @@ import { HoursFields } from '../../components/HoursFields';
 import { AccountForm } from '../../components/AccountForm';
 import { PersonTasks } from '../../components/PersonTasks';
 import { DepartmentPicker } from '../../components/DepartmentPicker';
+import { confirm } from '../../confirm';
 import { errorMessage } from '../../errors';
 import { useServices } from '../../services';
 import { useSession } from '../../session';
@@ -111,7 +112,11 @@ export default function Person() {
           <ChipRow>
             {data.all.filter((w) => w.isActive).map((w) => {
               const on = data.mine.includes(w.id);
-              return <Chip key={w.id} label={w.name} selected={on} onPress={() => canEdit && void run('wp', () => (on ? services.workplaces.unassign(id, w.id) : services.workplaces.assign(id, w.id)), on ? 'Removed' : 'Assigned')} />;
+              return <Chip key={w.id} label={w.name} selected={on} onPress={() => {
+                if (!canEdit) return;
+                if (!on) return void run('wp', () => services.workplaces.assign(id, w.id), 'Assigned');
+                confirm(`Remove ${w.name}?`, `${p.fullName} will no longer be able to check in there.`, 'Remove', () => void run('wp', () => services.workplaces.unassign(id, w.id), 'Removed'));
+              }} />;
             })}
           </ChipRow>
           {result('wp')}
@@ -143,7 +148,10 @@ export default function Person() {
           ) : null}
           {p.isActive && session?.role === 'admin' ? <Button title="Reset password" variant="secondary" icon="key-outline" busy={busy === 'pw'} onPress={() => void run('pw', async () => { setTemp((await services.employees.resetPassword(id)).temporaryPassword); }, 'New password created')} /> : null}
           {isManagement(p.role) && session?.role === 'admin' ? <Button title="Reset two-step sign-in" variant="secondary" icon="phone-portrait-outline" busy={busy === 'mfa'} onPress={() => void run('mfa', () => services.employees.resetMfa(id), 'They will set up two-step sign-in again')} /> : null}
-          {session && canManageLogin(session.role, p.role) && p.id !== session.profileId ? <Button title={p.isActive ? 'Deactivate' : 'Reactivate'} variant={p.isActive ? 'dangerOutline' : 'primary'} busy={busy === 'active'} onPress={() => void run('active', () => services.employees.setActive(id, !p.isActive), p.isActive ? 'Deactivated' : 'Reactivated')} /> : null}
+          {session && canManageLogin(session.role, p.role) && p.id !== session.profileId ? <Button title={p.isActive ? 'Deactivate' : 'Reactivate'} variant={p.isActive ? 'dangerOutline' : 'primary'} busy={busy === 'active'} onPress={() => {
+            if (!p.isActive) return void run('active', () => services.employees.setActive(id, true), 'Reactivated');
+            confirm(`Deactivate ${p.fullName}?`, 'They cannot use Arna until you reactivate them. Their attendance and pay records stay.', 'Deactivate', () => void run('active', () => services.employees.setActive(id, false), 'Deactivated'));
+          }} /> : null}
         </>
       ) : null}
     </Page>

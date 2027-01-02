@@ -60,19 +60,21 @@ function Daily() {
             </>
           ) : null}
           <ErrorBanner message={times.error ? errorMessage(times.error) : null} />
-          {q.data.map((r) => <DayCard key={r.employeeId} r={r} tasks={(times.data ?? []).filter((t) => t.employeeId === r.employeeId)} />)}
+          {q.data.map((r) => <DayCard key={r.employeeId} r={r} live={date === today && !r.lastOut} tasks={(times.data ?? []).filter((t) => t.employeeId === r.employeeId)} />)}
         </>
       ) : null}
     </>
   );
 }
 
-function DayCard({ r, tasks }: { r: DailyReportRow; tasks: TaskLogRow[] }) {
+/** `live`: their day is still running, so an unticked task is not missed yet and is not shown in red. */
+function DayCard({ r, tasks, live }: { r: DailyReportRow; tasks: TaskLogRow[]; live: boolean }) {
+  const open = live ? colors.muted : colors.danger;
   return (
     <Card>
       <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
         <Text style={{ fontWeight: '700', color: colors.ink, fontSize: 16, flex: 1 }}>{r.fullName}</Text>
-        <Badge text={WORK_DAY_STATUS_LABEL[r.status]} tone={TONE[r.status]} />
+        <Badge text={WORK_DAY_STATUS_LABEL[r.status]} tone={live && r.status === 'not_done' ? 'warn' : TONE[r.status]} />
       </View>
       {r.firstIn ? (
         <Text style={{ color: colors.muted, marginTop: 4 }}>
@@ -88,9 +90,9 @@ function DayCard({ r, tasks }: { r: DailyReportRow; tasks: TaskLogRow[] }) {
         </Text>
       ) : null}
       {tasks.map((t) => (
-        <Text key={t.id} style={{ color: t.completedAt ? colors.ink : colors.danger, marginTop: 4 }}>{t.title}: {tickedText(t)}</Text>
+        <Text key={t.id} style={{ color: t.completedAt ? colors.ink : open, marginTop: 4 }}>{t.title}: {live && !t.completedAt ? 'Not yet' : tickedText(t)}</Text>
       ))}
-      {tasks.length === 0 && r.missed.length > 0 ? <Text style={{ color: colors.danger, marginTop: 4 }}>Not done: {r.missed.join(', ')}</Text> : null}
+      {tasks.length === 0 && r.missed.length > 0 ? <Text style={{ color: open, marginTop: 4 }}>{live ? 'Not done yet' : 'Not done'}: {r.missed.join(', ')}</Text> : null}
       {r.checkoutNote ? <Text style={{ color: colors.muted, marginTop: 4, fontStyle: 'italic' }}>“{r.checkoutNote}”</Text> : null}
     </Card>
   );

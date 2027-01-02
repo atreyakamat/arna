@@ -3,6 +3,7 @@ import { STAFF_CAN_ADD_DAILY_TASKS } from '@arna/shared';
 import { Text, View } from 'react-native';
 import { useReloadOnFocus } from '../useAsync';
 import { Checklist } from './Checklist';
+import { useTaskLock } from '../components/CheckedOutNotice';
 import { AllTasks } from '../components/AllTasks';
 import { AssignedList } from '../components/AssignedList';
 import { AddMyTask } from '../components/AddMyTask';
@@ -27,6 +28,7 @@ const TABS: { value: Tab; label: string }[] = [
 export default function Tasks() {
   const [tab, setTab] = useState<Tab>('daily');
   const [version, setVersion] = useState(0);
+  const lock = useTaskLock(version);
   useReloadOnFocus(() => setVersion((v) => v + 1)); // a manager's change shows without pulling down
   return (
     <Page header={<View style={{ paddingHorizontal: 16, paddingTop: 8, paddingBottom: 12 }}>
@@ -42,24 +44,24 @@ export default function Tasks() {
       )}
       {tab === 'daily' && (
         <>
-          <Checklist version={version} sources={['schedule', 'as_required', 'monthly']} comingUp={false}
+          <Checklist version={version} lock={lock} sources={['schedule', 'as_required', 'monthly']} comingUp={false}
             title="Today" emptyHint="No daily tasks for today." />
           <AllTasks version={version} kinds={['weekly', 'weekdays']} title="Weekly" />
         </>
       )}
       {tab === 'monthly' && (
-        <AllTasks version={version} kinds={['monthly']} title="Monthly" emptyHint="No monthly tasks." canTick
+        <AllTasks version={version} lock={lock} kinds={['monthly']} title="Monthly" emptyHint="No monthly tasks." canTick
           note="Tick a task when it is done, even before its date. It is then done for this month." />
       )}
       {tab === 'as_required' && (
-        <AllTasks version={version} kinds={['as_required']} title="As required" emptyHint="No as required tasks." canTick
+        <AllTasks version={version} lock={lock} kinds={['as_required']} title="As required" emptyHint="No as required tasks." canTick
           note="Tick a task on the day you do it." />
       )}
       {tab === 'one_time' && (
         <>
           <AddMyTask onAdded={() => setVersion((v) => v + 1)} />
           <SiteRequests version={version} />
-          <AssignedList emptyText="No one-time tasks" version={version} onChanged={() => setVersion((v) => v + 1)} />
+          <AssignedList emptyText="No one-time tasks" version={version} lock={lock} onChanged={() => setVersion((v) => v + 1)} />
         </>
       )}
     </Page>

@@ -44,11 +44,11 @@ export function SubtaskList({ steps, done = [], onTick, busy, disabled }: Readon
       {steps.map((step) => {
         const ticked = done.includes(step);
         const box = (
-          <View style={{ width: 22, height: 22, borderRadius: 6, borderWidth: 2, borderColor: ticked ? colors.ok : colors.outline, backgroundColor: ticked ? colors.ok : 'transparent', alignItems: 'center', justifyContent: 'center' }}>
+          <View style={{ width: 22, height: 22, borderRadius: 6, borderWidth: 2, borderColor: ticked ? colors.ok : disabled ? colors.line : colors.outline, backgroundColor: ticked ? colors.ok : disabled ? colors.subtle : 'transparent', opacity: ticked && disabled ? 0.5 : 1, alignItems: 'center', justifyContent: 'center' }}>
             {busy === step ? <ActivityIndicator size="small" color={colors.accent} /> : ticked ? <Icon name="checkmark" color={colors.onSolid} size={14} /> : null}
           </View>
         );
-        const label = <Text style={{ flex: 1, color: ticked ? colors.muted : colors.ink, textDecorationLine: ticked ? 'line-through' : 'none' }}>{step}</Text>;
+        const label = <Text style={{ flex: 1, color: ticked || disabled ? colors.muted : colors.ink, textDecorationLine: ticked ? 'line-through' : 'none' }}>{step}</Text>;
         return onTick ? (
           <Pressable key={step} accessibilityRole="checkbox" accessibilityLabel={step} accessibilityState={{ checked: ticked, disabled: disabled || busy !== null && busy !== undefined }}
             disabled={disabled || !!busy} onPress={() => onTick(step, !ticked)} style={{ flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 44 }}>

@@ -5,6 +5,7 @@ import { prettyDate } from '../../components/DateField';
 import { Badge, Button, Card, Chip, ChipRow, Empty, ErrorBanner, Field, Loading, Page, Title, colors } from '../../components/ui';
 import { istDate } from '@arna/business-logic';
 import { leaveSummary } from '@arna/services';
+import { confirm } from '../../confirm';
 import { errorMessage } from '../../errors';
 import { useServices } from '../../services';
 import { useAsync, useReloadOnFocus } from '../../useAsync';
@@ -77,7 +78,7 @@ export default function LeaveRequests() {
               </View>
             )
           ) : l.status === 'approved' ? (
-            <View style={{ marginTop: 8 }}><Button title="Take back" variant="secondary" busy={busy === l.id} onPress={() => void run(l.id, () => leave.cancel(l.id))} /></View>
+            <View style={{ marginTop: 8 }}><Button title="Take back" variant="secondary" busy={busy === l.id} onPress={() => confirm(`Take back ${l.employeeName ?? 'this person'}’s leave?`, 'Days already taken stay as leave. The other days become working days again, and the person is told.', 'Take back', () => void run(l.id, () => leave.cancel(l.id)))} /></View>
           ) : null}
         </Card>
       ))}
