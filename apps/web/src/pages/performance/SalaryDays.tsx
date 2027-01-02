@@ -12,13 +12,13 @@ const TONE: Partial<Record<SalaryDay['kind'], 'slate' | 'green' | 'red' | 'amber
   worked: 'green', worked_off: 'green', absent: 'red', unpaid_leave: 'red', before_start: 'red', half_day: 'amber', paid_leave: 'blue',
 }
 
-/** One person's salary for a month, line by line: the start, each day, each incentive and signed penalty, and the total. */
-export function SalaryDays({ line, month, onClose }: Readonly<{ line: SalaryLine; month: string; onClose: () => void }>) {
+/** One person's salary for a pay period, line by line: the start, each day, each incentive and signed penalty, and the total. */
+export function SalaryDays({ line, start: month, end, onClose }: Readonly<{ line: SalaryLine; start: string; end: string; onClose: () => void }>) {
   const { pay } = useServices()
   const q = useQuery({
     queryKey: ['salary', month, 'days', line.employeeId],
     queryFn: async () => {
-      const [days, adjustments] = await Promise.all([pay.salaryDays(line.employeeId, month), pay.listAdjustments({ month, employeeId: line.employeeId })])
+      const [days, adjustments] = await Promise.all([pay.salaryDays(line.employeeId, month), pay.listAdjustments({ from: month, to: end, employeeId: line.employeeId })])
       return { days, extras: adjustments.filter(adjustmentCounts).sort((a, b) => a.workDate.localeCompare(b.workDate)) }
     },
   })
@@ -37,7 +37,7 @@ export function SalaryDays({ line, month, onClose }: Readonly<{ line: SalaryLine
           <h2 className="text-lg font-semibold">{line.fullName}: day by day</h2>
           <p className="text-sm text-slate-600">
             {line.basis === null ? 'No pay set, so nothing is worked out yet.'
-              : monthly ? `${formatRupees(start)} for the month${line.rateChanges === 0 && oneDay !== null ? `, ÷ ${line.dayBasis} = ${formatRupees(oneDay)} a day` : ''}. Unpaid days take a day's pay off, half days half of it.`
+              : monthly ? `${formatRupees(start)} for the pay period${line.rateChanges === 0 && oneDay !== null ? `, ÷ ${line.dayBasis} = ${formatRupees(oneDay)} a day` : ''}. Unpaid days take a day's pay off, half days half of it.`
                 : 'Paid by the hour. Each day adds its hours × the rate.'}
           </p>
         </div>

@@ -347,3 +347,60 @@ describe('row mappers', () => {
       overtime_minutes: 0, first_in: null, last_out: null, late_in: false, open_session: false, auto_out: false })).toMatchObject({ date: '2026-12-01', kind: 'absent', dayPaise: 100_000, changePaise: -100_000 });
   });
 });
+
+describe('pay periods with their own dates (0085)', () => {
+  const t0 = at('2027-01-02', '10:00');
+
+  it('runs by calendar month until the Admin changes the day; the running period keeps its dates', async () => {
+    const { s, as, empId, setTime } = await world(t0);
+    await as('admin');
+    expect(await s.pay.period()).toEqual({ start: '2027-01-01', end: '2027-01-31', fullDays: 31, startDay: 1, next: null });
+    await expect(s.pay.setCycle({ startDay: 15, from: '2027-01-15' })).rejects.toMatchObject({ code: 'CONFLICT' });
+    await expect(s.pay.setCycle({ startDay: 32, from: '2027-02-01' })).rejects.toMatchObject({ code: 'VALIDATION' });
+    expect(await s.pay.setCycle({ startDay: 15, from: '2027-02-01' })).toEqual({ start: '2027-02-01', end: '2027-02-14', fullDays: 31, told: 0 });
+    expect(await s.pay.period()).toMatchObject({ start: '2027-01-01', end: '2027-01-31', startDay: 1, next: { from: '2027-02-01', startDay: 15 } });
+    expect(await s.pay.period('2027-02-20')).toMatchObject({ start: '2027-02-15', end: '2027-03-14', fullDays: 28 });
+    // 1 to 14 Feb is a short period: 14 of the 31 days from 15 Jan to 14 Feb
+    await s.pay.setRate({ employeeId: empId, rupees: 31_000, effectiveFrom: '2027-01-01' });
+    setTime(at('2027-02-20', '10:00'));
+    const short = (await s.pay.salaryMonth('2027-02-05')).lines.find((l) => l.employeeId === empId)!;
+    expect(short.basePaise + short.deductionPaise).toBe(1_400_000);
+    const closed = await s.pay.finalise('2027-02-10');
+    expect(closed).toMatchObject({ month: '2027-02-01', end: '2027-02-14', status: 'final' });
+    await expect(s.pay.raise({ employeeId: empId, kind: 'incentive', workDate: '2027-02-14', reason: 'Too late', rupees: 100 })).rejects.toMatchObject({ code: 'CONFLICT' });
+    await expect(s.pay.raise({ employeeId: empId, kind: 'incentive', workDate: '2027-02-15', reason: 'In time', rupees: 100 })).resolves.toMatchObject({ status: 'given' });
+    expect((await s.pay.reopen('2027-02-03', 'Wrong hours')).status).toBe('draft');
+  });
+
+  it('the Admin can start any day now: pay runs from the latest such day, and a closed period is never touched', async () => {
+    const { s, as, setTime } = await world(t0);
+    await expect(s.pay.setCycle({ startDay: 15, from: '2026-12-15' })).rejects.toMatchObject({ code: 'FORBIDDEN' }); // a Super User only looks
+    expect(await s.pay.period()).toMatchObject({ startDay: 1 });
+    await as('admin');
+    expect(await s.pay.setCycle({ startDay: 15, from: '2026-12-15' })).toEqual({ start: '2026-12-15', end: '2027-01-14', fullDays: 31, told: 0 });
+    expect(await s.pay.period()).toMatchObject({ start: '2026-12-15', end: '2027-01-14', startDay: 15, next: null });
+    expect(await s.pay.period('2026-12-14')).toMatchObject({ start: '2026-12-01', end: '2026-12-14' });
+    expect(await s.pay.setCycle({ startDay: 14, from: '2026-12-14' })).toMatchObject({ start: '2026-12-14', end: '2027-01-13' });
+    expect(await s.pay.setCycle({ startDay: 10, from: '2026-12-10' })).toMatchObject({ start: '2026-12-10', end: '2027-01-09' });
+    setTime(at('2027-01-12', '10:00'));
+    await s.pay.finalise('2027-01-09');
+    await expect(s.pay.setCycle({ startDay: 5, from: '2027-01-05' })).rejects.toMatchObject({ code: 'CONFLICT' });
+    expect(await s.pay.setCycle({ startDay: 11, from: '2027-01-11' })).toMatchObject({ start: '2027-01-11', end: '2027-02-10' });
+    expect(await s.pay.period('2027-01-10')).toMatchObject({ start: '2027-01-10', end: '2027-01-10' });
+  });
+
+  it('a change is told to the test person only, until the Admin turns notices on; an employee can change nothing', async () => {
+    const { s, as, empId } = await world(t0);
+    await expect(s.pay.setNotice({ everyone: true, testPersonId: null })).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    await as('admin');
+    expect(await s.pay.setNotice({ everyone: false, testPersonId: empId })).toMatchObject({ noticeEveryone: false, noticeTestPersonId: empId });
+    expect((await s.pay.setCycle({ startDay: 15, from: '2027-02-01' })).told).toBe(1);
+    expect((await s.notifications.listMine()).filter((n) => n.kind === 'pay_period')).toHaveLength(0);
+    await as('superUser');
+    expect((await s.notifications.listMine()).filter((n) => n.kind === 'pay_period')).toHaveLength(0);
+    await as('employee');
+    expect((await s.notifications.listMine()).filter((n) => n.kind === 'pay_period')).toHaveLength(1);
+    await expect(s.pay.setCycle({ startDay: 20, from: '2027-02-01' })).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    await expect(s.pay.period()).rejects.toMatchObject({ code: 'FORBIDDEN' }); // staff do not see the pay dates
+  });
+});

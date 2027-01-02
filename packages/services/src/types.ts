@@ -59,6 +59,9 @@ import type {
   SendAsRequiredResult,
   PaySettings,
   PaySettingsInput,
+  PayPeriod,
+  SetPayCycleInput,
+  SetPayNoticeInput,
   PayRate,
   SetPayRateInput,
   PayAdjustment,
@@ -466,7 +469,8 @@ export interface LeaveService {
  * Pay (0042/0043, change request). Admin and Super User set each person's monthly salary (or an hourly rate), raise
  * penalties (₹200 to start) and give incentives of any amount. A penalty counts only once the
  * employee signs for it (0082); refused, a manager other than the one who raised it cancels it or asks again. Monthly salary loses a day's pay for each unpaid day; hourly pay is
- * hours worked x rate; both add incentives and take off penalties. Finalising freezes a finished month.
+ * hours worked x rate; both add incentives and take off penalties. Finalising freezes a finished pay period.
+ * A pay period runs between dates a manager can change (0085): `date` below is any day in it, and YYYY-MM means the 1st.
  */
 export interface PayService {
   /** Anyone signed in. */
@@ -475,10 +479,18 @@ export interface PayService {
   setSettings(input: PaySettingsInput): Promise<PaySettings>;
   /** Management: everyone's rates (or one person's). Employee: their own. Newest start date first. */
   listRates(employeeId?: string): Promise<PayRate[]>;
-  /** Management only. A start date already used for that person is replaced. Refused inside a finalised month. */
+  /** Management only; staff do not see the pay dates. The pay period a day falls in (today when left out), and the change that is waiting, if any. */
+  period(date?: string): Promise<PayPeriod>;
+  /** Admin only. The day periods start on, now (`from` = the latest such day up to today) or from the next period (`from` = the
+   *  day after the running one ends). The present day again takes back a change that has not started. Returns the first period
+   *  on the new dates and how many people were told. */
+  setCycle(input: SetPayCycleInput): Promise<{ start: string; end: string; fullDays: number; told: number }>;
+  /** Admin only. Whether a change of pay dates is told to everyone or only to one test person. */
+  setNotice(input: SetPayNoticeInput): Promise<PaySettings>;
+  /** Management only. A start date already used for that person is replaced. Refused inside a finalised pay period. */
   setRate(input: SetPayRateInput): Promise<PayRate>;
-  /** Management only. Newest work date first. `month` is any day of the month. */
-  listAdjustments(filter?: { month?: string; employeeId?: string; status?: PayAdjustmentStatus }): Promise<PayAdjustment[]>;
+  /** Management only. Newest work date first. `month` is any day of a calendar month; from and to are both included. */
+  listAdjustments(filter?: { month?: string; from?: string; to?: string; employeeId?: string; status?: PayAdjustmentStatus }): Promise<PayAdjustment[]>;
   /** Employee only. Their own penalties and incentives, newest first. */
   myAdjustments(): Promise<PayAdjustment[]>;
   /** Management only. A penalty waits for the employee; an incentive counts at once. */
@@ -492,16 +504,16 @@ export interface PayService {
   /** Management only. Cancels a penalty or incentive with a note (kept, never deleted). */
   cancel(input: CancelAdjustmentInput): Promise<PayAdjustment>;
   /** Management only. The finalised snapshot when there is one, otherwise the live draft (up to today). */
-  salaryMonth(month: string): Promise<SalaryMonth>;
-  /** Management only. One person's month, day by day: what each day was and what it adds or takes. Frozen once finalised. */
-  salaryDays(employeeId: string, month: string): Promise<SalaryDay[]>;
-  /** Management only. The facts for the Excel monthly statement (0048): every person, every day of the month. */
-  monthlyStatement(month: string): Promise<MonthlyStatement>;
-  /** Management only. Freezes a month that is over. */
-  finalise(month: string): Promise<SalaryMonth>;
-  /** Management only. Unfreezes a finalised month (reason needed); it is a live draft again. */
-  reopen(month: string, reason: string): Promise<SalaryMonth>;
-  /** Employee only. Their own finalised months, newest first. */
+  salaryMonth(date: string): Promise<SalaryMonth>;
+  /** Management only. One person's pay period, day by day: what each day was and what it adds or takes. Frozen once finalised. */
+  salaryDays(employeeId: string, date: string): Promise<SalaryDay[]>;
+  /** Management only. The facts for the Excel salary statement (0048): every person, every day of the pay period. */
+  monthlyStatement(date: string): Promise<MonthlyStatement>;
+  /** Management only. Freezes a pay period that is over. */
+  finalise(date: string): Promise<SalaryMonth>;
+  /** Management only. Unfreezes a finalised pay period (reason needed); it is a live draft again. */
+  reopen(date: string, reason: string): Promise<SalaryMonth>;
+  /** Employee only. Their own finalised pay periods, newest first. */
   mySalary(): Promise<MySalary[]>;
 }
 
@@ -524,13 +536,14 @@ export interface StatementPerson {
   /** Fixed schedule, or flexible hours (no schedule; the days they worked count). */
   scheduleMode: 'fixed' | 'flexible';
   isActive: boolean;
-  /** The last day with a check-in up to the end of the month. */
+  /** The last day with a check-in up to the end of the pay period. */
   lastAttended: string | null;
   days: StatementDay[];
 }
 export interface MonthlyStatement {
-  /** First day of the month, YYYY-MM-DD. */
+  /** First and last day of the pay period, YYYY-MM-DD. */
   month: string;
+  end: string;
   /** Today in IST when the statement was read. */
   today: string;
   people: StatementPerson[];

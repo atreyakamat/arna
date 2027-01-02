@@ -6,6 +6,7 @@ export * from './insights';
 export * from './format';
 export * from './pay';
 export * from './hours';
+export * from './payPeriod';
 export * from './salary';
 export * from './statement';
 export * from './employeeSummary';

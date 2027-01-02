@@ -65,11 +65,14 @@ import {
   monthStart,
   setPayRateSchema,
   paySettingsInputSchema,
+  setPayCycleSchema,
+  setPayNoticeSchema,
   raiseTicketSchema,
   ticketMessageSchema,
   closeTicketSchema,
   type Ticket,
   type TicketMessage,
+  type PayPeriod,
   type PaySettings,
   type LeaveBalance,
   raiseAdjustmentSchema,
@@ -88,7 +91,7 @@ import {
   type MySalary, type TaskLogRow
 } from '@arna/validation';
 import { ADMIN_ONLY_LOGIN, canManageLogin, isManagement, type AppRole } from '@arna/shared';
-import { istDate, resolveDay, type DayHours, type SalaryDay, type DayKind, type LeaveKind, addDays } from '@arna/business-logic';
+import { istDate, resolveDay, type DayHours, type SalaryDay, type DayKind, type LeaveKind, addDays, payPeriodAt } from '@arna/business-logic';
 import { ServiceError, type AppErrorEntry, type AuditEntry, type ProvisionEmployeeInput, type Services, type Session, type StatementPerson, type TeamDay } from './types';
 import type { KeyValueStore } from './offlineQueue';
 import { sortTaskLog } from './taskLog';
@@ -241,12 +244,13 @@ interface StatementRow {
   work_date: string; day_kind: DayKind; leave_type: LeaveKind | null; leave_paid: boolean | null; paid_minutes: number;
   worked_minutes: number; first_in: string | null; open_session: boolean;
 }
-type PaySettingsRow = { adjustment_paise: number; salary_day_basis: number; annual_leave_days: number; casual_leave_days: number | null; sick_leave_days: number | null };
-const PAY_SETTINGS_COLS = 'adjustment_paise, salary_day_basis, annual_leave_days, casual_leave_days, sick_leave_days';
+type PaySettingsRow = { adjustment_paise: number; salary_day_basis: number; annual_leave_days: number; casual_leave_days: number | null; sick_leave_days: number | null; notice_everyone?: boolean; notice_test_person?: string | null };
 export const toPaySettings = (r: PaySettingsRow | null): PaySettings => ({
   adjustmentPaise: Number(r?.adjustment_paise ?? 20_000), dayBasis: (r?.salary_day_basis ?? 0) as PaySettings['dayBasis'],
   annualLeaveDays: r?.annual_leave_days ?? 15, casualLeaveDays: r?.casual_leave_days ?? null, sickLeaveDays: r?.sick_leave_days ?? null,
+  noticeEveryone: r?.notice_everyone ?? false, noticeTestPersonId: r?.notice_test_person ?? null,
 });
+type PayPeriodRow = { period_start: string; period_end: string; full_days: number; start_day: number; next_from: string | null; next_start_day: number | null };
 type DayRow = {
   work_date: string; day_kind: DayHours['kind']; leave_type: DayHours['leaveType']; leave_paid: boolean | null; paid_minutes: number;
   worked_minutes: number; first_in: string | null; last_out: string | null; late_in: boolean; late_out: boolean;
@@ -677,8 +681,23 @@ export function createSupabaseServices(client: SupabaseClient, opts: SupabaseSer
   };
   const stopLive = () => { if (channel) { void client.removeChannel(channel); channel = null; } };
 
-  /** The finalised snapshot of a month when there is one, otherwise the live draft. m0 = YYYY-MM-01. */
-  const loadSalaryMonth = async (m0: string): Promise<SalaryMonth> => {
+  /** Any day, or YYYY-MM for the 1st. */
+  const payDate = (d: string): string => parse(() => isoDateSchema.parse(typeof d === 'string' && d.length === 7 ? `${d}-01` : d));
+  const loadPayPeriod = async (date: string): Promise<PayPeriod> => {
+    const res = await client.rpc('pay_period', { p_date: date });
+    // a database without 0085 yet has calendar months only
+    if (res.error?.code === 'PGRST202') return { ...payPeriodAt([{ effectiveFrom: '2000-01-01', startDay: 1 }], date), startDay: 1, next: null };
+    if (res.error) throw mapAttendanceError(res.error);
+    const r = (res.data as PayPeriodRow[])[0];
+    if (!r) throw new ServiceError('NOT_FOUND', 'No pay period covers this date');
+    return {
+      start: r.period_start, end: r.period_end, fullDays: r.full_days, startDay: r.start_day,
+      next: r.next_from !== null && r.next_start_day !== null ? { from: r.next_from, startDay: r.next_start_day } : null,
+    };
+  };
+  /** The finalised snapshot of the pay period a day falls in when there is one, otherwise the live draft. */
+  const loadSalaryMonth = async (date: string): Promise<SalaryMonth> => {
+    const { start: m0, end } = await loadPayPeriod(date);
     const runs = check<{ id: string; status: 'final' | 'reopened'; finalised_at: string; reopened_at: string | null; reopen_reason: string | null; finaliser?: { full_name: string } | null }[]>(
       (await client.from('salary_runs')
         .select('id, status, finalised_at, reopened_at, reopen_reason, finaliser:profiles!salary_runs_finalised_by_fkey(full_name)')
@@ -686,7 +705,7 @@ export function createSupabaseServices(client: SupabaseClient, opts: SupabaseSer
     );
     const final = runs.find((r) => r.status === 'final');
     const reopened = runs.find((r) => r.status === 'reopened' && r.reopened_at);
-    const base = { month: m0, reopenedAt: reopened?.reopened_at ?? null, reopenReason: reopened?.reopen_reason ?? null };
+    const base = { month: m0, end, reopenedAt: reopened?.reopened_at ?? null, reopenReason: reopened?.reopen_reason ?? null };
     if (final) {
       const lines = check<SalaryLineRow[]>(
         (await client.from('salary_lines').select(SALARY_LINE_COLS).eq('run_id', final.id).order('full_name').limit(1000)) as never,
@@ -1476,7 +1495,7 @@ export function createSupabaseServices(client: SupabaseClient, opts: SupabaseSer
     pay: {
       async settings() {
         requireReady();
-        return toPaySettings(check<PaySettingsRow | null>((await client.from('pay_settings').select(PAY_SETTINGS_COLS).maybeSingle()) as never));
+        return toPaySettings(check<PaySettingsRow | null>((await client.from('pay_settings').select('*').maybeSingle()) as never));
       },
       async setSettings(input) {
         requireManagement();
@@ -1485,6 +1504,25 @@ export function createSupabaseServices(client: SupabaseClient, opts: SupabaseSer
           p_penalty_paise: v.penaltyRupees ?? null, p_day_basis: v.dayBasis ?? null, p_annual_leave: v.annualLeaveDays ?? null,
           p_casual_leave: v.casualLeaveDays ?? null, p_sick_leave: v.sickLeaveDays ?? null, p_split_leave: v.splitLeave ?? null,
         });
+        if (res.error) throw mapAttendanceError(res.error);
+        return toPaySettings(res.data as PaySettingsRow);
+      },
+      async period(date) {
+        requireManagement();
+        return loadPayPeriod(payDate(date ?? istDate(new Date())));
+      },
+      async setCycle(input) {
+        requireAdmin();
+        const v = parse(() => setPayCycleSchema.parse(input));
+        const res = await client.rpc('set_pay_cycle', { p_start_day: v.startDay, p_from: v.from });
+        if (res.error) throw mapAttendanceError(res.error);
+        const r = (res.data as { period_start: string; period_end: string; full_days: number; told: number }[])[0]!;
+        return { start: r.period_start, end: r.period_end, fullDays: r.full_days, told: r.told };
+      },
+      async setNotice(input) {
+        requireAdmin();
+        const v = parse(() => setPayNoticeSchema.parse(input));
+        const res = await client.rpc('set_pay_notice', { p_everyone: v.everyone, p_test_person: v.testPersonId });
         if (res.error) throw mapAttendanceError(res.error);
         return toPaySettings(res.data as PaySettingsRow);
       },
@@ -1509,6 +1547,8 @@ export function createSupabaseServices(client: SupabaseClient, opts: SupabaseSer
           const d = new Date(`${m0}T00:00:00Z`); d.setUTCMonth(d.getUTCMonth() + 1); d.setUTCDate(0);
           q = q.gte('work_date', m0).lte('work_date', d.toISOString().slice(0, 10));
         }
+        if (filter.from) q = q.gte('work_date', payDate(filter.from));
+        if (filter.to) q = q.lte('work_date', payDate(filter.to));
         if (filter.employeeId) q = q.eq('employee_id', filter.employeeId);
         if (filter.status) q = q.eq('status', filter.status);
         return check<PayAdjustmentRow[]>((await q.order('work_date', { ascending: false }).order('created_at', { ascending: false }).limit(1000)) as never).map(toPayAdjustment);
@@ -1561,20 +1601,19 @@ export function createSupabaseServices(client: SupabaseClient, opts: SupabaseSer
         if (res.error) throw mapAttendanceError(res.error);
         return toPayAdjustment(res.data as PayAdjustmentRow);
       },
-      async salaryMonth(month) {
+      async salaryMonth(date) {
         requireManagement();
-        return loadSalaryMonth(parse(() => isoDateSchema.parse(monthStart(month))));
+        return loadSalaryMonth(payDate(date));
       },
-      async salaryDays(employeeId, month) {
+      async salaryDays(employeeId, date) {
         requireManagement();
-        const m0 = parse(() => isoDateSchema.parse(monthStart(month)));
-        const res = await client.rpc('salary_by_day', { p_employee: employeeId, p_month: m0 });
+        const res = await client.rpc('salary_by_day', { p_employee: employeeId, p_month: payDate(date) });
         if (res.error) throw mapAttendanceError(res.error);
         return (res.data as SalaryDayRow[]).map(toSalaryDay);
       },
-      async monthlyStatement(month) {
+      async monthlyStatement(date) {
         requireManagement();
-        const m0 = parse(() => isoDateSchema.parse(monthStart(month)));
+        const { start: m0, end } = await loadPayPeriod(payDate(date));
         // one row per person per day, so more than about 30 people is more than one page
         const rows = await allPages<StatementRow>((from, to) => client.rpc('monthly_statement', { p_month: m0 }).range(from, to) as never);
         const people: StatementPerson[] = [];
@@ -1595,18 +1634,18 @@ export function createSupabaseServices(client: SupabaseClient, opts: SupabaseSer
             workedMinutes: r.worked_minutes, firstIn: r.first_in, openSession: r.open_session,
           });
         }
-        return { month: m0, today: istDate(new Date()), people };
+        return { month: m0, end, today: istDate(new Date()), people };
       },
-      async finalise(month) {
+      async finalise(date) {
         requireManagement();
-        const m0 = parse(() => isoDateSchema.parse(monthStart(month)));
+        const m0 = payDate(date);
         const res = await client.rpc('finalise_salary_month', { p_month: m0 });
         if (res.error) throw mapAttendanceError(res.error);
         return loadSalaryMonth(m0);
       },
-      async reopen(month, reason) {
+      async reopen(date, reason) {
         requireManagement();
-        const m0 = parse(() => isoDateSchema.parse(monthStart(month)));
+        const m0 = payDate(date);
         const res = await client.rpc('reopen_salary_month', { p_month: m0, p_reason: reason });
         if (res.error) throw mapAttendanceError(res.error);
         return loadSalaryMonth(m0);

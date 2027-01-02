@@ -38,6 +38,6 @@ describe('the monthly statement is for both Admin and Super User', () => {
     await signIn(user, who)
     await user.click(await screen.findByRole('link', { name: /^Performance/ }))
     await user.click(await screen.findByRole('tab', { name: 'Salary' }))
-    expect(await screen.findByRole('button', { name: /Download monthly statement/ })).toBeTruthy()
+    expect(await screen.findByRole('button', { name: /Download salary statement/ })).toBeTruthy()
   })
 })
