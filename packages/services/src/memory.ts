@@ -100,7 +100,7 @@ import { ADMIN_ONLY_LOGIN, canManageAccount, canManageLogin, isManagement, type 
 import {
   addDays, attendanceNotificationText, NEW_HIRE_NOTE, decideGps, earlyCheckoutNotificationText, istDate, isLate, isChecklistDue, resolveDay, shiftStartInstant,
   monthlyEffectiveDue, monthlyNominalOnOrAfter, formatRupees,
-  dayHours, salaryMonthDays, penaltyStatement, payPeriodAt, payPeriodTitle, datesBetween, type PayCycle, type SalaryDay, type DayHours, type DayKind, type DayShift,
+  dayHours, salaryMonthDays, penaltyStatement, payPeriodAt, payPeriodFromNow, payPeriodTitle, datesBetween, type PayCycle, type SalaryDay, type DayHours, type DayKind, type DayShift,
 } from '@arna/business-logic';
 import {
   ServiceError,
@@ -652,6 +652,8 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
   const monthEndOf = (m0: string) => { const d = new Date(`${monthStart(m0)}T00:00:00Z`); d.setUTCMonth(d.getUTCMonth() + 1); d.setUTCDate(0); return d.toISOString().slice(0, 10); };
   const periodAt = (date: string) => payPeriodAt(payCycles, date);
   const periodEndOf = (m0: string) => periodAt(m0).end;
+  /** "14 Jan", or "14 Jan 2027": the words set_pay_cycle() writes. */
+  const shortDay = (d: string, year = false) => new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', day: 'numeric', month: 'short', ...(year ? { year: 'numeric' } : {}) }).format(new Date(`${d}T00:00:00Z`)).replace('Sept', 'Sep');
   const finalRunAt = (date: string) => salaryRuns.find((r) => r.status === 'final' && r.month <= date && r.end >= date);
   const payLock = (date: string) => {
     const r = finalRunAt(date);
@@ -2189,26 +2191,29 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
       },
       /** Mirrors set_pay_cycle() (0085). */
       async setCycle(input) {
-        const s = requireManagement();
+        const s = requireAdmin();
         const v = parse(() => setPayCycleSchema.parse(input));
         const today = istDate(new Date(now()));
         const runningEnd = periodAt(today).end;
-        const from = addDays(runningEnd, 1);
+        const since = payPeriodFromNow(v.startDay, today).start;
+        const atOnce = v.from === since;
+        const from = atOnce ? since : addDays(runningEnd, 1);
         if (v.from !== from) throw new ServiceError('CONFLICT', 'The running pay period has changed. Open this page again and check the dates.');
-        const past = payCycles.filter((c) => c.effectiveFrom <= today);
-        const present = past.at(-1)!.startDay;
-        if (v.startDay === (payCycles.find((c) => c.effectiveFrom > today)?.startDay ?? present)) throw new ServiceError('CONFLICT', 'Pay periods already start on that day');
-        payCycles = v.startDay === present ? past : [...past, { effectiveFrom: from, startDay: v.startDay }];
+        const present = payCycles.filter((c) => c.effectiveFrom <= today).at(-1)!.startDay;
+        const waiting = payCycles.find((c) => c.effectiveFrom > today);
+        if (v.startDay === (atOnce ? present : waiting?.startDay ?? present)) throw new ServiceError('CONFLICT', 'Pay periods already start on that day');
+        if (atOnce && salaryRuns.some((r) => r.status === 'final' && r.end >= from)) throw new ServiceError('CONFLICT', `A closed pay period has days from ${shortDay(from, true)} on. Start with the next period instead.`);
+        const kept = payCycles.filter((c) => c.effectiveFrom <= today && !(atOnce && c.effectiveFrom >= from));
+        payCycles = v.startDay === present ? kept : [...kept, { effectiveFrom: from, startDay: v.startDay }];
         const next = periodAt(from);
         audit(s.profileId, 'pay.cycle', 'pay_settings', null, v.startDay === present ? `Took back the change of pay dates: pay periods still start on day ${present}`
           : `Pay periods start on day ${v.startDay} from ${from} (before: day ${present})`);
         const told = [...profiles.values()].filter((p) => p.isActive && p.id !== s.profileId
           && (paySettings.noticeEveryone || (p.id === paySettings.noticeTestPersonId && p.role === 'employee')));
-        // the same words as set_pay_cycle(): "14 Jan", and the year only at the end
-        const day = (d: string, year = false) => new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', day: 'numeric', month: 'short', ...(year ? { year: 'numeric' } : {}) }).format(new Date(`${d}T00:00:00Z`)).replace('Sept', 'Sep');
         const [title, body] = v.startDay === present
-          ? ['Pay dates stay as they are', `The change you were told about will not happen. After ${day(runningEnd)} comes ${day(next.start)} to ${day(next.end, true)}.`]
-          : [`Pay dates change from ${day(from)}`, `The present pay period still ends on ${day(runningEnd)}. The next one is ${day(next.start)} to ${day(next.end, true)}.`];
+          ? ['Pay dates stay as they are', `The change you were told about will not happen. After ${shortDay(runningEnd)} comes ${shortDay(next.start)} to ${shortDay(next.end, true)}.`]
+          : atOnce ? ['Pay dates have changed', `Pay now runs from ${shortDay(next.start)} to ${shortDay(next.end, true)}. The period before it ended on ${shortDay(addDays(from, -1))}.`]
+          : [`Pay dates change from ${shortDay(from)}`, `The present pay period still ends on ${shortDay(runningEnd)}. The next one is ${shortDay(next.start)} to ${shortDay(next.end, true)}.`];
         for (const p of told) {
           notifications.push({ id: newId(), recipientId: p.id, kind: 'pay_period', entityId: null, flagged: false, readAt: null, createdAt: new Date(now()).toISOString(), title: title!, body: body! });
         }

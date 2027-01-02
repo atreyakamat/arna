@@ -42,7 +42,18 @@ select test.check('A6 from the 15th to the 1st: one short period, 15 to 31 Jan, 
   and (select (period_start, period_end, full_days) = ('2026-12-15'::date, '2027-01-14'::date, 31) from public.pay_period_at('2027-01-14')));
 select test.check('A7 the names people read', public.pay_period_label('2026-12-15', '2027-01-14') = '15 Dec 2026 to 14 Jan 2027'
   and public.pay_period_label('2026-12-01', '2026-12-31') = 'December 2026' and public.pay_period_label('2027-01-15', '2027-01-31') = '15 Jan 2027 to 31 Jan 2027');
-select test.fails('A8 a start day every month has', $$insert into public.pay_cycles(effective_from, start_day) values ('2027-05-01', 31)$$);
+select test.fails('A8 day 32 is refused', $$insert into public.pay_cycles(effective_from, start_day) values ('2027-05-01', 32)$$);
+delete from public.pay_cycles where effective_from > '2000-01-01';
+create function test.every_day(d int) returns boolean language plpgsql as $$
+begin
+  update public.pay_cycles set start_day = d where effective_from = '2000-01-01';
+  return test.tiles('2027-12-01', '2028-06-30') and (select q.period_start = make_date(2028, 3, d) from public.pay_period_at(make_date(2028, 3, d)) q);
+end $$;
+select test.check('A9 any day from 1 to 31 can start a period, and no day is missed or counted twice', (select bool_and(test.every_day(d)) from generate_series(1, 31) d));
+select test.check('A10 from the 31st: a month without it starts on its last day',
+  test.every_day(31) and (select (period_start, period_end) = ('2028-02-29'::date, '2028-03-30'::date) from public.pay_period_at('2028-03-10'))
+  and (select (period_start, period_end) = ('2028-04-30'::date, '2028-05-30'::date) from public.pay_period_at('2028-04-30')));
+update public.pay_cycles set start_day = 15 where effective_from = '2000-01-01';
 delete from public.pay_cycles where effective_from > '2000-01-01';
 
 -- ================= B. salary from the 15th to the 14th =================
@@ -118,10 +129,11 @@ select test.check('C3b ...nor read them from the table', (select count(*) = 0 fr
 select test.fails('C4 ...and not write them', $$update public.pay_cycles set start_day = 3$$, '42501');
 select test.logout();
 select test.login('00000000-0000-0000-0000-0000000000a1', 'aal1');
-select test.fails('C5 a manager without the second step cannot', $$select * from public.set_pay_cycle(1, (select period_end + 1 from r))$$, '42501');
+select test.fails('C5 the Admin without the second step cannot', $$select * from public.set_pay_cycle(1, (select period_end + 1 from r))$$, '42501');
+select test.fails('C5b ...nor choose who is told', $$select public.set_pay_notice(true, null)$$, '42501');
 select test.logout();
 select test.login('00000000-0000-0000-0000-0000000000a1', 'aal2');
-select test.fails('C6 day 29 is refused', $$select * from public.set_pay_cycle(29, (select period_end + 1 from r))$$, '22023');
+select test.fails('C6 day 32 is refused', $$select * from public.set_pay_cycle(32, (select period_end + 1 from r))$$, '22023');
 select test.fails('C7 the same day is refused', $$select * from public.set_pay_cycle(15, (select period_end + 1 from r))$$, '55000');
 select test.fails('C8 a screen showing old dates is refused', $$select * from public.set_pay_cycle(1, (select period_start from r))$$, '55000');
 select test.check('C9 to the 1st, from the next period; nobody is told while no test person is chosen',
@@ -139,9 +151,26 @@ select test.check('C14b ...so only one change is waiting', (select next_start_da
 select test.check('C15 the present day again takes it back', (select told = 0 from public.set_pay_cycle(15, (select period_end + 1 from r))));
 select test.check('C15b ...and nothing waits any more', (select count(*) = 1 from public.pay_cycles) and (select next_from is null from public.pay_period((select today from t))));
 
--- ================= D. who is told =================
+-- starting now: the latest such day up to today
 select test.logout();
-select test.login('00000000-0000-0000-0000-0000000000b2', 'aal2');
+select test.login('00000000-0000-0000-0000-0000000000a1', 'aal2');
+select test.fails('C16 a day inside a closed period cannot start now', $$select * from public.set_pay_cycle(14, (select period_start - 1 from r))$$, '55000')
+  from t where extract(day from today) <> 14;
+select test.check('C17 starting now: today''s day of the month starts a period today',
+  (select c.period_start = x.today and c.told = 0 from public.set_pay_cycle((select extract(day from today)::int from t), (select today from t)) c, t x))
+  from t where extract(day from today) <> 15;
+select test.check('C18 ...the one before it ends yesterday, and nothing is waiting',
+  (select p.period_end = x.today - 1 and p.next_from is null from t x, public.pay_period(x.today - 1) p)
+  and (select p.period_start = x.today from t x, public.pay_period(x.today) p))
+  from t where extract(day from today) <> 15;
+select test.check('C19 the closed period has still not moved', (select period_end = (select period_end from t) from public.salary_runs where status = 'final'));
+select test.logout();
+delete from public.pay_cycles where effective_from > '2000-01-01';
+
+-- ================= D. who is told =================
+select test.login('00000000-0000-0000-0000-0000000000a2', 'aal2');
+select test.fails('D0 a Super User cannot change the dates', $$select * from public.set_pay_cycle(1, (select period_end + 1 from r))$$, '42501');
+select test.check('D0b ...but can see them', (select period_start = (select period_start from r) from public.pay_period((select today from t))));
 select test.fails('D1 a Super User cannot turn notices on for everyone', $$select public.set_pay_notice(true, null)$$, '42501');
 select test.logout();
 select test.login('00000000-0000-0000-0000-0000000000a1', 'aal2');

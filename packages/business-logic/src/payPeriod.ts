@@ -2,9 +2,10 @@ import { addDays } from './schedule';
 
 /**
  * Pay periods with their own dates (0085). Mirrors pay_period_at() and pay_period_label().
- *  - A period starts on a chosen day of the month (1 to 28) and ends the day before the next one starts.
- *  - A change of that day starts after the running period ends. Where the two do not meet there is one short period, paid for
- *    its share of a full one.
+ *  - A period starts on a chosen day of the month (1 to 31) and ends the day before the next one starts. In a month without
+ *    that day it starts on the month's last day.
+ *  - A change of that day starts now or after the running period ends. Where the old and new dates do not meet there is one
+ *    short period, paid for its share of a full one.
  */
 export interface PayCycle { effectiveFrom: string; startDay: number }
 export interface PayPeriodDates {
@@ -15,6 +16,8 @@ export interface PayPeriodDates {
 }
 
 const iso = (y: number, m: number, d: number): string => new Date(Date.UTC(y, m, d)).toISOString().slice(0, 10);
+/** The chosen day in a month (0 = January; may run past the year), or the month's last day when it has no such day. */
+const dayIn = (y: number, m: number, day: number): string => iso(y, m, Math.min(day, new Date(Date.UTC(y, m + 1, 0)).getUTCDate()));
 const between = (a: string, b: string): number => Math.round((Date.parse(b) - Date.parse(a)) / 86_400_000);
 
 export function payPeriodAt(cycles: readonly PayCycle[], date: string): PayPeriodDates {
@@ -24,9 +27,9 @@ export function payPeriodAt(cycles: readonly PayCycle[], date: string): PayPerio
   if (!cycle) throw new RangeError('No pay period covers this date');
   const y = Number(date.slice(0, 4));
   const m = Number(date.slice(5, 7)) - 1;
-  const back = iso(y, m, cycle.startDay) <= date ? 0 : 1;
-  const fullStart = iso(y, m - back, cycle.startDay);
-  const nextStart = iso(y, m - back + 1, cycle.startDay);
+  const back = dayIn(y, m, cycle.startDay) <= date ? 0 : 1;
+  const fullStart = dayIn(y, m - back, cycle.startDay);
+  const nextStart = dayIn(y, m - back + 1, cycle.startDay);
   const nextCycle = sorted[at + 1]?.effectiveFrom;
   return {
     start: fullStart < cycle.effectiveFrom ? cycle.effectiveFrom : fullStart,
@@ -53,8 +56,12 @@ export function payPeriodsAfterChange(startDay: number, runningEnd: string): Pay
   return short ? [first, payPeriodAt(cycles, addDays(first.end, 1))] : [first];
 }
 
+/** The period today is in when a new start day applies at once. */
+export const payPeriodFromNow = (startDay: number, today: string): PayPeriodDates => payPeriodAt([{ effectiveFrom: '2000-01-01', startDay }], today);
+
 /** "15th to 14th", "1st to the last day of the month". */
 export function payCycleText(startDay: number): string {
   const nth = (n: number) => `${n}${n % 100 >= 11 && n % 100 <= 13 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] ?? 'th'}`;
-  return startDay === 1 ? '1st to the last day of the month' : `${nth(startDay)} to ${nth(startDay - 1)}`;
+  if (startDay === 1) return '1st to the last day of the month';
+  return `${nth(startDay)} to ${nth(startDay - 1)}${startDay > 28 ? ' (in a shorter month, from its last day)' : ''}`;
 }

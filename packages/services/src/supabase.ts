@@ -1512,7 +1512,7 @@ export function createSupabaseServices(client: SupabaseClient, opts: SupabaseSer
         return loadPayPeriod(payDate(date ?? istDate(new Date())));
       },
       async setCycle(input) {
-        requireManagement();
+        requireAdmin();
         const v = parse(() => setPayCycleSchema.parse(input));
         const res = await client.rpc('set_pay_cycle', { p_start_day: v.startDay, p_from: v.from });
         if (res.error) throw mapAttendanceError(res.error);
@@ -1520,7 +1520,7 @@ export function createSupabaseServices(client: SupabaseClient, opts: SupabaseSer
         return { start: r.period_start, end: r.period_end, fullDays: r.full_days, told: r.told };
       },
       async setNotice(input) {
-        requireManagement();
+        requireAdmin();
         const v = parse(() => setPayNoticeSchema.parse(input));
         const res = await client.rpc('set_pay_notice', { p_everyone: v.everyone, p_test_person: v.testPersonId });
         if (res.error) throw mapAttendanceError(res.error);

@@ -481,8 +481,9 @@ export interface PayService {
   listRates(employeeId?: string): Promise<PayRate[]>;
   /** Management only; staff do not see the pay dates. The pay period a day falls in (today when left out), and the change that is waiting, if any. */
   period(date?: string): Promise<PayPeriod>;
-  /** Management only. The day periods start on, from the next period; the running one keeps its dates. Today's day again takes
-   *  back a change that has not started. Returns the next period and how many people were told. */
+  /** Admin only. The day periods start on, now (`from` = the latest such day up to today) or from the next period (`from` = the
+   *  day after the running one ends). The present day again takes back a change that has not started. Returns the first period
+   *  on the new dates and how many people were told. */
   setCycle(input: SetPayCycleInput): Promise<{ start: string; end: string; fullDays: number; told: number }>;
   /** Admin only. Whether a change of pay dates is told to everyone or only to one test person. */
   setNotice(input: SetPayNoticeInput): Promise<PaySettings>;

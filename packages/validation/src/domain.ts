@@ -1053,13 +1053,13 @@ export interface PayPeriod {
   end: string;
   /** The days of a whole period; more than the period's own only in the short one after a change. */
   fullDays: number;
-  /** The day of the month periods start on, 1 to 28. */
+  /** The day of the month periods start on, 1 to 31. */
   startDay: number;
   next: { from: string; startDay: number } | null;
 }
 export const setPayCycleSchema = z.object({
-  startDay: z.number().int().min(1, 'Choose a day from 1 to 28').max(28, 'Choose a day from 1 to 28, so every month has it'),
-  /** The first day the new dates would apply, as the screen showed it. */
+  startDay: z.number({ error: 'Enter a day from 1 to 31' }).int('Enter a day from 1 to 31').min(1, 'Enter a day from 1 to 31').max(31, 'Enter a day from 1 to 31'),
+  /** The first day on the new dates, as the screen showed it: in the running period to start now, or the day after it ends. */
   from: isoDateSchema,
 });
 export type SetPayCycleInput = z.input<typeof setPayCycleSchema>;

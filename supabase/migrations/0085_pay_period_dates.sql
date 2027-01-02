@@ -1,12 +1,14 @@
 -- 0085 Pay period with its own dates (owner, 2 Jan 2027: "billing from 15th to 15th of every month, so the salary will work
 -- like that", "add that option where you can change it", "the previous month cut will be done, and then it will start from
 -- the next", "notify all the users ... for now, just inform the test employee").
---  1. A pay period starts on a chosen day of the month (1 to 28) and ends the day before the next one starts: from the
---     15th, 15 Dec to 14 Jan. Every day is in exactly one period, so no day is paid twice or missed.
+--  1. A pay period starts on a chosen day of the month (1 to 31) and ends the day before the next one starts: from the
+--     15th, 15 Dec to 14 Jan. Every day is in exactly one period, so no day is paid twice or missed. In a month without
+--     that day (the 31st in April) the period starts on the month's last day.
 --  2. Salary, its day rows, closing and locking, and the Excel statement all follow the period. A day's pay is the salary /
 --     the days in that period. Everything that took a month still does: it means the period that day falls in.
---  3. Changing the day never touches the period that is running. It ends on its old dates and the new ones start the day
---     after. Where the two do not meet there is one short period, paid for its share of a full one.
+--  3. Only the Admin changes the day (owner, 2 Jan 2027: "Super users are not allowed to do. Admin will only do it"), to
+--     start now, with the period today is in, or after the running period ends. Where the old and new dates do not meet
+--     there is one short period, paid for its share of a full one. A closed period is never touched.
 --  4. A change is told to one chosen test person only, until the Admin turns notices on for everyone.
 --  5. Staff do not see the dates (owner, 2 Jan 2027: "the employee should not be visible to it. Only the super user and I"):
 --     only management can read them, and the words staff sign or are refused with still name the calendar month.
@@ -15,7 +17,7 @@
 -- ---------- 1. the cycle ----------
 create table public.pay_cycles (
   effective_from date primary key,
-  start_day smallint not null check (start_day between 1 and 28), -- every month has these days
+  start_day smallint not null check (start_day between 1 and 31),
   set_by uuid references public.profiles(id),
   created_at timestamptz not null default now()
 );
@@ -24,6 +26,12 @@ alter table public.pay_cycles enable row level security;
 create policy pay_cycles_select on public.pay_cycles for select to authenticated using ((select public.can_manage()));
 revoke all on public.pay_cycles from anon, authenticated;
 grant select on public.pay_cycles to authenticated;
+
+-- The chosen day in the month a date is in, or that month's last day when it has no such day.
+create function public.pay_day_in(p_date date, p_day integer) returns date
+language sql immutable set search_path = '' as
+$$ select least(date_trunc('month', p_date)::date + (p_day - 1), (date_trunc('month', p_date) + interval '1 month')::date - 1) $$;
+revoke all on function public.pay_day_in(date, integer) from public, anon, authenticated;
 
 -- The period a day falls in. full_days is the length of a whole period of that cycle: the same as the period's own length,
 -- except in the one short period after a change.
@@ -34,9 +42,10 @@ $$
   select greatest(f.full_start, c.effective_from), least(f.full_end, n.next_from - 1), f.full_end - f.full_start + 1
     from (select effective_from, start_day from public.pay_cycles where effective_from <= p_date order by effective_from desc limit 1) c
     left join lateral (select min(x.effective_from) as next_from from public.pay_cycles x where x.effective_from > c.effective_from) n on true
-    cross join lateral (select (date_trunc('month', p_date)::date + (c.start_day - 1)) as here) h
-    cross join lateral (select case when h.here <= p_date then h.here else (h.here - interval '1 month')::date end as full_start) s
-    cross join lateral (select s.full_start, (s.full_start + interval '1 month')::date - 1 as full_end) f
+    cross join lateral (select date_trunc('month', p_date)::date as m0) m
+    cross join lateral (select case when public.pay_day_in(m.m0, c.start_day) <= p_date then m.m0 else (m.m0 - interval '1 month')::date end as m1) s
+    cross join lateral (select public.pay_day_in(s.m1, c.start_day) as full_start,
+                               public.pay_day_in((s.m1 + interval '1 month')::date, c.start_day) - 1 as full_end) f
 $$;
 revoke all on function public.pay_period_at(date) from public, anon, authenticated;
 
@@ -183,9 +192,13 @@ end $patch$;
 alter table public.pay_settings add column notice_everyone boolean not null default false;
 alter table public.pay_settings add column notice_test_person uuid references public.profiles(id);
 
--- Management: choose the day pay periods start on. The running period keeps its dates; the new ones start the day after it
--- ends. Choosing the present day again takes back a change that has not started. p_from is the start date the screen showed:
--- if the running period has moved on since, nothing is changed. Returns the period that will run next, and who was told.
+-- Admin only: choose the day pay periods start on. p_from is the first day on the new dates, as the screen showed it, and is
+-- one of two dates; anything else means the screen is out of date, and nothing is changed.
+--  * the latest such day up to today: the change starts now. The period before it ends the day before. Refused when a
+--    closed pay period has any of those days.
+--  * the day after the running period ends: the running period keeps its dates. Choosing the present day again takes back a
+--    change that has not started.
+-- Returns the first period on the new dates, and how many people were told.
 create function public.set_pay_cycle(p_start_day integer, p_from date)
 returns table(period_start date, period_end date, full_days integer, told integer)
 language plpgsql security definer set search_path = '' as
@@ -196,6 +209,8 @@ declare
   running record;
   nxt record;
   starts date;
+  since date;
+  at_once boolean;
   current_day integer;
   waiting public.pay_cycles;
   everyone boolean;
@@ -205,22 +220,28 @@ declare
   stamp text := extract(epoch from clock_timestamp())::text;
   n integer;
 begin
-  if not public.can_manage() then raise exception 'Management only' using errcode = '42501'; end if;
-  if p_start_day is null or p_start_day not between 1 and 28 then
-    raise exception 'Choose a start day from 1 to 28, so every month has it' using errcode = '22023';
+  if not (public.is_admin() and public.can_manage()) then raise exception 'Only the Admin can change the pay dates' using errcode = '42501'; end if;
+  if p_start_day is null or p_start_day not between 1 and 31 then
+    raise exception 'Choose a day from 1 to 31' using errcode = '22023';
   end if;
   perform pg_advisory_xact_lock(hashtextextended('pay-cycle', 1));
   select * into running from public.pay_period_at(today);
-  starts := running.period_end + 1;
+  since := public.pay_day_in(today, p_start_day);
+  if since > today then since := public.pay_day_in((date_trunc('month', today) - interval '1 month')::date, p_start_day); end if;
+  at_once := p_from is not distinct from since;
+  starts := case when at_once then since else running.period_end + 1 end;
   if p_from is distinct from starts then
     raise exception 'The running pay period has changed. Open this page again and check the dates.' using errcode = '55000';
   end if;
   select c.start_day into current_day from public.pay_cycles c where c.effective_from <= today order by c.effective_from desc limit 1;
   select * into waiting from public.pay_cycles c where c.effective_from > today order by c.effective_from limit 1;
-  if p_start_day = coalesce(waiting.start_day, current_day) then
+  if p_start_day = (case when at_once then current_day else coalesce(waiting.start_day, current_day) end) then
     raise exception 'Pay periods already start on that day' using errcode = '55000';
   end if;
-  delete from public.pay_cycles where effective_from > today;
+  if at_once and exists (select 1 from public.salary_runs r where r.status = 'final' and r.period_end >= starts) then
+    raise exception 'A closed pay period has days from % on. Start with the next period instead.', to_char(starts, 'FMDD Mon YYYY') using errcode = '55000';
+  end if;
+  delete from public.pay_cycles where effective_from > today or (at_once and effective_from >= starts);
   if p_start_day <> current_day then
     insert into public.pay_cycles(effective_from, start_day, set_by) values (starts, p_start_day, me);
   end if;
@@ -231,10 +252,12 @@ begin
     then format('Took back the change of pay dates: pay periods still start on day %s', current_day)
     else format('Pay periods start on day %s from %s (before: day %s)', p_start_day, to_char(starts, 'FMDD Mon YYYY'), current_day) end);
 
-  heading := case when p_start_day = current_day then 'Pay dates stay as they are' else 'Pay dates change from ' || to_char(starts, 'FMDD Mon') end;
-  words := format(case when p_start_day = current_day then 'The change you were told about will not happen. After %s comes %s to %s.'
+  heading := case when p_start_day = current_day then 'Pay dates stay as they are' when at_once then 'Pay dates have changed' else 'Pay dates change from ' || to_char(starts, 'FMDD Mon') end;
+  words := case when at_once then format('Pay now runs from %s to %s. The period before it ended on %s.', to_char(nxt.period_start, 'FMDD Mon'),
+                  to_char(nxt.period_end, 'FMDD Mon YYYY'), to_char(starts - 1, 'FMDD Mon'))
+           else format(case when p_start_day = current_day then 'The change you were told about will not happen. After %s comes %s to %s.'
                        else 'The present pay period still ends on %s. The next one is %s to %s.' end,
-                  to_char(running.period_end, 'FMDD Mon'), to_char(nxt.period_start, 'FMDD Mon'), to_char(nxt.period_end, 'FMDD Mon YYYY'));
+                  to_char(running.period_end, 'FMDD Mon'), to_char(nxt.period_start, 'FMDD Mon'), to_char(nxt.period_end, 'FMDD Mon YYYY')) end;
   select s.notice_everyone, s.notice_test_person into everyone, test_person from public.pay_settings s where s.id;
   insert into public.notifications(recipient_id, title, body, kind, entity_id, idempotency_key)
   select p.id, heading, words, 'pay_period', null, 'paycycle:' || stamp || ':' || p.id
@@ -252,7 +275,7 @@ language plpgsql security definer set search_path = '' as
 $$
 declare s public.pay_settings;
 begin
-  if not public.is_admin() then raise exception 'Only the Admin can change who is told' using errcode = '42501'; end if;
+  if not (public.is_admin() and public.can_manage()) then raise exception 'Only the Admin can change who is told' using errcode = '42501'; end if;
   if p_everyone is null then raise exception 'Choose who is told' using errcode = '22023'; end if;
   if p_test_person is not null and not exists (select 1 from public.profiles where id = p_test_person and role = 'employee' and is_active) then
     raise exception 'Employee not found or inactive' using errcode = 'P0002';

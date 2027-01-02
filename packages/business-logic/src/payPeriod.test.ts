@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { payCycleText, payPeriodAt, payPeriodsAfterChange, payPeriodTitle } from './payPeriod';
+import { addDays } from './schedule';
+import { payCycleText, payPeriodAt, payPeriodFromNow, payPeriodsAfterChange, payPeriodTitle } from './payPeriod';
 
 const from = (startDay: number) => [{ effectiveFrom: '2000-01-01', startDay }];
 
@@ -19,6 +20,26 @@ describe('pay periods', () => {
     expect(payPeriodAt(cycles, '2027-01-20')).toEqual({ start: '2027-01-15', end: '2027-01-31', fullDays: 31 });
     expect(payPeriodsAfterChange(1, '2027-01-14').map((p) => payPeriodTitle(p.start, p.end))).toEqual(['15 Jan 2027 to 31 Jan 2027', 'February 2027']);
     expect(payPeriodsAfterChange(15, '2027-01-14')).toHaveLength(1);
+  });
+  it('any day from 1 to 31: every day of three years is in exactly one period of its own start day', () => {
+    for (let day = 1; day <= 31; day++) {
+      let p = payPeriodAt(from(day), '2026-01-31');
+      while (p.end < '2029-01-31') {
+        const next = payPeriodAt(from(day), addDays(p.end, 1));
+        const lastOfMonth = addDays(next.start, 1).endsWith('-01');
+        expect(next.start).toBe(addDays(p.end, 1));
+        expect(Number(next.start.slice(8)) === day || (lastOfMonth && Number(next.start.slice(8)) < day)).toBe(true);
+        expect(payPeriodAt(from(day), next.end)).toEqual(next);
+        expect(next.fullDays).toBeLessThanOrEqual(31);
+        p = next;
+      }
+    }
+  });
+  it('a start day that applies at once: the latest such day up to today', () => {
+    expect(payPeriodFromNow(15, '2027-01-02')).toMatchObject({ start: '2026-12-15', end: '2027-01-14' });
+    expect(payPeriodFromNow(14, '2027-01-02')).toMatchObject({ start: '2026-12-14', end: '2027-01-13' });
+    expect(payPeriodFromNow(10, '2027-01-12')).toMatchObject({ start: '2027-01-10', end: '2027-02-09' });
+    expect(payPeriodFromNow(31, '2027-03-02')).toMatchObject({ start: '2027-02-28', end: '2027-03-30' });
   });
   it('the names people read are the same as the database writes (supabase/tests/pay_period.sql, A7)', () => {
     expect(payPeriodTitle('2026-12-15', '2027-01-14')).toBe('15 Dec 2026 to 14 Jan 2027');

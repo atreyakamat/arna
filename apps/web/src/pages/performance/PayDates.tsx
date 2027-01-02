@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { addDays, istDate, payCycleText, payPeriodsAfterChange, payPeriodTitle } from '@arna/business-logic'
-import { Button, Card, ErrorBanner, Loading } from '../../components/ui'
+import { addDays, istDate, payCycleText, payPeriodFromNow, payPeriodsAfterChange, payPeriodTitle } from '@arna/business-logic'
+import type { PayPeriod, PaySettings } from '@arna/validation'
+import { Button, Card, ErrorBanner, Field, Loading } from '../../components/ui'
 import { errorMessage } from '../../lib/errors'
 import { useServices } from '../../lib/services'
 import { useSession } from '../../lib/session'
@@ -31,66 +32,88 @@ export function PeriodPicker({ date, onChange }: Readonly<{ date: string | undef
   )
 }
 
-/** Settings: the day pay periods start on, and who is told about a change (0085). */
+/** Settings: the day pay periods start on, and who is told about a change (0085). Only the Admin changes them; a Super User sees them. */
 export function PayDates() {
   const { pay, employees } = useServices()
   const { session } = useSession()
-  const qc = useQueryClient()
+  const isAdmin = session?.role === 'admin'
   const q = usePayPeriod()
   const settings = useQuery({ queryKey: ['pay-settings'], queryFn: () => pay.settings() })
-  const people = useQuery({ queryKey: ['employees'], queryFn: () => employees.list() })
-  const [day, setDay] = useState<number | ''>('')
+  const people = useQuery({ queryKey: ['employees'], queryFn: () => employees.list(), enabled: isAdmin })
   const p = q.data
-  const present = p ? p.next?.startDay ?? p.startDay : 1
-  const chosen = day === '' ? present : day
-  const preview = p ? payPeriodsAfterChange(chosen, p.end) : []
-  const save = useMutation({
-    mutationFn: () => pay.setCycle({ startDay: chosen, from: addDays(p!.end, 1) }),
-    onSuccess: () => { setDay(''); void qc.invalidateQueries({ queryKey: ['pay-period'] }); void qc.invalidateQueries({ queryKey: ['salary'] }) },
-  })
-  const notice = useMutation({
-    mutationFn: (v: { everyone: boolean; testPersonId: string | null }) => pay.setNotice(v),
-    onSuccess: (x) => qc.setQueryData(['pay-settings'], x),
-  })
-  const failed = q.error ?? settings.error ?? save.error ?? notice.error
-  const s = settings.data
-  const staff = (people.data ?? []).filter((x) => x.role === 'employee' && x.isActive)
-  const testName = staff.find((x) => x.id === s?.noticeTestPersonId)?.fullName
+  const failed = q.error ?? settings.error
   return (
     <Card className="mt-4 max-w-2xl space-y-4 p-4">
       <h2 className="text-base font-semibold">Pay dates</h2>
       <ErrorBanner message={failed ? errorMessage(failed) : null} />
       {q.isPending && <Loading />}
       {p && (
-        <>
-          <p className="text-sm">The running pay period is <strong>{payPeriodTitle(p.start, p.end)}</strong>. Its dates never change.
-            {p.next && <> From {dayTitle(p.next.from)}, pay runs from the <strong>{payCycleText(p.next.startDay)}</strong>.</>}</p>
-          <label className="block text-sm font-medium text-slate-700"><span className="block">After that, pay runs from the</span>
-            <select className={selectClass} value={chosen} onChange={(e) => { setDay(Number(e.target.value)); save.reset() }}>
-              {Array.from({ length: 28 }, (_, i) => i + 1).map((d) => <option key={d} value={d}>{payCycleText(d)}</option>)}
-            </select>
-          </label>
-          {chosen !== present && preview[0] && (
-            <p className="text-sm text-slate-700">The next period would be <strong>{payPeriodTitle(preview[0].start, preview[0].end)}</strong>
-              {preview[1] ? <>, a short one paid for its share of a full salary, and then <strong>{payPeriodTitle(preview[1].start, preview[1].end)}</strong></> : null}.</p>
-          )}
-          <p className="text-sm text-slate-600">{s?.noticeEveryone ? 'Everyone is told when this changes.' : `Staff do not see the pay dates. ${testName ? `Only ${testName} is` : 'Nobody is'} told when this changes.`}</p>
-          <div className="flex items-center gap-3">
-            <Button disabled={save.isPending || chosen === present} onClick={() => save.mutate()}>Save pay dates</Button>
-            {save.isSuccess && <span role="status" className="text-sm text-slate-600">Saved. {save.data.told === 0 ? 'Nobody was told.' : `${save.data.told} ${save.data.told === 1 ? 'person was' : 'people were'} told.`}</span>}
-          </div>
-          {session?.role === 'admin' && s && (
-            <label className="block text-sm font-medium text-slate-700"><span className="block">Who is told about a change</span>
-              <select className={selectClass} disabled={notice.isPending} value={s.noticeEveryone ? 'everyone' : s.noticeTestPersonId ?? ''}
-                onChange={(e) => notice.mutate({ everyone: e.target.value === 'everyone', testPersonId: e.target.value === 'everyone' ? null : e.target.value || null })}>
-                <option value="">Nobody</option>
-                {staff.map((x) => <option key={x.id} value={x.id}>Only {x.fullName} (testing)</option>)}
-                <option value="everyone">Everyone</option>
-              </select>
-            </label>
-          )}
-        </>
+        <p className="text-sm">Pay runs from the <strong>{payCycleText(p.startDay)}</strong>. The running pay period is <strong>{payPeriodTitle(p.start, p.end)}</strong>.
+          {p.next && <> From {dayTitle(p.next.from)}, pay runs from the <strong>{payCycleText(p.next.startDay)}</strong>.</>}</p>
       )}
+      {!isAdmin && <p className="text-sm text-slate-600">Only the Admin can change the pay dates.</p>}
+      {isAdmin && p && settings.data && <ChangeDates period={p} settings={settings.data} staff={(people.data ?? []).filter((x) => x.role === 'employee' && x.isActive)} />}
     </Card>
+  )
+}
+
+function ChangeDates({ period: p, settings: s, staff }: Readonly<{ period: PayPeriod; settings: PaySettings; staff: readonly { id: string; fullName: string }[] }>) {
+  const { pay } = useServices()
+  const qc = useQueryClient()
+  const [typed, setTyped] = useState('')
+  const [when, setWhen] = useState<'now' | 'next'>('now')
+  const day = /^\d{1,2}$/.test(typed.trim()) ? Number(typed) : 0
+  const valid = day >= 1 && day <= 31
+  const same = when === 'now' ? day === p.startDay : day === (p.next?.startDay ?? p.startDay)
+  const now = valid ? payPeriodFromNow(day, istDate()) : null
+  const [next, after] = valid ? payPeriodsAfterChange(day, p.end) : []
+  const save = useMutation({
+    mutationFn: () => pay.setCycle({ startDay: day, from: when === 'now' ? now!.start : addDays(p.end, 1) }),
+    onSuccess: () => { setTyped(''); void qc.invalidateQueries({ queryKey: ['pay-period'] }); void qc.invalidateQueries({ queryKey: ['salary'] }) },
+  })
+  const notice = useMutation({
+    mutationFn: (v: { everyone: boolean; testPersonId: string | null }) => pay.setNotice(v),
+    onSuccess: (x) => qc.setQueryData(['pay-settings'], x),
+  })
+  const failed = save.error ?? notice.error
+  const testName = staff.find((x) => x.id === s.noticeTestPersonId)?.fullName
+  const told = s.noticeEveryone ? 'Everyone is told when this changes.' : `Staff do not see the pay dates. ${testName ? `Only ${testName} is` : 'Nobody is'} told when this changes.`
+  return (
+    <>
+      <ErrorBanner message={failed ? errorMessage(failed) : null} />
+      <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); if (valid && !same) save.mutate() }}>
+        <Field label="Pay starts on day" inputMode="numeric" maxLength={2} placeholder={String(p.startDay)} value={typed}
+          error={typed.trim() !== '' && !valid ? 'Enter a day from 1 to 31' : undefined}
+          hint="For example 15: pay then runs from the 15th of every month to the 14th of the next."
+          onChange={(e) => { setTyped(e.target.value); save.reset() }} />
+        <label className="block text-sm font-medium text-slate-700"><span className="block">Start</span>
+          <select className={selectClass} value={when} onChange={(e) => { setWhen(e.target.value as 'now' | 'next'); save.reset() }}>
+            <option value="now">Now, with the running pay period</option>
+            <option value="next">With the next pay period, from {dayTitle(addDays(p.end, 1))}</option>
+          </select>
+        </label>
+        {valid && same && <p className="text-sm text-slate-700">Pay already starts on day {day}.</p>}
+        {!same && when === 'now' && now && (
+          <p className="text-sm text-slate-700">Pay would run from <strong>{payPeriodTitle(now.start, now.end)}</strong>, and then from the {payCycleText(day)} every month. The period before it ends on {dayTitle(addDays(now.start, -1))}.</p>
+        )}
+        {!same && when === 'next' && next && (
+          <p className="text-sm text-slate-700">The next period would be <strong>{payPeriodTitle(next.start, next.end)}</strong>
+            {after ? <>, a short one paid for its share of a full salary, and then <strong>{payPeriodTitle(after.start, after.end)}</strong></> : null}.</p>
+        )}
+        <p className="text-sm text-slate-600">{told}</p>
+        <div className="flex items-center gap-3">
+          <Button type="submit" disabled={save.isPending || !valid || same}>Save pay dates</Button>
+          {save.isSuccess && <span role="status" className="text-sm text-slate-600">Saved. {save.data.told === 0 ? 'Nobody was told.' : `${save.data.told} ${save.data.told === 1 ? 'person was' : 'people were'} told.`}</span>}
+        </div>
+      </form>
+      <label className="block text-sm font-medium text-slate-700"><span className="block">Who is told about a change</span>
+        <select className={selectClass} disabled={notice.isPending} value={s.noticeEveryone ? 'everyone' : s.noticeTestPersonId ?? ''}
+          onChange={(e) => notice.mutate({ everyone: e.target.value === 'everyone', testPersonId: e.target.value === 'everyone' ? null : e.target.value || null })}>
+          <option value="">Nobody</option>
+          {staff.map((x) => <option key={x.id} value={x.id}>Only {x.fullName} (testing)</option>)}
+          <option value="everyone">Everyone</option>
+        </select>
+      </label>
+    </>
   )
 }
