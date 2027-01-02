@@ -117,7 +117,7 @@ export function Salary() {
           <p className="mb-3 text-sm text-slate-600">
             {data.status === 'final'
               ? <><Badge tone="green">Finalised</Badge> {monthTitle(month)}, on {stamp.format(new Date(data.finalisedAt!))}{data.finalisedByName ? ` by ${data.finalisedByName}` : ''}.</>
-              : <><Badge tone="amber">Draft</Badge> {monthTitle(month)}, live numbers{monthOver ? '' : ' up to today'}. {monthOver ? 'Finalise it when the warnings are fixed.' : 'It can be finalised once the month is over.'}</>}
+              : <><Badge tone="amber">Draft</Badge> {monthTitle(month)}, live numbers{monthOver ? '' : ' up to today'}. {monthOver ? 'Finalise it when the warnings are fixed.' : 'It can be finalised once it is over.'}</>}
             {data.reopenReason && data.status === 'draft' && <> Reopened {data.reopenedAt ? stamp.format(new Date(data.reopenedAt)) : ''}: “{data.reopenReason}”.</>}
           </p>
           {lines.length === 0 ? <Empty title="Nobody to pay this month" hint="Employees appear here once they are active or have attendance in the month." /> : (
@@ -163,7 +163,7 @@ export function Salary() {
             <div className="mt-3 max-w-3xl text-sm text-slate-600">
               <p>Total = salary, less unpaid days, less signed penalties, plus incentives. Choose a name to follow it day by day.</p>
               <ul className="mt-1 list-disc space-y-0.5 pl-5 text-xs text-slate-500">
-                <li>A missed day takes off one day&apos;s pay (the monthly salary ÷ {lines[0]!.dayBasis}). A half day takes off half of that. So do unpaid leave and days before someone joined.</li>
+                <li>A missed day, a day of unpaid leave or a day before they joined takes off one day&apos;s pay (the monthly salary ÷ {lines[0]!.dayBasis}). A half day takes off half of that.</li>
                 <li>Paid leave and weekly offs are paid. A public holiday is an ordinary working day: with no check-in and no leave, it comes off too.</li>
                 <li>Coming late takes nothing off by itself. A penalty counts only once the employee has signed for it.</li>
                 <li>People paid by the hour get their hours × their rate.</li>
