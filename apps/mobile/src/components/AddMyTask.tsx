@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { Text } from 'react-native';
+import { Text, View } from 'react-native';
+import { CheckedOutNotice, type TaskLock } from './CheckedOutNotice';
 import { Button, Card, Chip, ChipRow, ErrorBanner, Field, colors } from './ui';
 import { errorMessage } from '../errors';
 import { useServices } from '../services';
@@ -13,7 +14,7 @@ const KINDS: readonly { value: OwnKind; label: string }[] = [
  * Staff add a task for themselves. With `kind` it is a repeating one, set to that list at first: it waits until a manager
  * approves it (0083). Without, it is a one-time task (0071). Staff cannot change or delete either afterwards.
  */
-export function AddMyTask({ kind: start, onAdded }: Readonly<{ kind?: OwnKind; onAdded: (kind?: OwnKind) => void }>) {
+export function AddMyTask({ kind: start, lock = null, onAdded }: Readonly<{ kind?: OwnKind; lock?: TaskLock; onAdded: (kind?: OwnKind) => void }>) {
   const { assigned, checklists } = useServices();
   const [open, setOpen] = useState(false);
   const [title, setTitle] = useState('');
@@ -45,10 +46,10 @@ export function AddMyTask({ kind: start, onAdded }: Readonly<{ kind?: OwnKind; o
     }
   }
 
-  if (!open) return <Button title="Add a task" icon="add" variant="secondary" onPress={() => setOpen(true)} />;
+  if (!open) return <View style={{ marginBottom: 12 }}><Button title="Add a task" icon="add" variant="secondary" onPress={() => setOpen(true)} /></View>;
   return (
     <Card>
-      <ErrorBanner message={fail} />
+      <CheckedOutNotice lock={lock} />
       <Field label="Task" value={title} onChangeText={setTitle} maxLength={120} />
       {start ? (
         <ChipRow>
@@ -60,7 +61,8 @@ export function AddMyTask({ kind: start, onAdded }: Readonly<{ kind?: OwnKind; o
       <Text style={{ color: colors.muted, fontSize: 12, marginBottom: 8 }}>
         {start ? 'It shows in your list as not approved until a manager approves it. Only they can change or delete it.' : 'Your manager is told. Only they can change or delete it.'}
       </Text>
-      <Button title="Add task" busy={busy} disabled={title.trim().length === 0 || badDay} onPress={() => void save()} />
+      <ErrorBanner message={fail} />
+      <Button title="Add task" busy={busy} disabled={lock !== null || title.trim().length === 0 || badDay} onPress={() => void save()} />
       <Button title="Cancel" variant="ghost" disabled={busy} onPress={() => { setOpen(false); setFail(null); }} />
     </Card>
   );

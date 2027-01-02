@@ -31,14 +31,14 @@ export default function Tasks() {
   const lock = useTaskLock(version);
   useReloadOnFocus(() => setVersion((v) => v + 1)); // a manager's change shows without pulling down
   return (
-    <Page header={<View style={{ paddingHorizontal: 16, paddingTop: 8, paddingBottom: 12 }}>
-      <Text style={{ fontSize: 24, fontWeight: '700', color: colors.ink, marginBottom: 12 }}>My work</Text>
+    <Page header={<View style={{ paddingHorizontal: 16, paddingTop: 8 }}>
+      <Text style={{ fontSize: 28, fontWeight: '800', color: colors.ink, marginBottom: 12 }}>My work</Text>
       <Segmented value={tab} options={TABS} onChange={setTab} />
     </View>}>
       {tab !== 'one_time' && (
         <>
           {/* what was added shows on the list it was added to */}
-          {STAFF_CAN_ADD_DAILY_TASKS && <AddMyTask key={tab} kind={tab} onAdded={(kind) => { if (kind) setTab(kind); setVersion((v) => v + 1); }} />}
+          {STAFF_CAN_ADD_DAILY_TASKS && <AddMyTask key={tab} kind={tab} lock={lock} onAdded={(kind) => { if (kind) setTab(kind); setVersion((v) => v + 1); }} />}
           <RefusedTasks version={version} kind={tab} />
         </>
       )}
@@ -59,7 +59,7 @@ export default function Tasks() {
       )}
       {tab === 'one_time' && (
         <>
-          <AddMyTask onAdded={() => setVersion((v) => v + 1)} />
+          <AddMyTask lock={lock} onAdded={() => setVersion((v) => v + 1)} />
           <SiteRequests version={version} />
           <AssignedList emptyText="No one-time tasks" version={version} lock={lock} onChanged={() => setVersion((v) => v + 1)} />
         </>

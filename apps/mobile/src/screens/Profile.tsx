@@ -59,8 +59,7 @@ export default function Profile() {
         </Card>
       ) : null}
       {isManagement(session!.role) ? null : <WorkWeek employeeId={session!.profileId} />}
-      {isManagement(session!.role) ? null : <ListRow title="Leave" detail="Ask for time off" icon="calendar-outline" onPress={() => router.push('/leave')} />}
-      {isManagement(session!.role) ? null : <ListRow title="My pay" detail="Salary, incentives and penalties" icon="wallet-outline" onPress={() => router.push('/pay')} />}
+      {isManagement(session!.role) ? null : <ListRow title="My workplaces" detail="Address and map" icon="business-outline" onPress={() => router.push('/workplaces')} />}
       <ListRow title="How Arna One works" icon="help-circle-outline" onPress={() => router.push('/welcome')} />
       <ListRow title="Email and password" icon="key-outline" onPress={() => router.push('/account')} />
       <ListRow title="Phone permissions" icon="shield-checkmark-outline" onPress={() => router.push('/permissions')} />

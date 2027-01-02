@@ -16,10 +16,21 @@ const LABEL: Record<LeaveStatus, string> = { pending: 'Waiting for a decision', 
 const balanceText = (list: LeaveBalance[]) =>
   list.map((b) => `${b.remaining} of ${b.allowance} ${b.leaveType === 'any' ? 'days' : `${b.leaveType} days`}`).join(', ');
 
-/** Employee: ask for casual leave (at least 3 days ahead) or sick leave (from today) and follow the answer. Approved leave becomes a day off. */
+/** Opened from a notice, or by a manager: the same thing with a way back. */
 export default function Leave() {
-  const { leave } = useServices();
   const router = useRouter();
+  return (
+    <Page>
+      <BackLink onPress={() => router.back()} />
+      <Title overline="Time off">Leave</Title>
+      <LeaveBody />
+    </Page>
+  );
+}
+
+/** Employee: ask for casual leave (at least 3 days ahead) or sick leave (from today) and follow the answer. Approved leave becomes a day off. */
+export function LeaveBody() {
+  const { leave } = useServices();
   const { data, error, loading, reload } = useAsync(() => leave.listMine());
   const balance = useAsync(() => leave.balance());
   const [type, setType] = useState<LeaveType>('casual');
@@ -41,9 +52,7 @@ export default function Leave() {
   }, 'Sent. Your manager has been told.');
 
   return (
-    <Page>
-      <BackLink onPress={() => router.back()} />
-      <Title overline="Time off">Leave</Title>
+    <>
       <Card>
         <Text style={{ fontWeight: '700', color: colors.ink, marginBottom: 4 }}>Ask for leave</Text>
         <ChipRow>
@@ -82,6 +91,6 @@ export default function Leave() {
           ) : null}
         </Card>
       ))}
-    </Page>
+    </>
   );
 }

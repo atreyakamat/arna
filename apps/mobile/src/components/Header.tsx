@@ -11,10 +11,10 @@ export function useMe() {
   const { employees } = useServices();
   const { session } = useSession();
   const { data } = useAsync(() => employees.get(session!.profileId));
-  return { name: data?.fullName ?? '', role: session!.role, roleLabel: ROLE[session!.role], management: isManagement(session!.role) };
+  return { id: session!.profileId, name: data?.fullName ?? '', role: session!.role, roleLabel: ROLE[session!.role], management: isManagement(session!.role) };
 }
 
 export function Header() {
   const me = useMe();
-  return <AppHeader name={me.name || ' '} subtitle={me.roleLabel} management={me.management} />;
+  return <AppHeader name={me.name || ' '} subtitle={me.roleLabel} management={me.management} seed={me.id} />;
 }
