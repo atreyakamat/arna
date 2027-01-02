@@ -254,7 +254,7 @@ const toScorecardLevels = (r: ScorecardRow): ScorecardLevels => ({
   tasks: { good: r.tasks_good, watch: r.tasks_watch }, checklist: { good: r.checklist_good, watch: r.checklist_watch },
   hours: { good: r.hours_good, watch: r.hours_watch },
 });
-/** The database has not had migration 0084 yet: no such table (42P01, PGRST205) or function (42883, PGRST202). */
+/** The database has not had migration 0085 yet: no such table (42P01, PGRST205) or function (42883, PGRST202). */
 const NOT_THERE_YET = new Set(['42P01', 'PGRST205', '42883', 'PGRST202']);
 type DayRow = {
   work_date: string; day_kind: DayHours['kind']; leave_type: DayHours['leaveType']; leave_paid: boolean | null; paid_minutes: number;

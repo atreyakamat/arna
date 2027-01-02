@@ -1057,7 +1057,7 @@ export const paySettingsInputSchema = z.object({
 });
 export type PaySettingsInput = z.input<typeof paySettingsInputSchema>;
 
-// ---------- team scorecard (0084) ----------
+// ---------- team scorecard (0085) ----------
 const percent = z.number({ error: 'Enter a number' }).int('Use whole numbers').min(0, 'Between 0 and 100').max(100, 'Between 0 and 100');
 const highIsGood = z.object({ good: percent, watch: percent }).refine((l) => l.watch <= l.good, { message: 'Watch must not be above Good', path: ['watch'] });
 /** Good and Watch for each number on the scorecard. Hours are "percent short of their own shift", so there Watch is the larger one. */

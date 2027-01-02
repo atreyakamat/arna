@@ -581,7 +581,7 @@ export interface ReportService {
   employeeDays(employeeId: string, from: string, to: string): Promise<DayHours[]>;
   /** Management only. Everyone's hours for each day of a range of at most 31 days, by name then date. */
   teamHours(from: string, to: string): Promise<TeamDay[]>;
-  /** Management only. What counts as Good and Watch on the scorecard (0084). The starting levels until someone changes them. */
+  /** Management only. What counts as Good and Watch on the scorecard (0085). The starting levels until someone changes them. */
   scorecardLevels(): Promise<ScorecardLevels>;
   /** Management only. Changes them for everyone, at once, for every month. */
   setScorecardLevels(input: ScorecardLevelsInput): Promise<ScorecardLevels>;
