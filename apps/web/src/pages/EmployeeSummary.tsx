@@ -4,7 +4,7 @@ import { useQuery } from '@tanstack/react-query'
 import { formatDateShort, formatDuration, formatPercent, formatRupees, formatTimeIst, istDate, SCORECARD_COLOUR_LABEL, SCORECARD_LABEL, SCORECARD_MEASURES, scorecardMeaning, type ScorecardColour, type ScorecardVerdict } from '@arna/business-logic'
 import { FLAG_LABEL, loadPersonMonth, payText, salaryWarnings, ServiceError, unpaidWhy, type PersonDayTone } from '@arna/services'
 import { Avatar } from '../components/Avatar'
-import { Badge, Button, Card, ErrorBanner, Loading, PageHeader } from '../components/ui'
+import { Badge, Button, Card, ErrorBanner, Field, Loading, PageHeader } from '../components/ui'
 import { errorMessage } from '../lib/errors'
 import { useServices } from '../lib/services'
 
@@ -78,16 +78,9 @@ export default function EmployeeSummary() {
         </div>
       </div>
 
-      <div className="mb-4">
-        <label className="text-sm text-slate-600">
-          <span className="mr-2">Month</span>
-          <input
-            type="month" aria-label="Month" value={month.slice(0, 7)} max={thisMonth.slice(0, 7)}
-            onChange={(e) => { const next = new URLSearchParams(params); if (e.target.value) next.set('month', e.target.value); else next.delete('month'); setParams(next, { replace: true }) }}
-            className="rounded-lg border border-slate-300 bg-surface px-3 py-1.5 text-sm"
-          />
-        </label>
-        <span className="ml-3 text-sm text-slate-500">{monthName(month)}</span>
+      <div className="mb-4 w-44">
+        <Field label="Month" type="month" max={thisMonth.slice(0, 7)} value={month.slice(0, 7)}
+          onChange={(e) => { const next = new URLSearchParams(params); if (e.target.value) next.set('month', e.target.value); else next.delete('month'); setParams(next, { replace: true }) }} />
       </div>
 
       {card && levels && (
