@@ -17,10 +17,10 @@ export default function Setup() {
     const unpaid = staff.filter((p) => !paid.has(p.id)).length;
     return [
       { title: 'Workplaces', detail: 'Where people work, and the check-in area', done: places.some((w) => w.isActive), to: '/more/workplaces' },
-      { title: 'People', detail: 'Add them, then set workplace, work days and duties', done: staff.length > 0, to: '/more/team' },
-      { title: 'Daily duties', detail: 'What people tick off each day', done: duties.some((i) => i.status === 'active'), to: '/more/checklists' },
-      { title: 'Salaries', detail: unpaid > 0 ? `${unpaid} without pay set` : 'Pay for each person', done: staff.length > 0 && unpaid === 0, to: '/more/pay' },
-      { title: 'Leave and penalty rules', detail: 'Check the yearly allowance', done: null, to: '/more/pay' },
+      { title: 'People', detail: 'Add them, then set workplace, work days and duties', done: staff.length > 0, to: '/people/team' },
+      { title: 'Daily duties', detail: 'What people tick off each day', done: duties.some((i) => i.status === 'active'), to: '/work/checklists' },
+      { title: 'Salaries', detail: unpaid > 0 ? `${unpaid} without pay set` : 'Pay for each person', done: staff.length > 0 && unpaid === 0, to: { pathname: '/salary', params: { tab: 'rates' } } },
+      { title: 'Leave and penalty rules', detail: 'Check the yearly allowance', done: null, to: { pathname: '/salary', params: { tab: 'rules' } } },
       { title: 'Holidays', detail: 'Days off for everyone', done: holidays.some((h) => h.date >= istDate()), to: '/more/holidays' },
     ];
   });

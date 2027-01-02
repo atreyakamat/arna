@@ -1,1 +1,3 @@
-export { default } from '../../../src/screens/manage/Tasks';
+import { moved } from '../../../src/moved';
+
+export default moved('/work');

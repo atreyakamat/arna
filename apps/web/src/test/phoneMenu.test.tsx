@@ -6,21 +6,22 @@ import { DEMO_ACCOUNTS } from '@arna/services'
 import { renderApp } from './render'
 
 describe('on a phone', () => {
-  it('More opens the rest of the menu, and choosing a page closes it', async () => {
+  it('four tabs, and the pages of a tab on top of it', async () => {
     renderApp({ requireMfa: false })
     const user = userEvent.setup()
     await user.type(screen.getByLabelText('Phone number'), DEMO_ACCOUNTS.superUser.phone)
     await user.type(screen.getByLabelText('Password'), DEMO_ACCOUNTS.superUser.password)
     await user.click(screen.getByRole('button', { name: 'Sign in' }))
     const nav = await screen.findByRole('navigation', { name: 'Main' })
-    // wait for sign-in to land on the dashboard: moving there closes More
-    await within(nav).findByRole('link', { name: 'Dashboard', current: 'page' })
-    const more = within(nav).getByRole('button', { name: 'More' })
-    expect(more.getAttribute('aria-expanded')).toBe('false')
-    await user.click(more)
-    expect(more.getAttribute('aria-expanded')).toBe('true')
-    await user.click(within(nav).getByRole('link', { name: 'Employees' }))
-    expect(more.getAttribute('aria-expanded')).toBe('false')
+    await within(nav).findByRole('link', { name: /^Today/, current: 'page' })
+    expect(within(nav).queryByRole('button', { name: 'More' })).toBeNull()
+    await user.click(within(nav).getByRole('link', { name: 'People' }))
+    const pages = await screen.findByRole('navigation', { name: 'People pages' })
+    expect([...pages.querySelectorAll('a')].map((a) => a.textContent)).toEqual(['Scorecard', 'Team', 'Leave'])
+    await user.click(within(pages).getByRole('link', { name: 'Team' }))
+    await screen.findByRole('heading', { level: 1, name: 'Team' })
+    // the tab stays marked while one of its pages is open
+    expect(within(nav).getByRole('link', { name: 'People' }).getAttribute('aria-current')).toBe('true')
   })
 
   it('opens as an app from the Home Screen, clear of the notch', () => {

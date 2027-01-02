@@ -1,1 +1,3 @@
-export { default } from '../../../src/screens/manage/Team';
+import { moved } from '../../../src/moved';
+
+export default moved('/people/team');

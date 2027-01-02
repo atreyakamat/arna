@@ -1,7 +1,7 @@
 import { DateField, prettyDate } from '../../components/DateField';
 import { istDate } from '@arna/business-logic';
 import { hoursLabel, newWeek, shiftForHours, weekFromSchedule } from '@arna/services';
-import { TimeField } from '../../components/HoursFields';
+import { TimeField } from '../../components/TimeField';
 import { useState } from 'react';
 import { Text, View } from 'react-native';
 import { Button, Card, Chip, ChipRow, Empty, ErrorBanner, Field, Loading, Page, SectionTitle, Title, colors } from '../../components/ui';
@@ -62,7 +62,7 @@ export default function Holidays() {
       {data?.holidays.map((h) => (
         <Card key={h.date}>
           <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-            <Text style={{ color: colors.ink, flex: 1 }}><Text style={{ fontWeight: '700' }}>{h.name}</Text>{'\n'}{h.date}</Text>
+            <Text style={{ color: colors.ink, flex: 1 }}><Text style={{ fontWeight: '700' }}>{h.name}</Text>{'\n'}{prettyDate(h.date)}</Text>
             <Button title="Edit" variant="secondary" onPress={() => { setEditing(h.date); setDate(h.date); setName(h.name); setNote(null); setFail(null); }} />
             <Button title="Remove" variant="secondary" onPress={() => confirm(`Remove ${h.name}?`, `${prettyDate(h.date)} becomes a working day again for everyone who normally works that day.`, 'Remove', () => void run(`r${h.date}`, () => schedules.removeHoliday(h.date), 'Holiday removed'))} busy={busy === `r${h.date}`} />
           </View>
@@ -99,7 +99,7 @@ export default function Holidays() {
             }, 'Change saved')} />
           {upcoming.map((o) => (
             <View key={o.date} style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginTop: 8 }}>
-              <Text style={{ color: colors.ink, flex: 1 }}>{o.date}: {o.isOff ? 'Day off' : `Works ${hours(o.shiftId)}`}</Text>
+              <Text style={{ color: colors.ink, flex: 1 }}>{prettyDate(o.date)}: {o.isOff ? 'Day off' : `Works ${hours(o.shiftId)}`}</Text>
               <Button title="Undo" variant="secondary" busy={busy === `o${o.date}`} onPress={() => void run(`o${o.date}`, async () => { await schedules.removeOverride(person, o.date); await changes.reload({ silent: true }); }, 'Change removed')} />
             </View>
           ))}

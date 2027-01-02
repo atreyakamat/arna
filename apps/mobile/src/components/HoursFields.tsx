@@ -2,17 +2,8 @@ import { useState } from 'react';
 import { Text, View } from 'react-native';
 import { WEEKDAY_DISPLAY_ORDER, WEEKDAY_NAMES } from '@arna/business-logic';
 import type { DayTimes, WeekDraft } from '@arna/services';
+import { TimeField } from './TimeField';
 import { Chip, ChipRow, Field, colors } from './ui';
-
-/** "9:00" and "900" become "09:00" when the box is left. Anything else is left for the save check to explain. */
-const tidy = (v: string) => {
-  const m = /^\s*(\d{1,2})[:.]?(\d{2})\s*$/.exec(v);
-  return m ? `${m[1]!.padStart(2, '0')}:${m[2]}` : v;
-};
-
-export function TimeField({ label, value, onChange }: { label: string; value: string; onChange: (v: string) => void }) {
-  return <Field label={`${label} (24 hour)`} value={value} onChangeText={onChange} onBlur={() => onChange(tidy(value))} keyboardType="numbers-and-punctuation" placeholder="09:00" maxLength={5} />;
-}
 
 /** One person's work days and hours. Nothing to name or pick: just days and times. */
 export function HoursFields({ value, onChange }: { value: WeekDraft; onChange: (v: WeekDraft) => void }) {

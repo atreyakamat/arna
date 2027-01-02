@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Text } from 'react-native';
 import type { Shift } from '@arna/validation';
+import { TimeField } from './TimeField';
 import { Button, Card, ErrorBanner, Field, colors } from './ui';
 import { errorMessage } from '../errors';
 import { useServices } from '../services';
@@ -28,8 +29,8 @@ export function NewShift({ onCreated, onCancel }: { onCreated: (s: Shift) => voi
       <Text style={{ fontWeight: '700', color: colors.ink, marginBottom: 6 }}>New shift</Text>
       <ErrorBanner message={error} />
       <Field label="Name" value={name} onChangeText={setName} maxLength={60} placeholder="Day" />
-      <Field label="Starts (HH:MM, 24 hour)" value={start} onChangeText={setStart} keyboardType="numbers-and-punctuation" />
-      <Field label="Ends (HH:MM, 24 hour)" value={end} onChangeText={setEnd} keyboardType="numbers-and-punctuation" hint="A shift must end on the same day it starts." />
+      <TimeField label="Starts" value={start} onChange={setStart} />
+      <TimeField label="Ends" value={end} onChange={setEnd} hint="A shift must end on the same day it starts." />
       <Field label="Late after (minutes grace)" value={grace} onChangeText={setGrace} keyboardType="number-pad" />
       <Button title="Add shift" onPress={() => void save()} busy={busy} disabled={!name.trim()} />
       {onCancel ? <Button title="Cancel" variant="secondary" onPress={onCancel} /> : null}

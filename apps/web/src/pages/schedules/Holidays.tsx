@@ -1,3 +1,4 @@
+import { formatDateShort } from '@arna/business-logic'
 import { useState, type FormEvent } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ImportHolidays } from '../../components/ImportHolidays'
@@ -88,7 +89,7 @@ function HolidayRow({ holiday, onRemove, removing, onChanged }: { holiday: { dat
   }
   return (
     <li className="flex items-center justify-between px-4 py-3 text-sm">
-      <span><span className="font-mono text-xs">{holiday.date}</span> · <span className="font-medium">{holiday.name}</span></span>
+      <span><span className="text-slate-600">{formatDateShort(holiday.date)} {holiday.date.slice(0, 4)}</span> · <span className="font-medium">{holiday.name}</span></span>
       <span className="flex gap-2">
         <Button variant="secondary" aria-label={`Edit ${holiday.name}`} onClick={() => setEditing(true)}>Edit</Button>
         <Button variant="secondary" disabled={removing} onClick={onRemove}>Remove</Button>

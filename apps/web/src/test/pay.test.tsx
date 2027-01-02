@@ -2,7 +2,7 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { DEMO_ACCOUNTS, ServiceError } from '@arna/services'
-import { renderApp } from './render'
+import { openPage, renderApp } from './render'
 
 const NOW = Date.parse('2026-12-16T10:00:00+05:30')
 const NEAR = { latitude: 15.594, longitude: 73.8081 }
@@ -40,7 +40,7 @@ describe('Performance page', () => {
     await world()
     const user = userEvent.setup()
     await signIn(user)
-    await user.click(await screen.findByRole('link', { name: 'Performance' }))
+    await openPage(user, 'All the numbers')
     const name = await screen.findByRole('button', { name: 'Demo Employee' }, { timeout: 4000 })
     expect(screen.getByRole('group', { name: /Late arrivals/ })).toBeTruthy()
     await user.click(name)
@@ -63,7 +63,7 @@ describe('Performance page', () => {
     await world()
     const user = userEvent.setup()
     await signIn(user)
-    await user.click(await screen.findByRole('link', { name: 'Performance' }))
+    await openPage(user, 'Pay')
     await user.click(await screen.findByRole('tab', { name: 'Pay per person' }, { timeout: 4000 }))
     await user.selectOptions(await screen.findByLabelText('Employee'), 'Demo Employee')
     await user.type(screen.getByLabelText('₹ a month'), '30000')
@@ -79,7 +79,7 @@ describe('Performance page', () => {
     expect(await screen.findByText('Penalty sent. It counts only once the employee signs for it.')).toBeTruthy()
     expect(await screen.findByText('Waiting for a signature', { selector: 'span' })).toBeTruthy()
 
-    await user.click(screen.getByRole('tab', { name: 'Salary' }))
+    await user.click(screen.getByRole('tab', { name: 'Salary sheet' }))
     expect(await screen.findByText('Draft')).toBeTruthy()
     expect(await screen.findAllByText('₹30,000 a month')).not.toHaveLength(0)
     expect(screen.getByText('1 check-in never checked out (counted 0)')).toBeTruthy()
@@ -110,8 +110,7 @@ describe('Performance page', () => {
     onTestFinished(() => { vi.useRealTimers() })
     const user = userEvent.setup()
     await signIn(user, 'admin')
-    await user.click(await screen.findByRole('link', { name: 'Performance' }))
-    await user.click(await screen.findByRole('tab', { name: 'Salary' }, { timeout: 4000 }))
+    await openPage(user, 'Pay')
     await user.click(await screen.findByRole('button', { name: 'Demo Employee' }))
     const table = await screen.findByRole('table', { name: 'Demo Employee, salary day by day' })
     const rows = within(table).getAllByRole('row').map((r) => r.textContent ?? '')
@@ -140,8 +139,7 @@ describe('Performance page', () => {
     onTestFinished(() => { vi.useRealTimers() })
     const user = userEvent.setup()
     await signIn(user)
-    await user.click(await screen.findByRole('link', { name: 'Performance' }))
-    await user.click(await screen.findByRole('tab', { name: 'Hours by day' }, { timeout: 4000 }))
+    await openPage(user, 'Hours by day')
     const row = () => screen.getByText('Demo Employee').closest('tr')!.textContent
     await screen.findByText('Demo Employee')
     expect(row()).toContain('Not in yet')
@@ -157,8 +155,7 @@ describe('Performance page', () => {
     renderApp({ requireMfa: false, now: () => NOW })
     const user = userEvent.setup()
     await signIn(user)
-    await user.click(await screen.findByRole('link', { name: 'Performance' }))
-    await user.click(await screen.findByRole('tab', { name: 'Settings' }, { timeout: 4000 }))
+    await openPage(user, 'Rules')
     await user.type(await screen.findByLabelText('Penalty amount (₹)'), '300')
     await user.click(screen.getByLabelText('Separate casual and sick days'))
     await user.type(screen.getByLabelText('Casual days'), '8')
@@ -169,6 +166,26 @@ describe('Performance page', () => {
     expect(screen.getByText('8 casual + 7 sick days')).toBeTruthy()
   })
 
+  it.each([
+    ['/performance?tab=salary', 'Pay', 'Salary sheet'],
+    ['/performance?tab=adjustments', 'Pay', 'Penalties and incentives'],
+    ['/performance?tab=rates', 'Pay', 'Pay per person'],
+    ['/performance?tab=hours', 'All the numbers', 'Hours by day'],
+    ['/performance', 'All the numbers', 'Whole month'],
+  ])('the old address %s still opens the right place', async (address, heading, tab) => {
+    renderApp({ requireMfa: false, now: () => NOW }, address)
+    await signIn(userEvent.setup())
+    expect(await screen.findByRole('heading', { level: 1, name: heading }, { timeout: 4000 })).toBeTruthy()
+    expect(screen.getByRole('tab', { name: tab }).getAttribute('aria-selected')).toBe('true')
+  })
+
+  it('the old settings address opens the rules, for leave, pay and the scorecard', async () => {
+    renderApp({ requireMfa: false, now: () => NOW }, '/performance?tab=settings')
+    await signIn(userEvent.setup())
+    expect(await screen.findByRole('heading', { level: 1, name: 'Rules' }, { timeout: 4000 })).toBeTruthy()
+    expect(await screen.findByText('Scorecard levels')).toBeTruthy()
+  })
+
   it('the Admin types the day pay starts on and it applies at once; a Super User only sees it', async () => {
     vi.useFakeTimers({ toFake: ['Date'] })
     vi.setSystemTime(NOW)
@@ -176,8 +193,7 @@ describe('Performance page', () => {
     const services = await world()
     const user = userEvent.setup()
     await signIn(user, 'admin')
-    await user.click(await screen.findByRole('link', { name: 'Performance' }))
-    await user.click(await screen.findByRole('tab', { name: 'Settings' }))
+    await openPage(user, 'Rules')
     const box = await screen.findByLabelText('Pay starts on day')
     const save = screen.getByRole('button', { name: 'Save pay dates' }) as HTMLButtonElement
     expect(save.disabled).toBe(true)
@@ -195,18 +211,10 @@ describe('Performance page', () => {
     renderApp({ requireMfa: false })
     const user = userEvent.setup()
     await signIn(user)
-    await user.click(await screen.findByRole('link', { name: 'Performance' }))
-    await user.click(await screen.findByRole('tab', { name: 'Settings' }))
+    await openPage(user, 'Rules')
     expect(await screen.findByText('Only the Admin can change the pay dates.')).toBeTruthy()
     expect(screen.queryByLabelText('Pay starts on day')).toBeNull()
     expect(screen.queryByRole('button', { name: 'Save pay dates' })).toBeNull()
-  })
-
-  it('the old Pay address opens Performance', async () => {
-    renderApp({ requireMfa: false, now: () => NOW }, '/pay')
-    const user = userEvent.setup()
-    await signIn(user)
-    expect(await screen.findByRole('heading', { name: 'Performance' }, { timeout: 4000 })).toBeTruthy()
   })
 })
 
@@ -215,7 +223,7 @@ describe('Checklists: as required', () => {
     const { services } = renderApp({ requireMfa: false, now: () => NOW })
     const user = userEvent.setup()
     await signIn(user)
-    await user.click(await screen.findByRole('link', { name: 'Checklists' }))
+    await openPage(user, 'Checklists')
     await user.click(await screen.findByRole('tab', { name: 'Shared duties' }))
     await user.click(await screen.findByRole('button', { name: 'New checklist item' }))
     await user.type(screen.getByLabelText('Title'), 'Clean the spill')
@@ -229,8 +237,8 @@ describe('Checklists: as required', () => {
   })
 })
 
-describe('Monthly statement download', () => {
-  it('Download salary statement hands over an Excel file named for the month, with the people in it', async () => {
+describe('Salary sheet download', () => {
+  it('Download salary sheet hands over an Excel file named for the month, with the people in it', async () => {
     vi.useFakeTimers({ toFake: ['Date'] })
     vi.setSystemTime(NOW)
     onTestFinished(() => { vi.useRealTimers(); vi.restoreAllMocks() })
@@ -245,16 +253,15 @@ describe('Monthly statement download', () => {
 
     const user = userEvent.setup()
     await signIn(user)
-    await user.click(await screen.findByRole('link', { name: 'Performance' }))
-    await user.click(await screen.findByRole('tab', { name: 'Salary' }, { timeout: 4000 }))
-    await user.click(await screen.findByRole('button', { name: 'Download salary statement' }))
-    await waitFor(() => expect(names).toEqual(['arna-salary-statement-2026-12.xlsx']))
+    await openPage(user, 'Pay')
+    await user.click(await screen.findByRole('button', { name: 'Download salary sheet (Excel)' }))
+    await waitFor(() => expect(names).toEqual(['arna-salary-sheet-2026-12-draft.xlsx']))
     expect(click).toHaveBeenCalledTimes(1)
     expect(blobs[0]!.type).toBe('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
     expect(blobs[0]!.size).toBeGreaterThan(1000)
   })
 
-  it('shows the error and downloads nothing when the statement cannot be read', async () => {
+  it('shows the error and downloads nothing when the sheet cannot be read', async () => {
     vi.useFakeTimers({ toFake: ['Date'] })
     vi.setSystemTime(NOW)
     onTestFinished(() => { vi.useRealTimers(); vi.restoreAllMocks() })
@@ -263,9 +270,8 @@ describe('Monthly statement download', () => {
     const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined)
     const user = userEvent.setup()
     await signIn(user)
-    await user.click(await screen.findByRole('link', { name: 'Performance' }))
-    await user.click(await screen.findByRole('tab', { name: 'Salary' }, { timeout: 4000 }))
-    await user.click(await screen.findByRole('button', { name: 'Download salary statement' }))
+    await openPage(user, 'Pay')
+    await user.click(await screen.findByRole('button', { name: 'Download salary sheet (Excel)' }))
     expect(await screen.findByText(/Choose a month in the last two years/)).toBeTruthy()
     expect(click).not.toHaveBeenCalled()
   })

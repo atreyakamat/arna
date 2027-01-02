@@ -2,7 +2,7 @@ import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it } from 'vitest'
 import { DEMO_ACCOUNTS } from '@arna/services'
-import { renderApp } from './render'
+import { openPage, renderApp } from './render'
 
 async function open() {
   const r = renderApp({ requireMfa: false })
@@ -10,7 +10,7 @@ async function open() {
   await user.type(screen.getByLabelText('Phone number'), DEMO_ACCOUNTS.superUser.phone)
   await user.type(screen.getByLabelText('Password'), DEMO_ACCOUNTS.superUser.password)
   await user.click(screen.getByRole('button', { name: 'Sign in' }))
-  await user.click(await screen.findByRole('link', { name: 'Workplaces' }))
+  await openPage(user, 'Workplaces')
   await screen.findByRole('heading', { name: 'Workplaces' })
   return { ...r, user }
 }
@@ -19,7 +19,7 @@ describe('Workplaces page', () => {
   it('shows the seeded workplace with default radius and assigned count', async () => {
     await open()
     const card = (await screen.findByText(/Demo Shop/)).closest('[data-card]')! as HTMLElement
-    expect(card.textContent).toContain('geofence 200 m')
+    expect(card.textContent).toContain('check-in within 200 m')
     await waitFor(() => expect(card.textContent).toContain('1 employee(s) assigned'))
   })
 
@@ -31,7 +31,7 @@ describe('Workplaces page', () => {
     await user.click(screen.getByRole('button', { name: 'Save workplace' }))
     const card = (await screen.findByText('Mapusa Kiosk')).closest('[data-card]')! as HTMLElement
     expect(card.textContent).toContain('15.5917, 73.8087')
-    expect(card.textContent).toContain('geofence 100 m')
+    expect(card.textContent).toContain('check-in within 100 m')
   })
 
   it('rejects bad coordinates and a zero radius', async () => {
@@ -43,8 +43,8 @@ describe('Workplaces page', () => {
     expect((await screen.findAllByRole('alert'))[0]!.textContent).toMatch(/latitude and longitude/)
     await user.clear(screen.getByLabelText('Coordinates'))
     await user.type(screen.getByLabelText('Coordinates'), '15.5, 73.8')
-    await user.clear(screen.getByLabelText('Geofence radius (metres)'))
-    await user.type(screen.getByLabelText('Geofence radius (metres)'), '0')
+    await user.clear(screen.getByLabelText('Check-in area (metres around the place)'))
+    await user.type(screen.getByLabelText('Check-in area (metres around the place)'), '0')
     await user.click(screen.getByRole('button', { name: 'Save workplace' }))
     await waitFor(() => expect(screen.getAllByRole('alert').length).toBeGreaterThan(0))
   })
@@ -58,10 +58,10 @@ describe('Workplaces page', () => {
     await user.click(box)
     await waitFor(() => expect(card.textContent).toContain('0 employee(s) assigned'))
     await user.click(within(card).getByRole('button', { name: 'Edit' }))
-    await user.clear(screen.getByLabelText('Geofence radius (metres)'))
-    await user.type(screen.getByLabelText('Geofence radius (metres)'), '350')
+    await user.clear(screen.getByLabelText('Check-in area (metres around the place)'))
+    await user.type(screen.getByLabelText('Check-in area (metres around the place)'), '350')
     await user.click(screen.getByRole('button', { name: 'Save workplace' }))
-    await waitFor(() => expect(screen.getByText(/geofence 350 m/)).toBeTruthy())
+    await waitFor(() => expect(screen.getByText(/check-in within 350 m/)).toBeTruthy())
   })
 
   it('tags the office people who receive a property\'s requests', async () => {

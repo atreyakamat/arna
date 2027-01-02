@@ -59,7 +59,8 @@ describe('mobile navigation matches the shared tab list', () => {
     const { mobileTabsFor } = await import('@arna/shared');
     for (const [group, role] of [['(employee)', 'employee'], ['(management)', 'admin']] as const) {
       const layout = read(join(root, 'apps', 'mobile', 'app', group, '_layout.tsx'));
-      const screens = [...layout.matchAll(/Tabs\.Screen name="([\w-]+)"/g)].map((m) => m[1]);
+      // a screen with href: null has a route and no tab of its own (old addresses, the bell and the gear)
+      const screens = [...layout.matchAll(/Tabs\.Screen name="([\w-]+)"[^\n]*/g)].filter((m) => !m[0].includes('href: null')).map((m) => m[1]);
       expect(screens).toEqual([...mobileTabsFor(role)]);
     }
   });
@@ -117,9 +118,10 @@ describe('phone: permissions up front, people management, live screens', () => {
   it('a refused permission never blocks the app: Continue is always offered', () => {
     expect(read(join(mobile, 'src', 'screens', 'Permissions.tsx'))).toMatch(/Continue without allowing/);
   });
-  it.each(['person', 'add-person'])('management can reach the %s screen from More', (name) => {
-    expect(statSync(join(mobile, 'app', '(management)', 'more', `${name}.tsx`)).isFile()).toBe(true);
-    expect(read(join(mobile, 'app', '(management)', 'more', '_layout.tsx'))).toContain(`name="${name}"`);
+  it.each(['person', 'add-person'])('management can reach the %s screen from People', (name) => {
+    expect(statSync(join(mobile, 'app', '(management)', 'people', `${name}.tsx`)).isFile()).toBe(true);
+    // and the address it had under More still leads there
+    expect(read(join(mobile, 'app', '(management)', 'more', `${name}.tsx`))).toContain(`/people/${name}`);
   });
   it('screens refresh themselves from the live feed and a 30 s safety poll', () => {
     const hook = read(join(mobile, 'src', 'useAsync.ts'));

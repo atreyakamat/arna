@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { WEEKDAY_NAMES, addDays, istDate, type ResolvedDay } from '@arna/business-logic'
+import { addDays, formatDateShort, istDate, type ResolvedDay } from '@arna/business-logic'
 import { hoursLabel, newWeek, saveWeek, shiftForHours, weekFromSchedule, weekHours, type WeekDraft } from '@arna/services'
 import { type Shift } from '@arna/validation'
 import { HoursFields } from '../../components/HoursFields'
@@ -115,7 +115,7 @@ function Overrides({ employeeId, shifts, current }: { employeeId: string; shifts
         <ul className="mt-3 divide-y divide-slate-100 text-sm">
           {list.data.map((o) => (
             <li key={o.date} className="flex items-center justify-between py-2">
-              <span><span className="font-mono text-xs">{o.date}</span> · {o.isOff ? 'Day off' : `Works ${hours(o.shiftId)}`}</span>
+              <span><span className="text-slate-600">{formatDateShort(o.date)}</span> · {o.isOff ? 'Day off' : `Works ${hours(o.shiftId)}`}</span>
               <Button variant="secondary" disabled={remove.isPending} onClick={() => remove.mutate(o.date)}>Remove</Button>
             </li>
           ))}
@@ -152,7 +152,7 @@ function Preview({ employeeId, shifts }: { employeeId: string; shifts: Shift[] }
       <ul className="grid gap-1 text-sm sm:grid-cols-2" aria-label="Schedule preview">
         {preview.data?.map(({ date, day }) => (
           <li key={date} className="flex items-center justify-between rounded border border-slate-100 px-3 py-1.5">
-            <span><span className="font-mono text-xs">{date}</span> <span className="text-slate-500">{WEEKDAY_NAMES[new Date(`${date}T00:00:00Z`).getUTCDay()]!.slice(0, 3)}</span></span>
+            <span>{formatDateShort(date)}</span>
             {label(day)}
           </li>
         ))}

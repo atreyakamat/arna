@@ -18,8 +18,12 @@ describe('one employee, one month, in one place', () => {
     await signIn(user, who)
     await user.click(await screen.findByRole('link', { name: 'Demo Employee' }))
     expect(await screen.findByRole('heading', { name: 'Demo Employee' })).toBeTruthy()
-    for (const label of ['Present days', 'Absent', 'Half days', 'Working days considered', 'Attendance rate', 'On time']) {
-      expect(await screen.findByText(label)).toBeTruthy()
+    // days, tasks, penalties, incentives and pay, all on the one page
+    for (const name of ['How they are doing', 'Every day', 'Tasks and checklist', /^Pay, /, 'Penalties and incentives', 'Leave']) {
+      expect(await screen.findByRole('heading', { name })).toBeTruthy()
+    }
+    for (const label of ['Present days', 'Half days', 'Late arrivals', 'Days counted for pay', 'Attendance', 'On time', 'Tasks on time', 'Checklist', 'Hours']) {
+      expect(screen.getByText(label)).toBeTruthy()
     }
     const strip = screen.getByRole('list', { name: 'Day by day' })
     expect(within(strip).getAllByRole('listitem').length).toBeGreaterThanOrEqual(28)
@@ -69,6 +73,10 @@ describe('one employee, one month, in one place', () => {
     const user = userEvent.setup()
     await signIn(user, 'superUser')
     await user.click(await screen.findByRole('link', { name: 'Demo Employee' }))
+    // each day says what it was in words, never a code
+    const days = await screen.findByRole('list', { name: 'Day by day' })
+    expect(within(days).getByText('No check-out')).toBeTruthy()
+    expect(within(days).queryByText(/^(P|WO|HD|A|CL|SL)$/)).toBeNull()
     const flags = await screen.findByRole('list', { name: 'Flags' })
     expect(within(flags).getByText('Very short')).toBeTruthy()
     expect(within(flags).getByText('Never checked out')).toBeTruthy()

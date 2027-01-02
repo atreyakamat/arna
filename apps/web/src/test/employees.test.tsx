@@ -2,15 +2,15 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it } from 'vitest'
 import { DEMO_ACCOUNTS } from '@arna/services'
-import { renderApp } from './render'
+import { openPage, renderApp } from './render'
 
 async function signInAs(account: { phone: string; password: string }) {
   const user = userEvent.setup()
   await user.type(screen.getByLabelText('Phone number'), account.phone)
   await user.type(screen.getByLabelText('Password'), account.password)
   await user.click(screen.getByRole('button', { name: 'Sign in' }))
-  await user.click(await screen.findByRole('link', { name: 'Employees' }))
-  await screen.findByRole('heading', { name: 'Employees' })
+  await openPage(user, 'Team')
+  await screen.findByRole('heading', { name: 'Team' })
   return user
 }
 const opts = { requireMfa: false, tempPassword: () => 'Temp-Pass-1' }
@@ -117,7 +117,7 @@ describe('Employees page', () => {
     await user.click(screen.getByRole('button', { name: 'Create account' }))
     expect(await screen.findByText('Account created for Meera Shah')).toBeTruthy()
     expect(screen.getByText(/ID:/)).toBeTruthy()
-    expect(screen.getByText(/start on 20/)).toBeTruthy()
+    expect(screen.getByText(/start on [A-Z][a-z]{2} \d/)).toBeTruthy()
     const meera = (await services.employees.list()).find((p) => p.fullName === 'Meera Shah')!
     const rows = await services.schedules.listWeekly(meera.id)
     expect(rows.map((r) => r.weekday).sort()).toEqual([0, 1, 2, 3, 4, 5, 6])

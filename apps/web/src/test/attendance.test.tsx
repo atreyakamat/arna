@@ -2,7 +2,7 @@ import { screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { DEMO_ACCOUNTS } from '@arna/services'
-import { renderApp } from './render'
+import { openPage, renderApp } from './render'
 
 // Fixed clock: Wednesday 09:05 IST, inside the 10 minute grace of the 09:00 demo shift. A wall-clock `now` made the
 // seeded check-in 'late' after 09:10 IST (and on Sundays no shift applies), so counts changed with the time of day.
@@ -37,7 +37,7 @@ async function openAttendance() {
   await seed(services)
   const user = userEvent.setup()
   await signInManager(user)
-  await user.click(await screen.findByRole('link', { name: /Attendance/ }))
+  await openPage(user, 'Attendance')
   return { services, user }
 }
 
@@ -67,7 +67,7 @@ describe('Attendance page', () => {
     await services.auth.signOut()
     const user = userEvent.setup()
     await signInManager(user)
-    await user.click(await screen.findByRole('link', { name: /Attendance/ }))
+    await openPage(user, 'Attendance')
     await user.click(await screen.findByRole('tab', { name: 'Records' }))
     const table = await screen.findByRole('table')
     const row = within(table).getByText('Sent later').closest('tr')!
@@ -101,7 +101,7 @@ describe('Attendance page', () => {
 
     const user = userEvent.setup()
     await signInManager(user)
-    await user.click(screen.getByRole('link', { name: /Attendance/ }))
+    await openPage(user, 'Attendance')
     await user.click(await screen.findByRole('button', { name: /See flagged/ }))
     const table = await screen.findByRole('table')
     expect(within(table).getByText('“Delivery to a customer”')).toBeTruthy()

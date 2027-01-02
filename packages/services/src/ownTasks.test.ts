@@ -24,7 +24,7 @@ describe('staff add their own tasks (mirrors 0071)', () => {
 
 describe('tapping the manager notice for a staff-added task', () => {
   it('opens that task', () => {
-    expect(routeForNotification('admin', 'assigned_item', 'x1')).toEqual({ path: '/more/tasks', params: { item: 'x1' } });
+    expect(routeForNotification('admin', 'assigned_item', 'x1')).toEqual({ path: '/work', params: { item: 'x1' } });
   });
 });
 
@@ -126,11 +126,11 @@ describe('staff add daily, monthly and as-required tasks; a manager approves eac
     const id = await s.checklists.addMyDailyTask({ title: 'Water the plants' });
     await as('superUser');
     expect((await loadDashboard(s, NOW)).attention.find((a) => a.key === 'own_tasks')).toMatchObject({
-      count: 1, title: '1 new task from staff to approve', detail: 'Demo Employee', web: '/checklists', mobile: { pathname: '/more/own-tasks' },
+      count: 1, title: '1 new task from staff to approve', detail: 'Demo Employee', web: '/checklists', mobile: { pathname: '/work/own-tasks' },
     });
     await s.checklists.decideOwnTask({ id, approve: true });
     expect((await loadDashboard(s, NOW)).attention.find((a) => a.key === 'own_tasks')).toBeUndefined();
-    expect(routeForNotification('admin', 'own_daily_task', 'p1')).toEqual({ path: '/more/own-tasks' });
+    expect(routeForNotification('admin', 'own_daily_task', 'p1')).toEqual({ path: '/work/own-tasks' });
     expect(routeForNotification('employee', 'own_task_decision', 'r1')).toEqual({ path: '/tasks' });
     expect(webRouteForNotification('own_daily_task')).toBe('/checklists');
   });

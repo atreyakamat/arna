@@ -1,3 +1,4 @@
+import { formatDateShort } from '@arna/business-logic'
 import { useQuery } from '@tanstack/react-query'
 import { TASK_LOG_KIND_LABEL, taskLogCsv, tickedText } from '@arna/validation'
 import { errorMessage } from '../lib/errors'
@@ -43,7 +44,7 @@ export function TaskTimes({ from, to }: Readonly<{ from: string; to: string }>) 
                 <tbody>
                   {mine.map((r) => (
                     <tr key={r.id} className="break-inside-avoid border-b border-slate-100 last:border-0">
-                      {from !== to && <td className="whitespace-nowrap px-3 py-2">{r.date}</td>}
+                      {from !== to && <td className="whitespace-nowrap px-3 py-2">{formatDateShort(r.date)}</td>}
                       <td className="px-3 py-2">{r.title}</td>
                       <td className="whitespace-nowrap px-3 py-2 text-xs text-slate-500">{TASK_LOG_KIND_LABEL[r.kind]}</td>
                       <td className={`whitespace-nowrap px-3 py-2 ${r.completedAt ? '' : 'text-red-700'}`}>{tickedText(r)}</td>

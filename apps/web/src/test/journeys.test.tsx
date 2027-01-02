@@ -3,7 +3,7 @@ import { fireEvent, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it } from 'vitest'
 import { DEMO_ACCOUNTS } from '@arna/services'
-import { renderApp } from './render'
+import { openPage, renderApp } from './render'
 
 const TEMP = 'Temp-Pass-1'
 const opts = { requireMfa: false, tempPassword: () => TEMP }
@@ -20,7 +20,7 @@ describe('onboarding journey', () => {
   it('admin creates an employee -> employee signs in with the temp password -> must change it -> lands on mobile-only page', async () => {
     const { services } = renderApp(opts)
     const admin = await signIn(DEMO_ACCOUNTS.admin.phone, DEMO_ACCOUNTS.admin.password)
-    await admin.click(await screen.findByRole('link', { name: 'Employees' }))
+    await openPage(admin, 'Team')
     await admin.click(await screen.findByRole('button', { name: 'Add employee' }))
     await admin.type(screen.getByLabelText('Full name'), 'Riya Naik')
     await admin.type(screen.getByLabelText('Phone number'), '98765 43210')
@@ -63,7 +63,7 @@ describe('negative scenarios through the UI', () => {
   it('duplicate holiday shows a conflict message and keeps the original', async () => {
     renderApp(opts)
     const user = await signIn(DEMO_ACCOUNTS.superUser.phone, DEMO_ACCOUNTS.superUser.password)
-    await user.click(await screen.findByRole('link', { name: 'Holidays' }))
+    await openPage(user, 'Holidays')
     expect(await screen.findByText('Republic Day')).toBeTruthy()
     fireEvent.change(screen.getByLabelText('Date'), { target: { value: '2026-01-26' } })
     await user.type(screen.getByLabelText('Name'), 'Impostor Day')

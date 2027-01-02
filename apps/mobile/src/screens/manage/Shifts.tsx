@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Text, View } from 'react-native';
+import { TimeField } from '../../components/TimeField';
 import { Button, Card, Empty, ErrorBanner, Field, Loading, Page, SectionTitle, Title, colors } from '../../components/ui';
 import { errorMessage } from '../../errors';
 import { useServices } from '../../services';
@@ -45,8 +46,8 @@ export default function Shifts() {
       <Card>
         <Text style={{ fontWeight: '700', color: colors.ink, marginBottom: 6 }}>{editing ? 'Change this shift' : 'Add a shift'}</Text>
         <Field label="Name" value={name} onChangeText={setName} maxLength={60} placeholder="Day" />
-        <Field label="Starts (HH:MM, 24 hour)" value={start} onChangeText={setStart} keyboardType="numbers-and-punctuation" />
-        <Field label="Ends (HH:MM, 24 hour)" value={end} onChangeText={setEnd} keyboardType="numbers-and-punctuation" hint="A shift must end on the same day it starts." />
+        <TimeField label="Starts" value={start} onChange={setStart} />
+        <TimeField label="Ends" value={end} onChange={setEnd} hint="A shift must end on the same day it starts." />
         <Field label="Late after (minutes grace)" value={grace} onChangeText={setGrace} keyboardType="number-pad" />
         <Button title={editing ? 'Save changes' : 'Add shift'} onPress={() => void add()} busy={busy} disabled={!name.trim()} />
         {editing ? <Button title="Cancel" variant="secondary" onPress={() => { setEditing(null); setName(''); setFail(null); }} /> : null}

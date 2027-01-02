@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
-import { useLocalSearchParams } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
+import { Header } from '../../components/Header';
 import { Switch, Text, View } from 'react-native';
-import { istDate, splitTaskText } from '@arna/business-logic';
+import { formatDateShort, istDate, splitTaskText } from '@arna/business-logic';
 import { EditTask } from '../../components/EditTask';
 import { FollowUpPanel } from '../../components/FollowUpPanel';
 import { TaskChat } from '../../components/TaskChat';
 import { ASSIGNED_ITEM_KIND_LABEL, ASSIGNED_ITEM_STATUS_LABEL, isItemActive, isItemUnfinished, type AssignedItem, type AssignedItemKind } from '@arna/validation';
-import { Badge, Button, Card, Chip, ChipRow, Empty, ErrorBanner, Field, Loading, Page, Segmented, Title, colors } from '../../components/ui';
+import { Badge, Button, Card, Chip, ChipRow, Empty, ErrorBanner, Field, Loading, Page, Segmented, Shortcuts, Title, colors } from '../../components/ui';
 import { SubtaskEditor, SubtaskList } from '../../components/Subtasks';
 import { DateField } from '../../components/DateField';
 import { errorMessage } from '../../errors';
@@ -34,14 +35,15 @@ function tabFor(x: AssignedItem): 'approve' | 'open' | 'done' {
 }
 
 export default function Tasks() {
-  const { assigned, employees } = useServices();
+  const { assigned, checklists, employees } = useServices();
+  const router = useRouter();
   const params = useLocalSearchParams<{ item?: string; tab?: string }>();
   const startTab = (['give', 'approve', 'open', 'done'] as const).find((t) => t === params.tab) ?? 'give';
   const [tab, setTab] = useState<'give' | 'approve' | 'open' | 'done'>(startTab);
   useEffect(() => { if (params.tab === 'give' || params.tab === 'approve' || params.tab === 'open' || params.tab === 'done') setTab(params.tab); }, [params.tab]);
   const { data, error, loading, reload } = useAsync(async () => {
-    const [items, people] = await Promise.all([assigned.list(), employees.list()]);
-    return { items, staff: people.filter((p) => p.role === 'employee' && p.isActive) };
+    const [items, people, asked] = await Promise.all([assigned.list(), employees.list(), checklists.listOwnTaskRequests({ status: 'pending' })]);
+    return { items, fromStaff: asked.length, staff: people.filter((p) => p.role === 'employee' && p.isActive) };
   });
   useReloadOnFocus(reload);
   const [limit, setLimit] = useState(PAGE);
@@ -107,8 +109,13 @@ export default function Tasks() {
   const list = params.item ? [...picked].sort((a, b) => Number(b.id === params.item) - Number(a.id === params.item)) : picked;
 
   return (
-    <Page>
-      <Title overline="One-time things for people">Tasks</Title>
+    <Page header={<Header />}>
+      <Title>Tasks</Title>
+      <Shortcuts items={[
+        { label: 'Checklists', icon: 'list-outline', onPress: () => router.push('/work/checklists') },
+        { label: 'From staff', icon: 'add-circle-outline', count: data?.fromStaff, onPress: () => router.push('/work/own-tasks') },
+        { label: 'Work report', icon: 'bar-chart-outline', onPress: () => router.push('/work/reports') },
+      ]} />
       <Segmented value={tab} onChange={setTab} options={[{ value: 'give', label: 'Give' }, { value: 'approve', label: `Approve (${waiting.length})` }, { value: 'open', label: `Open (${open.length})` }, { value: 'done', label: `Done (${done.length})` }]} />
       <ErrorBanner message={fail ?? (error ? errorMessage(error) : null)} />
       {loading && !data ? <Loading /> : null}
@@ -140,7 +147,7 @@ export default function Tasks() {
               return <Chip key={label} label={label} selected={due === d} onPress={() => setDue(due === d ? '' : d)} />;
             })}
           </ChipRow>
-          <DateField label="Or pick a date" value={due} onChange={setDue} min={today} optional hint="Stops check-out only on the day it is due. After that it carries forward as not done." />
+          <DateField label="Or pick a date" value={due} onChange={setDue} min={today} optional hint="If it is not done that day, they can still check out. You are told, and it carries forward." />
           <Text style={{ fontWeight: '700', color: colors.ink, marginBottom: 6 }}>How important?</Text>
           <Segmented value={priority} onChange={setPriority} options={[{ value: 'normal', label: 'Normal' }, { value: 'high', label: 'Urgent' }]} />
           {kind !== 'info' ? (
@@ -169,7 +176,7 @@ export default function Tasks() {
               {overdue ? <Badge text="Overdue" tone="bad" icon={null} /> : null}
             </View>
             <Text style={{ color: colors.ink, fontWeight: '700', fontSize: 16 }}>{x.title}</Text>
-            <Text style={{ color: colors.muted }}>For {x.sourceWorkplaceId && x.status === 'open' ? 'the office people' : (x.assigneeName ?? 'employee')}{x.dueDate ? ` · due ${x.dueDate}` : ''}{x.sourceWorkplaceId ? ` · site request from ${x.assignedByName ?? 'staff'}` : ''}{x.assignedById === x.assigneeId ? ' · added by them' : ''}</Text>
+            <Text style={{ color: colors.muted }}>For {x.sourceWorkplaceId && x.status === 'open' ? 'the office people' : (x.assigneeName ?? 'employee')}{x.dueDate ? ` · due ${formatDateShort(x.dueDate)}` : ''}{x.sourceWorkplaceId ? ` · site request from ${x.assignedByName ?? 'staff'}` : ''}{x.assignedById === x.assigneeId ? ' · added by them' : ''}</Text>
             {x.details ? <Text style={{ color: colors.muted, fontSize: 12 }}>{x.details}</Text> : null}
             <SubtaskList steps={x.steps ?? []} done={x.stepsDone} />
             {(x.status === 'done' || x.status === 'submitted') && x.completedNote ? <Text style={{ color: colors.ink, marginTop: 4 }}>“{x.completedNote}”</Text> : null}

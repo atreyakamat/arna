@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { istDate } from '@arna/business-logic'
+import { formatDateShort, istDate } from '@arna/business-logic'
 import { ASSIGNED_ITEM_KIND_LABEL, ASSIGNED_ITEM_STATUS_LABEL, isItemActive, isItemUnfinished, TASK_TYPE_LABEL, taskTypeOfRule, type AssignedItem } from '@arna/validation'
 import { Avatar } from '../components/Avatar'
 import { FollowUpPanel } from '../components/FollowUpPanel'
@@ -195,7 +195,7 @@ function Track() {
                     {overdue && <Badge tone="red">Overdue</Badge>}
                   </div>
                   <p className="mt-1 text-sm text-slate-600">
-                    For {x.sourceWorkplaceId && x.status === 'open' ? 'the office people' : (x.assigneeName ?? 'employee')}{x.dueDate ? ` · due ${x.dueDate}` : ''} · {x.assignedById === x.assigneeId ? 'added by them' : `given by ${x.assignedByName ?? 'management'}`}
+                    For {x.sourceWorkplaceId && x.status === 'open' ? 'the office people' : (x.assigneeName ?? 'employee')}{x.dueDate ? ` · due ${formatDateShort(x.dueDate)}` : ''} · {x.assignedById === x.assigneeId ? 'added by them' : `given by ${x.assignedByName ?? 'management'}`}
                   </p>
                   {x.details && <p className="mt-0.5 text-sm text-slate-500">{x.details}</p>}
                   <SubtaskList steps={x.steps} done={x.stepsDone} />
@@ -314,7 +314,7 @@ function ByPerson() {
                         <li key={x.id} className="flex flex-wrap items-center gap-2">
                           <span className="text-slate-900">{x.title}</span>
                           <Badge tone={statusTone[x.status]}>{ASSIGNED_ITEM_STATUS_LABEL[x.status]}</Badge>
-                          {x.dueDate && <span className="text-xs text-slate-500">due {x.dueDate}</span>}
+                          {x.dueDate && <span className="text-xs text-slate-500">due {formatDateShort(x.dueDate)}</span>}
                         </li>
                       ))}
                     </ul>

@@ -168,6 +168,14 @@ export const Loading = ({ label = 'Loading…' }: { label?: string }) => (
   <p role="status" className="py-10 text-center text-sm text-slate-500">{label}</p>
 )
 
+/** A column heading with a plain line under it that says what the numbers below mean. */
+export const Th = ({ label, help, className = '' }: { label: string; help?: string; className?: string }) => (
+  <th scope="col" className={`px-3 py-2 align-top ${className}`}>
+    {label}
+    {help && <span aria-hidden className="mt-0.5 block text-[11px] font-normal leading-snug text-slate-500">{help}</span>}
+  </th>
+)
+
 export const Empty = ({ title, hint }: { title: string; hint?: string }) => (
   <div className="rounded-xl border border-dashed border-slate-300 px-6 py-12 text-center">
     <p className="text-sm font-medium text-slate-700">{title}</p>

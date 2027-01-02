@@ -78,6 +78,7 @@ import {
   DEFAULT_ADJUSTMENT_PAISE,
   setPayRateSchema,
   paySettingsInputSchema,
+  scorecardLevelsSchema,
   setPayCycleSchema,
   setPayNoticeSchema,
   raiseTicketSchema,
@@ -100,6 +101,7 @@ import { ADMIN_ONLY_LOGIN, canManageAccount, canManageLogin, isManagement, type 
 import {
   addDays, attendanceNotificationText, NEW_HIRE_NOTE, decideGps, earlyCheckoutNotificationText, istDate, isLate, isChecklistDue, resolveDay, shiftStartInstant,
   monthlyEffectiveDue, monthlyNominalOnOrAfter, formatRupees,
+  DEFAULT_SCORECARD_LEVELS, type ScorecardLevels,
   dayHours, salaryMonthDays, penaltyStatement, payPeriodAt, payPeriodFromNow, payPeriodTitle, datesBetween, type PayCycle, type SalaryDay, type DayHours, type DayKind, type DayShift,
 } from '@arna/business-logic';
 import {
@@ -252,6 +254,7 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
   const tickets: (Ticket & { closedById: string | null })[] = [];
   const ticketMessages: TicketMessage[] = [];
   // pay (0042)
+  let levels: ScorecardLevels = structuredClone(DEFAULT_SCORECARD_LEVELS);
   const paySettings: PaySettings = { adjustmentPaise: DEFAULT_ADJUSTMENT_PAISE, dayBasis: 0, annualLeaveDays: 15, casualLeaveDays: null, sickLeaveDays: null, noticeEveryone: false, noticeTestPersonId: null };
   /** Pay periods by calendar month until someone changes the day (0085). */
   let payCycles: PayCycle[] = [{ effectiveFrom: '2000-01-01', startDay: 1 }];
@@ -2858,6 +2861,16 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
           .filter((p) => p.role === 'employee' && (p.isActive || attendance.some((e) => e.employeeId === p.id && e.istDate >= from && e.istDate <= to)))
           .sort((a, b) => a.fullName.localeCompare(b.fullName) || a.id.localeCompare(b.id))
           .flatMap((p) => daysFor(p.id, from, to).map((d) => ({ ...d, employeeId: p.id, fullName: p.fullName }))));
+      },
+      async scorecardLevels() {
+        requireManagement();
+        return clone(levels);
+      },
+      async setScorecardLevels(input) {
+        const s = requireManagement();
+        levels = parse(() => scorecardLevelsSchema.parse(input));
+        audit(s.profileId, 'scorecard.levels', 'scorecard_settings', null, 'Changed the scorecard levels');
+        return clone(levels);
       },
     },
     passwordResets: {

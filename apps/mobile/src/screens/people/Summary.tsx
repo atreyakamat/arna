@@ -1,18 +1,16 @@
 import { useState } from 'react';
 import { Pressable, RefreshControl, Text, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { addDays, formatDateShort, formatDuration, formatPercent, formatTimeIst, istDate, weekdayLetter, type StatementCode } from '@arna/business-logic';
-import { FLAG_LABEL, loadEmployeeSummary } from '@arna/services';
-import { Avatar, Badge, Button, Card, ErrorBanner, InfoLine, Loading, Page, SectionTitle, StatTile, Title, colors, type Tone } from '../../components/ui';
+import { addDays, formatDateShort, formatDuration, formatPercent, formatRupees, formatTimeIst, istDate, payPeriodTitle, SCORECARD_COLOUR_LABEL, SCORECARD_LABEL, SCORECARD_MEASURES, scorecardMeaning } from '@arna/business-logic';
+import { FLAG_LABEL, loadPersonMonth, payText, salaryWarnings, unpaidWhy, type PersonDay } from '@arna/services';
+import { Avatar, Badge, Button, Card, ErrorBanner, InfoLine, Loading, Page, SectionTitle, Title, colors, tones, type Tone } from '../../components/ui';
 import { errorMessage } from '../../errors';
+import { monthName } from '../../months';
+import { COLOUR_TONE, VERDICT_TONE } from '../manage/Scorecard';
 import { useServices } from '../../services';
 import { useAsync } from '../../useAsync';
 
-const CODE_TONE: Record<StatementCode, Tone> = { P: 'ok', WO: 'neutral', HD: 'warn', A: 'bad', CL: 'info', SL: 'info', L: 'bad', H: 'neutral', '': 'neutral' };
-const CODE_LABEL: Record<StatementCode, string> = {
-  P: 'Present', WO: 'Weekly off', HD: 'Half day', A: 'Absent', CL: 'Casual leave', SL: 'Sick leave', L: 'Leave without pay', H: 'Public holiday', '': 'Not employed, or not yet',
-};
-const monthName = (m: string) => new Date(`${m.slice(0, 7)}-01T00:00:00Z`).toLocaleDateString('en-IN', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+const TASK_TONE = { good: 'ok', bad: 'bad', plain: 'neutral' } as const;
 const n = (v: number) => (Number.isInteger(v) ? String(v) : v.toFixed(1));
 const prev = (m: string) => `${addDays(m, -1).slice(0, 7)}-01`;
 const next = (m: string) => `${addDays(`${m.slice(0, 8)}28`, 4).slice(0, 7)}-01`;
@@ -23,13 +21,14 @@ const next = (m: string) => `${addDays(`${m.slice(0, 8)}28`, 4).slice(0, 7)}-01`
  * several months at once and a cheap phone should not do that every half minute.
  */
 export default function Summary() {
-  const { id = '' } = useLocalSearchParams<{ id: string }>();
+  const { id = '', month: asked } = useLocalSearchParams<{ id: string; month?: string }>();
   const services = useServices();
   const router = useRouter();
   const thisMonth = `${istDate().slice(0, 7)}-01`;
-  const [month, setMonth] = useState(thisMonth);
+  const [month, setMonth] = useState(asked && /^\d{4}-\d{2}$/.test(asked) ? `${asked}-01` : thisMonth);
+  const [allFlags, setAllFlags] = useState(false);
   const [day, setDay] = useState(''); // '' = the whole month
-  const { data, error, loading, reload } = useAsync(() => loadEmployeeSummary(services, { employeeId: id, month }), [id, month]);
+  const { data, error, loading, reload } = useAsync(() => loadPersonMonth(services, { employeeId: id, month }), [id, month]);
 
   const header = (
     <>
@@ -43,7 +42,7 @@ export default function Summary() {
   if (loading && !data) return <Page><Title>Month summary</Title><Loading /></Page>;
   if (!data) return <Page><Title>Month summary</Title><ErrorBanner message={error ? errorMessage(error) : 'Nothing to show.'} />{header}</Page>;
 
-  const { person, summary: s, strip, trend, leave, flagged, openDays } = data;
+  const { person, summary: s, trend, leave, flagged, openDays, card, levels, days, tasks, adjustments, salary, salaryFinal, payPeriod, payPeriodOver } = data;
   const flagDays = new Set([...flagged.map((f) => f.event.istDate), ...openDays]);
   const picked = flagDays.has(day) ? day : '';
   const t = s.totals;
@@ -62,87 +61,93 @@ export default function Summary() {
       {header}
       <ErrorBanner message={error ? errorMessage(error) : null} />
 
-      {s.flags.length > 0 ? (
-        <View accessibilityRole="alert" style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 12 }}>
-          {s.flags.map((f) => <Badge key={f} text={f} tone="warn" icon={null} />)}
-        </View>
+      {card && levels ? (
+        <Card>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginBottom: 6 }}>
+            <Badge text={SCORECARD_COLOUR_LABEL[card.colour]} tone={COLOUR_TONE[card.colour]} icon={null} />
+            {card.flexible ? <Badge text="Flexible hours" tone="info" icon={null} /> : null}
+          </View>
+          {SCORECARD_MEASURES.filter((m) => !card.flexible || card.numbers[m].percent !== null).map((m) => {
+            const x = card.numbers[m];
+            return (
+              <View key={m} accessible style={{ paddingVertical: 7, flexDirection: 'row', gap: 12, alignItems: 'center' }}>
+                <View style={{ flex: 1 }}>
+                  <Text style={{ color: colors.ink, fontWeight: '600' }}>{SCORECARD_LABEL[m]}</Text>
+                  <Text style={{ color: colors.muted, fontSize: 12 }}>{scorecardMeaning(m, x, levels, card.flexible)}</Text>
+                </View>
+                <Text style={{ fontSize: 20, fontWeight: '800', fontVariant: ['tabular-nums'], color: x.verdict ? tones()[VERDICT_TONE[x.verdict]].strong : colors.muted }}>{x.percent === null ? '–' : `${x.percent}%`}</Text>
+              </View>
+            );
+          })}
+        </Card>
       ) : null}
 
-      {s.flexible ? <Badge text="Flexible hours" tone="info" icon={null} /> : null}
-      {s.flexible ? (
-        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginVertical: 12 }}>
-          <StatTile value={n(t.presentDays)} label="Days worked" tone="ok" />
-          <StatTile value={s.stats ? formatDuration(s.stats.workedMinutes) : '–'} label="Hours worked" />
-          <StatTile value={s.stats ? formatDuration(s.stats.avgMinutesPerPresentDay) : '–'} label="Average per day" />
-          <StatTile value={n(t.leavesCL + t.leavesSL + s.unpaidLeaveDays)} label="Leave taken" />
-        </View>
-      ) : (
-        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginBottom: 16 }}>
-          <StatTile value={n(t.presentDays)} label="Present days" tone="ok" />
-          <StatTile value={n(t.absentLeaves)} label="Absent" tone={t.absentLeaves > 0 ? 'bad' : 'neutral'} />
-          <StatTile value={s.halfDays} label="Half days" tone={s.halfDays > 0 ? 'warn' : 'neutral'} />
-          <StatTile value={n(t.workingDaysConsidered)} label={`Working days of ${t.totalDays}`} />
-          <StatTile value={formatPercent(s.stats?.attendanceRate ?? null)} label="Attendance rate" />
-          <StatTile value={formatPercent(s.stats?.punctualityRate ?? null)} label="On time" />
-        </View>
-      )}
-
-      <SectionTitle>Day by day</SectionTitle>
+      <SectionTitle>Every day</SectionTitle>
       <Card>
-        <View accessibilityLabel="Day by day" style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
-          {strip.map((d) => (
-            <Pressable
-              key={d.date} accessible disabled={!flagDays.has(d.date)} onPress={() => setDay(picked === d.date ? '' : d.date)} accessibilityLabel={`${Number(d.date.slice(8))}: ${CODE_LABEL[d.code]}${flagDays.has(d.date) ? ', flagged. Show flags' : ''}`}
-              style={{ width: 40, paddingVertical: 4, borderRadius: 8, alignItems: 'center', backgroundColor: d.code === '' ? colors.bg : colors.subtle, borderWidth: 1, borderColor: flagDays.has(d.date) ? colors.warn : d.code === 'A' || d.code === 'L' ? colors.danger : 'transparent' }}
-            >
-              <Text style={{ fontSize: 10, color: colors.muted }}>{weekdayLetter(d.date)} {Number(d.date.slice(8))}</Text>
-              <Text style={{ fontSize: 13, fontWeight: '700', color: d.code === '' ? colors.muted : CODE_TONE[d.code] === 'bad' ? colors.danger : CODE_TONE[d.code] === 'warn' ? colors.warn : colors.ink }}>{d.code || '·'}</Text>
-            </Pressable>
-          ))}
+        <Text style={{ color: colors.muted, marginBottom: 10 }}>
+          {s.stats ? `${formatDuration(s.stats.workedMinutes)} worked${month === thisMonth ? ', today included' : ''}, ${formatDuration(s.stats.avgMinutesPerPresentDay)} on a usual day. ` : ''}Each box shows the hours worked. Outlined days have a flag: tap one to see it.
+        </Text>
+        <DayGrid days={days} flagDays={flagDays} picked={picked} onPick={(d) => setDay(picked === d ? '' : d)} />
+        {picked ? (
+          <View accessibilityRole="alert" style={{ marginTop: 8 }}>
+            {openDays.includes(picked) ? <Text style={{ color: colors.ink }}>{formatDateShort(picked)}: never checked out</Text> : null}
+            {flagged.filter((f) => f.event.istDate === picked).map((f) => <Text key={f.event.id} style={{ color: colors.ink }}>{formatDateShort(picked)}, {f.event.eventType === 'check_in' ? 'in' : 'out'} {formatTimeIst(f.event.occurredAt)}: {f.flags.map((k) => FLAG_LABEL[k]).join(', ')}{f.notCounted ? ', not counted' : ''}{f.notDone.length > 0 ? `. Not done: ${f.notDone.join(', ')}` : ''}</Text>)}
+          </View>
+        ) : null}
+        <View style={{ marginTop: 10 }}>
+          <InfoLine label={s.flexible ? 'Days worked' : 'Present days'} value={`${n(t.presentDays)} of ${s.employedDays}`} />
+          {s.flexible ? null : <InfoLine label="Absent" value={s.absentDates.length > 0 ? `${s.absentDates.length} (on ${s.absentDates.map((d) => Number(d.slice(8))).join(', ')})` : '0'} />}
+          {s.flexible ? null : <InfoLine label="Half days" value={String(s.halfDays)} />}
+          {s.flexible ? null : <InfoLine label="Late arrivals" value={s.stats ? String(s.stats.lateDays) : '–'} />}
+          <InfoLine label="Days flagged for a look" value={s.stats ? `${s.stats.exceptionDays} ${s.stats.exceptionDays === 1 ? 'day' : 'days'}` : '–'} />
+          {s.flexible ? null : <InfoLine label="Days counted for pay" value={`${n(t.workingDaysConsidered)} of ${t.totalDays}`} />}
         </View>
-        <Text style={{ color: colors.muted, fontSize: 12, marginTop: 10 }}>P present · WO weekly off · HD half day · A absent · CL casual · SL sick · L leave without pay · H holiday. Outlined days have flags: tap one to see only that day.</Text>
       </Card>
 
-      <SectionTitle>Flags</SectionTitle>
+      <SectionTitle>Tasks and checklist</SectionTitle>
       <Card>
-        {picked ? <Button title={`Showing ${formatDateShort(picked)}. Show the whole month`} variant="ghost" onPress={() => setDay('')} /> : null}
-        {flagDays.size === 0 ? <Text style={{ color: colors.muted }}>Nothing flagged this month.</Text> : null}
-        {openDays.filter((d) => !picked || d === picked).map((d) => <InfoLine key={`open-${d}`} label={formatDateShort(d)} value="Never checked out" />)}
-        {flagged.filter((f) => !picked || f.event.istDate === picked).map((f) => (
-          <View key={f.event.id} style={{ paddingVertical: 6 }}>
-            <Text style={{ color: colors.ink }}>{formatDateShort(f.event.istDate)} · {f.event.eventType === 'check_in' ? 'In' : 'Out'} {formatTimeIst(f.event.occurredAt)}</Text>
-            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 4 }}>
-              {f.flags.map((k) => <Badge key={k} text={FLAG_LABEL[k]} tone="warn" icon={null} />)}
-              {f.notCounted ? <Badge text="Not counted" tone="bad" icon={null} /> : null}
+        {s.report ? <InfoLine label="Checklist done" value={s.report.checklistDue > 0 ? `${s.report.checklistDone} of ${s.report.checklistDue} (${formatPercent(s.checklistShare)})` : 'Nothing due'} /> : null}
+        {s.report && s.report.checklistMissed > 0 ? <InfoLine label="Checklist missed" value={String(s.report.checklistMissed)} /> : null}
+        {tasks.length === 0 ? <Text style={{ color: colors.muted }}>No one-time tasks given this month.</Text> : tasks.map((x, i) => (
+          <View key={`${x.title}-${i}`} style={{ flexDirection: 'row', gap: 10, alignItems: 'center', paddingVertical: 8 }}>
+            <View style={{ flex: 1 }}>
+              <Text style={{ color: colors.ink }}>{x.title}</Text>
+              {x.dueDate ? <Text style={{ color: colors.muted, fontSize: 12 }}>Due {formatDateShort(x.dueDate)}</Text> : null}
             </View>
-            {f.notDone.length > 0 ? <Text style={{ color: colors.muted, marginTop: 2 }}>Not done: {f.notDone.join(', ')}</Text> : null}
+            <Badge text={x.word} tone={TASK_TONE[x.tone]} icon={null} />
           </View>
         ))}
       </Card>
 
-      <SectionTitle>Hours and lateness</SectionTitle>
+      <SectionTitle>Penalties and incentives</SectionTitle>
       <Card>
-        {s.stats ? (
-          <>
-            <InfoLine label="Hours worked" value={formatDuration(s.stats.workedMinutes)} />
-            <InfoLine label="Average per day" value={formatDuration(s.stats.avgMinutesPerPresentDay)} />
-            {s.flexible ? null : <InfoLine label="Late arrivals" value={String(s.stats.lateDays)} />}
-            <InfoLine label="Location exceptions" value={String(s.stats.exceptionDays)} />
-          </>
-        ) : <Text style={{ color: colors.muted }}>Nothing yet for a month that has not started.</Text>}
+        {adjustments.length === 0 ? <Text style={{ color: colors.muted }}>None this month.</Text> : adjustments.map((a) => (
+          <View key={a.id} style={{ flexDirection: 'row', gap: 10, paddingVertical: 8 }}>
+            <View style={{ flex: 1 }}>
+              <Text style={{ color: colors.ink }}>{a.kind === 'penalty' ? 'Penalty' : 'Incentive'}: {a.reason}</Text>
+              <Text style={{ color: colors.muted, fontSize: 12 }}>{formatDateShort(a.workDate)} · {a.word}{a.counts ? '' : ', not counted in pay'}</Text>
+            </View>
+            <Text style={{ color: a.counts ? colors.ink : colors.muted, fontWeight: '600', textDecorationLine: a.counts ? 'none' : 'line-through' }}>{a.kind === 'penalty' ? '−' : '+'}{formatRupees(a.amountPaise)}</Text>
+          </View>
+        ))}
       </Card>
 
-      <SectionTitle>Work</SectionTitle>
+      <SectionTitle>{`Pay, ${payPeriodTitle(payPeriod.start, payPeriod.end)}`}</SectionTitle>
       <Card>
-        {s.report ? (
+        {salary === null ? <Text style={{ color: colors.muted }}>Not on this salary sheet.</Text> : (
           <>
-            <InfoLine label="Checklist done" value={s.report.checklistDue > 0 ? `${s.report.checklistDone} of ${s.report.checklistDue} (${formatPercent(s.checklistShare)})` : 'Nothing due'} />
-            <InfoLine label="Checklist missed" value={String(s.report.checklistMissed)} />
-            <InfoLine label="Tasks given" value={String(s.report.tasksGiven)} />
-            <InfoLine label="Done on time / late" value={`${s.report.doneOnTime} / ${s.report.doneLate}`} />
-            <InfoLine label="Still open" value={String(s.report.stillOpen)} />
+            <InfoLine label={payText(salary.basis, salary.amountPaise)} value={formatRupees(salary.basis === 'monthly' ? salary.basePaise + salary.deductionPaise : salary.basePaise)} />
+            {salary.deductionPaise > 0 ? <InfoLine label={`Unpaid: ${unpaidWhy(salary)}`} value={`−${formatRupees(salary.deductionPaise)}`} /> : null}
+            {salary.incentivePaise > 0 ? <InfoLine label="Incentives" value={`+${formatRupees(salary.incentivePaise)}`} /> : null}
+            {salary.penaltyPaise > 0 ? <InfoLine label="Penalties they signed for" value={`−${formatRupees(salary.penaltyPaise)}`} /> : null}
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between', borderTopWidth: 1, borderTopColor: colors.line, marginTop: 6, paddingTop: 8 }}>
+              <Text style={{ color: colors.ink, fontWeight: '700' }}>{salaryFinal ? 'Final pay' : 'Pay so far'}</Text>
+              <Text style={{ color: colors.ink, fontWeight: '800' }}>{formatRupees(salary.totalPaise)}</Text>
+            </View>
+            {!salaryFinal && salary.basis === 'monthly' && !payPeriodOver ? <Text style={{ color: colors.muted, fontSize: 12, marginTop: 4 }}>A full salary, less the days missed until today.</Text> : null}
+            {salaryWarnings(salary).map((w) => <Text key={w} style={{ color: colors.warn, fontSize: 12, marginTop: 4 }}>{w}</Text>)}
           </>
-        ) : <Text style={{ color: colors.muted }}>No checklist or task figures for this month.</Text>}
+        )}
       </Card>
 
       <SectionTitle>Leave</SectionTitle>
@@ -159,7 +164,61 @@ export default function Summary() {
         ))}
       </Card>
 
-      <Button title="Edit details" variant="secondary" icon="create-outline" onPress={() => router.push({ pathname: '/more/person', params: { id } })} />
+      <SectionTitle>Flags</SectionTitle>
+      <Card>
+        {picked ? <Button title={`Showing ${formatDateShort(picked)}. Show the whole month`} variant="ghost" onPress={() => setDay('')} /> : null}
+        {flagDays.size === 0 ? <Text style={{ color: colors.muted }}>Nothing flagged this month.</Text> : null}
+        {openDays.filter((d) => !picked || d === picked).map((d) => <InfoLine key={`open-${d}`} label={formatDateShort(d)} value="Never checked out" />)}
+        {(picked ? flagged.filter((f) => f.event.istDate === picked) : allFlags ? flagged : flagged.slice(0, 4)).map((f) => (
+          <View key={f.event.id} style={{ paddingVertical: 6 }}>
+            <Text style={{ color: colors.ink }}>{formatDateShort(f.event.istDate)} · {f.event.eventType === 'check_in' ? 'In' : 'Out'} {formatTimeIst(f.event.occurredAt)}</Text>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 4 }}>
+              {f.flags.map((k) => <Badge key={k} text={FLAG_LABEL[k]} tone="warn" icon={null} />)}
+              {f.notCounted ? <Badge text="Not counted" tone="bad" icon={null} /> : null}
+            </View>
+            {f.notDone.length > 0 ? <Text style={{ color: colors.muted, marginTop: 2 }}>Not done: {f.notDone.join(', ')}</Text> : null}
+          </View>
+        ))}
+        {!picked && !allFlags && flagged.length > 4 ? <Button title={`Show all ${flagged.length}`} variant="ghost" onPress={() => setAllFlags(true)} /> : null}
+      </Card>
+
+      <Button title="Edit details" variant="secondary" icon="create-outline" onPress={() => router.push({ pathname: '/people/person', params: { id } })} />
     </Page>
+  );
+}
+
+const DAY_TONE: Record<PersonDay['tone'], Tone> = { good: 'ok', warn: 'warn', bad: 'bad', leave: 'info', plain: 'neutral', empty: 'neutral' };
+
+/** The month as a calendar, Monday first. Each box: the date, the hours worked, and a word when the day was not an ordinary one. */
+function DayGrid({ days, flagDays, picked, onPick }: { days: PersonDay[]; flagDays: Set<string>; picked: string; onPick: (date: string) => void }) {
+  const lead = days[0] ? (new Date(`${days[0].date}T00:00:00Z`).getUTCDay() + 6) % 7 : 0;
+  const cells: (PersonDay | null)[] = [...Array.from({ length: lead }, () => null), ...days];
+  while (cells.length % 7 !== 0) cells.push(null);
+  const weeks = Array.from({ length: cells.length / 7 }, (_, i) => cells.slice(i * 7, i * 7 + 7));
+  return (
+    <View accessibilityLabel="Every day" style={{ gap: 4 }}>
+      <View style={{ flexDirection: 'row', gap: 4 }}>
+        {['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((w) => <Text key={w} style={{ flex: 1, textAlign: 'center', fontSize: 11, color: colors.muted }}>{w}</Text>)}
+      </View>
+      {weeks.map((week, wi) => (
+        <View key={wi} style={{ flexDirection: 'row', gap: 4 }}>
+          {week.map((d, i) => {
+            if (!d) return <View key={`gap-${i}`} style={{ flex: 1 }} />;
+            const flagged = flagDays.has(d.date);
+            const tone = tones()[DAY_TONE[d.tone]];
+            const word = d.hours === null || d.code !== 'P' || d.tone === 'warn' ? d.word : '';
+            return (
+              <Pressable key={d.date} accessible disabled={!flagged} onPress={() => onPick(d.date)}
+                accessibilityLabel={`${Number(d.date.slice(8))}: ${[d.word, d.hours ? `${d.hours} hours` : ''].filter(Boolean).join(', ') || 'nothing yet'}${flagged ? '. Flagged, show it' : ''}`}
+                style={{ flex: 1, minHeight: 50, borderRadius: 8, paddingVertical: 4, alignItems: 'center', backgroundColor: d.tone === 'empty' ? 'transparent' : tone.bg, borderWidth: picked === d.date ? 2 : 1, borderColor: flagged ? colors.warn : 'transparent' }}>
+                <Text style={{ fontSize: 10, color: colors.muted }}>{Number(d.date.slice(8))}</Text>
+                {d.hours ? <Text style={{ fontSize: 12, fontWeight: '700', color: tone.fg, fontVariant: ['tabular-nums'] }}>{d.hours}</Text> : null}
+                {word ? <Text style={{ fontSize: 9, color: tone.fg, textAlign: 'center' }}>{word}</Text> : null}
+              </Pressable>
+            );
+          })}
+        </View>
+      ))}
+    </View>
   );
 }

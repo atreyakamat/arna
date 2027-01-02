@@ -65,11 +65,12 @@ describe('web auth flows', () => {
     await waitFor(() => expect(screen.getByRole('navigation', { name: 'Main' })).toBeTruthy())
   })
 
-  it('management sees every area in the nav (Reports included, Tickets now part of Tasks)', async () => {
+  it('management gets four tabs and a Settings gear, on the phone and on the computer alike', async () => {
     renderApp({ requireMfa: false })
     await signIn(DEMO_ACCOUNTS.admin.phone, DEMO_ACCOUNTS.admin.password)
     const nav = await screen.findByRole('navigation', { name: 'Main' })
-    expect(nav.querySelectorAll('a')).toHaveLength(12)
+    expect([...nav.querySelectorAll('a')].map((a) => a.firstChild!.textContent)).toEqual(['Today', 'Tasks', 'People', 'Pay'])
+    expect(screen.getByRole('link', { name: 'Settings' })).toBeTruthy()
     expect(screen.queryByRole('link', { name: 'Tickets' })).toBeNull()
   })
 })

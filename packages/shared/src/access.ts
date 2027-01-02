@@ -3,15 +3,31 @@ import { isManagement, type AppRole } from './enums';
 /** Web is for management only (docs/product-scope.md). Employees are mobile-only. */
 export const canUseWeb = (role: AppRole) => isManagement(role);
 
-export type WebArea = 'today' | 'insights' | 'reports' | 'employees' | 'attendance' | 'checklists' | 'tasks' | 'leave' | 'tickets' | 'performance' | 'workplaces' | 'schedules' | 'audit';
-export const WEB_AREAS: readonly WebArea[] = ['today', 'insights', 'reports', 'employees', 'attendance', 'checklists', 'tasks', 'leave', 'tickets', 'performance', 'workplaces', 'schedules', 'audit'];
+export type WebArea = 'today' | 'insights' | 'reports' | 'people' | 'employees' | 'attendance' | 'checklists' | 'tasks' | 'leave' | 'tickets' | 'performance' | 'pay' | 'workplaces' | 'schedules' | 'audit' | 'settings';
+export const WEB_AREAS: readonly WebArea[] = ['today', 'insights', 'reports', 'people', 'employees', 'attendance', 'checklists', 'tasks', 'leave', 'tickets', 'performance', 'pay', 'workplaces', 'schedules', 'audit', 'settings'];
 
-export type MobileTab = 'today' | 'tasks' | 'history' | 'leave-pay' | 'profile' | 'overview' | 'activity' | 'requests' | 'reports' | 'more';
-/** Tabs shown on mobile per role (must match the Tabs in apps/mobile/app/(employee|management)/_layout.tsx). */
+export type MobileTab = 'today' | 'tasks' | 'history' | 'leave-pay' | 'profile' | 'overview' | 'work' | 'people' | 'salary';
+/** Tabs shown on mobile per role (the ones with a button; must match the Tabs in apps/mobile/app/(employee|management)/_layout.tsx). */
 export function mobileTabsFor(role: AppRole): readonly MobileTab[] {
   return isManagement(role)
-    ? ['overview', 'activity', 'requests', 'reports', 'more']
+    ? ['overview', 'work', 'people', 'salary']
     : ['today', 'tasks', 'history', 'leave-pay', 'profile'];
+}
+
+/** The four places a manager works in, and the pages inside each. Everything that is set once sits behind the gear. */
+export type WebSection = 'today' | 'tasks' | 'people' | 'pay' | 'settings';
+export const WEB_SECTIONS: Record<WebSection, { home: WebArea; /** Shown as links at the top of the section. */ pages: readonly WebArea[]; /** Reached from inside a page. */ inside: readonly WebArea[] }> = {
+  today: { home: 'today', pages: ['today', 'attendance'], inside: [] },
+  tasks: { home: 'tasks', pages: ['tasks', 'checklists', 'reports'], inside: ['tickets'] },
+  people: { home: 'people', pages: ['people', 'employees', 'leave'], inside: ['insights', 'performance'] },
+  pay: { home: 'pay', pages: [], inside: [] },
+  settings: { home: 'settings', pages: [], inside: ['workplaces', 'schedules', 'audit'] },
+};
+export function webSectionOf(area: string): WebSection | null {
+  return (Object.keys(WEB_SECTIONS) as WebSection[]).find((s) => {
+    const x = WEB_SECTIONS[s];
+    return x.home === area || ([...x.pages, ...x.inside] as string[]).includes(area);
+  }) ?? null;
 }
 
 /** The audit log is the Admin's own record of who changed what, including what Super Users did, so only the Admin reads it. */

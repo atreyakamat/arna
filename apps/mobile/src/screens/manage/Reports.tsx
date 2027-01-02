@@ -2,8 +2,7 @@ import { useState } from 'react';
 import { RefreshControl, Text, View } from 'react-native';
 import { formatDateShort, formatDuration, formatPercent, insightPresets, istDate, needsAttention, type EmployeeStats } from '@arna/business-logic';
 import { loadInsights } from '@arna/services';
-import { Header } from '../../components/Header';
-import { Card, Chip, ChipRow, Empty, ErrorBanner, Grid, Loading, Page, ProgressBar, SectionTitle, Segmented, StatCard, Title, colors, mono } from '../../components/ui';
+import { Card, Chip, ChipRow, Empty, ErrorBanner, Grid, Loading, Page, ProgressBar, SectionTitle, StatCard, Title, colors, mono } from '../../components/ui';
 import { errorMessage } from '../../errors';
 import { useServices } from '../../services';
 import { useAsync } from '../../useAsync';
@@ -12,21 +11,18 @@ import { WorkReport } from './WorkReport';
 type Sort = 'attendance' | 'late' | 'name';
 const hours = (min: number) => formatDuration(min).replace(' min', 'm').replace(' h', 'h');
 
-/** Reports tab: the daily/monthly work report (default) and attendance analytics. */
+/** What people did: the daily and monthly work report, flags included. */
 export default function Reports() {
-  const [kind, setKind] = useState<'work' | 'attendance'>('work');
-  if (kind === 'attendance') return <AttendanceReports onSwitch={() => setKind('work')} />;
   return (
-    <Page header={<Header />}>
-      <Title overline="Admin and Super User only">Reports</Title>
-      <Segmented value={kind} onChange={setKind} options={[{ value: 'work', label: 'Work done' }, { value: 'attendance', label: 'Attendance' }]} />
+    <Page>
+      <Title>Work report</Title>
       <WorkReport />
     </Page>
   );
 }
 
 /** Attendance analytics on the phone: the same numbers and filters as the web Dashboard [SOW 3.5, 6]. */
-function AttendanceReports({ onSwitch }: { onSwitch: () => void }) {
+export function AttendanceReports() {
   const services = useServices();
   const today = istDate();
   const presets = insightPresets(today);
@@ -49,9 +45,8 @@ function AttendanceReports({ onSwitch }: { onSwitch: () => void }) {
   const maxScheduled = Math.max(1, ...(q.data?.series ?? []).map((d) => d.scheduled));
 
   return (
-    <Page header={<Header />} refreshControl={<RefreshControl refreshing={q.loading && !!q.data} onRefresh={() => void q.reload()} />}>
-      <Title overline={`${formatDateShort(range.from)} – ${formatDateShort(range.to)}`}>Reports</Title>
-      <Segmented value="attendance" onChange={(v) => { if (v === 'work') onSwitch(); }} options={[{ value: 'work', label: 'Work done' }, { value: 'attendance', label: 'Attendance' }]} />
+    <Page refreshControl={<RefreshControl refreshing={q.loading && !!q.data} onRefresh={() => void q.reload()} />}>
+      <Title overline={`${formatDateShort(range.from)} – ${formatDateShort(range.to)}`}>Attendance report</Title>
       <ChipRow>
         {presets.map((p) => <Chip key={p.id} label={p.label} selected={range.id === p.id} onPress={() => setRange(p)} />)}
       </ChipRow>
@@ -80,11 +75,11 @@ function AttendanceReports({ onSwitch }: { onSwitch: () => void }) {
           </Grid>
           <Grid>
             <StatCard label="Absences" value={t.absentDays} caption="Scheduled, never checked in" tone={t.absentDays > 0 ? 'bad' : 'neutral'} />
-            <StatCard label="Late days" value={t.lateDays} caption="After shift start + grace" tone={t.lateDays > 0 ? 'warn' : 'neutral'} />
+            <StatCard label="Late days" value={t.lateDays} caption="After their start time and the minutes allowed" tone={t.lateDays > 0 ? 'warn' : 'neutral'} />
           </Grid>
           <Grid>
             <StatCard label="Hours worked" value={hours(t.workedMinutes)} caption="Check-in to check-out" tone="info" />
-            <StatCard label="GPS not confirmed" value={t.exceptionDays} caption="Days with a location exception" tone={t.exceptionDays > 0 ? 'warn' : 'neutral'} />
+            <StatCard label="Flagged days" value={t.exceptionDays} caption="A check-in or check-out worth a look" tone={t.exceptionDays > 0 ? 'warn' : 'neutral'} />
           </Grid>
 
           {q.data.series.length > 1 ? (
@@ -113,7 +108,7 @@ function AttendanceReports({ onSwitch }: { onSwitch: () => void }) {
           ) : null}
 
           <SectionTitle>Needs attention</SectionTitle>
-          {attention.length === 0 ? <Empty title="Nobody" hint="No absences, repeated late days or location exceptions in this range." /> : null}
+          {attention.length === 0 ? <Empty title="Nobody" hint="No absences, repeated late days or flagged check-ins in this range." /> : null}
           {attention.map((a) => (
             <Card key={a.employeeId}>
               <Text style={{ fontWeight: '700', color: colors.ink }}>{a.name}</Text>

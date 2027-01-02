@@ -2,7 +2,7 @@ import { fireEvent, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it } from 'vitest'
 import { DEMO_ACCOUNTS } from '@arna/services'
-import { renderApp } from './render'
+import { openPage, renderApp } from './render'
 import { describeRecurrence } from '../lib/recurrence'
 
 const NOW = Date.parse('2026-12-16T09:05:00+05:30') // a Wednesday working day for the demo employee
@@ -30,7 +30,7 @@ describe('Checklists page', () => {
     const { services } = renderApp({ requireMfa: false, now: () => clock })
     const user = userEvent.setup()
     await signInManager(user)
-    await user.click(await screen.findByRole('link', { name: 'Checklists' }))
+    await openPage(user, 'Checklists')
     await user.click(await screen.findByRole('tab', { name: 'Shared duties' }))
     await user.click(await screen.findByRole('button', { name: 'New checklist item' }))
     await user.type(screen.getByLabelText('Title'), 'Open the shutters')
@@ -64,7 +64,7 @@ describe('Checklists page', () => {
     await services.auth.signOut()
     const user = userEvent.setup()
     await signInManager(user)
-    await user.click(await screen.findByRole('link', { name: 'Checklists' }))
+    await openPage(user, 'Checklists')
     await user.click(await screen.findByRole('tab', { name: 'Early check-outs' }))
     expect(await screen.findByText(/Family emergency/)).toBeTruthy()
     expect(screen.getByText(/Not done: Count the till/)).toBeTruthy()
@@ -82,7 +82,7 @@ describe('One person\'s checklist', () => {
     const { services } = renderApp({ requireMfa: false, now: () => NOW })
     const user = userEvent.setup()
     await signInManager(user)
-    await user.click(await screen.findByRole('link', { name: 'Checklists' }))
+    await openPage(user, 'Checklists')
     expect(screen.queryByLabelText('New daily task')).toBeNull()
     await user.selectOptions(await screen.findByLabelText('Person'), 'Demo Employee')
     await user.type(await screen.findByLabelText('New daily task'), 'Water the plants{Enter}')
@@ -102,7 +102,7 @@ describe('One person\'s checklist', () => {
     const { services } = renderApp({ requireMfa: false, now: () => NOW })
     const user = userEvent.setup()
     await signInManager(user)
-    await user.click(await screen.findByRole('link', { name: 'Checklists' }))
+    await openPage(user, 'Checklists')
     await user.selectOptions(await screen.findByLabelText('Person'), 'Demo Employee')
     await user.type(await screen.findByLabelText('New daily task'), 'Count the linen{Enter}')
     const move = async (to: string) => {

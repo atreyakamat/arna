@@ -103,3 +103,16 @@ Still open: Arpan's own confirmation of the half-day rule and what `L` should me
 - **Left as they were:** one-time tasks staff add start at once, and tasks staff added before this need no approval.
 - **Order of release:** the migration first, then the phone update and the web dashboard. Until a phone updates, what it
   adds waits too, but it cannot show the waiting task.
+
+## Simpler for the client and Super Users, 2 Jan 2027 (built, not released; migration 0086)
+
+- **Four tabs on the phone and the web:** Today, Tasks, People, Pay. Everything set once is behind the gear. Every old
+  address still opens the right place, and nothing was removed.
+- **Scorecard:** five numbers per person for the month and a colour. No single efficiency figure. Good and Watch levels
+  are in Settings (migration 0086). Without it the starting levels apply and cannot be changed.
+- **Salary sheet:** one Excel file, salaries first, the attendance behind it on the second sheet. The calculation did
+  not change. On the phone it uses expo-file-system, which ships inside the expo package, so no new APK is needed.
+- **Pay period:** the salary sheet, its Excel file, penalties and incentives, and the pay on a person's page follow the dates
+  the Admin sets (docs/pay-period-dates.md). The scorecard, attendance and tasks stay by calendar month.
+- **Public holidays:** since 0056 a holiday is an ordinary working day. The pages used to say holidays are paid; they now
+  say what the database does. Open: should a public holiday be paid without leave?

@@ -1,7 +1,7 @@
 import { useMemo } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { useQuery } from '@tanstack/react-query'
-import { addDays, formatDuration, formatPercent, insightPresets, istDate, needsAttention, toCsv, type EmployeeStats, type Insights as InsightsData } from '@arna/business-logic'
+import { addDays, formatDuration, formatPercent, insightPresets, formatDateShort, istDate, needsAttention, toCsv, type EmployeeStats, type Insights as InsightsData } from '@arna/business-logic'
 import { loadInsights } from '@arna/services'
 import { Badge, Button, Card, Empty, ErrorBanner, Loading, PageHeader } from '../components/ui'
 import { errorMessage } from '../lib/errors'
@@ -52,7 +52,7 @@ function TrendChart({ data }: { data: InsightsData }) {
         const onTime = Math.max(0, p.present - p.late)
         return (
           <g key={p.date}>
-            <title>{`${p.date}: ${p.present} present (${p.late} late), ${p.absent} absent, ${p.scheduled} scheduled`}</title>
+            <title>{`${formatDateShort(p.date)}: ${p.present} present (${p.late} late), ${p.absent} absent, ${p.scheduled} scheduled`}</title>
             <rect x={x} y={H - h(onTime)} width={bw} height={h(onTime)} className="fill-green-500" />
             <rect x={x} y={H - h(onTime) - h(Math.min(p.late, p.present))} width={bw} height={h(Math.min(p.late, p.present))} className="fill-amber-400" />
             <rect x={x} y={H - h(p.present) - h(p.absent)} width={bw} height={h(p.absent)} className="fill-red-400" />
@@ -116,7 +116,7 @@ export default function InsightsPage() {
   )
 
   function exportCsv() {
-    const header = ['Employee', 'Scheduled days', 'Present', 'Absent', 'Late', 'Extra days', 'Attendance %', 'On-time %', 'Hours worked', 'Days GPS not confirmed']
+    const header = ['Employee', 'Scheduled days', 'Present', 'Absent', 'Late', 'Extra days', 'Attendance %', 'On-time %', 'Hours worked', 'Flagged days']
     const body = rows.map((r) => [r.name, r.scheduledDays, r.presentDays, r.absentDays, r.lateDays, r.extraDays,
       r.attendanceRate === null ? null : Math.round(r.attendanceRate * 100), r.punctualityRate === null ? null : Math.round(r.punctualityRate * 100),
       Math.round((r.workedMinutes / 60) * 10) / 10, r.exceptionDays])
@@ -130,7 +130,7 @@ export default function InsightsPage() {
 
   return (
     <>
-      <PageHeader title="Insights" actions={<Button variant="secondary" onClick={exportCsv} disabled={rows.length === 0}>Download CSV</Button>} />
+      <PageHeader title="Attendance trends" actions={<Button variant="secondary" onClick={exportCsv} disabled={rows.length === 0}>Download CSV</Button>} />
       <Card className="mb-4 p-4">
         <div className="mb-3 flex flex-wrap gap-2" role="group" aria-label="Date range">
           {presets(today).map((p) => (
@@ -160,7 +160,7 @@ export default function InsightsPage() {
         </div>
         <label className="mt-3 flex items-center gap-2 text-sm">
           <input type="checkbox" checked={problemsOnly} onChange={(e) => set({ problems: e.target.checked ? '1' : null })} />
-          Only people with absences, late arrivals or location exceptions
+          Only people with absences, late arrivals or flagged check-ins
         </label>
       </Card>
 
@@ -169,12 +169,12 @@ export default function InsightsPage() {
       {t && q.data && (
         <>
           <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-6">
-            <Tile label="Attendance" value={formatPercent(t.attendanceRate)} sub={`${t.presentDays} of ${t.scheduledDays} scheduled days`} tone={t.attendanceRate === null ? 'slate' : t.attendanceRate < 0.75 ? 'red' : 'green'} />
-            <Tile label="On time" value={formatPercent(t.punctualityRate)} sub="of days present" tone={t.punctualityRate === null ? 'slate' : t.punctualityRate < 0.8 ? 'amber' : 'green'} />
-            <Tile label="Absences" value={String(t.absentDays)} tone={t.absentDays > 0 ? 'red' : 'slate'} sub="scheduled, never checked in" />
-            <Tile label="Late arrivals" value={String(t.lateDays)} tone={t.lateDays > 0 ? 'amber' : 'slate'} sub="after shift start + grace" />
+            <Tile label="Attendance" value={formatPercent(t.attendanceRate)} sub={`${t.presentDays} of ${t.scheduledDays} working days`} tone={t.attendanceRate === null ? 'slate' : t.attendanceRate < 0.75 ? 'red' : 'green'} />
+            <Tile label="On time" value={formatPercent(t.punctualityRate)} sub="of the days people came in" tone={t.punctualityRate === null ? 'slate' : t.punctualityRate < 0.8 ? 'amber' : 'green'} />
+            <Tile label="Absences" value={String(t.absentDays)} tone={t.absentDays > 0 ? 'red' : 'slate'} sub="a working day with no check-in" />
+            <Tile label="Late arrivals" value={String(t.lateDays)} tone={t.lateDays > 0 ? 'amber' : 'slate'} sub="after their start time and the minutes allowed" />
             <Tile label="Hours worked" value={formatDuration(t.workedMinutes).replace(' min', 'm').replace(' h', 'h')} sub="check-in to check-out" />
-            <Tile label="GPS not confirmed" value={String(t.exceptionDays)} tone={t.exceptionDays > 0 ? 'amber' : 'slate'} sub="days with a location exception" />
+            <Tile label="Flagged days" value={String(t.exceptionDays)} tone={t.exceptionDays > 0 ? 'amber' : 'slate'} sub="a check-in or check-out worth a look" />
           </div>
 
           <div className="mb-4 grid gap-4 lg:grid-cols-3">
@@ -189,7 +189,7 @@ export default function InsightsPage() {
             </Card>
             <Card className="p-4">
               <h2 className="mb-2 text-sm font-semibold">Needs attention</h2>
-              {attention.length === 0 ? <p className="text-sm text-slate-600">Nobody. No absences, repeated late days or location exceptions in this range.</p> : (
+              {attention.length === 0 ? <p className="text-sm text-slate-600">Nobody. No absences, repeated late days or flagged check-ins in this range.</p> : (
                 <ul className="space-y-2 text-sm">
                   {attention.map((a) => (
                     <li key={a.id}><Link className="underline" to={`/employees/${a.id}/summary`}>{a.text}</Link></li>
@@ -204,7 +204,7 @@ export default function InsightsPage() {
               <table className="w-full text-left text-sm">
                 <caption className="sr-only">Attendance by employee</caption>
                 <thead className="border-b border-slate-200 text-xs text-slate-500">
-                  <tr>{head('name', 'Employee')}{head('attendance', 'Attendance')}{head('punctuality', 'On time')}{head('absent', 'Absent')}{head('late', 'Late')}{head('avg', 'Avg day')}{head('hours', 'Total')}{head('exceptions', 'GPS not confirmed')}</tr>
+                  <tr>{head('name', 'Employee')}{head('attendance', 'Attendance')}{head('punctuality', 'On time')}{head('absent', 'Absent')}{head('late', 'Late')}{head('avg', 'Usual day')}{head('hours', 'Total')}{head('exceptions', 'Flagged days')}</tr>
                 </thead>
                 <tbody>
                   {rows.map((r) => (
