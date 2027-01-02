@@ -197,7 +197,7 @@ describe('Checklists: as required', () => {
 })
 
 describe('Monthly statement download', () => {
-  it('Download monthly statement hands over an Excel file named for the month, with the people in it', async () => {
+  it('Download salary statement hands over an Excel file named for the month, with the people in it', async () => {
     vi.useFakeTimers({ toFake: ['Date'] })
     vi.setSystemTime(NOW)
     onTestFinished(() => { vi.useRealTimers(); vi.restoreAllMocks() })
@@ -214,7 +214,7 @@ describe('Monthly statement download', () => {
     await signIn(user)
     await user.click(await screen.findByRole('link', { name: 'Performance' }))
     await user.click(await screen.findByRole('tab', { name: 'Salary' }, { timeout: 4000 }))
-    await user.click(await screen.findByRole('button', { name: 'Download monthly statement' }))
+    await user.click(await screen.findByRole('button', { name: 'Download salary statement' }))
     await waitFor(() => expect(names).toEqual(['arna-salary-statement-2026-12.xlsx']))
     expect(click).toHaveBeenCalledTimes(1)
     expect(blobs[0]!.type).toBe('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
@@ -232,7 +232,7 @@ describe('Monthly statement download', () => {
     await signIn(user)
     await user.click(await screen.findByRole('link', { name: 'Performance' }))
     await user.click(await screen.findByRole('tab', { name: 'Salary' }, { timeout: 4000 }))
-    await user.click(await screen.findByRole('button', { name: 'Download monthly statement' }))
+    await user.click(await screen.findByRole('button', { name: 'Download salary statement' }))
     expect(await screen.findByText(/Choose a month in the last two years/)).toBeTruthy()
     expect(click).not.toHaveBeenCalled()
   })

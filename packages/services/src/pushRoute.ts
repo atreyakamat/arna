@@ -8,7 +8,7 @@ const TASK_KINDS = new Set(['assigned_item', 'item_message', 'assigned_item_done
 const MANAGER_TASK_KINDS = new Set(['assigned_item', 'item_message', 'assigned_item_done', 'assigned_item_submitted', 'task_overdue', 'site_request_waiting']);
 /** The screen where each other notice is answered. */
 const EMPLOYEE_SCREENS: Record<string, PushRoute['path'] | undefined> = {
-  pay_penalty: '/pay', pay_incentive: '/pay', pay_decision: '/pay', leave_decision: '/leave', own_task_decision: '/tasks', correction_decision: '/history', attendance_rejected: '/history',
+  pay_penalty: '/pay', pay_incentive: '/pay', pay_decision: '/pay', pay_period: '/pay', leave_decision: '/leave', own_task_decision: '/tasks', correction_decision: '/history', attendance_rejected: '/history',
 };
 const MANAGER_SCREENS: Record<string, PushRoute['path'] | undefined> = { leave_request: '/more/leave', correction_request: '/activity', pay_dispute: '/more/pay', own_daily_task: '/more/own-tasks' };
 

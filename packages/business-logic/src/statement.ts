@@ -66,8 +66,8 @@ export interface StatementTotals {
   workingDaysConsidered: number;
 }
 
-/** Totals for one person's codes for the month. */
-export function statementTotals(codes: readonly StatementCode[], daysInMonth: number): StatementTotals {
+/** Totals for one person's codes for the pay period. */
+export function statementTotals(codes: readonly StatementCode[], days: number): StatementTotals {
   const n = (c: StatementCode) => codes.filter((x) => x === c).length;
   const hd = n('HD');
   const presentDays = n('P') + hd * STATEMENT_RULES.halfDayPresentValue;
@@ -80,7 +80,7 @@ export function statementTotals(codes: readonly StatementCode[], daysInMonth: nu
     absentLeaves: n('A') + n('L') + hd * (1 - STATEMENT_RULES.halfDayPresentValue),
     leavesCL,
     leavesSL,
-    totalDays: daysInMonth,
+    totalDays: days,
     workingDaysConsidered: presentDays + weeklyOffs + leavesCL + leavesSL + n('H'),
   };
 }

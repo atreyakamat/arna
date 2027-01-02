@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { datesBetween } from './insights';
 import { daysInMonthOf, statementDayCode, statementTotals, weekdayLetter, type StatementCode, type StatementContext, type StatementDay } from './statement';
 
 const ctx: StatementContext = { today: '2026-12-20', started: '2026-01-01', leftAfter: null };
@@ -73,6 +74,12 @@ describe('statementTotals', () => {
 });
 
 describe('month helpers', () => {
+  it('every date of a pay period, across months and the year end', () => {
+    expect(datesBetween('2026-02-01', '2026-02-28')).toHaveLength(28);
+    expect(datesBetween('2028-02-01', '2028-02-29')).toHaveLength(29);
+    expect(datesBetween('2026-12-15', '2027-01-14').filter((_, i) => i === 0 || i === 16 || i === 17 || i === 30)).toEqual(['2026-12-15', '2026-12-31', '2027-01-01', '2027-01-14']);
+    expect(datesBetween('2026-12-01', '2026-12-01')).toEqual(['2026-12-01']);
+  });
   it('days in 28, 29, 30 and 31 day months', () => {
     expect(daysInMonthOf('2026-02-01')).toBe(28);
     expect(daysInMonthOf('2028-02-01')).toBe(29);

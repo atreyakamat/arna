@@ -78,6 +78,8 @@ import {
   DEFAULT_ADJUSTMENT_PAISE,
   setPayRateSchema,
   paySettingsInputSchema,
+  setPayCycleSchema,
+  setPayNoticeSchema,
   raiseTicketSchema,
   ticketMessageSchema,
   closeTicketSchema,
@@ -98,7 +100,7 @@ import { ADMIN_ONLY_LOGIN, canManageAccount, canManageLogin, isManagement, type 
 import {
   addDays, attendanceNotificationText, NEW_HIRE_NOTE, decideGps, earlyCheckoutNotificationText, istDate, isLate, isChecklistDue, resolveDay, shiftStartInstant,
   monthlyEffectiveDue, monthlyNominalOnOrAfter, formatRupees,
-  dayHours, salaryMonthDays, penaltyStatement, type SalaryDay, type DayHours, type DayKind, type DayShift,
+  dayHours, salaryMonthDays, penaltyStatement, payPeriodAt, payPeriodTitle, datesBetween, type PayCycle, type SalaryDay, type DayHours, type DayKind, type DayShift,
 } from '@arna/business-logic';
 import {
   ServiceError,
@@ -250,10 +252,12 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
   const tickets: (Ticket & { closedById: string | null })[] = [];
   const ticketMessages: TicketMessage[] = [];
   // pay (0042)
-  const paySettings: PaySettings = { adjustmentPaise: DEFAULT_ADJUSTMENT_PAISE, dayBasis: 0, annualLeaveDays: 15, casualLeaveDays: null, sickLeaveDays: null };
+  const paySettings: PaySettings = { adjustmentPaise: DEFAULT_ADJUSTMENT_PAISE, dayBasis: 0, annualLeaveDays: 15, casualLeaveDays: null, sickLeaveDays: null, noticeEveryone: false, noticeTestPersonId: null };
+  /** Pay periods by calendar month until someone changes the day (0085). */
+  let payCycles: PayCycle[] = [{ effectiveFrom: '2000-01-01', startDay: 1 }];
   const payRates: (PayRate & { setById: string })[] = [];
   const payAdjustments: PayAdjustment[] = [];
-  type SalaryRun = { id: string; month: string; status: 'final' | 'reopened'; finalisedById: string; finalisedAt: string; reopenedAt: string | null; reopenReason: string | null; days: Map<string, SalaryDay[]>; lines: SalaryLine[] };
+  type SalaryRun = { id: string; month: string; end: string; status: 'final' | 'reopened'; finalisedById: string; finalisedAt: string; reopenedAt: string | null; reopenReason: string | null; days: Map<string, SalaryDay[]>; lines: SalaryLine[] };
   const salaryRuns: SalaryRun[] = [];
   const leaveDays = new Map<string, string[]>(); // leave id -> the day-off overrides it created (`${employeeId}|${date}`)
   const leavePaid = new Map<string, boolean>(); // `${employeeId}|${date}` -> paid from the allowance (0043)
@@ -646,18 +650,25 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
 
   // ---------- pay helpers (mirror 0042) ----------
   const monthEndOf = (m0: string) => { const d = new Date(`${monthStart(m0)}T00:00:00Z`); d.setUTCMonth(d.getUTCMonth() + 1); d.setUTCDate(0); return d.toISOString().slice(0, 10); };
-  const monthName = (m0: string) => new Date(`${monthStart(m0)}T00:00:00Z`).toLocaleDateString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+  const periodAt = (date: string) => payPeriodAt(payCycles, date);
+  const periodEndOf = (m0: string) => periodAt(m0).end;
+  const finalRunAt = (date: string) => salaryRuns.find((r) => r.status === 'final' && r.month <= date && r.end >= date);
   const payLock = (date: string) => {
-    if (salaryRuns.some((r) => r.status === 'final' && r.month === monthStart(date))) {
-      throw new ServiceError('CONFLICT', `Salary for ${monthName(date)} is finalised. Reopen it first.`);
-    }
+    const r = finalRunAt(date);
+    if (!r) return;
+    const staff = session?.role === 'employee'; // staff do not see the pay dates
+    throw new ServiceError('CONFLICT', `Salary for ${staff ? payPeriodTitle(monthStart(date), monthEndOf(date)) : payPeriodTitle(r.month, r.end)} is finalised. Reopen it first.`);
   };
-  const checkSalaryMonth = (month: string): string => {
-    if (typeof month !== 'string' || !/^\d{4}-\d{2}/.test(month)) throw new ServiceError('VALIDATION', 'Choose a month in the last two years');
-    const m0 = monthStart(month);
-    const thisMonth = monthStart(istDate(new Date(now())));
-    const earliest = new Date(Date.UTC(Number(thisMonth.slice(0, 4)), Number(thisMonth.slice(5, 7)) - 25, 1)).toISOString().slice(0, 10);
-    if (Number.isNaN(Date.parse(m0)) || m0 > thisMonth || m0 < earliest) throw new ServiceError('VALIDATION', 'Choose a month in the last two years');
+  /** Any day, or YYYY-MM for the 1st. Gives the first day of the pay period it is in. */
+  const checkSalaryMonth = (date: string): string => {
+    const bad = () => new ServiceError('VALIDATION', 'Choose a month in the last two years');
+    if (typeof date !== 'string' || !/^\d{4}-\d{2}(-\d{2})?$/.test(date)) throw bad();
+    const day = date.length === 7 ? `${date}-01` : date;
+    const today = istDate(new Date(now()));
+    const earliest = new Date(Date.UTC(Number(today.slice(0, 4)), Number(today.slice(5, 7)) - 26, Number(today.slice(8, 10)))).toISOString().slice(0, 10);
+    if (Number.isNaN(Date.parse(day)) || day < earliest) throw bad();
+    const m0 = periodAt(day).start;
+    if (m0 > today) throw bad();
     return m0;
   };
   // ---------- hours and leave (mirror 0043) ----------
@@ -714,19 +725,17 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
   /** Mirrors salary_day_rows() (0082): the month, day by day, up to today. */
   const salaryDaysFor = (employeeId: string, m0: string) => {
     const today = istDate(new Date(now()));
-    const m1 = monthEndOf(m0);
+    const { end: m1, fullDays } = periodAt(m0);
     const created = istDate(new Date(profiles.get(employeeId)?.createdAt ?? 0));
-    const dates: string[] = [];
-    for (let d = m0; d <= m1; d = addDays(d, 1)) dates.push(d);
     return salaryMonthDays({
-      dates, today, created, started: details.get(employeeId)?.joinedOn ?? created, dayBasis: paySettings.dayBasis,
+      dates: datesBetween(m0, m1), fullDays, today, created, started: details.get(employeeId)?.joinedOn ?? created, dayBasis: paySettings.dayBasis,
       hours: daysFor(employeeId, m0, m1 < today ? m1 : today), rates: payRates.filter((r) => r.employeeId === employeeId),
     });
   };
   /** Mirrors salary_lines_for() (0082): each line is the sum of its days. */
   const salaryLinesFor = (m0: string): SalaryLine[] => {
     const today = istDate(new Date(now()));
-    const m1 = monthEndOf(m0);
+    const { end: m1, fullDays } = periodAt(m0);
     const upto = m1 < today ? m1 : today;
     const lines: SalaryLine[] = [];
     for (const p of profiles.values()) {
@@ -750,7 +759,7 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
       const penaltyPaise = pen.reduce((t, x) => t + x.amountPaise, 0);
       lines.push({
         employeeId: p.id, fullName: p.fullName, employeeCode: details.get(p.id)?.employeeCode ?? null,
-        basis, amountPaise, dayBasis: paySettings.dayBasis === 0 ? Number(m1.slice(8, 10)) : paySettings.dayBasis,
+        basis, amountPaise, dayBasis: paySettings.dayBasis === 0 ? fullDays : paySettings.dayBasis,
         daysPresent: days.filter((d) => d.firstIn !== null).length, absentDays: count('absent'),
         paidLeaveDays: count('paid_leave'), unpaidLeaveDays: count('unpaid_leave'), unpaidDays: count('absent', 'unpaid_leave', 'before_start'), halfDays: count('half_day'),
         lateDays: days.filter((d) => d.lateIn).length,
@@ -768,7 +777,7 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
     const runs = salaryRuns.filter((r) => r.month === m0);
     const final = runs.find((r) => r.status === 'final');
     const reopened = [...runs].reverse().find((r) => r.status === 'reopened');
-    const base = { month: m0, reopenedAt: reopened?.reopenedAt ?? null, reopenReason: reopened?.reopenReason ?? null };
+    const base = { month: m0, end: runs.at(-1)?.end ?? periodEndOf(m0), reopenedAt: reopened?.reopenedAt ?? null, reopenReason: reopened?.reopenReason ?? null };
     if (final) return clone({ ...base, status: 'final', finalisedAt: final.finalisedAt, finalisedByName: profiles.get(final.finalisedById)?.fullName ?? null, lines: final.lines });
     return { ...base, status: 'draft', finalisedAt: null, finalisedByName: null, lines: salaryLinesFor(m0) };
   };
@@ -2170,6 +2179,51 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
         audit(s.profileId, 'pay.settings', 'pay_settings', null, `Pay settings: penalty ${formatRupees(paySettings.adjustmentPaise)}`);
         return clone(paySettings);
       },
+      async period(date) {
+        requireManagement();
+        const today = istDate(new Date(now()));
+        const day = date === undefined ? today : date.length === 7 ? `${date}-01` : date;
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || day < addDays(today, -1100) || day > addDays(today, 400)) throw new ServiceError('VALIDATION', 'Choose a date in the last three years');
+        const waiting = payCycles.find((c) => c.effectiveFrom > today);
+        return { ...periodAt(day), startDay: payCycles.filter((c) => c.effectiveFrom <= day).at(-1)!.startDay, next: waiting ? { from: waiting.effectiveFrom, startDay: waiting.startDay } : null };
+      },
+      /** Mirrors set_pay_cycle() (0085). */
+      async setCycle(input) {
+        const s = requireManagement();
+        const v = parse(() => setPayCycleSchema.parse(input));
+        const today = istDate(new Date(now()));
+        const runningEnd = periodAt(today).end;
+        const from = addDays(runningEnd, 1);
+        if (v.from !== from) throw new ServiceError('CONFLICT', 'The running pay period has changed. Open this page again and check the dates.');
+        const past = payCycles.filter((c) => c.effectiveFrom <= today);
+        const present = past.at(-1)!.startDay;
+        if (v.startDay === (payCycles.find((c) => c.effectiveFrom > today)?.startDay ?? present)) throw new ServiceError('CONFLICT', 'Pay periods already start on that day');
+        payCycles = v.startDay === present ? past : [...past, { effectiveFrom: from, startDay: v.startDay }];
+        const next = periodAt(from);
+        audit(s.profileId, 'pay.cycle', 'pay_settings', null, v.startDay === present ? `Took back the change of pay dates: pay periods still start on day ${present}`
+          : `Pay periods start on day ${v.startDay} from ${from} (before: day ${present})`);
+        const told = [...profiles.values()].filter((p) => p.isActive && p.id !== s.profileId
+          && (paySettings.noticeEveryone || (p.id === paySettings.noticeTestPersonId && p.role === 'employee')));
+        // the same words as set_pay_cycle(): "14 Jan", and the year only at the end
+        const day = (d: string, year = false) => new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', day: 'numeric', month: 'short', ...(year ? { year: 'numeric' } : {}) }).format(new Date(`${d}T00:00:00Z`)).replace('Sept', 'Sep');
+        const [title, body] = v.startDay === present
+          ? ['Pay dates stay as they are', `The change you were told about will not happen. After ${day(runningEnd)} comes ${day(next.start)} to ${day(next.end, true)}.`]
+          : [`Pay dates change from ${day(from)}`, `The present pay period still ends on ${day(runningEnd)}. The next one is ${day(next.start)} to ${day(next.end, true)}.`];
+        for (const p of told) {
+          notifications.push({ id: newId(), recipientId: p.id, kind: 'pay_period', entityId: null, flagged: false, readAt: null, createdAt: new Date(now()).toISOString(), title: title!, body: body! });
+        }
+        return { ...next, told: told.length };
+      },
+      async setNotice(input) {
+        const s = requireAdmin();
+        const v = parse(() => setPayNoticeSchema.parse(input));
+        const test = v.testPersonId === null ? null : profiles.get(v.testPersonId);
+        if (v.testPersonId !== null && (test?.role !== 'employee' || !test.isActive)) throw new ServiceError('NOT_FOUND', 'Employee not found or inactive');
+        paySettings.noticeEveryone = v.everyone;
+        paySettings.noticeTestPersonId = v.testPersonId;
+        audit(s.profileId, 'pay.notice', 'pay_settings', null, `Changes of pay dates are told to ${v.everyone ? 'everyone' : test ? `${test.fullName} only` : 'nobody'}`);
+        return clone(paySettings);
+      },
       async listRates(employeeId) {
         const s = requireSession();
         const who = isManagement(s.role) ? employeeId : s.profileId;
@@ -2186,9 +2240,9 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
         if (v.effectiveFrom > addDays(today, 366) || v.effectiveFrom < addDays(today, -730)) {
           throw new ServiceError('VALIDATION', 'Choose a start date within two years back and one year ahead');
         }
-        const lastFinal = salaryRuns.filter((r) => r.status === 'final').map((r) => r.month).sort((a, b) => a.localeCompare(b)).at(-1);
-        if (lastFinal && v.effectiveFrom <= monthEndOf(lastFinal)) {
-          throw new ServiceError('CONFLICT', `Salary up to ${monthName(lastFinal)} is finalised. Start the new pay after it, or reopen that month.`);
+        const lastFinal = salaryRuns.filter((r) => r.status === 'final').map((r) => r.end).sort((a, b) => a.localeCompare(b)).at(-1);
+        if (lastFinal && v.effectiveFrom <= lastFinal) {
+          throw new ServiceError('CONFLICT', `Salary up to ${lastFinal} is finalised. Start the new pay after it, or reopen that period.`);
         }
         let r = payRates.find((x) => x.employeeId === v.employeeId && x.effectiveFrom === v.effectiveFrom);
         if (r) { r.basis = v.basis; r.amountPaise = v.rupees; r.setById = s.profileId; r.setByName = profiles.get(s.profileId)?.fullName ?? null; }
@@ -2205,7 +2259,7 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
         requireManagement();
         const m0 = filter.month ? monthStart(filter.month) : null;
         return clone(payAdjustments
-          .filter((x) => (!m0 || (x.workDate >= m0 && x.workDate <= monthEndOf(m0))) && (!filter.employeeId || x.employeeId === filter.employeeId) && (!filter.status || x.status === filter.status))
+          .filter((x) => (!m0 || (x.workDate >= m0 && x.workDate <= monthEndOf(m0))) && (!filter.from || x.workDate >= filter.from) && (!filter.to || x.workDate <= filter.to) && (!filter.employeeId || x.employeeId === filter.employeeId) && (!filter.status || x.status === filter.status))
           .sort((a, b) => b.workDate.localeCompare(a.workDate) || b.createdAt.localeCompare(a.createdAt)));
       },
       async myAdjustments() {
@@ -2306,9 +2360,9 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
         audit(s.profileId, 'pay.cancelled', 'pay_adjustment', x.id, `Cancelled a ${x.kind}: ${v.note.slice(0, 200)}`);
         return clone(x);
       },
-      async salaryMonth(month) {
+      async salaryMonth(date) {
         requireManagement();
-        return salaryMonthOf(checkSalaryMonth(month));
+        return salaryMonthOf(checkSalaryMonth(date));
       },
       async salaryDays(employeeId, month) {
         requireManagement();
@@ -2321,7 +2375,7 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
       async monthlyStatement(month) {
         requireManagement();
         const m0 = checkSalaryMonth(month);
-        const m1 = monthEndOf(m0);
+        const m1 = periodEndOf(m0);
         const people: StatementPerson[] = [];
         for (const p of profiles.values()) {
           if (p.role !== 'employee') continue;
@@ -2346,33 +2400,33 @@ export function createInMemoryServices(opts: MemoryOptions = {}): Services {
         }
         people.sort((a, b) => (a.workplaceName === null ? 1 : 0) - (b.workplaceName === null ? 1 : 0)
           || (a.workplaceName ?? '').localeCompare(b.workplaceName ?? '') || a.fullName.localeCompare(b.fullName) || a.employeeId.localeCompare(b.employeeId));
-        return clone({ month: m0, today: istDate(new Date(now())), people });
+        return clone({ month: m0, end: m1, today: istDate(new Date(now())), people });
       },
       async finalise(month) {
         const s = requireManagement();
         const m0 = checkSalaryMonth(month);
-        if (m0 >= monthStart(istDate(new Date(now())))) throw new ServiceError('VALIDATION', 'A month can be finalised once it is over');
-        if (salaryRuns.some((r) => r.month === m0 && r.status === 'final')) throw new ServiceError('CONFLICT', 'This month is already finalised');
-        if (payAdjustments.some((x) => x.kind === 'penalty' && x.status !== 'cancelled' && x.signature === null && x.workDate >= m0 && x.workDate <= monthEndOf(m0))) {
-          throw new ServiceError('CONFLICT', 'Some penalties for this month are not signed. Ask the person to sign, or cancel them.');
+        const end = periodEndOf(m0);
+        if (end >= istDate(new Date(now()))) throw new ServiceError('VALIDATION', 'A pay period can be finalised once it is over');
+        if (salaryRuns.some((r) => r.month === m0 && r.status === 'final')) throw new ServiceError('CONFLICT', 'This pay period is already finalised');
+        if (payAdjustments.some((x) => x.kind === 'penalty' && x.status !== 'cancelled' && x.signature === null && x.workDate >= m0 && x.workDate <= end)) {
+          throw new ServiceError('CONFLICT', 'Some penalties for this pay period are not signed. Ask the person to sign, or cancel them.');
         }
-        const run: SalaryRun = { id: newId(), month: m0, status: 'final', finalisedById: s.profileId, finalisedAt: new Date(now()).toISOString(),
+        const run: SalaryRun = { id: newId(), month: m0, end, status: 'final', finalisedById: s.profileId, finalisedAt: new Date(now()).toISOString(),
           reopenedAt: null, reopenReason: null, lines: salaryLinesFor(m0),
           days: new Map([...profiles.values()].filter((p) => p.role === 'employee').map((p) => [p.id, salaryDaysFor(p.id, m0).days])) };
         salaryRuns.push(run);
-        audit(s.profileId, 'pay.finalised', 'salary_run', run.id, `Finalised salary for ${monthName(m0)}`);
+        audit(s.profileId, 'pay.finalised', 'salary_run', run.id, `Finalised salary for ${payPeriodTitle(m0, end)}`);
         return salaryMonthOf(m0);
       },
       async reopen(month, reason) {
         const s = requireManagement();
-        const m0 = monthStart(month);
         const why = (reason ?? '').trim();
         if (why.length < 3 || why.length > 500) throw new ServiceError('VALIDATION', 'Write a reason (3-500 characters)');
-        const run = salaryRuns.find((r) => r.month === m0 && r.status === 'final');
-        if (!run) throw new ServiceError('CONFLICT', 'This month is not finalised');
+        const run = finalRunAt(month.length === 7 ? `${month}-01` : month);
+        if (!run) throw new ServiceError('CONFLICT', 'This pay period is not finalised');
         run.status = 'reopened'; run.reopenedAt = new Date(now()).toISOString(); run.reopenReason = why;
-        audit(s.profileId, 'pay.reopened', 'salary_run', run.id, `Reopened salary for ${monthName(m0)}: ${why.slice(0, 200)}`);
-        return salaryMonthOf(m0);
+        audit(s.profileId, 'pay.reopened', 'salary_run', run.id, `Reopened salary for ${payPeriodTitle(run.month, run.end)}: ${why.slice(0, 200)}`);
+        return salaryMonthOf(run.month);
       },
       async mySalary() {
         const s = requireSession();
