@@ -70,9 +70,10 @@ import type {
   CancelAdjustmentInput,
   SalaryMonth,
   MySalary,
+  ScorecardLevelsInput,
 } from '@arna/validation';
 import type { AppRole } from '@arna/shared';
-import type { DayHours, SalaryDay, ResolvedDay, StatementDay } from '@arna/business-logic';
+import type { DayHours, SalaryDay, ResolvedDay, ScorecardLevels, StatementDay } from '@arna/business-logic';
 
 export type ServiceErrorCode =
   | 'UNAUTHENTICATED'
@@ -580,6 +581,10 @@ export interface ReportService {
   employeeDays(employeeId: string, from: string, to: string): Promise<DayHours[]>;
   /** Management only. Everyone's hours for each day of a range of at most 31 days, by name then date. */
   teamHours(from: string, to: string): Promise<TeamDay[]>;
+  /** Management only. What counts as Good and Watch on the scorecard (0084). The starting levels until someone changes them. */
+  scorecardLevels(): Promise<ScorecardLevels>;
+  /** Management only. Changes them for everyone, at once, for every month. */
+  setScorecardLevels(input: ScorecardLevelsInput): Promise<ScorecardLevels>;
 }
 
 /** SOW 6.1: the employee's own end-of-day report, with private attachments. */

@@ -85,10 +85,10 @@ import {
   type PayRate,
   type SalaryLine,
   type SalaryMonth,
-  type MySalary, type TaskLogRow
+  type MySalary, type TaskLogRow, scorecardLevelsSchema
 } from '@arna/validation';
 import { ADMIN_ONLY_LOGIN, canManageLogin, isManagement, type AppRole } from '@arna/shared';
-import { istDate, resolveDay, type DayHours, type SalaryDay, type DayKind, type LeaveKind, addDays } from '@arna/business-logic';
+import { DEFAULT_SCORECARD_LEVELS, istDate, resolveDay, type ScorecardLevels, type DayHours, type SalaryDay, type DayKind, type LeaveKind, addDays } from '@arna/business-logic';
 import { ServiceError, type AppErrorEntry, type AuditEntry, type ProvisionEmployeeInput, type Services, type Session, type StatementPerson, type TeamDay } from './types';
 import type { KeyValueStore } from './offlineQueue';
 import { sortTaskLog } from './taskLog';
@@ -247,6 +247,15 @@ export const toPaySettings = (r: PaySettingsRow | null): PaySettings => ({
   adjustmentPaise: Number(r?.adjustment_paise ?? 20_000), dayBasis: (r?.salary_day_basis ?? 0) as PaySettings['dayBasis'],
   annualLeaveDays: r?.annual_leave_days ?? 15, casualLeaveDays: r?.casual_leave_days ?? null, sickLeaveDays: r?.sick_leave_days ?? null,
 });
+type ScorecardRow = Record<`${'attendance' | 'on_time' | 'tasks' | 'checklist' | 'hours'}_${'good' | 'watch'}`, number>;
+const SCORECARD_COLS = 'attendance_good, attendance_watch, on_time_good, on_time_watch, tasks_good, tasks_watch, checklist_good, checklist_watch, hours_good, hours_watch';
+const toScorecardLevels = (r: ScorecardRow): ScorecardLevels => ({
+  attendance: { good: r.attendance_good, watch: r.attendance_watch }, onTime: { good: r.on_time_good, watch: r.on_time_watch },
+  tasks: { good: r.tasks_good, watch: r.tasks_watch }, checklist: { good: r.checklist_good, watch: r.checklist_watch },
+  hours: { good: r.hours_good, watch: r.hours_watch },
+});
+/** The database has not had migration 0084 yet: no such table (42P01, PGRST205) or function (42883, PGRST202). */
+const NOT_THERE_YET = new Set(['42P01', 'PGRST205', '42883', 'PGRST202']);
 type DayRow = {
   work_date: string; day_kind: DayHours['kind']; leave_type: DayHours['leaveType']; leave_paid: boolean | null; paid_minutes: number;
   worked_minutes: number; first_in: string | null; last_out: string | null; late_in: boolean; late_out: boolean;
@@ -1875,6 +1884,26 @@ export function createSupabaseServices(client: SupabaseClient, opts: SupabaseSer
         requireManagement();
         const rows = await allPages<DayRow & { employee_id: string; full_name: string }>((a, b) => client.rpc('team_hours', { p_from: from, p_to: to }).range(a, b) as never);
         return rows.map(toTeamDay);
+      },
+      async scorecardLevels() {
+        requireManagement();
+        const res = await client.from('scorecard_settings').select(SCORECARD_COLS).maybeSingle();
+        // the scorecard works before the database update, with the starting levels
+        if (res.error && NOT_THERE_YET.has(res.error.code)) return structuredClone(DEFAULT_SCORECARD_LEVELS);
+        const row = check<ScorecardRow | null>(res as never);
+        return row ? toScorecardLevels(row) : structuredClone(DEFAULT_SCORECARD_LEVELS);
+      },
+      async setScorecardLevels(input) {
+        requireManagement();
+        const v = parse(() => scorecardLevelsSchema.parse(input));
+        const res = await client.rpc('set_scorecard_levels', {
+          p_attendance_good: v.attendance.good, p_attendance_watch: v.attendance.watch, p_on_time_good: v.onTime.good, p_on_time_watch: v.onTime.watch,
+          p_tasks_good: v.tasks.good, p_tasks_watch: v.tasks.watch, p_checklist_good: v.checklist.good, p_checklist_watch: v.checklist.watch,
+          p_hours_good: v.hours.good, p_hours_watch: v.hours.watch,
+        });
+        if (res.error && NOT_THERE_YET.has(res.error.code)) throw new ServiceError('UNAVAILABLE', 'These levels cannot be changed until the database is updated');
+        if (res.error) throw mapAttendanceError(res.error);
+        return toScorecardLevels(res.data as ScorecardRow);
       },
     },
     passwordResets: {

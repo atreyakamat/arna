@@ -20,3 +20,4 @@ export * from './leaveSummary';
 export * from './taskChanges';
 export * from './dayPlanCache';
 export * from './ownHours';
+export * from './scorecard';

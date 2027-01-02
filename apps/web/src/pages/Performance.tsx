@@ -8,6 +8,7 @@ import { Badge, Button, Card, Empty, ErrorBanner, Field, Loading, PageHeader } f
 import { downloadCsv } from '../lib/download'
 import { errorMessage } from '../lib/errors'
 import { useServices } from '../lib/services'
+import { ScorecardLevelsForm } from '../components/ScorecardLevelsForm'
 import { Hours } from './performance/Hours'
 import { Adjustments, AmountPicker, Rates, Salary, Settings } from './performance/Money'
 
@@ -44,7 +45,7 @@ export default function Performance() {
       {tab === 'adjustments' && <Adjustments />}
       {tab === 'salary' && <Salary />}
       {tab === 'rates' && <Rates />}
-      {tab === 'settings' && <Settings />}
+      {tab === 'settings' && <><Settings /><ScorecardLevelsForm /></>}
     </>
   )
 }

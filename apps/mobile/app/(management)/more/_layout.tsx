@@ -11,6 +11,8 @@ export default function MoreLayout() {
   return (
     <Stack screenOptions={{ headerTintColor: colors.accent, headerTitleStyle: { color: colors.ink, fontWeight: '700' }, headerStyle: { backgroundColor: colors.card }, contentStyle: { backgroundColor: colors.bg } }}>
       <Stack.Screen name="index" options={{ headerShown: false }} />
+      <Stack.Screen name="scorecard" options={sub('More')} />
+      <Stack.Screen name="scorecard-levels" options={sub('More')} />
       <Stack.Screen name="team" options={sub('More')} />
       <Stack.Screen name="summary" options={sub('Team')} />
       <Stack.Screen name="person" options={sub('Team')} />

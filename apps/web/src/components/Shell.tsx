@@ -14,6 +14,7 @@ const LABELS: Record<WebArea, string> = {
   today: 'Dashboard',
   insights: 'Insights',
   reports: 'Reports',
+  people: 'Scorecard',
   employees: 'Employees',
   workplaces: 'Workplaces',
   schedules: 'Holidays',
@@ -32,7 +33,7 @@ const PHONE_BAR: WebArea[] = ['today', 'attendance', 'checklists', 'tasks']
 /** The menu in four short groups, so 13 links read at a glance. */
 const GROUPS: { title: string; areas: WebArea[] }[] = [
   { title: 'Overview', areas: ['today', 'insights', 'reports'] },
-  { title: 'People', areas: ['employees', 'attendance', 'leave', 'performance'] },
+  { title: 'People', areas: ['people', 'employees', 'attendance', 'leave', 'performance'] },
   { title: 'Work', areas: ['checklists', 'tasks'] },
   { title: 'Setup', areas: ['workplaces', 'schedules', 'audit'] },
 ]

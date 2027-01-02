@@ -1057,6 +1057,16 @@ export const paySettingsInputSchema = z.object({
 });
 export type PaySettingsInput = z.input<typeof paySettingsInputSchema>;
 
+// ---------- team scorecard (0084) ----------
+const percent = z.number({ error: 'Enter a number' }).int('Use whole numbers').min(0, 'Between 0 and 100').max(100, 'Between 0 and 100');
+const highIsGood = z.object({ good: percent, watch: percent }).refine((l) => l.watch <= l.good, { message: 'Watch must not be above Good', path: ['watch'] });
+/** Good and Watch for each number on the scorecard. Hours are "percent short of their own shift", so there Watch is the larger one. */
+export const scorecardLevelsSchema = z.object({
+  attendance: highIsGood, onTime: highIsGood, tasks: highIsGood, checklist: highIsGood,
+  hours: z.object({ good: percent, watch: percent }).refine((l) => l.watch > l.good, { message: 'Watch must be more than Good for hours', path: ['watch'] }),
+});
+export type ScorecardLevelsInput = z.input<typeof scorecardLevelsSchema>;
+
 export const PAY_BASES = ['monthly', 'hourly'] as const;
 export type PayBasis = (typeof PAY_BASES)[number];
 export interface PayRate {

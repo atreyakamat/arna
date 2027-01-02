@@ -10,3 +10,4 @@ export * from './salary';
 export * from './statement';
 export * from './employeeSummary';
 export * from './appUpdate';
+export * from './scorecard';

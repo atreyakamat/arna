@@ -10,6 +10,7 @@ import SignIn from './pages/SignIn'
 
 // Signed-in pages load only when opened (Shell shows a short loading line meanwhile), so the first visit downloads far less code.
 const Today = lazy(() => import('./pages/Today'))
+const People = lazy(() => import('./pages/People'))
 const Insights = lazy(() => import('./pages/Insights'))
 const Reports = lazy(() => import('./pages/Reports'))
 const Employees = lazy(() => import('./pages/Employees'))
@@ -47,6 +48,7 @@ export default function App() {
         <Route path="today" element={<Today />} />
         <Route path="insights" element={<Insights />} />
         <Route path="reports" element={<Reports />} />
+        <Route path="people" element={<People />} />
         <Route path="employees" element={<Employees />} />
         <Route path="employees/:id" element={<EmployeeDetails />} />
         <Route path="employees/:id/summary" element={<EmployeeSummary />} />

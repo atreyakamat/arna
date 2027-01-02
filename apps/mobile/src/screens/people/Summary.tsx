@@ -23,11 +23,11 @@ const next = (m: string) => `${addDays(`${m.slice(0, 8)}28`, 4).slice(0, 7)}-01`
  * several months at once and a cheap phone should not do that every half minute.
  */
 export default function Summary() {
-  const { id = '' } = useLocalSearchParams<{ id: string }>();
+  const { id = '', month: asked } = useLocalSearchParams<{ id: string; month?: string }>();
   const services = useServices();
   const router = useRouter();
   const thisMonth = `${istDate().slice(0, 7)}-01`;
-  const [month, setMonth] = useState(thisMonth);
+  const [month, setMonth] = useState(asked && /^\d{4}-\d{2}$/.test(asked) ? `${asked}-01` : thisMonth);
   const [day, setDay] = useState(''); // '' = the whole month
   const { data, error, loading, reload } = useAsync(() => loadEmployeeSummary(services, { employeeId: id, month }), [id, month]);
 
