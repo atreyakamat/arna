@@ -158,4 +158,53 @@ select test.logout();
 
 select test.fails('M5 no status without who and when', $$update public.own_task_requests set status = 'approved' where status = 'pending'$$, '23514');
 
+-- ---------- 0084: managers are told again every day while one waits ----------
+-- what the tests above left waiting is moved out of the way, then three that were added yesterday and one added today
+update public.own_task_requests set created_at = now() + interval '30 days' where status = 'pending';
+update public.profiles set is_active = true where id = '00000000-0000-0000-0000-0000000000b4';
+create function test.ist(p_days integer, p_time time) returns timestamptz language sql stable as $$
+  select ((now() at time zone 'Asia/Kolkata')::date + p_days + p_time) at time zone 'Asia/Kolkata' $$;
+create function test.reminders(p_day integer) returns bigint language sql as $$
+  select count(*) from public.notifications where idempotency_key like 'ownask:%:remind:' || ((now() at time zone 'Asia/Kolkata')::date + p_day) || ':%' $$;
+insert into public.own_task_requests(id, employee_id, title, recurrence_rule, created_at) values
+  ('00000000-0000-0000-0000-00000000f001', '00000000-0000-0000-0000-0000000000b3', 'Dust the shelves', '{"kind":"daily"}', test.ist(-1, '23:50')),
+  ('00000000-0000-0000-0000-00000000f002', '00000000-0000-0000-0000-0000000000b3', 'Check the meter', '{"kind":"monthly","day":5}', test.ist(-1, '09:00')),
+  ('00000000-0000-0000-0000-00000000f003', '00000000-0000-0000-0000-0000000000b4', 'Oil the door', '{"kind":"as_required"}', test.ist(-1, '12:00')),
+  ('00000000-0000-0000-0000-00000000f004', '00000000-0000-0000-0000-0000000000b3', 'Added today', '{"kind":"daily"}', test.ist(0, '00:10'));
+
+select test.check('R1 nobody is told before 10 AM', public.remind_own_task_approvals(test.ist(0, '09:59')) = 0 and test.reminders(0) = 0);
+select public.remind_own_task_approvals(test.ist(0, '10:00'));
+select test.check('R2 at 10 AM every active Admin and Super User is told about each one that waited overnight',
+  test.reminders(0) = 3 * (select count(*) from public.profiles where role in ('admin', 'super_user') and is_active)
+  and (select count(distinct p.role) = 2 from public.notifications n join public.profiles p on p.id = n.recipient_id where n.idempotency_key like 'ownask:%:remind:%'));
+select test.check('R3 no employee is',
+  not exists (select 1 from public.notifications n join public.profiles p on p.id = n.recipient_id where n.idempotency_key like 'ownask:%:remind:%' and p.role = 'employee'));
+select test.check('R4 one added today has only its first notice', not exists (select 1 from public.notifications where title = 'Please approve: Added today'));
+select test.check('R5 it says what, who and when, and opens the approve screen',
+  (select bool_and(kind = 'own_daily_task' and entity_id = '00000000-0000-0000-0000-0000000000b3'
+                   and body = 'Emp One wants to add a monthly task (asked ' || to_char(test.ist(-1, '12:00') at time zone 'Asia/Kolkata', 'FMDD Mon') || '). Approve it or say no.')
+     from public.notifications where title = 'Please approve: Check the meter'));
+select public.remind_own_task_approvals(test.ist(0, '10:15')), public.remind_own_task_approvals(test.ist(0, '19:45'));
+select test.check('R6 once a day, however often the job runs', test.reminders(0) = 6);
+
+-- next day: one approved, one refused, one person deactivated
+select test.login('00000000-0000-0000-0000-0000000000a2', 'aal2');
+select public.decide_own_task('00000000-0000-0000-0000-00000000f001', true);
+select public.decide_own_task('00000000-0000-0000-0000-00000000f004', false, 'Not needed');
+select test.logout();
+update public.profiles set is_active = false where id = '00000000-0000-0000-0000-0000000000b4';
+select public.remind_own_task_approvals(test.ist(1, '10:00'));
+select test.check('R7 the next day again, but not once approved or refused, nor for someone deactivated',
+  test.reminders(1) = 2 and (select count(*) = 2 from public.notifications where title = 'Please approve: Check the meter' and idempotency_key like '%:remind:' || ((now() at time zone 'Asia/Kolkata')::date + 1) || ':%'));
+update public.profiles set is_active = false where id = '00000000-0000-0000-0000-0000000000b2';
+select public.remind_own_task_approvals(test.ist(2, '13:00'));
+select test.check('R8 a missed morning is made up later that day; a deactivated manager is not told', test.reminders(2) = 1);
+select test.check('R9 never in the evening or at night',
+  public.remind_own_task_approvals(test.ist(3, '20:00')) = 0 and public.remind_own_task_approvals(test.ist(3, '23:30')) = 0 and test.reminders(3) = 0);
+select test.check('R10 it is pushed to managers at any hour, not held for a shift',
+  (select count(*) > 0 from public.claim_push_batch() where title = 'Please approve: Check the meter'));
+select test.login('00000000-0000-0000-0000-0000000000a1', 'aal2');
+select test.fails('R11 nobody can set it off from the app, not even an Admin', $$select public.remind_own_task_approvals()$$, '42501');
+select test.logout();
+
 rollback;
