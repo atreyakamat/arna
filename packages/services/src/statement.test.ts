@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { daysInMonthOf, statementDayCode, statementTotals } from '@arna/business-logic';
+import { datesBetween, statementDayCode, statementTotals } from '@arna/business-logic';
 import { createInMemoryServices, DEMO_ACCOUNTS } from './memory';
 
 // Wed 16 Dec 2026. Demo shift Mon-Sat 09:00-18:00; 19 Dec is a holiday; Sunday 20 Dec is off.
@@ -75,7 +75,7 @@ describe('monthly statement (in-memory adapter mirrors 0048)', () => {
     expect(code('2026-12-22')).toBe('');
     expect(code('2026-12-31')).toBe('');
     const codes = p.days.map((d) => statementDayCode(d, ctx));
-    const totals = statementTotals(codes, daysInMonthOf(st.month));
+    const totals = statementTotals(codes, datesBetween(st.month, st.end).length);
     expect(totals.totalDays).toBe(31);
     expect(totals.presentDays).toBeGreaterThanOrEqual(1);
   });

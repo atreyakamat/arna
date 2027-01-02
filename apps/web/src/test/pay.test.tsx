@@ -169,6 +169,39 @@ describe('Performance page', () => {
     expect(screen.getByText('8 casual + 7 sick days')).toBeTruthy()
   })
 
+  it('the Admin types the day pay starts on and it applies at once; a Super User only sees it', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(NOW)
+    onTestFinished(() => { vi.useRealTimers() })
+    const services = await world()
+    const user = userEvent.setup()
+    await signIn(user, 'admin')
+    await user.click(await screen.findByRole('link', { name: 'Performance' }))
+    await user.click(await screen.findByRole('tab', { name: 'Settings' }))
+    const box = await screen.findByLabelText('Pay starts on day')
+    const save = screen.getByRole('button', { name: 'Save pay dates' }) as HTMLButtonElement
+    expect(save.disabled).toBe(true)
+    await user.type(box, '32')
+    expect(await screen.findByText('Enter a day from 1 to 31')).toBeTruthy()
+    await user.clear(box)
+    await user.type(box, '14')
+    expect(await screen.findByText('14 Dec 2026 to 13 Jan 2027')).toBeTruthy()
+    await user.click(save)
+    expect(await screen.findByText('Saved. Nobody was told.')).toBeTruthy()
+    expect(await services.pay.period()).toMatchObject({ start: '2026-12-14', end: '2027-01-13', startDay: 14 })
+  })
+
+  it('a Super User sees the pay dates and cannot change them', async () => {
+    renderApp({ requireMfa: false })
+    const user = userEvent.setup()
+    await signIn(user)
+    await user.click(await screen.findByRole('link', { name: 'Performance' }))
+    await user.click(await screen.findByRole('tab', { name: 'Settings' }))
+    expect(await screen.findByText('Only the Admin can change the pay dates.')).toBeTruthy()
+    expect(screen.queryByLabelText('Pay starts on day')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Save pay dates' })).toBeNull()
+  })
+
   it('the old Pay address opens Performance', async () => {
     renderApp({ requireMfa: false, now: () => NOW }, '/pay')
     const user = userEvent.setup()
@@ -197,7 +230,7 @@ describe('Checklists: as required', () => {
 })
 
 describe('Monthly statement download', () => {
-  it('Download monthly statement hands over an Excel file named for the month, with the people in it', async () => {
+  it('Download salary statement hands over an Excel file named for the month, with the people in it', async () => {
     vi.useFakeTimers({ toFake: ['Date'] })
     vi.setSystemTime(NOW)
     onTestFinished(() => { vi.useRealTimers(); vi.restoreAllMocks() })
@@ -214,7 +247,7 @@ describe('Monthly statement download', () => {
     await signIn(user)
     await user.click(await screen.findByRole('link', { name: 'Performance' }))
     await user.click(await screen.findByRole('tab', { name: 'Salary' }, { timeout: 4000 }))
-    await user.click(await screen.findByRole('button', { name: 'Download monthly statement' }))
+    await user.click(await screen.findByRole('button', { name: 'Download salary statement' }))
     await waitFor(() => expect(names).toEqual(['arna-salary-statement-2026-12.xlsx']))
     expect(click).toHaveBeenCalledTimes(1)
     expect(blobs[0]!.type).toBe('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
@@ -232,7 +265,7 @@ describe('Monthly statement download', () => {
     await signIn(user)
     await user.click(await screen.findByRole('link', { name: 'Performance' }))
     await user.click(await screen.findByRole('tab', { name: 'Salary' }, { timeout: 4000 }))
-    await user.click(await screen.findByRole('button', { name: 'Download monthly statement' }))
+    await user.click(await screen.findByRole('button', { name: 'Download salary statement' }))
     expect(await screen.findByText(/Choose a month in the last two years/)).toBeTruthy()
     expect(click).not.toHaveBeenCalled()
   })

@@ -4,7 +4,7 @@
 // (the common ones pull in packages with open security advisories). Text is stored as inline strings, which Excel
 // never evaluates as formulas, so a name that starts with "=" stays plain text.
 import { zipSync, strToU8 } from 'fflate'
-import { daysInMonthOf, STATEMENT_RULES, statementDayCode, statementTotals, weekdayLetter, type StatementCode } from '@arna/business-logic'
+import { datesBetween, STATEMENT_RULES, statementDayCode, statementTotals, weekdayLetter, type StatementCode } from '@arna/business-logic'
 import type { MonthlyStatement, StatementPerson } from '@arna/services'
 
 export const COMPANY_TITLE = 'ARNA LUXURY LIVING PRIVATE LIMITED'
@@ -47,9 +47,9 @@ const FIRST_DAY_COL = 4
 
 /** Public so the layout can be tested without a browser. */
 export function buildStatementXlsx(statement: MonthlyStatement, monthLabel: string): Uint8Array {
-  const days = daysInMonthOf(statement.month)
+  const dates = datesBetween(statement.month, statement.end)
+  const days = dates.length
   const lastCol = FIRST_DAY_COL + days + TOTAL_HEADERS.length - 1
-  const dates = Array.from({ length: days }, (_, i) => `${statement.month.slice(0, 8)}${String(i + 1).padStart(2, '0')}`)
   const rows: Cell[][] = []
   const merges: string[] = []
   const wide = (r: number) => merges.push(`A${r}:${colName(lastCol)}${r}`)
@@ -59,7 +59,7 @@ export function buildStatementXlsx(statement: MonthlyStatement, monthLabel: stri
   const head: Style = { bold: true, fill: 'header', border: true, align: 'center', wrap: true }
   rows.push([
     { v: 'Sr. No', s: head }, { v: 'Name of the Employee', s: head }, { v: 'Date', s: head },
-    ...dates.map((_, i) => ({ v: i + 1, s: head })), ...TOTAL_HEADERS.map((h) => ({ v: h, s: head })),
+    ...dates.map((d) => ({ v: Number(d.slice(8, 10)), s: head })), ...TOTAL_HEADERS.map((h) => ({ v: h, s: head })),
   ])
   rows.push([
     { v: null, s: head }, { v: null, s: head }, { v: 'Days', s: head },
@@ -154,4 +154,6 @@ export function buildStatementXlsx(statement: MonthlyStatement, monthLabel: stri
   return zipSync(files, { level: 6 })
 }
 
-export const statementFileName = (monthStart: string) => `arna-salary-statement-${monthStart.slice(0, 7)}.xlsx`
+/** A calendar month keeps its short name; any other period has both dates. */
+export const statementFileName = (start: string, end: string) =>
+  `arna-salary-statement-${start.endsWith('-01') && start.slice(0, 7) === end.slice(0, 7) ? start.slice(0, 7) : `${start}-to-${end}`}.xlsx`

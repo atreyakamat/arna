@@ -1028,10 +1028,10 @@ export const PAY_MIN_PAISE = 100;
 export const PAY_MAX_PAISE = 10_000_000;
 export const DEFAULT_ADJUSTMENT_PAISE = 20_000;
 
-/** A day's pay = monthly salary / this many days; 0 = the days in that month. */
+/** A day's pay = monthly salary / this many days; 0 = the days in that pay period. */
 export const SALARY_DAY_BASES = [30, 26, 0] as const;
 export type SalaryDayBasis = (typeof SALARY_DAY_BASES)[number];
-export const SALARY_DAY_BASIS_LABEL: Record<SalaryDayBasis, string> = { 30: '30 days', 26: '26 working days', 0: 'Days in the month' };
+export const SALARY_DAY_BASIS_LABEL: Record<SalaryDayBasis, string> = { 30: '30 days', 26: '26 working days', 0: 'Days in the pay period' };
 /** Quick amounts on the incentive buttons. */
 export const INCENTIVE_QUICK_RUPEES = [200, 500, 1000] as const;
 
@@ -1043,7 +1043,28 @@ export interface PaySettings {
   annualLeaveDays: number;
   casualLeaveDays: number | null;
   sickLeaveDays: number | null;
+  /** Who is told when the pay dates change (0085): everyone, or only the test person (nobody when none is chosen). */
+  noticeEveryone: boolean;
+  noticeTestPersonId: string | null;
 }
+/** The pay period a day falls in, and the change that is waiting, if any (0085). */
+export interface PayPeriod {
+  start: string;
+  end: string;
+  /** The days of a whole period; more than the period's own only in the short one after a change. */
+  fullDays: number;
+  /** The day of the month periods start on, 1 to 31. */
+  startDay: number;
+  next: { from: string; startDay: number } | null;
+}
+export const setPayCycleSchema = z.object({
+  startDay: z.number({ error: 'Enter a day from 1 to 31' }).int('Enter a day from 1 to 31').min(1, 'Enter a day from 1 to 31').max(31, 'Enter a day from 1 to 31'),
+  /** The first day on the new dates, as the screen showed it: in the running period to start now, or the day after it ends. */
+  from: isoDateSchema,
+});
+export type SetPayCycleInput = z.input<typeof setPayCycleSchema>;
+export const setPayNoticeSchema = z.object({ everyone: z.boolean(), testPersonId: z.string().min(1).nullable() });
+export type SetPayNoticeInput = z.input<typeof setPayNoticeSchema>;
 export const paySettingsInputSchema = z.object({
   penaltyRupees: z.number().refine(Number.isFinite, 'Enter an amount').transform((r) => Math.round(r * 100))
     .refine((p) => p >= 100 && p <= 10_000_000, 'Enter a penalty between ₹1 and ₹1,00,000').optional(),
@@ -1116,7 +1137,7 @@ export interface PayAdjustment {
   employeeName: string | null;
   kind: PayAdjustmentKind;
   amountPaise: number;
-  /** IST date it is about. Decides which month's salary it is in. */
+  /** IST date it is about. Decides which pay period it is in. */
   workDate: string;
   reason: string;
   occurrenceId: string | null;
@@ -1208,8 +1229,9 @@ export interface SalaryLine {
   totalPaise: number;
 }
 export interface SalaryMonth {
-  /** First day of the month, YYYY-MM-01. */
+  /** First and last day of the pay period. */
   month: string;
+  end: string;
   status: 'draft' | 'final';
   finalisedAt: string | null;
   finalisedByName: string | null;

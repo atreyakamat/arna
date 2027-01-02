@@ -15,7 +15,7 @@ const person = (over: Partial<StatementPerson>, tweak: (d: StatementDay) => Stat
   employeeId: over.fullName ?? 'x', fullName: 'X', employeeCode: null, jobTitle: 'Accounts', workplaceName: 'Office', started: '2026-01-01',
   employmentStatus: 'working', scheduleMode: 'fixed', isActive: true, lastAttended: '2026-12-21', days: dates.map((d) => tweak(day(d))), ...over,
 })
-const statement = (people: StatementPerson[]): MonthlyStatement => ({ month: MONTH, today: '2026-12-21', people })
+const statement = (people: StatementPerson[]): MonthlyStatement => ({ month: MONTH, end: '2026-12-31', today: '2026-12-21', people })
 
 const sheetOf = (bytes: Uint8Array) => strFromU8(unzipSync(bytes)['xl/worksheets/sheet1.xml']!)
 const cellText = (xml: string, ref: string) => {
@@ -97,8 +97,14 @@ describe('buildStatementXlsx', () => {
   })
   it('works for an empty month and for 28-day months', () => {
     expect(() => buildStatementXlsx(statement([]), 'December 2026')).not.toThrow()
-    const feb: MonthlyStatement = { month: '2026-02-01', today: '2026-03-05', people: [] }
+    const feb: MonthlyStatement = { month: '2026-02-01', end: '2026-02-28', today: '2026-03-05', people: [] }
     expect(sheetOf(buildStatementXlsx(feb, 'February 2026'))).toContain('<mergeCell ref="A1:AL1"/>')
   })
-  it('names the file for the month', () => expect(statementFileName('2026-12-01')).toBe('arna-salary-statement-2026-12.xlsx'))
+  it('names the file for the month', () => expect(statementFileName('2026-12-01', '2026-12-31')).toBe('arna-salary-statement-2026-12.xlsx'))
+  it('a period from the 15th has its days in order across the two months, and both dates in the file name', () => {
+    const x = sheetOf(buildStatementXlsx({ month: '2026-12-15', end: '2027-01-14', today: '2027-01-20', people: [] }, '15 Dec 2026 to 14 Jan 2027'))
+    const heads = [...x.slice(x.indexOf('<row r="3"'), x.indexOf('<row r="4"')).matchAll(/<v>(\d+)<\/v>/g)].map((m) => Number(m[1]))
+    expect(heads).toEqual([15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14])
+    expect(statementFileName('2026-12-15', '2027-01-14')).toBe('arna-salary-statement-2026-12-15-to-2027-01-14.xlsx')
+  })
 })

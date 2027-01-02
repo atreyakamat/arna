@@ -104,6 +104,9 @@ cmd_test() {
   out=$(psql_target -v ON_ERROR_STOP=1 -f "$ROOT/supabase/tests/salary_days.sql" 2>&1) || status=$?
   echo "$out" | sed -E 's#^psql:[^ ]*salary_days\.sql:([0-9]+): #\1: #' | grep -E "ok - |FAILED|PASSED|ERROR|CONTEXT" || true
   [ $status -ne 0 ] && return $status
+  out=$(psql_target -v ON_ERROR_STOP=1 -f "$ROOT/supabase/tests/pay_period.sql" 2>&1) || status=$?
+  echo "$out" | sed -E 's#^psql:[^ ]*pay_period\.sql:([0-9]+): #\1: #' | grep -E "ok - |FAILED|PASSED|ERROR|CONTEXT" || true
+  [ $status -ne 0 ] && return $status
   out=$(psql_target -v ON_ERROR_STOP=1 -f "$ROOT/supabase/tests/all_my_tasks.sql" 2>&1) || status=$?
   echo "$out" | sed -E 's#^psql:[^ ]*all_my_tasks\.sql:([0-9]+): #\1: #' | grep -E "ok - |FAILED|PASSED|ERROR|CONTEXT" || true
   [ $status -ne 0 ] && return $status
