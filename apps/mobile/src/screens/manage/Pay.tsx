@@ -1,27 +1,30 @@
 import { useEffect, useState } from 'react';
-import { useLocalSearchParams } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Text, View } from 'react-native';
-import { formatRupees, istDate } from '@arna/business-logic';
+import { formatHours, formatRupees, istDate } from '@arna/business-logic';
 import { PAY_ADJUSTMENT_STATUS_LABEL, SALARY_DAY_BASES, SALARY_DAY_BASIS_LABEL, type PayAdjustment, type PaySettings, type PayAdjustmentKind, type PayBasis, type SalaryDayBasis } from '@arna/validation';
+import { salaryTotals, salaryWarnings, unpaidWhy } from '@arna/services';
 import { Header } from '../../components/Header';
 import { DateField } from '../../components/DateField';
-import { Button, Card, Chip, ChipRow, Empty, ErrorBanner, Field, Loading, Page, SectionTitle, Title, colors } from '../../components/ui';
+import { BackLink, Button, Card, Chip, ChipRow, Empty, ErrorBanner, Field, Loading, Page, SectionTitle, Title, colors } from '../../components/ui';
 import { errorMessage } from '../../errors';
+import { monthName, recentMonths, shortMonth } from '../../months';
+import { saveSalarySheet } from '../../salaryFile';
 import { useServices } from '../../services';
 import { useSession } from '../../session';
 import { useAsync, useReloadOnFocus } from '../../useAsync';
 
-const TABS = [['rules', 'Leave & rules'], ['rates', 'Salaries'], ['money', 'Penalties & incentives'], ['month', 'Month']] as const;
-type Tab = (typeof TABS)[number][0];
-/** This month and the two before, as YYYY-MM. */
-const recentMonths = () => [0, 1, 2].map((i) => { const d = new Date(`${istDate().slice(0, 7)}-01T00:00:00Z`); d.setUTCMonth(d.getUTCMonth() - i); return d.toISOString().slice(0, 7); });
+const TABS = [['month', 'Salary sheet'], ['money', 'Penalties & incentives'], ['rates', 'Pay per person']] as const;
+/** The rules are set once, so they are opened from Settings and have no chip here. */
+type Tab = (typeof TABS)[number][0] | 'rules';
 
 /** Management: leave allowance, penalty rules, salaries, penalties and incentives, and closing a month. */
 export default function Pay() {
+  const router = useRouter();
   const { pay, employees } = useServices();
   const asked = useLocalSearchParams<{ tab?: string }>().tab;
   const [tab, setTab] = useState<Tab>('month');
-  useEffect(() => { const t = TABS.find(([k]) => k === asked); if (t) setTab(t[0]); }, [asked]);
+  useEffect(() => { const t = asked === 'rules' ? 'rules' : TABS.find(([k]) => k === asked)?.[0]; if (t) setTab(t); }, [asked]);
   const [month, setMonth] = useState(istDate().slice(0, 7));
   const { data, error, loading, reload } = useAsync(async () => {
     const [settings, rates, people, adjustments, salary] = await Promise.all([pay.settings(), pay.listRates(), employees.list(), pay.listAdjustments({ month }), pay.salaryMonth(month)]);
@@ -31,29 +34,30 @@ export default function Pay() {
   const [busy, setBusy] = useState<string | null>(null);
   const [fail, setFail] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
-  const run = async (what: string, fn: () => Promise<unknown>, ok: string) => {
+  const run: Shared['run'] = async (what, fn, ok) => {
     setBusy(what); setFail(null); setNote(null);
-    try { await fn(); setNote(ok); await reload({ silent: true }); return true; } catch (e) { setFail(errorMessage(e)); return false; } finally { setBusy(null); }
+    try { const got = await fn(); setNote(typeof ok === 'string' ? ok : ok(got)); await reload({ silent: true }); return true; } catch (e) { setFail(errorMessage(e)); return false; } finally { setBusy(null); }
   };
   const shared = { busy, run };
 
   return (
     <Page header={<Header />}>
-      <Title>Pay</Title>
-      <ChipRow>{TABS.map(([k, label]) => <Chip key={k} label={label} selected={tab === k} onPress={() => { setTab(k); setNote(null); setFail(null); }} />)}</ChipRow>
+      {tab === 'rules' ? <BackLink onPress={() => router.navigate('/more')} /> : null}
+      <Title>{tab === 'rules' ? 'Leave and pay rules' : 'Pay'}</Title>
+      {tab === 'rules' ? null : <ChipRow>{TABS.map(([k, label]) => <Chip key={k} label={label} selected={tab === k} onPress={() => { setTab(k); setNote(null); setFail(null); }} />)}</ChipRow>}
       <ErrorBanner message={fail ?? (error ? errorMessage(error) : null)} />
       {note ? <Text accessibilityRole="alert" style={{ color: colors.ok, fontWeight: '600', marginBottom: 8 }}>✓ {note}</Text> : null}
       {loading && !data ? <Loading /> : null}
       {data && tab === 'rules' ? <Rules settings={data.settings} {...shared} /> : null}
       {data && tab === 'rates' ? <Salaries data={data} {...shared} /> : null}
-      {data && (tab === 'money' || tab === 'month') ? <ChipRow>{recentMonths().map((m) => <Chip key={m} label={m} selected={month === m} onPress={() => setMonth(m)} />)}</ChipRow> : null}
+      {data && (tab === 'money' || tab === 'month') ? <ChipRow>{recentMonths(istDate()).map((m) => <Chip key={m} label={shortMonth(m)} selected={month === m} onPress={() => setMonth(m)} />)}</ChipRow> : null}
       {data && tab === 'money' ? <Money data={data} {...shared} /> : null}
       {data && tab === 'month' ? <Month data={data} month={month} {...shared} /> : null}
     </Page>
   );
 }
 
-type Shared = { busy: string | null; run: (what: string, fn: () => Promise<unknown>, ok: string) => Promise<boolean> };
+type Shared = { busy: string | null; run: <T>(what: string, fn: () => Promise<T>, ok: string | ((got: T) => string | null)) => Promise<boolean> };
 type Data = {
   rates: Awaited<ReturnType<ReturnType<typeof useServices>['pay']['listRates']>>;
   staff: Awaited<ReturnType<ReturnType<typeof useServices>['employees']['list']>>;
@@ -190,15 +194,20 @@ function Month({ data, month, busy, run }: Shared & { data: Data; month: string 
   const [confirm, setConfirm] = useState(false);
   const [reason, setReason] = useState('');
   const s = data.salary;
-  const total = s.lines.reduce((n, l) => n + l.totalPaise, 0);
+  const totals = salaryTotals(s.lines);
   const over = month < istDate().slice(0, 7);
   return (
     <>
       <Card>
-        <Text style={{ color: colors.ink, fontWeight: '700' }}>{s.status === 'final' ? 'Finalised' : 'Draft'} · total {formatRupees(total)}</Text>
-        <Text style={{ color: colors.muted }}>{s.status === 'final' ? `By ${s.finalisedByName ?? 'a manager'}` : over ? 'Check the numbers, then finalise.' : 'It can be finalised once the month is over.'}</Text>
+        <Text style={{ color: colors.muted }}>{s.status === 'final' ? `Finalised by ${s.finalisedByName ?? 'a manager'}` : over ? 'Draft. Check it, then finalise.' : 'Draft, up to today'}</Text>
+        <Text style={{ color: colors.ink, fontWeight: '800', fontSize: 26, fontVariant: ['tabular-nums'] }}>{formatRupees(totals.totalPaise)}</Text>
+        <Text style={{ color: colors.muted, marginBottom: 8 }}>to pay {s.lines.length} {s.lines.length === 1 ? 'person' : 'people'} for {monthName(month)}</Text>
+        <Button title="Download salary sheet (Excel)" busy={busy === 'excel'} disabled={s.lines.length === 0} onPress={() => void run('excel', async () => {
+          const [sheet, attendance] = await Promise.all([pay.salaryMonth(month), pay.monthlyStatement(month)]);
+          return saveSalarySheet(sheet, attendance, monthName(month));
+        }, (name) => (name ? `Saved in the folder you chose: ${name}` : null))} />
         {s.status === 'draft' && over ? (
-          <Button title={confirm ? 'Yes, freeze these numbers' : 'Finalise month…'} busy={busy === 'fin'} onPress={() => (confirm ? void run('fin', () => pay.finalise(month), 'Month finalised').then(() => setConfirm(false)) : setConfirm(true))} />
+          <Button title={confirm ? 'Yes, freeze these numbers' : 'Finalise month…'} variant="secondary" busy={busy === 'fin'} onPress={() => (confirm ? void run('fin', () => pay.finalise(month), 'Month finalised').then(() => setConfirm(false)) : setConfirm(true))} />
         ) : null}
         {s.status === 'final' ? (
           <>
@@ -206,15 +215,18 @@ function Month({ data, month, busy, run }: Shared & { data: Data; month: string 
             <Button title="Reopen month" variant="secondary" busy={busy === 'open'} disabled={reason.trim().length < 3} onPress={() => void run('open', () => pay.reopen(month, reason), 'Month reopened').then((ok) => ok && setReason(''))} />
           </>
         ) : null}
-        <Text style={{ color: colors.muted, fontSize: 12, marginTop: 6 }}>CSV, PDF and the Excel statement download from the web dashboard.</Text>
       </Card>
+      {s.lines.length === 0 ? <Empty title="Nobody to pay this month" /> : null}
       {s.lines.map((l) => (
         <Card key={l.employeeId}>
           <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 8 }}>
             <Text style={{ color: colors.ink, fontWeight: '700', flex: 1 }}>{l.fullName}</Text>
-            <Text style={{ color: colors.ink, fontWeight: '700' }}>{formatRupees(l.totalPaise)}</Text>
+            <Text style={{ color: colors.ink, fontWeight: '700', fontVariant: ['tabular-nums'] }}>{formatRupees(l.totalPaise)}</Text>
           </View>
-          <Text style={{ color: colors.muted }}>{l.basis === null ? 'No pay set' : `Present ${l.daysPresent}, paid leave ${l.paidLeaveDays}, unpaid ${l.unpaidDays}${l.halfDays > 0 ? `, half days ${l.halfDays}` : ''}`}</Text>
+          <Text style={{ color: colors.muted }}>{l.basis === 'hourly' ? `${formatHours(l.workedMinutes)} on ${l.daysPresent} days` : `Present ${l.daysPresent} · Paid leave ${l.paidLeaveDays} · Unpaid ${l.unpaidDays}`}</Text>
+          {l.basis === 'monthly' && l.deductionPaise > 0 ? <Text style={{ color: colors.muted }}>−{formatRupees(l.deductionPaise)} for {unpaidWhy(l)}</Text> : null}
+          {l.penaltyPaise > 0 || l.incentivePaise > 0 ? <Text style={{ color: colors.muted }}>{[l.incentivePaise > 0 ? `Incentives +${formatRupees(l.incentivePaise)}` : '', l.penaltyPaise > 0 ? `Penalties −${formatRupees(l.penaltyPaise)}` : ''].filter(Boolean).join(' · ')}</Text> : null}
+          {salaryWarnings(l).map((w) => <Text key={w} style={{ color: colors.warn }}>{w}</Text>)}
         </Card>
       ))}
     </>

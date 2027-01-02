@@ -75,7 +75,7 @@ function RateCard({ rates, today, adjustmentPaise }: Readonly<{ rates: PayRate[]
       <Text style={{ color: colors.muted, fontSize: 12, marginTop: 6 }}>
         {rateNow?.basis === 'hourly'
           ? 'Pay = hours checked in × your rate + incentives − penalties you signed for. A day you forget to check out counts 0 hours until your manager fixes it.'
-          : 'A day\'s pay comes off for each working day you are absent without leave, and for leave beyond your allowance. Paid leave, weekly offs and holidays are paid. Incentives are added. A penalty comes off only if you sign for it.'}
+          : 'A day\'s pay comes off for each working day you are absent without leave, and for leave beyond your allowance. Paid leave and weekly offs are paid. A public holiday is an ordinary working day unless you take leave. Incentives are added. A penalty comes off only if you sign for it.'}
         {adjustmentPaise === null ? '' : ` A penalty is usually ${formatRupees(adjustmentPaise)}.`}
       </Text>
     </Card>

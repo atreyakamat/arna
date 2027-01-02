@@ -34,12 +34,12 @@ describe('the audit log belongs to the Admin', () => {
   })
 })
 
-describe('the monthly statement is for both Admin and Super User', () => {
+describe('the salary sheet is for both Admin and Super User', () => {
   it.each(['superUser', 'admin'] as const)('%s can open Pay and download it', async (who) => {
     renderApp({ requireMfa: false })
     const user = userEvent.setup()
     await signIn(user, who)
     await openPage(user, 'Pay')
-    expect(await screen.findByRole('button', { name: /Download monthly statement/ })).toBeTruthy()
+    expect(await screen.findByRole('button', { name: /Download salary sheet/ })).toBeTruthy()
   })
 })

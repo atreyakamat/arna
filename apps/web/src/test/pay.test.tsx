@@ -206,8 +206,8 @@ describe('Checklists: as required', () => {
   })
 })
 
-describe('Monthly statement download', () => {
-  it('Download monthly statement hands over an Excel file named for the month, with the people in it', async () => {
+describe('Salary sheet download', () => {
+  it('Download salary sheet hands over an Excel file named for the month, with the people in it', async () => {
     vi.useFakeTimers({ toFake: ['Date'] })
     vi.setSystemTime(NOW)
     onTestFinished(() => { vi.useRealTimers(); vi.restoreAllMocks() })
@@ -223,14 +223,14 @@ describe('Monthly statement download', () => {
     const user = userEvent.setup()
     await signIn(user)
     await openPage(user, 'Pay')
-    await user.click(await screen.findByRole('button', { name: 'Download monthly statement' }))
-    await waitFor(() => expect(names).toEqual(['arna-salary-statement-2026-12.xlsx']))
+    await user.click(await screen.findByRole('button', { name: 'Download salary sheet (Excel)' }))
+    await waitFor(() => expect(names).toEqual(['arna-salary-sheet-2026-12-draft.xlsx']))
     expect(click).toHaveBeenCalledTimes(1)
     expect(blobs[0]!.type).toBe('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
     expect(blobs[0]!.size).toBeGreaterThan(1000)
   })
 
-  it('shows the error and downloads nothing when the statement cannot be read', async () => {
+  it('shows the error and downloads nothing when the sheet cannot be read', async () => {
     vi.useFakeTimers({ toFake: ['Date'] })
     vi.setSystemTime(NOW)
     onTestFinished(() => { vi.useRealTimers(); vi.restoreAllMocks() })
@@ -240,7 +240,7 @@ describe('Monthly statement download', () => {
     const user = userEvent.setup()
     await signIn(user)
     await openPage(user, 'Pay')
-    await user.click(await screen.findByRole('button', { name: 'Download monthly statement' }))
+    await user.click(await screen.findByRole('button', { name: 'Download salary sheet (Excel)' }))
     expect(await screen.findByText(/Choose a month in the last two years/)).toBeTruthy()
     expect(click).not.toHaveBeenCalled()
   })
