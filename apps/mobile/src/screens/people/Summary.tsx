@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Pressable, RefreshControl, Text, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { addDays, formatDateShort, formatDuration, formatPercent, formatRupees, formatTimeIst, istDate, SCORECARD_COLOUR_LABEL, SCORECARD_LABEL, SCORECARD_MEASURES, scorecardMeaning } from '@arna/business-logic';
+import { addDays, formatDateShort, formatDuration, formatPercent, formatRupees, formatTimeIst, istDate, payPeriodTitle, SCORECARD_COLOUR_LABEL, SCORECARD_LABEL, SCORECARD_MEASURES, scorecardMeaning } from '@arna/business-logic';
 import { FLAG_LABEL, loadPersonMonth, payText, salaryWarnings, unpaidWhy, type PersonDay } from '@arna/services';
 import { Avatar, Badge, Button, Card, ErrorBanner, InfoLine, Loading, Page, SectionTitle, Title, colors, tones, type Tone } from '../../components/ui';
 import { errorMessage } from '../../errors';
@@ -132,9 +132,9 @@ export default function Summary() {
         ))}
       </Card>
 
-      <SectionTitle>{`Pay, ${payPeriod.name}`}</SectionTitle>
+      <SectionTitle>{`Pay, ${payPeriodTitle(payPeriod.start, payPeriod.end)}`}</SectionTitle>
       <Card>
-        {salary === null ? <Text style={{ color: colors.muted }}>Not on this month’s salary sheet.</Text> : (
+        {salary === null ? <Text style={{ color: colors.muted }}>Not on this salary sheet.</Text> : (
           <>
             <InfoLine label={payText(salary.basis, salary.amountPaise)} value={formatRupees(salary.basis === 'monthly' ? salary.basePaise + salary.deductionPaise : salary.basePaise)} />
             {salary.deductionPaise > 0 ? <InfoLine label={`Unpaid: ${unpaidWhy(salary)}`} value={`−${formatRupees(salary.deductionPaise)}`} /> : null}
@@ -144,7 +144,7 @@ export default function Summary() {
               <Text style={{ color: colors.ink, fontWeight: '700' }}>{salaryFinal ? 'Final pay' : 'Pay so far'}</Text>
               <Text style={{ color: colors.ink, fontWeight: '800' }}>{formatRupees(salary.totalPaise)}</Text>
             </View>
-            {!salaryFinal && salary.basis === 'monthly' && !payPeriodOver ? <Text style={{ color: colors.muted, fontSize: 12, marginTop: 4 }}>A full month’s salary, less the days missed until today.</Text> : null}
+            {!salaryFinal && salary.basis === 'monthly' && !payPeriodOver ? <Text style={{ color: colors.muted, fontSize: 12, marginTop: 4 }}>A full salary, less the days missed until today.</Text> : null}
             {salaryWarnings(salary).map((w) => <Text key={w} style={{ color: colors.warn, fontSize: 12, marginTop: 4 }}>{w}</Text>)}
           </>
         )}

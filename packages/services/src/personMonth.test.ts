@@ -48,6 +48,26 @@ describe('loadPersonMonth', () => {
     expect(m.salaryFinal).toBe(false);
   });
 
+  it('follows the pay dates the Admin sets, and the attendance stays a calendar month', async () => {
+    const { s, as, person, now } = await world();
+    await as('admin');
+    const before = await loadPersonMonth(s, { employeeId: person.id, month: '2026-12', nowMs: now });
+    expect(before.payPeriod).toEqual({ start: '2026-12-01', end: '2026-12-31' });
+    await s.pay.setCycle({ startDay: 8, from: '2026-12-08' });
+    const after = await loadPersonMonth(s, { employeeId: person.id, month: '2026-12', nowMs: now });
+    expect(after.payPeriod).toEqual({ start: '2026-12-08', end: '2027-01-07' });
+    expect(after.payPeriodOver).toBe(false);
+    expect(after.adjustments.map((a) => a.workDate)).toEqual(['2026-12-08']); // the one of the 7th is in the period before
+    expect(after.salary).toEqual((await s.pay.salaryMonth('2026-12-08')).lines.find((l) => l.employeeId === person.id));
+    expect(after.days).toEqual(before.days);
+    expect(after.card).toEqual(before.card);
+    expect(after.summary).toEqual(before.summary);
+    expect(after.trend).toEqual(before.trend);
+    // a month that is over: the period its last day is in, and every day of the month from two periods
+    const jan = Date.parse('2027-01-09T10:00:00+05:30');
+    expect((await loadPersonMonth(s, { employeeId: person.id, month: '2026-12', nowMs: jan })).payPeriodOver).toBe(true);
+  });
+
   it('is for managers only', async () => {
     const { s, as, person, now } = await world();
     await as('employee');

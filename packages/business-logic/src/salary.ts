@@ -36,7 +36,7 @@ export interface SalaryDay {
 }
 export interface SalaryRate { basis: 'monthly' | 'hourly'; amountPaise: number; effectiveFrom: string }
 export interface SalaryMonthInput {
-  /** Every date of the month, in order. */
+  /** Every date of the pay period, in order. */
   dates: readonly string[];
   /** The person's days up to today. */
   hours: readonly DayHours[];
@@ -46,8 +46,10 @@ export interface SalaryMonthInput {
   /** The day the account was made: a day before it is never held against the person. */
   created: string;
   rates: readonly SalaryRate[];
-  /** 30, 26, or 0 for the days in the month. */
+  /** 30, 26, or 0 for the days in the pay period. */
   dayBasis: number;
+  /** The days of a whole pay period, when these dates are only part of one (0085). */
+  fullDays?: number;
 }
 
 export function salaryMonthDays(input: SalaryMonthInput): { days: SalaryDay[]; monthPaise: number; basis: 'monthly' | 'hourly' | null; amountPaise: number | null } {
@@ -55,7 +57,8 @@ export function salaryMonthDays(input: SalaryMonthInput): { days: SalaryDay[]; m
   const m1 = dates.at(-1)!;
   const upto = m1 < today ? m1 : today;
   const tracked = started > input.created ? started : input.created;
-  const divisor = input.dayBasis === 0 ? dates.length : input.dayBasis;
+  const fullDays = input.fullDays ?? dates.length;
+  const divisor = input.dayBasis === 0 ? fullDays : input.dayBasis;
   const rates = input.rates.filter((r) => r.effectiveFrom <= upto).sort((a, b) => a.effectiveFrom.localeCompare(b.effectiveFrom));
   const line = rates.at(-1) ?? null;
   const own = (d: string) => rates.filter((r) => r.effectiveFrom <= d).at(-1) ?? null;
@@ -66,7 +69,7 @@ export function salaryMonthDays(input: SalaryMonthInput): { days: SalaryDay[]; m
     return rates.find((x) => x.basis === 'monthly' && x.effectiveFrom > d)?.amountPaise ?? line!.amountPaise;
   };
   const monthly = line?.basis === 'monthly';
-  const monthPaise = monthly ? Math.round(dates.reduce((t, d) => t + monthRate(d), 0) / dates.length) : 0;
+  const monthPaise = monthly ? Math.round(dates.reduce((t, d) => t + monthRate(d), 0) / fullDays) : 0;
   const byDate = new Map(input.hours.map((h) => [h.date, h]));
 
   let running = 0; // counted in halves and divided once, so paise are shared out exactly

@@ -125,7 +125,7 @@ export function Checklist({ version = 0, sources, title = "Today's checklist", e
           >
             <TickBox done={done} busy={busyId === o.id} locked={lock !== null} />
             <View style={{ flex: 1 }}>
-              <Text style={{ color: lock || done ? colors.muted : colors.ink, textDecorationLine: done || waived ? 'line-through' : 'none' }}>{o.title}</Text>
+              <Text style={{ color: lock || done ? colors.muted : colors.ink, fontWeight: '600', textDecorationLine: done || waived ? 'line-through' : 'none' }}>{o.title}</Text>
               {detail ? <Text style={{ color: colors.muted, fontSize: 12 }}>{detail}</Text> : null}
             </View>
           </Pressable>

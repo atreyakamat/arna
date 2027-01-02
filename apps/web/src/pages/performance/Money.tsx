@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { formatHours, formatRupees, istDate, payPeriod, payPeriodOf, recentPayPeriods, toCsv } from '@arna/business-logic'
+import { formatHours, formatRupees, istDate, payPeriodTitle, toCsv } from '@arna/business-logic'
 import {
   INCENTIVE_QUICK_RUPEES, PAY_ADJUSTMENT_STATUS_LABEL, SALARY_DAY_BASES, SALARY_DAY_BASIS_LABEL,
   type PayAdjustment, type PayAdjustmentKind, type PayAdjustmentStatus, type PayBasis, type PayRate, type SalaryDayBasis, type SalaryMonth,
@@ -11,13 +11,12 @@ import { downloadBytes, downloadCsv } from '../../lib/download'
 import { errorMessage } from '../../lib/errors'
 import { useServices } from '../../lib/services'
 import { useSession } from '../../lib/session'
+import { PeriodPicker, usePayPeriod } from './PayDates'
 import { SalaryDays } from './SalaryDays'
 
 const selectClass = 'mt-1 block w-full rounded-lg border border-slate-300 bg-surface px-3 py-2 text-sm'
 const shortDay = new Intl.DateTimeFormat('en-IN', { timeZone: 'UTC', day: 'numeric', month: 'short', year: 'numeric' })
 const stamp = new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short' })
-/** What a pay period is called. */
-const monthTitle = (m: string) => payPeriod(m).name
 const dayTitle = (d: string) => shortDay.format(new Date(`${d}T00:00:00Z`))
 const rupeesPlain = (paise: number) => (paise / 100).toFixed(2)
 const STATUS_TONE: Record<PayAdjustmentStatus, 'slate' | 'green' | 'red' | 'amber' | 'blue'> = {
@@ -30,45 +29,37 @@ const firstError = (...errors: unknown[]): string | null => {
   return e === undefined ? null : errorMessage(e)
 }
 
-/** Which pay period: this one and the two years before, by name. */
-function PeriodField({ value, onChange }: Readonly<{ value: string; onChange: (key: string) => void }>) {
-  return (
-    <label className="w-52 text-sm font-medium text-slate-700"><span className="block">Pay period</span>
-      <select className={selectClass} value={value} onChange={(e) => onChange(e.target.value)}>
-        {recentPayPeriods(istDate(), 24).map((p) => <option key={p.key} value={p.key}>{p.name}</option>)}
-      </select>
-    </label>
-  )
-}
-
 // ---------------- Salary ----------------
 export function Salary() {
   const { pay } = useServices()
   const qc = useQueryClient()
   const today = istDate()
-  const [month, setMonth] = useState(() => payPeriodOf(today).key)
-  const period = payPeriod(month)
+  // any day of the pay period on screen; the server says where it begins and ends
+  const [date, setDate] = useState<string | undefined>()
+  const period = usePayPeriod(date)
+  const month = period.data?.start
   const [confirming, setConfirming] = useState(false)
   const [reopening, setReopening] = useState(false)
   const [reason, setReason] = useState('')
   const [person, setPerson] = useState<string | null>(null)
-  const q = useQuery({ queryKey: ['salary', month], queryFn: () => pay.salaryMonth(month) })
+  const q = useQuery({ queryKey: ['salary', month], queryFn: () => pay.salaryMonth(month!), enabled: month !== undefined })
   const done = (m: SalaryMonth) => { qc.setQueryData(['salary', month], m); setConfirming(false); setReopening(false); setReason('') }
-  const finalise = useMutation({ mutationFn: () => pay.finalise(month), onSuccess: done })
-  const reopen = useMutation({ mutationFn: () => pay.reopen(month, reason), onSuccess: done })
+  const finalise = useMutation({ mutationFn: () => pay.finalise(month!), onSuccess: done })
+  const reopen = useMutation({ mutationFn: () => pay.reopen(month!, reason), onSuccess: done })
   const excel = useMutation({
     mutationFn: async () => {
-      const [sheet, st] = await Promise.all([pay.salaryMonth(month), pay.monthlyStatement(month)])
+      const [sheet, st] = await Promise.all([pay.salaryMonth(month!), pay.monthlyStatement(month!)])
       // loaded only when asked for, so the Excel writer is not in the page's first download
       const { buildSalaryXlsx, salaryFileName, XLSX_MIME } = await import('@arna/services/xlsx')
-      downloadBytes(salaryFileName(period, sheet), buildSalaryXlsx(sheet, st, period), XLSX_MIME)
+      downloadBytes(salaryFileName(sheet), buildSalaryXlsx(sheet, st), XLSX_MIME)
     },
   })
   const data = q.data
   const lines = data?.lines ?? []
   const totals = salaryTotals(lines)
   const warnings = lines.reduce((n, l) => n + salaryWarnings(l).length, 0)
-  const monthOver = period.to < today
+  const monthOver = data !== undefined && data.end < today
+  const title = data ? payPeriodTitle(data.month, data.end) : ''
 
   const exportCsv = () => {
     const rows = lines.map((l) => [l.employeeCode, l.fullName, l.basis === null ? 'none' : l.basis, l.amountPaise === null ? null : rupeesPlain(l.amountPaise),
@@ -85,15 +76,15 @@ export function Salary() {
   return (
     <>
       <div className="mb-4 flex flex-wrap items-end gap-3 print:hidden">
-        <PeriodField value={month} onChange={(m) => { setMonth(m); setConfirming(false); setReopening(false) }} />
+        <PeriodPicker date={date} onChange={(d) => { setDate(d); setConfirming(false); setReopening(false) }} />
         <Button disabled={excel.isPending || lines.length === 0} onClick={() => excel.mutate()}>{excel.isPending ? 'Preparing…' : 'Download salary sheet (Excel)'}</Button>
-        {data?.status === 'draft' && monthOver && !confirming && <Button variant="secondary" onClick={() => setConfirming(true)}>Finalise {monthTitle(month)}…</Button>}
+        {data?.status === 'draft' && monthOver && !confirming && <Button variant="secondary" onClick={() => setConfirming(true)}>Finalise {title}…</Button>}
         {data?.status === 'final' && !reopening && <Button variant="secondary" onClick={() => setReopening(true)}>Reopen…</Button>}
       </div>
-      <ErrorBanner message={firstError(q.error, finalise.error, reopen.error, excel.error)} />
+      <ErrorBanner message={firstError(period.error, q.error, finalise.error, reopen.error, excel.error)} />
       {confirming && (
         <Card className="mb-4 space-y-2 p-4 print:hidden">
-          <p className="text-sm">Finalising freezes {monthTitle(month)}: later changes to pay, attendance or penalties will not change these numbers, and penalties and pay in this month are locked until someone reopens it.</p>
+          <p className="text-sm">Finalising freezes {title}: later changes to pay, attendance or penalties will not change these numbers, and penalties and pay in this period are locked until someone reopens it.</p>
           {warnings > 0 && <p className="text-sm text-amber-700">There {warnings === 1 ? 'is 1 warning' : `are ${warnings} warnings`} below. Anything not fixed is frozen as it is.</p>}
           <div className="flex gap-2">
             <Button disabled={finalise.isPending} onClick={() => finalise.mutate()}>Finalise now</Button>
@@ -103,7 +94,7 @@ export function Salary() {
       )}
       {reopening && (
         <Card className="mb-4 space-y-2 p-4 print:hidden">
-          <label htmlFor="reopen-why" className="text-sm font-medium text-slate-700">Why reopen {monthTitle(month)}? (kept in the audit log)</label>
+          <label htmlFor="reopen-why" className="text-sm font-medium text-slate-700">Why reopen {title}? (kept in the audit log)</label>
           <textarea id="reopen-why" rows={2} maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} className="block w-full rounded-lg border border-slate-300 bg-surface px-3 py-2 text-sm" />
           <div className="flex gap-2">
             <Button disabled={reopen.isPending || reason.trim().length < 3} onClick={() => reopen.mutate()}>Reopen</Button>
@@ -111,16 +102,16 @@ export function Salary() {
           </div>
         </Card>
       )}
-      {q.isPending && <Loading />}
+      {q.isPending && !period.isError && <Loading />}
       {data && (
         <div className="print:hidden">
           <p className="mb-3 text-sm text-slate-600">
             {data.status === 'final'
-              ? <><Badge tone="green">Finalised</Badge> {monthTitle(month)}, on {stamp.format(new Date(data.finalisedAt!))}{data.finalisedByName ? ` by ${data.finalisedByName}` : ''}.</>
-              : <><Badge tone="amber">Draft</Badge> {monthTitle(month)}, live numbers{monthOver ? '' : ' up to today'}. {monthOver ? 'Finalise it when the warnings are fixed.' : 'It can be finalised once it is over.'}</>}
+              ? <><Badge tone="green">Finalised</Badge> {title}, on {stamp.format(new Date(data.finalisedAt!))}{data.finalisedByName ? ` by ${data.finalisedByName}` : ''}.</>
+              : <><Badge tone="amber">Draft</Badge> {title}, live numbers{monthOver ? '' : ' up to today'}. {monthOver ? 'Finalise it when the warnings are fixed.' : `It can be finalised once ${dayTitle(data.end)} is over.`}</>}
             {data.reopenReason && data.status === 'draft' && <> Reopened {data.reopenedAt ? stamp.format(new Date(data.reopenedAt)) : ''}: “{data.reopenReason}”.</>}
           </p>
-          {lines.length === 0 ? <Empty title="Nobody to pay this month" hint="Employees appear here once they are active or have attendance in the month." /> : (
+          {lines.length === 0 ? <Empty title="Nobody to pay in this period" hint="Employees appear here once they are active or have attendance in it." /> : (
             <Card className="overflow-x-auto p-0">
               <table className="w-full text-left text-sm">
                 <thead className="border-b border-slate-200 bg-surface-sunk text-xs font-medium text-slate-500">
@@ -134,7 +125,7 @@ export function Salary() {
                     <tr key={l.employeeId} className="border-b border-slate-100 align-top last:border-0">
                       <td className="px-3 py-2.5">
                         <button type="button" className="text-left font-medium text-brand-ink underline-offset-2 hover:underline" aria-expanded={person === l.employeeId} onClick={() => setPerson(person === l.employeeId ? null : l.employeeId)}>{l.fullName}</button>
-                        {l.basis !== null && <span className="block text-xs text-slate-500">{payText(l.basis, l.amountPaise)}{l.rateChanges > 0 && ", changed in the month"}</span>}
+                        {l.basis !== null && <span className="block text-xs text-slate-500">{payText(l.basis, l.amountPaise)}{l.rateChanges > 0 && ", changed in the period"}</span>}
                         {salaryWarnings(l).map((x) => <span key={x} className="block text-xs text-amber-700">{x}</span>)}
                       </td>
                       <td className="px-3 py-2.5 tabular-nums">{l.daysPresent}{l.basis === 'hourly' && <span className="block text-xs text-slate-500">{formatHours(l.workedMinutes)}</span>}</td>
@@ -158,7 +149,7 @@ export function Salary() {
               </table>
             </Card>
           )}
-          {person && lines.some((l) => l.employeeId === person) && <SalaryDays line={lines.find((l) => l.employeeId === person)!} month={month} onClose={() => setPerson(null)} />}
+          {person && lines.some((l) => l.employeeId === person) && <SalaryDays line={lines.find((l) => l.employeeId === person)!} start={data.month} end={data.end} onClose={() => setPerson(null)} />}
           {lines.length > 0 && (
             <div className="mt-3 max-w-3xl text-sm text-slate-600">
               <p>Total = salary, less unpaid days, less signed penalties, plus incentives. Choose a name to follow it day by day.</p>
@@ -191,7 +182,7 @@ function Statements({ data }: Readonly<{ data: SalaryMonth }>) {
     <div className="hidden print:block">
       {data.lines.map((l) => (
         <section key={l.employeeId} className="mb-8 break-after-page text-sm">
-          <h2 className="text-lg font-semibold">Salary statement: {monthTitle(data.month)}</h2>
+          <h2 className="text-lg font-semibold">Salary statement: {payPeriodTitle(data.month, data.end)}</h2>
           <p className="mb-3 text-slate-700">{data.status === 'final' ? `Final, ${stamp.format(new Date(data.finalisedAt!))}` : 'Draft, not final'}</p>
           <p className="font-medium">{l.fullName}{l.employeeCode ? ` (${l.employeeCode})` : ''}</p>
           <table className="mt-2 w-full max-w-md">
@@ -342,10 +333,10 @@ function AdjustmentRow({ a, me }: Readonly<{ a: PayAdjustment; me: string }>) {
 export function Adjustments() {
   const { pay } = useServices()
   const { session } = useSession()
-  const today = istDate()
-  const [month, setMonth] = useState(() => payPeriodOf(today).key)
+  const [date, setDate] = useState<string | undefined>()
+  const period = usePayPeriod(date)
   const [filter, setFilter] = useState<'all' | 'disputed' | 'pending'>('all')
-  const q = useQuery({ queryKey: ['pay-adjustments', month], queryFn: () => pay.listAdjustments({ month }) })
+  const q = useQuery({ queryKey: ['pay-adjustments', period.data?.start, period.data?.end], queryFn: () => pay.listAdjustments({ from: period.data!.start, to: period.data!.end }), enabled: period.data !== undefined })
   const rows = (q.data ?? []).filter((a) => filter === 'all' || a.status === filter)
   const disputed = (q.data ?? []).filter((a) => a.status === 'disputed').length
   const disputedLabel = disputed > 0 ? `Refused (${disputed})` : 'Refused'
@@ -353,16 +344,16 @@ export function Adjustments() {
     <>
       <RaiseForm />
       <div className="mb-3 flex flex-wrap items-end gap-3">
-        <PeriodField value={month} onChange={setMonth} />
+        <PeriodPicker date={date} onChange={setDate} />
         <div role="tablist" aria-label="Filter" className="flex flex-wrap gap-2">
           {([['all', 'All'], ['disputed', disputedLabel], ['pending', 'Waiting for a signature']] as const).map(([k, label]) => (
             <Button key={k} role="tab" aria-selected={filter === k} variant={filter === k ? 'primary' : 'secondary'} onClick={() => setFilter(k)}>{label}</Button>
           ))}
         </div>
       </div>
-      <ErrorBanner message={q.isError ? errorMessage(q.error) : null} />
-      {q.isPending && <Loading />}
-      {q.isSuccess && rows.length === 0 && <Empty title="Nothing here" hint={`No penalties or incentives for ${monthTitle(month)}${filter === 'all' ? '' : ' with this status'}.`} />}
+      <ErrorBanner message={firstError(period.error, q.error)} />
+      {q.isPending && !period.isError && <Loading />}
+      {q.isSuccess && rows.length === 0 && <Empty title="Nothing here" hint={`No penalties or incentives for ${period.data ? payPeriodTitle(period.data.start, period.data.end) : 'this period'}${filter === 'all' ? '' : ' with this status'}.`} />}
       <div className="space-y-3">{rows.map((a) => <AdjustmentRow key={a.id} a={a} me={session!.profileId} />)}</div>
     </>
   )
@@ -379,7 +370,10 @@ export function Rates() {
   const [employeeId, setEmployeeId] = useState('')
   const [basis, setBasis] = useState<PayBasis>('monthly')
   const [rupees, setRupees] = useState('')
-  const [from, setFrom] = useState(payPeriodOf(today).from)
+  const period = usePayPeriod()
+  // from the start of the running pay period, unless another day is chosen
+  const [fromDay, setFrom] = useState('')
+  const from = fromDay || (period.data?.start ?? today)
   const [open, setOpen] = useState<string | null>(null)
   const save = useMutation({
     mutationFn: () => pay.setRate({ employeeId, basis, rupees: Number(rupees), effectiveFrom: from }),
@@ -481,7 +475,7 @@ export function Settings() {
           <p className="text-sm">
             A penalty is <strong>{formatRupees(s.adjustmentPaise)}</strong> unless you type another amount. A day&apos;s pay is the monthly salary ÷ <strong>{SALARY_DAY_BASIS_LABEL[s.dayBasis].toLowerCase()}</strong>.
             Paid leave: <strong>{s.casualLeaveDays !== null && s.sickLeaveDays !== null ? `${s.casualLeaveDays} casual + ${s.sickLeaveDays} sick days` : `${s.annualLeaveDays} days (casual or sick)`}</strong> a year.
-            Changes apply from now on, and to months not yet finalised.
+            Changes apply from now on, and to pay periods not yet finalised.
           </p>
           <div className="grid gap-3 sm:grid-cols-2">
             <Field label="Penalty amount (₹)" type="number" min={1} step="1" inputMode="decimal" placeholder={String(s.adjustmentPaise / 100)} value={penalty} onChange={(e) => setPenalty(e.target.value)} />

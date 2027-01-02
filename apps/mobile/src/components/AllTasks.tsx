@@ -54,7 +54,7 @@ export function AllTasks({ version, kinds, title, note, emptyHint, canTick = fal
             style={{ flexDirection: 'row', alignItems: 'center', paddingVertical: 10, gap: 12, minHeight: 48 }}>
             {canTick ? <TickBox done={done} busy={busyId === t.itemId} locked={lock !== null} /> : null}
             <View style={{ flex: 1 }}>
-              <Text style={{ color: canTick && lock ? colors.muted : colors.ink, textDecorationLine: done ? 'line-through' : 'none' }}>{t.title}</Text>
+              <Text style={{ color: canTick && lock ? colors.muted : colors.ink, fontWeight: '600', textDecorationLine: done ? 'line-through' : 'none' }}>{t.title}</Text>
               <Text style={{ color: colors.muted, fontSize: 12 }}>{detail(t)}</Text>
               {t.instructions ? <Text style={{ color: colors.muted, marginTop: 2 }}>{t.instructions}</Text> : null}
             </View>

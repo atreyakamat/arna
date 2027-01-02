@@ -2,7 +2,7 @@ import { addDays, daysInMonthOf, employeeSummary, monthTrend, statementDayCode, 
 import { loadInsights } from './insights';
 import { loadFlagged, type FlaggedItem } from './flagged';
 import type { LeaveBalance } from '@arna/validation';
-import { ServiceError, type Services, type StatementPerson } from './types';
+import { ServiceError, type MonthlyStatement, type Services, type StatementPerson } from './types';
 
 export interface EmployeeSummaryView {
   person: StatementPerson;
@@ -35,6 +35,41 @@ export function personCodes(month: string, today: string, p: StatementPerson): {
   });
 }
 
+const lastDayOf = (month: string): string => `${month.slice(0, 8)}${String(daysInMonthOf(month)).padStart(2, '0')}`;
+
+/**
+ * Attendance by calendar month, whatever the pay dates are. The statement comes one pay period at a time (0085), so a month
+ * is put together from the periods it touches. Each period is read once, however many months are asked for.
+ */
+export function calendarMonths(services: Services): (month: string) => Promise<MonthlyStatement> {
+  const read: MonthlyStatement[] = [];
+  const periodOf = async (date: string): Promise<MonthlyStatement> => {
+    const known = read.find((s) => s.month <= date && s.end >= date);
+    if (known) return known;
+    const got = await services.pay.monthlyStatement(date);
+    read.push(got);
+    return got;
+  };
+  return async (month) => {
+    const end = lastDayOf(month);
+    const parts = [await periodOf(month)];
+    for (let p = parts[0]!; p.end < end && p.end < p.today;) {
+      p = await periodOf(addDays(p.end, 1));
+      parts.push(p);
+    }
+    const people = new Map<string, StatementPerson>();
+    for (const part of parts) {
+      for (const p of part.people) {
+        const days = p.days.filter((d) => d.date >= month && d.date <= end);
+        const before = people.get(p.employeeId);
+        // the later period knows best who and where; the days add up
+        people.set(p.employeeId, before ? { ...p, workplaceName: p.workplaceName ?? before.workplaceName, lastAttended: p.lastAttended ?? before.lastAttended, days: [...before.days, ...days] } : { ...p, days });
+      }
+    }
+    return { month, end, today: parts[0]!.today, people: [...people.values()] };
+  };
+}
+
 const prevMonth = (month: string): string => addDays(month, -1).slice(0, 7) + '-01';
 
 /**
@@ -44,11 +79,12 @@ const prevMonth = (month: string): string => addDays(month, -1).slice(0, 7) + '-
  */
 export async function loadEmployeeSummary(services: Services, q: { employeeId: string; month: string }): Promise<EmployeeSummaryView> {
   if (!/^\d{4}-\d{2}-01$/.test(q.month)) throw new ServiceError('VALIDATION', 'Choose a valid month');
-  const statement = await services.pay.monthlyStatement(q.month.slice(0, 7));
+  const attendance = calendarMonths(services);
+  const statement = await attendance(q.month);
   const person = statement.people.find((p) => p.employeeId === q.employeeId);
   if (!person) throw new ServiceError('NOT_FOUND', 'No one with that id on this month\u2019s statement');
   const today = statement.today;
-  const monthEnd = addDays(`${q.month.slice(0, 8)}${String(daysInMonthOf(q.month)).padStart(2, '0')}`, 0);
+  const monthEnd = lastDayOf(q.month);
   const to = monthEnd < today ? monthEnd : today;
 
   const year = Number(q.month.slice(0, 4));
@@ -79,7 +115,7 @@ export async function loadEmployeeSummary(services: Services, q: { employeeId: s
   const trend: TrendPoint[] = [];
   for (const m of [...earlier, q.month]) {
     try {
-      const st = m === q.month ? statement : await services.pay.monthlyStatement(m.slice(0, 7));
+      const st = m === q.month ? statement : await attendance(m);
       const p = st.people.find((x) => x.employeeId === q.employeeId);
       if (!p || m < `${p.started.slice(0, 7)}-01`) continue;
       trend.push(...monthTrend([{ month: m, codes: personCodes(m, st.today, p).map((s) => s.code) }]));

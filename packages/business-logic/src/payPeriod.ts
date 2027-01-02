@@ -1,55 +1,67 @@
-// The days one salary covers. This is the only place that knows where a pay period starts and ends and what it is called:
-// the Pay tab, the person page and the Excel file all ask here, so a period from the 15th to the 14th is a change to
-// PAY_PERIOD_START_DAY (and to the calculation itself, which lives in the services), not to the screens.
 import { addDays } from './schedule';
 
-/** The day of the month a pay period starts on. 1 = calendar months. */
-export const PAY_PERIOD_START_DAY: number = 1;
+/**
+ * Pay periods with their own dates (0085). Mirrors pay_period_at() and pay_period_label().
+ *  - A period starts on a chosen day of the month (1 to 31) and ends the day before the next one starts. In a month without
+ *    that day it starts on the month's last day.
+ *  - A change of that day starts now or after the running period ends. Where the old and new dates do not meet there is one
+ *    short period, paid for its share of a full one.
+ */
+export interface PayCycle { effectiveFrom: string; startDay: number }
+export interface PayPeriodDates {
+  start: string;
+  end: string;
+  /** The days of a whole period of this cycle: the same as the period's own, except in the short one after a change. */
+  fullDays: number;
+}
 
-export interface PayPeriod {
-  /** The month the period starts in, YYYY-MM. This is what the pay services are asked for. */
-  key: string;
-  /** First and last day, both included, YYYY-MM-DD. */
-  from: string;
-  to: string;
-  /** "December 2026", or "15 Dec 2026 to 14 Jan 2027". */
-  name: string;
-  /** For a small button: "Dec 2026", or "15 Dec to 14 Jan". */
-  shortName: string;
+const iso = (y: number, m: number, d: number): string => new Date(Date.UTC(y, m, d)).toISOString().slice(0, 10);
+/** The chosen day in a month (0 = January; may run past the year), or the month's last day when it has no such day. */
+const dayIn = (y: number, m: number, day: number): string => iso(y, m, Math.min(day, new Date(Date.UTC(y, m + 1, 0)).getUTCDate()));
+const between = (a: string, b: string): number => Math.round((Date.parse(b) - Date.parse(a)) / 86_400_000);
+
+export function payPeriodAt(cycles: readonly PayCycle[], date: string): PayPeriodDates {
+  const sorted = [...cycles].sort((a, b) => a.effectiveFrom.localeCompare(b.effectiveFrom));
+  const at = sorted.filter((c) => c.effectiveFrom <= date).length - 1;
+  const cycle = sorted[at];
+  if (!cycle) throw new RangeError('No pay period covers this date');
+  const y = Number(date.slice(0, 4));
+  const m = Number(date.slice(5, 7)) - 1;
+  const back = dayIn(y, m, cycle.startDay) <= date ? 0 : 1;
+  const fullStart = dayIn(y, m - back, cycle.startDay);
+  const nextStart = dayIn(y, m - back + 1, cycle.startDay);
+  const nextCycle = sorted[at + 1]?.effectiveFrom;
+  return {
+    start: fullStart < cycle.effectiveFrom ? cycle.effectiveFrom : fullStart,
+    end: addDays(nextCycle !== undefined && nextCycle < nextStart ? nextCycle : nextStart, -1),
+    fullDays: between(fullStart, nextStart),
+  };
 }
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
-const shift = (key: string, by: number): string => {
-  const d = new Date(`${key}-01T00:00:00Z`);
-  d.setUTCMonth(d.getUTCMonth() + by);
-  return d.toISOString().slice(0, 7);
-};
-const dayText = (date: string, year: boolean) => `${Number(date.slice(8))} ${MONTHS[Number(date.slice(5, 7)) - 1]!.slice(0, 3)}${year ? ` ${date.slice(0, 4)}` : ''}`;
+const dayTitle = (d: string, year = true): string => `${Number(d.slice(8, 10))} ${MONTHS[Number(d.slice(5, 7)) - 1]!.slice(0, 3)}${year ? ` ${d.slice(0, 4)}` : ''}`;
 
-export function payPeriod(monthOrDay: string, startDay = PAY_PERIOD_START_DAY): PayPeriod {
-  const key = monthOrDay.slice(0, 7);
-  const dd = String(startDay).padStart(2, '0');
-  const from = `${key}-${dd}`;
-  const to = addDays(`${shift(key, 1)}-${dd}`, -1);
-  const month = MONTHS[Number(key.slice(5)) - 1]!;
-  return startDay === 1
-    ? { key, from, to, name: `${month} ${key.slice(0, 4)}`, shortName: `${month.slice(0, 3)} ${key.slice(0, 4)}` }
-    : { key, from, to, name: `${dayText(from, true)} to ${dayText(to, true)}`, shortName: `${dayText(from, false)} to ${dayText(to, false)}` };
+/** "December 2026" for a calendar month, otherwise "15 Dec 2026 to 14 Jan 2027". */
+export function payPeriodTitle(start: string, end: string): string {
+  const wholeMonth = start.endsWith('-01') && addDays(end, 1) === iso(Number(start.slice(0, 4)), Number(start.slice(5, 7)), 1);
+  return wholeMonth ? `${MONTHS[Number(start.slice(5, 7)) - 1]!} ${start.slice(0, 4)}` : `${dayTitle(start)} to ${dayTitle(end)}`;
 }
 
-/** The period a day falls in. */
-export const payPeriodOf = (date: string, startDay = PAY_PERIOD_START_DAY): PayPeriod =>
-  payPeriod(Number(date.slice(8, 10)) >= startDay ? date : shift(date.slice(0, 7), -1), startDay);
+/** What a new start day would do, before anyone saves it: the first period on the new dates, and the one after when that one is short. */
+export function payPeriodsAfterChange(startDay: number, runningEnd: string): PayPeriodDates[] {
+  const from = addDays(runningEnd, 1);
+  const cycles = [{ effectiveFrom: from, startDay }];
+  const first = payPeriodAt(cycles, from);
+  const short = between(first.start, first.end) + 1 < first.fullDays;
+  return short ? [first, payPeriodAt(cycles, addDays(first.end, 1))] : [first];
+}
 
-/** The period running today and the ones before it, newest first. */
-export const recentPayPeriods = (today: string, count: number, startDay = PAY_PERIOD_START_DAY): PayPeriod[] => {
-  const now = payPeriodOf(today, startDay).key;
-  return Array.from({ length: count }, (_, i) => payPeriod(shift(now, -i), startDay));
-};
+/** The period today is in when a new start day applies at once. */
+export const payPeriodFromNow = (startDay: number, today: string): PayPeriodDates => payPeriodAt([{ effectiveFrom: '2000-01-01', startDay }], today);
 
-/** Every day of the period, first to last. */
-export function payPeriodDates(p: Pick<PayPeriod, 'from' | 'to'>): string[] {
-  const out: string[] = [];
-  for (let d = p.from; d <= p.to; d = addDays(d, 1)) out.push(d);
-  return out;
+/** "15th to 14th", "1st to the last day of the month". */
+export function payCycleText(startDay: number): string {
+  const nth = (n: number) => `${n}${n % 100 >= 11 && n % 100 <= 13 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] ?? 'th'}`;
+  if (startDay === 1) return '1st to the last day of the month';
+  return `${nth(startDay)} to ${nth(startDay - 1)}${startDay > 28 ? ' (in a shorter month, from its last day)' : ''}`;
 }

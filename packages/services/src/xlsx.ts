@@ -6,7 +6,7 @@
 // never evaluates as formulas, so a name that starts with "=" stays plain text.
 // Not part of the package's index: each app loads '@arna/services/xlsx' only when someone asks for the file.
 import { zipSync, strToU8 } from 'fflate'
-import { payPeriodDates, STATEMENT_RULES, statementDayCode, statementTotals, weekdayLetter, type PayPeriod, type StatementCode } from '@arna/business-logic'
+import { datesBetween, payPeriodTitle, STATEMENT_RULES, statementDayCode, statementTotals, weekdayLetter, type StatementCode } from '@arna/business-logic'
 import type { SalaryMonth } from '@arna/validation'
 import { salaryTotals, salaryWarnings, unpaidWhy } from './salarySheet'
 import type { MonthlyStatement, StatementPerson } from './types'
@@ -51,8 +51,8 @@ export const colName = (n: number): string => {
 const TOTAL_HEADERS = ['Present Days', 'Weekly Offs', 'Absent Leaves', 'Leaves CL', 'Leaves SL', 'Total Days', 'Working Days Considered']
 const FIRST_DAY_COL = 4
 
-function attendanceSheet(statement: MonthlyStatement, period: PayPeriod, name: string): Sheet {
-  const dates = payPeriodDates(period)
+function attendanceSheet(statement: MonthlyStatement, name: string): Sheet {
+  const dates = datesBetween(statement.month, statement.end)
   const days = dates.length
   const lastCol = FIRST_DAY_COL + days + TOTAL_HEADERS.length - 1
   const rows: Cell[][] = []
@@ -60,7 +60,7 @@ function attendanceSheet(statement: MonthlyStatement, period: PayPeriod, name: s
   const wide = (r: number) => across.push(r)
 
   rows.push([{ v: COMPANY_TITLE, s: { bold: true, fill: 'title', align: 'center' } }]); wide(1)
-  rows.push([{ v: `Attendance - ${period.name}`, s: { bold: true, fill: 'subtitle', align: 'center' } }]); wide(2)
+  rows.push([{ v: `Attendance - ${payPeriodTitle(statement.month, statement.end)}`, s: { bold: true, fill: 'subtitle', align: 'center' } }]); wide(2)
   const head: Style = { bold: true, fill: 'header', border: true, align: 'center', wrap: true }
   rows.push([
     { v: 'Sr. No', s: head }, { v: 'Name of the Employee', s: head }, { v: 'Date', s: head },
@@ -117,7 +117,7 @@ const SALARY_HEADERS = ['Sr. No', 'Name of the Employee', 'Employee Code', 'Sala
 const SALARY_WIDTHS = [6, 28, 11, 14, 9, 9, 9, 9, 9, 9, 24, 13, 14, 12, 12, 14, 44]
 
 /** One row per person. Total = salary after the cut + incentives - penalties, left as a formula so the sheet can be checked. */
-function salarySheet(salary: SalaryMonth, period: PayPeriod, name: string): Sheet {
+function salarySheet(salary: SalaryMonth, name: string): Sheet {
   const head: Style = { bold: true, fill: 'header', border: true, align: 'center', wrap: true }
   const mid: Style = { border: true, align: 'center' }
   const text: Style = { border: true, align: 'left', wrap: true }
@@ -126,7 +126,7 @@ function salarySheet(salary: SalaryMonth, period: PayPeriod, name: string): Shee
   const state = salary.status === 'final' ? 'final' : 'draft, not final'
   const rows: Cell[][] = [
     [{ v: COMPANY_TITLE, s: { bold: true, fill: 'title', align: 'center' } }],
-    [{ v: `Salary Sheet - ${period.name} (${state})`, s: { bold: true, fill: 'subtitle', align: 'center' } }],
+    [{ v: `Salary Sheet - ${payPeriodTitle(salary.month, salary.end)} (${state})`, s: { bold: true, fill: 'subtitle', align: 'center' } }],
     SALARY_HEADERS.map((h) => ({ v: h, s: head })),
   ]
   const first = rows.length + 1
@@ -156,8 +156,8 @@ function salarySheet(salary: SalaryMonth, period: PayPeriod, name: string): Shee
 const MONEY_FORMAT = '[>=10000000]##\\,##\\,##\\,##0.00;[>=100000]##\\,##\\,##0.00;#,##0.00'
 
 /** The whole file: the salary sheet first, then the attendance it came from. Public so it can be tested without a browser. */
-export function buildSalaryXlsx(salary: SalaryMonth, statement: MonthlyStatement, period: PayPeriod): Uint8Array {
-  return zipSheets([salarySheet(salary, period, 'Salary'), attendanceSheet(statement, period, 'Attendance')])
+export function buildSalaryXlsx(salary: SalaryMonth, statement: MonthlyStatement): Uint8Array {
+  return zipSheets([salarySheet(salary, 'Salary'), attendanceSheet(statement, 'Attendance')])
 }
 
 /** A zip with the parts Excel needs for these sheets. */
@@ -215,4 +215,6 @@ function zipSheets(sheets: Sheet[]): Uint8Array {
   return zipSync(files, { level: 6 })
 }
 
-export const salaryFileName = (period: PayPeriod, salary: Pick<SalaryMonth, 'status'>) => `arna-salary-sheet-${period.from.endsWith('-01') ? period.key : `${period.from}-to-${period.to}`}${salary.status === 'final' ? '' : '-draft'}.xlsx`
+/** A calendar month keeps its short name; any other period has both dates. */
+export const salaryFileName = (s: Pick<SalaryMonth, 'month' | 'end' | 'status'>) =>
+  `arna-salary-sheet-${s.month.endsWith('-01') && s.month.slice(0, 7) === s.end.slice(0, 7) ? s.month.slice(0, 7) : `${s.month}-to-${s.end}`}${s.status === 'final' ? '' : '-draft'}.xlsx`

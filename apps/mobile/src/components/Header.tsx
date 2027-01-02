@@ -13,13 +13,13 @@ export function useMe() {
   const { employees } = useServices();
   const { session } = useSession();
   const { data } = useAsync(() => employees.get(session!.profileId));
-  return { name: data?.fullName ?? '', role: session!.role, roleLabel: ROLE[session!.role], management: isManagement(session!.role) };
+  return { id: session!.profileId, name: data?.fullName ?? '', role: session!.role, roleLabel: ROLE[session!.role], management: isManagement(session!.role) };
 }
 
 /** Management also gets the bell (activity, with how many are unread) and the gear (settings). */
 export function Header() {
   const me = useMe();
-  return <AppHeader name={me.name || ' '} subtitle={me.roleLabel} management={me.management} right={me.management ? <ManagerButtons /> : null} />;
+  return <AppHeader name={me.name || ' '} subtitle={me.roleLabel} management={me.management} seed={me.id} right={me.management ? <ManagerButtons /> : null} />;
 }
 
 function ManagerButtons() {

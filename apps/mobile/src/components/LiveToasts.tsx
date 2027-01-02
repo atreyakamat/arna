@@ -3,12 +3,13 @@ import { Animated, AppState, Image, Pressable, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { createArrivals, routeForNotification } from '@arna/services';
+import { BRAND } from '@arna/shared';
 import type { AppNotification } from '@arna/validation';
 import { useServices } from '../services';
 import { useSession } from '../session';
 
 const SHOW_MS = 6000;
-const GOLD = '#E0A526';
+const GOLD = BRAND.gold;
 
 /** Pop-ups while the app is open: anything new appears at the top by itself. Tap to open it. */
 export function LiveToasts() {
@@ -56,7 +57,7 @@ export function LiveToasts() {
           <Image source={require('../../assets/notification-icon.png')} style={{ width: 30, height: 30 }} />
         </View>
         <View style={{ flex: 1 }}>
-          <Text numberOfLines={2} style={{ color: '#FFFFFF', fontWeight: '800', fontSize: 15 }}>{current.title}</Text>
+          <Text numberOfLines={2} style={{ color: '#FFFFFF', fontWeight: '800', fontSize: 16 }}>{current.title}</Text>
           {current.body ? <Text numberOfLines={2} style={{ color: '#D6D3CD', marginTop: 2 }}>{current.body}</Text> : null}
         </View>
         <Pressable accessibilityRole="button" accessibilityLabel="Dismiss" hitSlop={12} onPress={() => setQueue((q) => q.slice(1))}>

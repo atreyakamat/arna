@@ -6,12 +6,12 @@ export const canUseWeb = (role: AppRole) => isManagement(role);
 export type WebArea = 'today' | 'insights' | 'reports' | 'people' | 'employees' | 'attendance' | 'checklists' | 'tasks' | 'leave' | 'tickets' | 'performance' | 'pay' | 'workplaces' | 'schedules' | 'audit' | 'settings';
 export const WEB_AREAS: readonly WebArea[] = ['today', 'insights', 'reports', 'people', 'employees', 'attendance', 'checklists', 'tasks', 'leave', 'tickets', 'performance', 'pay', 'workplaces', 'schedules', 'audit', 'settings'];
 
-export type MobileTab = 'today' | 'tasks' | 'history' | 'workplaces' | 'profile' | 'overview' | 'work' | 'people' | 'salary';
+export type MobileTab = 'today' | 'tasks' | 'history' | 'leave-pay' | 'profile' | 'overview' | 'work' | 'people' | 'salary';
 /** Tabs shown on mobile per role (the ones with a button; must match the Tabs in apps/mobile/app/(employee|management)/_layout.tsx). */
 export function mobileTabsFor(role: AppRole): readonly MobileTab[] {
   return isManagement(role)
     ? ['overview', 'work', 'people', 'salary']
-    : ['today', 'tasks', 'history', 'workplaces', 'profile'];
+    : ['today', 'tasks', 'history', 'leave-pay', 'profile'];
 }
 
 /** The four places a manager works in, and the pages inside each. Everything that is set once sits behind the gear. */

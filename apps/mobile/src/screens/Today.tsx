@@ -4,7 +4,7 @@ import { RefreshControl, Text, View } from 'react-native';
 import { formatDateLong, greeting, istDate, type ResolvedDay } from '@arna/business-logic';
 import { createDayPlanCache, ServiceError } from '@arna/services';
 import { type Shift } from '@arna/validation';
-import { Header, useMe } from '../components/Header';
+import { useMe } from '../components/Header';
 import { ErrorBanner, Icon, Loading, Page, Title, colors } from '../components/ui';
 import { errorMessage } from '../errors';
 import { secureStorage, useServices } from '../services';
@@ -21,7 +21,7 @@ import { UpdateReady } from '../components/AppUpdate';
 const planFor = (day: ResolvedDay, shifts: Shift[]): TodayPlan =>
   day.kind === 'off' ? { shift: null, offReason: day.reason } : { shift: shifts.find((s) => s.id === day.shiftId) ?? null, offReason: null };
 
-/** Employee home: today's shift and check-in, the checklist, and what is still to do today (all in IST). */
+/** Employee home (no name bar: the greeting already says who is signed in): today's shift and check-in, the checklist, and what is still to do today (all in IST). */
 export default function Today() {
   const { schedules, workplaces: workplacesSvc } = useServices();
   const { session } = useSession();
@@ -53,7 +53,7 @@ export default function Today() {
   const first = me.name.split(' ')[0];
 
   return (
-    <Page header={<Header />} refreshControl={<RefreshControl refreshing={loading && !!data} onRefresh={() => { void reload(); setVersion((v) => v + 1); setRefreshKey((v) => v + 1); }} />}>
+    <Page refreshControl={<RefreshControl refreshing={loading && !!data} onRefresh={() => { void reload(); setVersion((v) => v + 1); setRefreshKey((v) => v + 1); }} />}>
       <Title overline={formatDateLong(istDate())}>{greeting(Date.now())}{first ? `, ${first}` : ''}</Title>
       <ErrorBanner message={error ? errorMessage(error) : null} onRetry={() => void reload()} />
       <UpdateReady />

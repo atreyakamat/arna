@@ -112,6 +112,7 @@ Still open: Arpan's own confirmation of the half-day rule and what `L` should me
   are in Settings (migration 0086). Without it the starting levels apply and cannot be changed.
 - **Salary sheet:** one Excel file, salaries first, the attendance behind it on the second sheet. The calculation did
   not change. On the phone it uses expo-file-system, which ships inside the expo package, so no new APK is needed.
-- **Pay period:** where a period starts, ends and what it is called is only in `packages/business-logic/src/payPeriod.ts`.
+- **Pay period:** the salary sheet, its Excel file, penalties and incentives, and the pay on a person's page follow the dates
+  the Admin sets (docs/pay-period-dates.md). The scorecard, attendance and tasks stay by calendar month.
 - **Public holidays:** since 0056 a holiday is an ordinary working day. The pages used to say holidays are paid; they now
   say what the database does. Open: should a public holiday be paid without leave?

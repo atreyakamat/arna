@@ -1,18 +1,17 @@
-import type { PayPeriod } from '@arna/business-logic';
 import type { SalaryMonth } from '@arna/validation';
 import { ServiceError, type MonthlyStatement } from '@arna/services';
 
 /**
- * Makes the month's salary sheet (the same Excel file the web makes) and saves it in a folder the person picks.
+ * Makes a pay period's salary sheet (the same Excel file the web makes) and saves it in a folder the person picks.
  * Returns the file's name, or null when they closed the folder picker.
  *
  * expo-file-system comes with the expo package, so it is in the installed app already, and it is not listed in
  * package.json on purpose: listing it would count as a native change and ask everyone for a new APK.
  */
-export async function saveSalarySheet(salary: SalaryMonth, attendance: MonthlyStatement, period: PayPeriod): Promise<string | null> {
+export async function saveSalarySheet(salary: SalaryMonth, attendance: MonthlyStatement): Promise<string | null> {
   const { buildSalaryXlsx, salaryFileName, XLSX_MIME } = await import('@arna/services/xlsx');
-  const bytes = buildSalaryXlsx(salary, attendance, period);
-  const name = salaryFileName(period, salary);
+  const bytes = buildSalaryXlsx(salary, attendance);
+  const name = salaryFileName(salary);
   const files = await import('expo-file-system').catch(() => null);
   if (!files?.Directory) throw new ServiceError('VALIDATION', 'This phone needs the newest Arna app to save files. The web dashboard has the same download.');
   let folder;

@@ -185,6 +185,37 @@ describe('Performance page', () => {
     expect(await screen.findByRole('heading', { level: 1, name: 'Rules' }, { timeout: 4000 })).toBeTruthy()
     expect(await screen.findByText('Scorecard levels')).toBeTruthy()
   })
+
+  it('the Admin types the day pay starts on and it applies at once; a Super User only sees it', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(NOW)
+    onTestFinished(() => { vi.useRealTimers() })
+    const services = await world()
+    const user = userEvent.setup()
+    await signIn(user, 'admin')
+    await openPage(user, 'Rules')
+    const box = await screen.findByLabelText('Pay starts on day')
+    const save = screen.getByRole('button', { name: 'Save pay dates' }) as HTMLButtonElement
+    expect(save.disabled).toBe(true)
+    await user.type(box, '32')
+    expect(await screen.findByText('Enter a day from 1 to 31')).toBeTruthy()
+    await user.clear(box)
+    await user.type(box, '14')
+    expect(await screen.findByText('14 Dec 2026 to 13 Jan 2027')).toBeTruthy()
+    await user.click(save)
+    expect(await screen.findByText('Saved. Nobody was told.')).toBeTruthy()
+    expect(await services.pay.period()).toMatchObject({ start: '2026-12-14', end: '2027-01-13', startDay: 14 })
+  })
+
+  it('a Super User sees the pay dates and cannot change them', async () => {
+    renderApp({ requireMfa: false })
+    const user = userEvent.setup()
+    await signIn(user)
+    await openPage(user, 'Rules')
+    expect(await screen.findByText('Only the Admin can change the pay dates.')).toBeTruthy()
+    expect(screen.queryByLabelText('Pay starts on day')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Save pay dates' })).toBeNull()
+  })
 })
 
 describe('Checklists: as required', () => {

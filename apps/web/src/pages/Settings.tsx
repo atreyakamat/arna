@@ -11,7 +11,7 @@ export default function Settings() {
       ['/schedules', 'Holidays and day changes', "Holidays, and changes to one person's days"],
       ['/checklists', 'Checklists', 'Daily items employees tick off'],
     ] },
-    { title: 'Rules', items: [['/settings/rules', 'Leave, pay and scorecard rules', "Leave allowance, penalty amount, a day's pay, and what counts as Good and Watch"]] },
+    { title: 'Rules', items: [['/settings/rules', 'Leave, pay and scorecard rules', "Leave allowance, penalty amount, a day's pay, the day pay starts on, and what counts as Good and Watch"]] },
     { title: 'Account', items: [
       ['/account', 'My email and password', 'How you sign in'],
       ...(session?.role === 'admin' ? [['/audit', 'Audit log', 'Who changed what, and when (Admin only)'] as [string, string, string]] : []),

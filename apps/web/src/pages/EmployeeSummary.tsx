@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router'
 import { useQuery } from '@tanstack/react-query'
-import { formatDateShort, formatDuration, formatPercent, formatRupees, formatTimeIst, istDate, SCORECARD_COLOUR_LABEL, SCORECARD_LABEL, SCORECARD_MEASURES, scorecardMeaning, type ScorecardColour, type ScorecardVerdict } from '@arna/business-logic'
+import { formatDateShort, formatDuration, formatPercent, formatRupees, formatTimeIst, istDate, payPeriodTitle, SCORECARD_COLOUR_LABEL, SCORECARD_LABEL, SCORECARD_MEASURES, scorecardMeaning, type ScorecardColour, type ScorecardVerdict } from '@arna/business-logic'
 import { FLAG_LABEL, loadPersonMonth, payText, salaryWarnings, ServiceError, unpaidWhy, type PersonDayTone } from '@arna/services'
 import { Avatar } from '../components/Avatar'
 import { Badge, Button, Card, ErrorBanner, Field, Loading, PageHeader } from '../components/ui'
@@ -155,10 +155,10 @@ export default function EmployeeSummary() {
         <div className="space-y-4">
           <Card>
             <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-              <h2 className="font-medium">Pay, {payPeriod.name}</h2>
+              <h2 className="font-medium">Pay, {payPeriodTitle(payPeriod.start, payPeriod.end)}</h2>
               <Link to="/pay" className="text-sm text-slate-600 underline">Salary sheet</Link>
             </div>
-            {salary === null ? <p className="text-sm text-slate-500">Not on this month&apos;s salary sheet.</p> : (
+            {salary === null ? <p className="text-sm text-slate-500">Not on this salary sheet.</p> : (
               <>
                 <dl aria-label="Pay" className="space-y-1 text-sm">
                   <PayLine label={payText(salary.basis, salary.amountPaise)} value={salary.basis === 'monthly' ? formatRupees(salary.basePaise + salary.deductionPaise) : formatRupees(salary.basePaise)} />
@@ -167,7 +167,7 @@ export default function EmployeeSummary() {
                   {salary.penaltyPaise > 0 && <PayLine label="Penalties they signed for" value={`−${formatRupees(salary.penaltyPaise)}`} />}
                   <PayLine total label={salaryFinal ? 'Final pay' : 'Pay so far'} value={formatRupees(salary.totalPaise)} />
                 </dl>
-                {!salaryFinal && salary.basis === 'monthly' && !payPeriodOver && <p className="mt-2 text-xs text-slate-500">A full month&apos;s salary, less the days missed until today.</p>}
+                {!salaryFinal && salary.basis === 'monthly' && !payPeriodOver && <p className="mt-2 text-xs text-slate-500">A full salary, less the days missed until today.</p>}
                 {salaryWarnings(salary).map((w) => <p key={w} className="mt-1 text-xs text-amber-700">{w}</p>)}
               </>
             )}
@@ -177,7 +177,7 @@ export default function EmployeeSummary() {
               <h2 className="font-medium">Penalties and incentives</h2>
               <Link to="/pay?tab=adjustments" className="text-sm text-slate-600 underline">Give one</Link>
             </div>
-            {adjustments.length === 0 ? <p className="text-sm text-slate-500">None this month.</p> : (
+            {adjustments.length === 0 ? <p className="text-sm text-slate-500">None in this pay period.</p> : (
               <ul aria-label="Penalties and incentives" className="divide-y divide-slate-100 text-sm">
                 {adjustments.map((a) => (
                   <li key={a.id} className="flex items-start justify-between gap-3 py-2">
