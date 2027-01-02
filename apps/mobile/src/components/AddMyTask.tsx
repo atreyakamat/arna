@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Text } from 'react-native';
+import { Text, View } from 'react-native';
 import { CheckedOutNotice, type TaskLock } from './CheckedOutNotice';
 import { Button, Card, Chip, ChipRow, ErrorBanner, Field, colors } from './ui';
 import { errorMessage } from '../errors';
@@ -46,7 +46,7 @@ export function AddMyTask({ kind: start, lock = null, onAdded }: Readonly<{ kind
     }
   }
 
-  if (!open) return <Button title="Add a task" icon="add" variant="secondary" onPress={() => setOpen(true)} />;
+  if (!open) return <View style={{ marginBottom: 12 }}><Button title="Add a task" icon="add" variant="secondary" onPress={() => setOpen(true)} /></View>;
   return (
     <Card>
       <CheckedOutNotice lock={lock} />

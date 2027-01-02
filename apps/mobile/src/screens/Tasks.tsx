@@ -31,7 +31,7 @@ export default function Tasks() {
   const lock = useTaskLock(version);
   useReloadOnFocus(() => setVersion((v) => v + 1)); // a manager's change shows without pulling down
   return (
-    <Page header={<View style={{ paddingHorizontal: 16, paddingTop: 8, paddingBottom: 12 }}>
+    <Page header={<View style={{ paddingHorizontal: 16, paddingTop: 8 }}>
       <Text style={{ fontSize: 28, fontWeight: '800', color: colors.ink, marginBottom: 12 }}>My work</Text>
       <Segmented value={tab} options={TABS} onChange={setTab} />
     </View>}>
