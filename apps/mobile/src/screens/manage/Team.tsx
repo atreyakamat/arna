@@ -40,7 +40,7 @@ export default function Team() {
     const today = data?.status.get(p.id);
     return (
       <Card key={p.id}>
-        <Pressable accessibilityRole="button" accessibilityLabel={`Open ${p.fullName}`} onPress={() => router.push({ pathname: p.role === 'employee' ? '/more/summary' : '/more/person', params: { id: p.id } })} style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+        <Pressable accessibilityRole="button" accessibilityLabel={`Open ${p.fullName}`} onPress={() => router.push({ pathname: p.role === 'employee' ? '/people/summary' : '/people/person', params: { id: p.id } })} style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
           <Avatar name={p.fullName} seed={p.id} size={40} tone={p.role === 'employee' ? 'primary' : 'teal'} />
           <View style={{ flex: 1 }}>
             <Text style={{ fontWeight: '700', color: colors.ink }}>{p.fullName}</Text>
@@ -57,7 +57,7 @@ export default function Team() {
   return (
     <Page refreshControl={<RefreshControl refreshing={loading && !!data} onRefresh={() => void reload()} />}>
       <Title>Team</Title>
-      <Button title="Add person" icon="person-add-outline" onPress={() => router.push('/more/add-person')} />
+      <Button title="Add person" icon="person-add-outline" onPress={() => router.push('/people/add-person')} />
       <ErrorBanner message={problem ?? (error ? errorMessage(error) : null)} />
       {loading && !data ? <Loading /> : null}
       {data ? (

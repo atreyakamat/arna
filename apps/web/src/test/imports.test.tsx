@@ -2,7 +2,7 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it } from 'vitest'
 import { DEMO_ACCOUNTS } from '@arna/services'
-import { renderApp } from './render'
+import { openPage, renderApp } from './render'
 
 const opts = { requireMfa: false, tempPassword: () => 'Temp-Pass-1' }
 async function signIn(who: { phone: string; password: string }) {
@@ -12,13 +12,12 @@ async function signIn(who: { phone: string; password: string }) {
   await user.click(screen.getByRole('button', { name: 'Sign in' }))
   return user
 }
-const open = async (user: ReturnType<typeof userEvent.setup>, link: string) => user.click(await screen.findByRole('link', { name: link }))
 
 describe('Admin-only imports', () => {
   it('admin imports holidays from CSV after a check; bad lines are listed and skipped', async () => {
     const { services } = renderApp(opts)
     const user = await signIn(DEMO_ACCOUNTS.admin)
-    await open(user, 'Holidays')
+    await openPage(user, 'Holidays')
     fireEvent.change(await screen.findByLabelText('Holidays CSV'), { target: { value: 'date,name\n2027-01-26,Republic Day\n2027-02-30,Bad\n15/08/2027,Independence Day' } })
     await user.click(screen.getByRole('button', { name: 'Check file' }))
     const check = await screen.findByLabelText('Import check')
@@ -36,16 +35,16 @@ describe('Admin-only imports', () => {
   it('a Super User sees neither import', async () => {
     renderApp(opts)
     const user = await signIn(DEMO_ACCOUNTS.superUser)
-    await open(user, 'Holidays')
+    await openPage(user, 'Holidays')
     expect(screen.queryByLabelText('Holidays CSV')).toBeNull()
-    await open(user, 'Employees')
+    await openPage(user, 'Team')
     expect(screen.queryByRole('button', { name: 'Import people' })).toBeNull()
   })
 
   it('admin imports people from JSON: check shows problems, result shows IDs and one-time passwords', async () => {
     const { services } = renderApp(opts)
     const user = await signIn(DEMO_ACCOUNTS.admin)
-    await open(user, 'Employees')
+    await openPage(user, 'Team')
     await user.click(await screen.findByRole('button', { name: 'Import people' }))
     const json = JSON.stringify([{ fullName: 'Asha Naik', phone: '98111 00010', department: 'Front desk' }, { fullName: 'Bad Phone', phone: '1' }])
     fireEvent.change(screen.getByLabelText('People JSON'), { target: { value: json } })
@@ -66,7 +65,7 @@ describe('Admin-only imports', () => {
   it('broken JSON gives a plain message and creates nothing', async () => {
     renderApp(opts)
     const user = await signIn(DEMO_ACCOUNTS.admin)
-    await open(user, 'Employees')
+    await openPage(user, 'Team')
     await user.click(await screen.findByRole('button', { name: 'Import people' }))
     fireEvent.change(screen.getByLabelText('People JSON'), { target: { value: '{oops' } })
     await waitFor(() => expect((screen.getByRole('button', { name: 'Check file' }) as HTMLButtonElement).disabled).toBe(false))

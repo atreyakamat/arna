@@ -2,7 +2,7 @@ import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { DEMO_ACCOUNTS } from '@arna/services'
-import { renderApp } from './render'
+import { openPage, renderApp } from './render'
 
 // Thu 17 Dec 2026, 11:00 IST. The demo shift is Mon-Sat 09:00-18:00.
 const NOW = Date.parse('2026-12-17T11:00:00+05:30')
@@ -46,7 +46,7 @@ describe('Work reports page', () => {
     const print = vi.spyOn(window, 'print').mockImplementation(() => {})
     const user = userEvent.setup()
     await signInManager(user)
-    await user.click(await screen.findByRole('link', { name: 'Reports' }))
+    await openPage(user, 'Work report')
     expect(await screen.findByText(/Daily work report: Thursday, 17 December 2026/)).toBeTruthy()
     expect(screen.getByText(/Today so far/)).toBeTruthy()
     // today (11:00, shift runs to 18:00) nobody who has not checked in is Absent: they are Not in yet
@@ -82,7 +82,7 @@ describe('Work reports page', () => {
     await s.auth.signOut()
     const user = userEvent.setup()
     await signInManager(user)
-    await user.click(await screen.findByRole('link', { name: 'Reports' }))
+    await openPage(user, 'Work report')
     const today = await screen.findByRole('row', { name: /Demo Employee/ })
     expect(await within(today).findByText('Sent later')).toBeTruthy()
     expect(within(today).getByTitle(/saved on the phone without signal/i)).toBeTruthy()
@@ -96,7 +96,7 @@ describe('Work reports page', () => {
     await seed()
     const user = userEvent.setup()
     await signInManager(user, 'admin')
-    await user.click(await screen.findByRole('link', { name: 'Reports' }))
+    await openPage(user, 'Work report')
     await user.click(await screen.findByRole('tab', { name: 'Monthly' }))
     expect(await screen.findByText(/Monthly work report: December 2026/)).toBeTruthy()
     const person = await screen.findByRole('row', { name: /Demo Employee/ })
@@ -113,7 +113,7 @@ describe('Reports page without written reports (removed 23 Dec 2026)', () => {
     renderApp({ requireMfa: false, now: () => NOW })
     const user = userEvent.setup()
     await signInManager(user)
-    await user.click(await screen.findByRole('link', { name: /^Reports/ }))
+    await openPage(user, 'Work report')
     expect(await screen.findByRole('tab', { name: 'Flags' })).toBeTruthy()
     expect(screen.queryByRole('tab', { name: 'Written reports' })).toBeNull()
   })

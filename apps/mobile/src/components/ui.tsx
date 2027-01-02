@@ -90,7 +90,7 @@ export function Avatar({ name, tone = 'primary', size = 40, seed }: { name: stri
 }
 
 /** Top bar: who is signed in and in what role. */
-export function AppHeader({ name, subtitle, management }: { name: string; subtitle: string; management?: boolean }) {
+export function AppHeader({ name, subtitle, management, right }: { name: string; subtitle: string; management?: boolean; right?: ReactNode }) {
   return (
     <View style={styles.header} accessibilityRole="header">
       <Avatar name={name || '?'} tone={management ? 'teal' : 'primary'} />
@@ -98,6 +98,36 @@ export function AppHeader({ name, subtitle, management }: { name: string; subtit
         <Text style={{ fontSize: 16, fontWeight: '700', color: colors.ink }} numberOfLines={1}>{name}</Text>
         <Text style={{ fontSize: 13, color: management ? colors.teal : colors.muted, fontWeight: management ? '600' : '400' }} numberOfLines={1}>{subtitle}</Text>
       </View>
+      {right}
+    </View>
+  );
+}
+
+/** An icon button in the top bar, with an optional count. */
+export function HeaderButton({ icon, label, badge = 0, onPress }: { icon: IconName; label: string; badge?: number; onPress: () => void }) {
+  return (
+    <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={onPress} hitSlop={4} style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }}>
+      <Icon name={icon} size={24} />
+      {badge > 0 ? (
+        <View style={{ position: 'absolute', top: 2, right: 0, minWidth: 18, height: 18, borderRadius: 9, paddingHorizontal: 4, backgroundColor: colors.danger, alignItems: 'center', justifyContent: 'center' }}>
+          <Text style={{ color: colors.onSolid, fontSize: 11, fontWeight: '700' }}>{badge > 99 ? '99+' : badge}</Text>
+        </View>
+      ) : null}
+    </Pressable>
+  );
+}
+
+/** The other screens of a tab, side by side under its title. A count says something there is waiting. */
+export function Shortcuts({ items }: { items: readonly { label: string; icon: IconName; count?: number; onPress: () => void }[] }) {
+  return (
+    <View style={{ flexDirection: 'row', gap: 10, marginBottom: 16 }}>
+      {items.map((x) => (
+        <Pressable key={x.label} accessibilityRole="button" accessibilityLabel={x.count ? `${x.label}, ${x.count} waiting` : x.label} onPress={x.onPress}
+          style={({ pressed }) => [{ flex: 1, minHeight: 64, alignItems: 'center', justifyContent: 'center', gap: 4, padding: 8, borderRadius: 16, borderWidth: 1, borderColor: colors.line, backgroundColor: colors.card }, pressed && { opacity: 0.85 }]}>
+          <Icon name={x.icon} color={colors.accent} size={20} />
+          <Text style={{ color: colors.ink, fontSize: 12, fontWeight: '600', textAlign: 'center' }}>{x.label}{x.count ? ` (${x.count})` : ''}</Text>
+        </Pressable>
+      ))}
     </View>
   );
 }

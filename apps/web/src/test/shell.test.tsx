@@ -1,8 +1,8 @@
-import { screen, waitFor, within } from '@testing-library/react'
+import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { DEMO_ACCOUNTS } from '@arna/services'
-import { renderApp } from './render'
+import { openPage, renderApp } from './render'
 
 afterEach(() => vi.useRealTimers())
 
@@ -32,12 +32,12 @@ describe('page rise', () => {
     await user.type(screen.getByLabelText('Phone number'), DEMO_ACCOUNTS.superUser.phone)
     await user.type(screen.getByLabelText('Password'), DEMO_ACCOUNTS.superUser.password)
     await user.click(screen.getByRole('button', { name: 'Sign in' }))
-    const nav = await screen.findByRole('navigation', { name: 'Main' })
+    await screen.findByRole('navigation', { name: 'Main' })
     const page = () => document.querySelector('main > .arna-page')
     await waitFor(() => expect(page()).not.toBeNull())
     const first = page()
-    expect(document.querySelectorAll('main > *')).toHaveLength(1)
-    await user.click(within(nav).getByRole('link', { name: 'Reports' }))
+    expect(document.querySelectorAll('main > .arna-page')).toHaveLength(1)
+    await openPage(user, 'Work report')
     await screen.findByRole('heading', { name: /reports/i })
     const second = page()
     expect(second).not.toBe(first)

@@ -19,15 +19,14 @@ const EMPLOYEE: Step[] = [
 ];
 
 const MANAGER: Step[] = [
-  ['grid-outline', 'Overview: your day at a glance', 'Who is in, who is late, and what is waiting for you.'],
-  ['add-circle-outline', 'Give a task', 'Pick people, say what needs doing, and send. You can edit it later.'],
-  ['document-text-outline', 'Leave', 'Approve or decline time off under More.'],
-  ['bar-chart-outline', 'Reports', 'Attendance and work done, by day and by month.'],
-  ['people-outline', 'Team', 'Under More: add people and see each person.'],
-  ['business-outline', 'Workplaces', 'Mark each one as a hotel property or office, and tag who receives a property’s requests.'],
+  ['grid-outline', 'Today: your day at a glance', 'Who is in, who is late, and what is waiting for you. The bell shows every check-in.'],
+  ['add-circle-outline', 'Tasks', 'Pick people, say what needs doing, and send. Checklists and the work report are here too.'],
+  ['people-outline', 'People', 'How each person is doing this month. Tap a name for the whole month. Add people and answer leave here too.'],
+  ['cash-outline', 'Pay', 'The month’s salary sheet, penalties and incentives.'],
+  ['settings-outline', 'Settings', 'The gear at the top: workplaces, holidays and rules. Mark each workplace as a hotel property or office, and tag who receives a property’s requests.'],
 ];
 
-const ADMIN_EXTRA: Step = ['key-outline', 'Admin only', 'Password requests and the audit log are under More.'];
+const ADMIN_EXTRA: Step = ['key-outline', 'Admin only', 'Password requests and the audit log are in Settings.'];
 
 const intro = (role: AppRole) =>
   isManagement(role)

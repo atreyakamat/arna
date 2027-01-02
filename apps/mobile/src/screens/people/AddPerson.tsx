@@ -69,7 +69,7 @@ export default function AddPerson() {
           <Text style={{ color: colors.muted, marginTop: 8 }}>Work days and tasks start on {done.from}. Share it privately. They must change it at first sign-in.</Text>
         </Card>
         {done.warnings.map((w) => <ErrorBanner key={w} message={`${w}. Open the person to fix it.`} />)}
-        <Button title="Open their page" onPress={() => router.replace({ pathname: '/more/person', params: { id: done.id } })} />
+        <Button title="Open their page" onPress={() => router.replace({ pathname: '/people/person', params: { id: done.id } })} />
         <Button title="Done" variant="secondary" onPress={() => router.back()} />
       </Page>
     );

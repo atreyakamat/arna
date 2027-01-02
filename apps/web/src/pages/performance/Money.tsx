@@ -212,7 +212,7 @@ function Statements({ data }: Readonly<{ data: SalaryMonth }>) {
 }
 
 // ---------------- Penalties and incentives ----------------
-/** Quick amounts or a typed one. Shared by the raise form and the reward buttons on the Performance overview. */
+/** Quick amounts or a typed one. Shared by the raise form and the reward buttons on the month table. */
 export function AmountPicker({ value, onChange, idPrefix }: Readonly<{ value: string; onChange: (v: string) => void; idPrefix: string }>) {
   return (
     <div className="flex flex-wrap items-end gap-2">

@@ -1,1 +1,3 @@
-export { default } from '../../../src/screens/people/Person';
+import { moved } from '../../../src/moved';
+
+export default moved('/people/person');

@@ -1,7 +1,9 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { useLocalSearchParams } from 'expo-router';
 import { Text, View } from 'react-native';
 import { formatRupees, istDate } from '@arna/business-logic';
 import { PAY_ADJUSTMENT_STATUS_LABEL, SALARY_DAY_BASES, SALARY_DAY_BASIS_LABEL, type PayAdjustment, type PaySettings, type PayAdjustmentKind, type PayBasis, type SalaryDayBasis } from '@arna/validation';
+import { Header } from '../../components/Header';
 import { DateField } from '../../components/DateField';
 import { Button, Card, Chip, ChipRow, Empty, ErrorBanner, Field, Loading, Page, SectionTitle, Title, colors } from '../../components/ui';
 import { errorMessage } from '../../errors';
@@ -17,7 +19,9 @@ const recentMonths = () => [0, 1, 2].map((i) => { const d = new Date(`${istDate(
 /** Management: leave allowance, penalty rules, salaries, penalties and incentives, and closing a month. */
 export default function Pay() {
   const { pay, employees } = useServices();
-  const [tab, setTab] = useState<Tab>('rules');
+  const asked = useLocalSearchParams<{ tab?: string }>().tab;
+  const [tab, setTab] = useState<Tab>('month');
+  useEffect(() => { const t = TABS.find(([k]) => k === asked); if (t) setTab(t[0]); }, [asked]);
   const [month, setMonth] = useState(istDate().slice(0, 7));
   const { data, error, loading, reload } = useAsync(async () => {
     const [settings, rates, people, adjustments, salary] = await Promise.all([pay.settings(), pay.listRates(), employees.list(), pay.listAdjustments({ month }), pay.salaryMonth(month)]);
@@ -34,8 +38,8 @@ export default function Pay() {
   const shared = { busy, run };
 
   return (
-    <Page>
-      <Title>Pay and leave</Title>
+    <Page header={<Header />}>
+      <Title>Pay</Title>
       <ChipRow>{TABS.map(([k, label]) => <Chip key={k} label={label} selected={tab === k} onPress={() => { setTab(k); setNote(null); setFail(null); }} />)}</ChipRow>
       <ErrorBanner message={fail ?? (error ? errorMessage(error) : null)} />
       {note ? <Text accessibilityRole="alert" style={{ color: colors.ok, fontWeight: '600', marginBottom: 8 }}>✓ {note}</Text> : null}

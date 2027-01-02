@@ -4,8 +4,7 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { dayLabel, formatTimeIst, istDate } from '@arna/business-logic';
 import { routeForNotification } from '@arna/services';
 import type { AppNotification } from '@arna/validation';
-import { Header } from '../../components/Header';
-import { Badge, Button, Card, Chip, ChipRow, Empty, ErrorBanner, Icon, Loading, Page, SectionTitle, Title, colors, mono } from '../../components/ui';
+import { BackLink, Badge, Button, Card, Chip, ChipRow, Empty, ErrorBanner, Icon, Loading, Page, SectionTitle, Title, colors, mono } from '../../components/ui';
 import { errorMessage } from '../../errors';
 import { useCounts } from '../../reviewCount';
 import { useServices } from '../../services';
@@ -58,7 +57,8 @@ export default function Activity() {
   }
 
   return (
-    <Page header={<Header />} refreshControl={<RefreshControl refreshing={loading && !!data} onRefresh={() => void reload()} />}>
+    <Page refreshControl={<RefreshControl refreshing={loading && !!data} onRefresh={() => void reload()} />}>
+      <BackLink onPress={() => (router.canGoBack() ? router.back() : router.navigate('/overview'))} />
       <Title>Activity</Title>
       <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
         <ChipRow>

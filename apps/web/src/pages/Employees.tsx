@@ -73,7 +73,7 @@ export default function Employees() {
 
   return (
     <>
-      <PageHeader title="Employees" actions={<div className="flex gap-2">{isAdmin && <Button variant="secondary" onClick={() => setImporting(true)}>Import people</Button>}<Button onClick={() => { setAdding(true); setIssued(null) }}>Add employee</Button></div>} />
+      <PageHeader title="Team" actions={<div className="flex gap-2">{isAdmin && <Button variant="secondary" onClick={() => setImporting(true)}>Import people</Button>}<Button onClick={() => { setAdding(true); setIssued(null) }}>Add employee</Button></div>} />
       <ErrorBanner message={actionError} />
       {issued && (
         <Card className="mb-4 border-green-300 bg-green-50">

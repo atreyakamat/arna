@@ -31,7 +31,7 @@ describe('loadDashboard', () => {
     expect(keys).toEqual(expect.arrayContaining(['leave', 'overdue']));
     expect(keys.indexOf('leave')).toBeLessThan(keys.indexOf('overdue'));
     expect(d.attention.find((a) => a.key === 'leave')).toMatchObject({ title: '1 leave request to decide', detail: '1 is sick leave', web: '/leave', tone: 'bad' });
-    expect(d.attention.find((a) => a.key === 'overdue')?.mobile).toEqual({ pathname: '/more/tasks', params: { tab: 'open' } });
+    expect(d.attention.find((a) => a.key === 'overdue')?.mobile).toEqual({ pathname: '/work', params: { tab: 'open' } });
     // a Super User cannot read password resets: that source is skipped, the rest still shows
     expect(keys).not.toContain('reset_requests');
   });

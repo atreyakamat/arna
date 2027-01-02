@@ -29,7 +29,7 @@ export default function EmployeeSummary() {
   const q = useQuery({ queryKey: ['employee-summary', id, month], queryFn: () => loadEmployeeSummary(services, { employeeId: id, month }) })
 
   const header = (
-    <p className="mb-2 text-sm"><Link to="/employees" className="text-slate-600 underline">← Employees</Link></p>
+    <p className="mb-2 text-sm"><Link to="/people" className="text-slate-600 underline">← People</Link></p>
   )
   if (q.isLoading) return <>{header}<Loading /></>
   if (q.isError || !q.data) {

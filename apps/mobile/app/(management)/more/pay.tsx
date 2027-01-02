@@ -1,1 +1,3 @@
-export { default } from '../../../src/screens/manage/Pay';
+import { moved } from '../../../src/moved';
+
+export default moved('/salary');

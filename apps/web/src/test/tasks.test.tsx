@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { describe, expect, it } from 'vitest'
 import { istDate } from '@arna/business-logic'
 import { DEMO_ACCOUNTS } from '@arna/services'
-import { renderApp } from './render'
+import { openPage, renderApp } from './render'
 
 /** Dates in these tests follow today, so a passing date never turns a green test red. */
 function addDaysIso(iso: string, n: number) {
@@ -166,7 +166,7 @@ describe('Checklists: per-person settings and copying duties', () => {
     await signInManager(user)
     const item = await services.checklists.saveItem({ title: 'Sweep the yard', recurrence: { kind: 'daily' }, targetTime: '10:00' })
     const empId = (await services.employees.list()).find((p) => p.role === 'employee')!.id
-    await user.click(await screen.findByRole('link', { name: 'Checklists' }))
+    await openPage(user, 'Checklists')
     await user.click(await screen.findByRole('tab', { name: 'Shared duties' }))
     await user.click(await screen.findByRole('button', { name: 'Own settings for Demo Employee' }))
     fireEvent.change(await screen.findByLabelText('Target time'), { target: { value: '07:30' } })
@@ -188,7 +188,7 @@ describe('Leave page', () => {
     await services.auth.signOut()
     const user = userEvent.setup()
     await signInManager(user)
-    await user.click(await screen.findByRole('link', { name: 'Leave' }))
+    await openPage(user, 'Leave')
     expect(await screen.findByText(/Family trip/)).toBeTruthy()
     await user.click(screen.getByRole('button', { name: 'Approve' }))
     await waitFor(async () => expect((await services.leave.list())[0]!.status).toBe('approved'))
@@ -204,7 +204,7 @@ describe('Leave page', () => {
     await services.auth.signOut()
     const user = userEvent.setup()
     await signInManager(user, 'admin')
-    await user.click(await screen.findByRole('link', { name: 'Leave' }))
+    await openPage(user, 'Leave')
     await user.click(await screen.findByRole('button', { name: 'Say no…' }))
     const say = screen.getByRole('button', { name: 'Say no' }) as HTMLButtonElement
     expect(say.disabled).toBe(true)

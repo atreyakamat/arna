@@ -45,6 +45,9 @@ export default function People() {
       <ErrorBanner message={q.isError ? errorMessage(q.error) : null} />
       {q.isPending && <Loading />}
       {q.isSuccess && rows.length === 0 && <Empty title="No employees yet" hint="People appear here once they are added." />}
+      <p className="mb-4 text-sm text-slate-600">
+        More detail: <Link className="underline" to="/performance?tab=hours">Hours by day</Link> · <Link className="underline" to="/performance">All the numbers</Link> · <Link className="underline" to="/insights">Attendance trends</Link>
+      </p>
       {rows.length > 0 && (
         <>
           <p className="mb-3 flex flex-wrap items-center gap-2 text-sm text-slate-600">

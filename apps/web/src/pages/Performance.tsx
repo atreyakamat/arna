@@ -4,13 +4,12 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { formatHours, formatRupees, istDate, toCsv, type DayHours } from '@arna/business-logic'
 import { LEAVE_TYPE_LABEL } from '@arna/validation'
 import { summarise, type PersonSummary } from './performance/summary'
-import { Badge, Button, Card, Empty, ErrorBanner, Field, Loading, PageHeader } from '../components/ui'
+import { Badge, Button, Card, Empty, ErrorBanner, Field, Loading, PageHeader, SegmentedTabs } from '../components/ui'
 import { downloadCsv } from '../lib/download'
 import { errorMessage } from '../lib/errors'
 import { useServices } from '../lib/services'
-import { ScorecardLevelsForm } from '../components/ScorecardLevelsForm'
 import { Hours } from './performance/Hours'
-import { Adjustments, AmountPicker, Rates, Salary, Settings } from './performance/Money'
+import { AmountPicker } from './performance/Money'
 
 const selectClass = 'mt-1 block w-full rounded-lg border border-slate-300 bg-surface px-3 py-2 text-sm'
 const longMonth = new Intl.DateTimeFormat('en-IN', { timeZone: 'UTC', month: 'long', year: 'numeric' })
@@ -19,33 +18,19 @@ const clock = new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', hour:
 const monthTitle = (m: string) => longMonth.format(new Date(`${m.slice(0, 7)}-01T00:00:00Z`))
 const monthEnd = (m: string) => { const d = new Date(`${m.slice(0, 7)}-01T00:00:00Z`); d.setUTCMonth(d.getUTCMonth() + 1); d.setUTCDate(0); return d.toISOString().slice(0, 10) }
 
-type Tab = 'overview' | 'hours' | 'adjustments' | 'salary' | 'rates' | 'settings'
-const TABS: [Tab, string][] = [
-  ['overview', 'Overview'], ['hours', 'Hours by day'], ['adjustments', 'Penalties and incentives'], ['salary', 'Salary'], ['rates', 'Pay per person'], ['settings', 'Settings'],
-]
+type Tab = 'overview' | 'hours'
+const TABS: [Tab, string][] = [['overview', 'Whole month'], ['hours', 'Hours by day']]
 
+/** The long tables behind the scorecard. */
 export default function Performance() {
   const [params, setParams] = useSearchParams()
   const tab = (TABS.find(([k]) => k === params.get('tab'))?.[0] ?? 'overview')
   const setTab = (t: Tab) => { const next = new URLSearchParams(params); if (t === 'overview') next.delete('tab'); else next.set('tab', t); setParams(next, { replace: true }) }
   return (
     <>
-      <PageHeader title="Performance" />
-      <p className="mb-4 max-w-3xl text-sm text-slate-600 print:hidden">
-        How each person is doing: attendance against their own shift, overtime, duties and tasks, incentives and penalties. Salary is one part of it.
-        Arna prepares the numbers; it does not pay anyone.
-      </p>
-      <div role="tablist" aria-label="Performance sections" className="mb-4 flex flex-wrap gap-2 print:hidden">
-        {TABS.map(([k, label]) => (
-          <Button key={k} role="tab" aria-selected={tab === k} variant={tab === k ? 'primary' : 'secondary'} onClick={() => setTab(k)}>{label}</Button>
-        ))}
-      </div>
-      {tab === 'overview' && <Overview />}
-      {tab === 'hours' && <Hours />}
-      {tab === 'adjustments' && <Adjustments />}
-      {tab === 'salary' && <Salary />}
-      {tab === 'rates' && <Rates />}
-      {tab === 'settings' && <><Settings /><ScorecardLevelsForm /></>}
+      <PageHeader title="All the numbers" description="Attendance against each person's own shift, overtime, duties and tasks, incentives and penalties." />
+      <SegmentedTabs label="All the numbers" value={tab} onChange={setTab} options={TABS} />
+      {tab === 'overview' ? <Overview /> : <Hours />}
     </>
   )
 }

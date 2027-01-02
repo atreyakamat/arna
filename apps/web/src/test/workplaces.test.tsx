@@ -2,7 +2,7 @@ import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it } from 'vitest'
 import { DEMO_ACCOUNTS } from '@arna/services'
-import { renderApp } from './render'
+import { openPage, renderApp } from './render'
 
 async function open() {
   const r = renderApp({ requireMfa: false })
@@ -10,7 +10,7 @@ async function open() {
   await user.type(screen.getByLabelText('Phone number'), DEMO_ACCOUNTS.superUser.phone)
   await user.type(screen.getByLabelText('Password'), DEMO_ACCOUNTS.superUser.password)
   await user.click(screen.getByRole('button', { name: 'Sign in' }))
-  await user.click(await screen.findByRole('link', { name: 'Workplaces' }))
+  await openPage(user, 'Workplaces')
   await screen.findByRole('heading', { name: 'Workplaces' })
   return { ...r, user }
 }

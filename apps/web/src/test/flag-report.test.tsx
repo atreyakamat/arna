@@ -2,7 +2,7 @@ import { screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { DEMO_ACCOUNTS } from '@arna/services'
-import { renderApp } from './render'
+import { openPage, renderApp } from './render'
 
 const NOW = Date.parse('2026-12-17T11:00:00+05:30')
 beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(NOW) })
@@ -21,7 +21,7 @@ describe('Flags report', () => {
     await user.type(screen.getByLabelText('Phone number'), DEMO_ACCOUNTS.superUser.phone)
     await user.type(screen.getByLabelText('Password'), DEMO_ACCOUNTS.superUser.password)
     await user.click(screen.getByRole('button', { name: 'Sign in' }))
-    await user.click(await screen.findByRole('link', { name: 'Reports' }))
+    await openPage(user, 'Work report')
     await user.click(await screen.findByRole('tab', { name: 'Flags' }))
     const row = await screen.findByRole('row', { name: /Demo Employee/ })
     expect(within(row).getByText('17 Dec')).toBeTruthy()

@@ -2,7 +2,7 @@ import { screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it } from 'vitest'
 import { DEMO_ACCOUNTS } from '@arna/services'
-import { renderApp } from './render'
+import { openPage, renderApp } from './render'
 
 const NOW = Date.parse('2026-12-17T10:00:00+05:30')
 const NEAR = { latitude: 15.594, longitude: 73.8081 }
@@ -22,14 +22,14 @@ async function setup() {
   await user.type(screen.getByLabelText('Phone number'), DEMO_ACCOUNTS.superUser.phone)
   await user.type(screen.getByLabelText('Password'), DEMO_ACCOUNTS.superUser.password)
   await user.click(screen.getByRole('button', { name: 'Sign in' }))
-  await user.click(await screen.findByRole('link', { name: 'Insights' }))
+  await openPage(user, 'Attendance trends')
   return { user, services }
 }
 
 describe('Insights', () => {
   it('shows KPI tiles, chart summary and one row per employee', async () => {
     await setup()
-    expect(await screen.findByRole('heading', { name: 'Insights' })).toBeTruthy()
+    expect(await screen.findByRole('heading', { name: 'Attendance trends' })).toBeTruthy()
     const table = await screen.findByRole('table')
     expect(within(table).getByText('Demo Employee')).toBeTruthy()
     expect(screen.getByRole('group', { name: /^Attendance:/ })).toBeTruthy()

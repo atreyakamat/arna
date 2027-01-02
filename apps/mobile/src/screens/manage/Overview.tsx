@@ -37,7 +37,7 @@ export default function Overview() {
       {loading && !data ? <Loading /> : null}
       {data && c ? (
         <>
-          <Button title="Give a task" icon="add-circle-outline" large onPress={() => router.navigate({ pathname: '/more/tasks', params: { tab: 'give' } })} />
+          <Button title="Give a task" icon="add-circle-outline" large onPress={() => router.navigate({ pathname: '/work', params: { tab: 'give' } })} />
           <View style={{ height: 12 }} />
           <SectionTitle>Needs your attention</SectionTitle>
           {data.attention.length === 0 ? (
@@ -86,7 +86,7 @@ export default function Overview() {
               ))}
             </ChipRow>
           ) : null}
-          {data.team.rows.length === 0 ? <Empty title="No employees yet" hint="Add people from More, then Team." icon="people-outline" /> : null}
+          {data.team.rows.length === 0 ? <Empty title="No employees yet" hint="Add people from People, then Team." icon="people-outline" /> : null}
           {data.groups.filter((g) => dept === null || g.department === dept).flatMap((g) => g.rows).map((r) => (
             <Card key={r.employee.id}>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>

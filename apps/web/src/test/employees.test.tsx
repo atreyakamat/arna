@@ -2,15 +2,15 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it } from 'vitest'
 import { DEMO_ACCOUNTS } from '@arna/services'
-import { renderApp } from './render'
+import { openPage, renderApp } from './render'
 
 async function signInAs(account: { phone: string; password: string }) {
   const user = userEvent.setup()
   await user.type(screen.getByLabelText('Phone number'), account.phone)
   await user.type(screen.getByLabelText('Password'), account.password)
   await user.click(screen.getByRole('button', { name: 'Sign in' }))
-  await user.click(await screen.findByRole('link', { name: 'Employees' }))
-  await screen.findByRole('heading', { name: 'Employees' })
+  await openPage(user, 'Team')
+  await screen.findByRole('heading', { name: 'Team' })
   return user
 }
 const opts = { requireMfa: false, tempPassword: () => 'Temp-Pass-1' }

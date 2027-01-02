@@ -2,7 +2,7 @@ import { screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it } from 'vitest'
 import { DEMO_ACCOUNTS } from '@arna/services'
-import { renderApp } from './render'
+import { openPage, renderApp } from './render'
 
 describe('Audit page', () => {
   it('shows the Admin what a Super User did, with their name on it', async () => {
@@ -11,7 +11,7 @@ describe('Audit page', () => {
     await user.type(screen.getByLabelText('Phone number'), DEMO_ACCOUNTS.superUser.phone)
     await user.type(screen.getByLabelText('Password'), DEMO_ACCOUNTS.superUser.password)
     await user.click(screen.getByRole('button', { name: 'Sign in' }))
-    await user.click(await screen.findByRole('link', { name: 'Employees' }))
+    await openPage(user, 'Team')
     await user.click(await screen.findByRole('button', { name: 'Add employee' }))
     await user.type(screen.getByLabelText('Full name'), 'Riya Naik')
     await user.type(screen.getByLabelText('Phone number'), '9876543210')
@@ -23,7 +23,7 @@ describe('Audit page', () => {
     await user.type(await screen.findByLabelText('Phone number'), DEMO_ACCOUNTS.admin.phone)
     await user.type(screen.getByLabelText('Password'), DEMO_ACCOUNTS.admin.password)
     await user.click(screen.getByRole('button', { name: 'Sign in' }))
-    await user.click(await screen.findByRole('link', { name: 'Audit log' }))
+    await openPage(user, 'Audit log')
     expect(await screen.findByText('employee.create')).toBeTruthy()
     expect(screen.getByText(/Created employee account for Riya Naik/)).toBeTruthy()
     expect(screen.getAllByText('Demo Super User').length).toBeGreaterThan(0)
@@ -56,7 +56,7 @@ describe('App errors (Admin only, under the audit log)', () => {
     await user.type(screen.getByLabelText('Phone number'), DEMO_ACCOUNTS.admin.phone)
     await user.type(screen.getByLabelText('Password'), DEMO_ACCOUNTS.admin.password)
     await user.click(screen.getByRole('button', { name: 'Sign in' }))
-    await user.click(await screen.findByRole('link', { name: 'Audit log' }))
+    await openPage(user, 'Audit log')
     expect(await screen.findByText('TypeError: cannot read "id"')).toBeTruthy()
     const section = within(screen.getByRole('region', { name: 'App errors' }))
     expect(section.getByText('Demo Employee')).toBeTruthy()

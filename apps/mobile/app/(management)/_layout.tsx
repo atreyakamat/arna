@@ -1,16 +1,15 @@
 import { useEffect } from 'react';
-import { Tabs, useRouter } from 'expo-router';
+import { Tabs, useRouter, type Href } from 'expo-router';
 import { colors, tabIcon as icon, useTabBarStyle } from '../../src/components/ui';
 import { routeForNotification, type PushRoute } from '@arna/services';
 import { onPushTapped, registerForPush } from '../../src/push';
-import { CountsProvider, useCounts } from '../../src/reviewCount';
+import { CountsProvider } from '../../src/reviewCount';
 import { useServices } from '../../src/services';
 import { useSession } from '../../src/session';
 
 const goTo = (router: ReturnType<typeof useRouter>, r: PushRoute) => router.navigate({ pathname: r.path, params: r.params });
 
 function ManagementTabs() {
-  const { unread } = useCounts();
   const services = useServices();
   const { session } = useSession();
   const router = useRouter();
@@ -19,19 +18,23 @@ function ManagementTabs() {
     void registerForPush(services);
     return onPushTapped((d) => goTo(router, routeForNotification(session?.role === 'admin' ? 'admin' : 'super_user', d.kind, d.entityId)));
   }, [services, router, session?.role]);
+  // Tapping a tab always shows its first screen. Without this it reopens on the last screen you were in.
+  const first = (to: Href) => ({ tabPress: () => router.navigate(to) });
   return (
-    <Tabs screenOptions={{
+    <Tabs backBehavior="history" screenOptions={{
       headerShown: false, tabBarActiveTintColor: colors.accent, tabBarInactiveTintColor: colors.muted,
       tabBarLabelStyle: { fontSize: 12, fontWeight: '600' }, tabBarStyle: tabBarStyle,
     }}>
-      <Tabs.Screen name="overview" options={{ title: 'Overview', tabBarIcon: icon('grid') }} />
-      <Tabs.Screen name="activity" options={{ title: 'Activity', tabBarIcon: icon('notifications'), tabBarBadge: unread > 0 ? (unread > 99 ? '99+' : unread) : undefined }} />
-      {/* No corrections since 0067, so this tab is hidden. */}
+      <Tabs.Screen name="overview" options={{ title: 'Today', tabBarIcon: icon('today') }} />
+      <Tabs.Screen name="work" options={{ title: 'Tasks', tabBarIcon: icon('checkbox') }} listeners={first('/work')} />
+      <Tabs.Screen name="people" options={{ title: 'People', tabBarIcon: icon('people') }} listeners={first('/people')} />
+      <Tabs.Screen name="salary" options={{ title: 'Pay', tabBarIcon: icon('cash') }} listeners={first({ pathname: '/salary', params: { tab: 'month' } })} />
+      {/* Opened from the header on Today: the bell (activity) and the gear (settings). */}
+      <Tabs.Screen name="activity" options={{ href: null }} />
+      <Tabs.Screen name="more" options={{ href: null }} />
+      {/* Old addresses. */}
+      <Tabs.Screen name="reports" options={{ href: null }} />
       <Tabs.Screen name="requests" options={{ href: null }} />
-      <Tabs.Screen name="reports" options={{ title: 'Reports', tabBarIcon: icon('bar-chart') }} />
-      {/* Tapping More always shows the list. Without this the tab reopens on the last screen you were in (for example Tasks). */}
-      <Tabs.Screen name="more" options={{ title: 'More', tabBarIcon: icon('ellipsis-horizontal-circle') }}
-        listeners={{ tabPress: () => router.navigate('/more') }} />
     </Tabs>
   );
 }

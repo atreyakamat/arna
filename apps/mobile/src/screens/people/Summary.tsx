@@ -159,7 +159,7 @@ export default function Summary() {
         ))}
       </Card>
 
-      <Button title="Edit details" variant="secondary" icon="create-outline" onPress={() => router.push({ pathname: '/more/person', params: { id } })} />
+      <Button title="Edit details" variant="secondary" icon="create-outline" onPress={() => router.push({ pathname: '/people/person', params: { id } })} />
     </Page>
   );
 }

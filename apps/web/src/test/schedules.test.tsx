@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { describe, expect, it } from 'vitest'
 import { DEMO_ACCOUNTS } from '@arna/services'
 import { WEEKDAY_NAMES, addDays, istDate } from '@arna/business-logic'
-import { renderApp } from './render'
+import { openPage, renderApp } from './render'
 
 async function signIn() {
   const r = renderApp({ requireMfa: false })
@@ -17,7 +17,7 @@ async function signIn() {
 /** The demo employee's own page, where their hours are edited. */
 async function openPerson() {
   const r = await signIn()
-  await r.user.click(screen.getByRole('link', { name: 'Employees' }))
+  await openPage(r.user, 'Team')
   await r.user.click(await screen.findByRole('link', { name: 'Demo Employee' }))
   await r.user.click(await screen.findByRole('link', { name: 'Edit details' }))
   await screen.findByRole('heading', { name: 'Work hours' })
@@ -25,7 +25,7 @@ async function openPerson() {
 }
 async function openHolidays() {
   const r = await signIn()
-  await r.user.click(screen.getByRole('link', { name: 'Holidays' }))
+  await openPage(r.user, 'Holidays')
   await screen.findByRole('heading', { name: 'Holidays' })
   return r
 }

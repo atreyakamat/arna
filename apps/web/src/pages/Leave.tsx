@@ -85,7 +85,7 @@ export default function Leave() {
       <PageHeader title="Leave requests" />
       <p className="mb-4 max-w-2xl text-sm text-slate-600">
         People choose casual or sick leave. Casual leave is asked at least 3 days ahead; sick leave can start the same day. Any Admin or Super User can approve or say no.
-        Approved days become days off in the schedule, and are paid while the person has leave left this year (set under Performance, Settings).
+        Approved days become days off in the schedule, and are paid while the person has leave left this year (set in Settings, Rules).
       </p>
       <div role="tablist" aria-label="Filter" className="mb-3 flex flex-wrap gap-2">
         {FILTERS.map((f) => (
