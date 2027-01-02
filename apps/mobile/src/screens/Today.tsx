@@ -13,7 +13,7 @@ import { useAsync, useReloadOnFocus } from '../useAsync';
 import { CheckIn, type TodayPlan } from './CheckIn';
 import { Checklist } from './Checklist';
 import { MissedDuties } from './MissedDuties';
-import { ComingUpToday } from '../components/ComingUpToday';
+import { useTaskLock } from '../components/CheckedOutNotice';
 import { AssignedList } from '../components/AssignedList';
 import { SiteRequests } from '../components/SiteRequests';
 import { UpdateReady } from '../components/AppUpdate';
@@ -47,6 +47,7 @@ export default function Today() {
   const [version, setVersion] = useState(0); // bumps the checklist after a punch, a tick or a live change
   // a manager's change to the checklist shows without pulling down
   useReloadOnFocus((opts) => { void reload(opts); setVersion((v) => v + 1); });
+  const lock = useTaskLock(version);
   const { item: focusItem } = useLocalSearchParams<{ item?: string }>();
   const [refreshKey, setRefreshKey] = useState(0); // pull-to-refresh reloads the check-in card too
   const first = me.name.split(' ')[0];
@@ -67,10 +68,9 @@ export default function Today() {
         <>
           <CheckIn refreshKey={refreshKey} version={version} workplaces={data.workplaces} plan={planFor(data.today, data.shifts)} onChanged={() => setVersion((v) => v + 1)} />
           <SiteRequests version={version} focusId={focusItem} />
-          <Checklist version={version} onChanged={() => setVersion((v) => v + 1)} />
-          <MissedDuties version={version} />
-          <AssignedList focusId={focusItem} version={version} onChanged={() => setVersion((v) => v + 1)} />
-          <ComingUpToday version={version} onChanged={() => setVersion((v) => v + 1)} />
+          <Checklist version={version} lock={lock} onChanged={() => setVersion((v) => v + 1)} />
+          <MissedDuties version={version} lock={lock} />
+          <AssignedList focusId={focusItem} version={version} lock={lock} onChanged={() => setVersion((v) => v + 1)} />
         </>
       ) : null}
     </Page>

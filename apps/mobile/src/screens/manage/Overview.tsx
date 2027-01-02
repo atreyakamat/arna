@@ -53,7 +53,7 @@ export default function Overview() {
             <StatCard label="Late" value={c.late} caption="After shift start + grace" tone={c.late > 0 ? 'warn' : 'neutral'} />
           </Grid>
           <Grid>
-            <StatCard label="Not in yet" value={c.notIn} caption="Scheduled, no check-in" tone={c.notIn > 0 ? 'bad' : 'neutral'} />
+            <StatCard label="Not in yet" value={c.notIn} caption="Scheduled, no check-in" tone={c.notIn > 0 ? 'warn' : 'neutral'} />
             <StatCard label="On leave" value={c.onLeave} caption="Approved leave" tone={c.onLeave > 0 ? 'info' : 'neutral'} />
           </Grid>
           <Grid>
@@ -66,7 +66,7 @@ export default function Overview() {
             <StatCard label="On time" value={data.week.punctualityRate === null ? '—' : `${Math.round(data.week.punctualityRate * 100)}%`} caption={plural(data.week.lateDays, 'late day', 'late days')} tone={data.week.lateDays > 0 ? 'warn' : 'neutral'} />
           </Grid>
           <Grid>
-            <StatCard label="Attendance" value={data.week.attendanceRate === null ? '—' : `${Math.round(data.week.attendanceRate * 100)}%`} caption={plural(data.week.absentDays, 'missed day', 'missed days')} tone={data.week.absentDays > 0 ? 'bad' : 'neutral'} />
+            <StatCard label="Attendance" value={data.week.attendanceRate === null ? '—' : `${Math.round(data.week.attendanceRate * 100)}%`} caption={plural(data.week.absentDays, 'missed day', 'missed days')} tone={data.week.attendanceRate !== null && data.week.attendanceRate < 0.75 ? 'bad' : 'neutral'} />
           </Grid>
           {data.week.people.map((p) => (
             <Card key={p.employeeId}>

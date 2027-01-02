@@ -1,10 +1,11 @@
-import { DateField } from '../../components/DateField';
+import { DateField, prettyDate } from '../../components/DateField';
 import { istDate } from '@arna/business-logic';
 import { hoursLabel, newWeek, shiftForHours, weekFromSchedule } from '@arna/services';
 import { TimeField } from '../../components/HoursFields';
 import { useState } from 'react';
 import { Text, View } from 'react-native';
 import { Button, Card, Chip, ChipRow, Empty, ErrorBanner, Field, Loading, Page, SectionTitle, Title, colors } from '../../components/ui';
+import { confirm } from '../../confirm';
 import { errorMessage } from '../../errors';
 import { useServices } from '../../services';
 import { useAsync, useReloadOnFocus } from '../../useAsync';
@@ -63,7 +64,7 @@ export default function Holidays() {
           <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
             <Text style={{ color: colors.ink, flex: 1 }}><Text style={{ fontWeight: '700' }}>{h.name}</Text>{'\n'}{h.date}</Text>
             <Button title="Edit" variant="secondary" onPress={() => { setEditing(h.date); setDate(h.date); setName(h.name); setNote(null); setFail(null); }} />
-            <Button title="Remove" variant="secondary" onPress={() => void run(`r${h.date}`, () => schedules.removeHoliday(h.date), 'Holiday removed')} busy={busy === `r${h.date}`} />
+            <Button title="Remove" variant="secondary" onPress={() => confirm(`Remove ${h.name}?`, `${prettyDate(h.date)} becomes a working day again for everyone who normally works that day.`, 'Remove', () => void run(`r${h.date}`, () => schedules.removeHoliday(h.date), 'Holiday removed'))} busy={busy === `r${h.date}`} />
           </View>
         </Card>
       ))}
