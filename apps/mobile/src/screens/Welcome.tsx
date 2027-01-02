@@ -15,7 +15,7 @@ const EMPLOYEE: Step[] = [
   ['checkmark-done-outline', 'See your work', 'Your tasks and daily list are on Home and under My work. Tick them off as you go.'],
   ['chatbubbles-outline', 'Ask, right here', 'Stuck on a task? Send your manager a message or a photo from the task itself.'],
   ['megaphone-outline', 'Report a problem', 'Checked in at a property? Use Report to office and the right person is told.'],
-  ['calendar-outline', 'Leave and pay', 'Ask for leave and see your pay under Leave and pay.'],
+  ['calendar-outline', 'Leave', 'Ask for leave, and see your incentives and penalties, under Leave.'],
 ];
 
 const MANAGER: Step[] = [
