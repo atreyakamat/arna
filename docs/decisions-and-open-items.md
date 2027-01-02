@@ -94,7 +94,9 @@ Still open: Arpan's own confirmation of the half-day rule and what `L` should me
 - **Staff can add daily, monthly and as-required tasks** from each of those tabs under My work. An Admin or any Super
   User approves each one, or says no with a reason. Before this, an added task was live at once and managers were told.
 - **While it waits** it shows in the person's list as "Not approved yet". It cannot be ticked, is never missed, and is in
-  no count, report or reminder: it is a row in `own_task_requests`, not on the checklist.
+  no count, report or reminder to staff: it is a row in `own_task_requests`, not on the checklist.
+- **Until someone decides**, every active Admin and Super User gets a notice each day at 10 AM IST for each waiting task,
+  from the day after it was added (owner, 2 Jan 2027; migration 0084, job `arna-own-task-approvals`).
 - **Approved**, it is a normal task from that day, or from the next day if the person has already checked out.
   **Refused**, it leaves the list and the person sees the reason for 7 days.
 - **Staff only add.** They cannot change, take back or delete a task, waiting or approved. Managers can, once approved.
