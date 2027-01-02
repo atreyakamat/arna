@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { DayHours } from './hours';
-import { DEFAULT_SCORECARD_LEVELS, scorecard, scorecardVerdict, type ScorecardInput } from './scorecard';
+import { DEFAULT_SCORECARD_LEVELS, scorecard, scorecardVerdict, type ScorecardInput, scorecardMeaning } from './scorecard';
 
 const day = (n: number, over: Partial<DayHours> = {}): DayHours => ({
   date: `2026-12-${String(n).padStart(2, '0')}`, kind: 'working', leaveType: null, leavePaid: null, paidMinutes: 540, workedMinutes: 540,
@@ -80,4 +80,18 @@ describe('scorecard', () => {
     expect(c.colour).toBe('green');
   });
   it('nothing to measure yet is neither good nor bad', () => expect(run([], {}).colour).toBe('none'));
+});
+
+describe('scorecardMeaning', () => {
+  const L = DEFAULT_SCORECARD_LEVELS;
+  it('says what the number counts and what good looks like', () => {
+    expect(scorecardMeaning('attendance', { part: 24, whole: 26, percent: 92 }, L)).toBe('Came in on 24 of 26 working days. Good is 95% or more.');
+    expect(scorecardMeaning('onTime', { part: 1, whole: 1, percent: 100 }, L)).toBe('On time on 1 of the 1 day they came in. Good is 90% or more.');
+    expect(scorecardMeaning('hours', { part: 172 * 60, whole: 207 * 60, percent: 83 }, L)).toBe('Worked 172 of the 207 hours in their shifts. Good is at most 5% short.');
+  });
+  it('says why there is no number', () => {
+    const none = { part: 0, whole: 0, percent: null };
+    expect(scorecardMeaning('hours', none, L, true)).toBe('No fixed hours, so this is not measured.');
+    expect(scorecardMeaning('tasks', none, L)).toBe('No task has been finished or passed its deadline yet.');
+  });
 });

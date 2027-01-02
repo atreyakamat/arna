@@ -137,3 +137,20 @@ export const SCORECARD_LEVEL_HELP: Record<ScorecardMeasure, string> = {
   checklist: 'Checklist items ticked on time, out of those due.',
   hours: 'How far short of their own shift they worked.',
 };
+
+/** One plain sentence under a number: what it counts, and what good looks like. */
+export function scorecardMeaning(m: ScorecardMeasure, n: Pick<ScorecardNumber, 'part' | 'whole' | 'percent'>, levels: ScorecardLevels, flexible = false): string {
+  if (n.percent === null) {
+    return flexible && m !== 'tasks' && m !== 'checklist' ? 'No fixed hours, so this is not measured.'
+      : m === 'tasks' ? 'No task has been finished or passed its deadline yet.' : m === 'checklist' ? 'No checklist has been due yet.' : 'No finished working day yet.';
+  }
+  const good = m === 'hours' ? `Good is at most ${levels.hours.good}% short.` : `Good is ${levels[m].good}% or more.`;
+  const what = {
+    attendance: `Came in on ${n.part} of ${plural(n.whole, 'working day', 'working days')}.`,
+    onTime: `On time on ${n.part} of the ${plural(n.whole, 'day', 'days')} they came in.`,
+    tasks: `${n.part} of ${plural(n.whole, 'task', 'tasks')} finished by the deadline.`,
+    checklist: `${n.part} of ${plural(n.whole, 'item', 'items')} ticked on time.`,
+    hours: `Worked ${Math.round(n.part / 60)} of the ${Math.round(n.whole / 60)} hours in their shifts.`,
+  }[m];
+  return `${what} ${good}`;
+}

@@ -1,12 +1,12 @@
 import { useEffect, useState } from 'react';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { Text, View } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
 import { formatHours, formatRupees, istDate } from '@arna/business-logic';
 import { PAY_ADJUSTMENT_STATUS_LABEL, SALARY_DAY_BASES, SALARY_DAY_BASIS_LABEL, type PayAdjustment, type PaySettings, type PayAdjustmentKind, type PayBasis, type SalaryDayBasis } from '@arna/validation';
 import { salaryTotals, salaryWarnings, unpaidWhy } from '@arna/services';
 import { Header } from '../../components/Header';
 import { DateField } from '../../components/DateField';
-import { BackLink, Button, Card, Chip, ChipRow, Empty, ErrorBanner, Field, Loading, Page, SectionTitle, Title, colors } from '../../components/ui';
+import { BackLink, Button, Card, Chip, ChipRow, Empty, ErrorBanner, Field, Loading, Page, SectionTitle, Title, colors, styles } from '../../components/ui';
 import { errorMessage } from '../../errors';
 import { monthName, recentMonths, shortMonth } from '../../months';
 import { saveSalarySheet } from '../../salaryFile';
@@ -190,6 +190,7 @@ function Money({ data, busy, run }: Shared & { data: Data }) {
 }
 
 function Month({ data, month, busy, run }: Shared & { data: Data; month: string }) {
+  const router = useRouter();
   const { pay } = useServices();
   const [confirm, setConfirm] = useState(false);
   const [reason, setReason] = useState('');
@@ -218,7 +219,7 @@ function Month({ data, month, busy, run }: Shared & { data: Data; month: string 
       </Card>
       {s.lines.length === 0 ? <Empty title="Nobody to pay this month" /> : null}
       {s.lines.map((l) => (
-        <Card key={l.employeeId}>
+        <Pressable key={l.employeeId} accessibilityRole="button" accessibilityHint="Opens their month" onPress={() => router.push({ pathname: '/people/summary', params: { id: l.employeeId, month } })} style={({ pressed }) => [styles.card, pressed && { opacity: 0.85 }]}>
           <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 8 }}>
             <Text style={{ color: colors.ink, fontWeight: '700', flex: 1 }}>{l.fullName}</Text>
             <Text style={{ color: colors.ink, fontWeight: '700', fontVariant: ['tabular-nums'] }}>{formatRupees(l.totalPaise)}</Text>
@@ -227,7 +228,7 @@ function Month({ data, month, busy, run }: Shared & { data: Data; month: string 
           {l.basis === 'monthly' && l.deductionPaise > 0 ? <Text style={{ color: colors.muted }}>−{formatRupees(l.deductionPaise)} ({unpaidWhy(l)})</Text> : null}
           {l.penaltyPaise > 0 || l.incentivePaise > 0 ? <Text style={{ color: colors.muted }}>{[l.incentivePaise > 0 ? `Incentives +${formatRupees(l.incentivePaise)}` : '', l.penaltyPaise > 0 ? `Penalties −${formatRupees(l.penaltyPaise)}` : ''].filter(Boolean).join(' · ')}</Text> : null}
           {salaryWarnings(l).map((w) => <Text key={w} style={{ color: colors.warn }}>{w}</Text>)}
-        </Card>
+        </Pressable>
       ))}
     </>
   );

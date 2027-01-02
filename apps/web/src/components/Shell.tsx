@@ -53,6 +53,8 @@ export default function Shell() {
   const pages = section ? WEB_SECTIONS[section].pages : []
   // a page reached from inside another one says where it belongs
   const inside = section !== null && (WEB_SECTIONS[section].inside as string[]).includes(area)
+  // one person's month is opened from the scorecard, although its address is under Team
+  const personMonth = /^\/employees\/[^/]+\/summary/.test(location.pathname)
   const { lastAt, online } = useLive()
   const { session, signOut } = useSession()
   const role = session!.role
@@ -105,8 +107,8 @@ export default function Shell() {
           {pages.length > 0 && (
             <nav aria-label={`${SECTION_LABEL[section!]} pages`} className="mb-5 flex flex-wrap gap-1 border-b border-slate-200 print:hidden">
               {pages.map((a) => (
-                <NavLink key={a} to={`/${a}`} end={a === 'people'} className={({ isActive }) =>
-                  `-mb-px inline-flex min-h-11 items-center gap-1.5 whitespace-nowrap border-b-2 px-3 text-sm lg:min-h-9 ${isActive ? 'border-brand font-semibold text-slate-900' : 'border-transparent text-slate-500 hover:text-slate-900'}`}>
+                <NavLink key={a} to={`/${a}`} className={({ isActive }) =>
+                  `-mb-px inline-flex min-h-11 items-center gap-1.5 whitespace-nowrap border-b-2 px-3 text-sm lg:min-h-9 ${(a === 'people' ? isActive || personMonth : isActive && !personMonth) ? 'border-brand font-semibold text-slate-900' : 'border-transparent text-slate-500 hover:text-slate-900'}`}>
                   {LABELS[a]}
                   {a === 'attendance' && count(waiting)}
                 </NavLink>

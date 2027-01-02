@@ -1,32 +1,45 @@
 import { useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router'
 import { useQuery } from '@tanstack/react-query'
-import { formatDateShort, formatDuration, formatPercent, formatTimeIst, istDate, weekdayLetter, type StatementCode } from '@arna/business-logic'
-import { FLAG_LABEL, loadEmployeeSummary, ServiceError } from '@arna/services'
+import { formatDateShort, formatDuration, formatPercent, formatRupees, formatTimeIst, istDate, SCORECARD_COLOUR_LABEL, SCORECARD_LABEL, SCORECARD_MEASURES, scorecardMeaning, type ScorecardColour, type ScorecardVerdict } from '@arna/business-logic'
+import { FLAG_LABEL, loadPersonMonth, payText, salaryWarnings, ServiceError, unpaidWhy, type PersonDayTone } from '@arna/services'
 import { Avatar } from '../components/Avatar'
-import { Badge, Card, ErrorBanner, Loading, PageHeader, Stat } from '../components/ui'
+import { Badge, Button, Card, ErrorBanner, Loading, PageHeader } from '../components/ui'
 import { errorMessage } from '../lib/errors'
 import { useServices } from '../lib/services'
 
-const CODE_LABEL: Record<StatementCode, string> = {
-  P: 'Present', WO: 'Weekly off', HD: 'Half day', A: 'Absent', CL: 'Casual leave', SL: 'Sick leave', L: 'Leave without pay', H: 'Public holiday', '': 'Not employed, or not yet',
+const DAY_CLASS: Record<PersonDayTone, string> = {
+  good: 'bg-green-50 text-green-800', plain: 'bg-surface-sunk text-slate-500', warn: 'bg-amber-50 text-amber-800', bad: 'bg-red-50 text-red-800',
+  leave: 'bg-brand-soft text-brand-ink', empty: 'text-slate-300',
 }
-const CODE_CLASS: Record<StatementCode, string> = {
-  P: 'bg-green-50 text-green-800', WO: 'bg-surface-sunk text-slate-500', HD: 'bg-amber-50 text-amber-800', A: 'bg-red-50 text-red-800 font-semibold',
-  CL: 'bg-brand-soft text-brand-ink', SL: 'bg-brand-soft text-brand-ink', L: 'bg-red-50 text-red-800', H: 'bg-surface-sunk text-slate-600', '': 'text-slate-300',
-}
+const COLOUR_TONE: Record<ScorecardColour, 'green' | 'amber' | 'red' | 'slate'> = { green: 'green', amber: 'amber', red: 'red', none: 'slate' }
+const VERDICT_CLASS: Record<ScorecardVerdict, string> = { good: 'text-green-800', between: 'text-amber-800', watch: 'text-red-700' }
+const TASK_TONE = { good: 'green', bad: 'red', plain: 'slate' } as const
+const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
 const monthName = (m: string) => new Date(`${m.slice(0, 7)}-01T00:00:00Z`).toLocaleDateString('en-IN', { month: 'long', year: 'numeric', timeZone: 'UTC' })
+/** Flags shown before "Show all". */
+const FEW = 6
+const plural = (v: number, one: string) => `${v} ${one}${v === 1 ? '' : 's'}`
 const n = (v: number) => (Number.isInteger(v) ? String(v) : v.toFixed(1))
+
+function PayLine({ label, value, total = false }: Readonly<{ label: string; value: string; total?: boolean }>) {
+  return (
+    <div className={`flex justify-between gap-3 ${total ? 'border-t border-slate-200 pt-1.5 font-semibold' : ''}`}>
+      <dt className={total ? '' : 'text-slate-600'}>{label}</dt><dd className="tabular-nums">{value}</dd>
+    </div>
+  )
+}
 
 export default function EmployeeSummary() {
   const { id = '' } = useParams()
   const services = useServices()
   const [day, setDay] = useState('') // '' = the whole month
+  const [allFlags, setAllFlags] = useState(false)
   const [params, setParams] = useSearchParams()
   const thisMonth = `${istDate().slice(0, 7)}-01`
   const asked = params.get('month')
   const month = asked && /^\d{4}-\d{2}$/.test(asked) ? `${asked}-01` : thisMonth
-  const q = useQuery({ queryKey: ['employee-summary', id, month], queryFn: () => loadEmployeeSummary(services, { employeeId: id, month }) })
+  const q = useQuery({ queryKey: ['employee-summary', id, month], queryFn: () => loadPersonMonth(services, { employeeId: id, month }) })
 
   const header = (
     <p className="mb-2 text-sm"><Link to="/people" className="text-slate-600 underline">← People</Link></p>
@@ -37,7 +50,7 @@ export default function EmployeeSummary() {
     return <>{header}<ErrorBanner message={missing ? 'This person is not on that month\u2019s statement. They may not be an employee, or the month may be before they joined.' : errorMessage(q.error)} /></>
   }
 
-  const { person, summary: s, strip, trend, leave, flagged, openDays } = q.data
+  const { person, summary: s, trend, leave, flagged, openDays, card, levels, days, tasks, adjustments, salary, salaryFinal } = q.data
   const t = s.totals
   const stats = s.stats
   const rep = s.report
@@ -77,102 +90,112 @@ export default function EmployeeSummary() {
         <span className="ml-3 text-sm text-slate-500">{monthName(month)}</span>
       </div>
 
-      {s.flags.length > 0 && (
-        <div role="status" className="mb-4 flex flex-wrap gap-2">
-          {s.flags.map((f) => <Badge key={f} tone="amber">{f}</Badge>)}
-        </div>
-      )}
-
-      {s.flexible ? (
-        <div className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
-          <Stat label="Days worked" value={n(t.presentDays)} note={`of ${t.totalDays} days in the month`} tone="good" />
-          <Stat label="Hours worked" value={stats ? formatDuration(stats.workedMinutes) : '–'} />
-          <Stat label="Average per day worked" value={stats ? formatDuration(stats.avgMinutesPerPresentDay) : '–'} />
-          <Stat label="Leave taken" value={n(t.leavesCL + t.leavesSL + s.unpaidLeaveDays)} />
-        </div>
-      ) : (
-      <div className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
-        <Stat label="Present days" value={n(t.presentDays)} note={`of ${s.employedDays} on the books`} tone="good" />
-        <Stat label="Absent" value={n(t.absentLeaves)} tone={t.absentLeaves > 0 ? 'bad' : 'plain'} />
-        <Stat label="Half days" value={s.halfDays} tone={s.halfDays > 0 ? 'warn' : 'plain'} />
-        <Stat label="Working days considered" value={n(t.workingDaysConsidered)} note={`of ${t.totalDays} days`} />
-        <Stat label="Attendance rate" value={formatPercent(stats?.attendanceRate ?? null)} note="of scheduled days" />
-        <Stat label="On time" value={formatPercent(stats?.punctualityRate ?? null)} note={stats ? `${stats.lateDays} late` : undefined} />
-      </div>
+      {card && levels && (
+        <Card className="mb-4">
+          <div className="mb-3 flex flex-wrap items-center gap-2">
+            <h2 className="font-medium">How they are doing</h2>
+            <Badge tone={COLOUR_TONE[card.colour]}>{SCORECARD_COLOUR_LABEL[card.colour]}</Badge>
+          </div>
+          {card.reasons.length > 0 && <p className="mb-3 text-sm text-slate-600">{card.reasons.join('. ')}.</p>}
+          <dl aria-label="Scorecard" className="grid gap-x-6 gap-y-4 sm:grid-cols-3 lg:grid-cols-5">
+            {SCORECARD_MEASURES.map((m) => {
+              const x = card.numbers[m]
+              return (
+                <div key={m}>
+                  <dt className="text-sm text-slate-500">{SCORECARD_LABEL[m]}</dt>
+                  <dd className={`text-2xl font-semibold tabular-nums ${x.verdict ? VERDICT_CLASS[x.verdict] : 'text-slate-500'}`}>{x.percent === null ? '–' : `${x.percent}%`}</dd>
+                  <dd className="mt-0.5 text-xs text-slate-500">{scorecardMeaning(m, x, levels, card.flexible)}</dd>
+                </div>
+              )
+            })}
+          </dl>
+        </Card>
       )}
 
       <Card className="mb-4">
-        <h2 className="mb-3 font-medium">Day by day</h2>
-        <ol aria-label="Day by day" className="grid grid-cols-[repeat(auto-fill,minmax(2.75rem,1fr))] gap-1.5">
-          {strip.map((d) => (
-            <li key={d.date} title={`${d.date}: ${CODE_LABEL[d.code]}${flagDays.has(d.date) ? ', flagged' : ''}`} className={`rounded-md border px-1 py-1.5 text-center text-xs ${flagDays.has(d.date) ? 'border-amber-500' : 'border-slate-200'} ${CODE_CLASS[d.code]}`}>
-              <span className="block text-[10px] text-slate-500">{weekdayLetter(d.date)} {Number(d.date.slice(8))}</span>
-              <span className="block font-medium">{d.code || '·'}</span>
+        <h2 className="mb-1 font-medium">Every day</h2>
+        <p className="mb-3 text-sm text-slate-600">
+          {stats ? `${formatDuration(stats.workedMinutes)} worked${month === thisMonth ? ', today included' : ''}, ${formatDuration(stats.avgMinutesPerPresentDay)} on a usual day.` : 'This month has not started.'} Each box shows the hours worked that day.
+        </p>
+        <ol aria-label="Day by day" className="grid grid-cols-7 gap-1 sm:gap-1.5">
+          {WEEKDAYS.map((w) => <li key={w} aria-hidden className="text-center text-xs text-slate-500">{w}</li>)}
+          {days.map((d, i) => (
+            <li key={d.date} style={i === 0 ? { gridColumnStart: ((new Date(`${d.date}T00:00:00Z`).getUTCDay() + 6) % 7) + 1 } : undefined}
+              className={`min-h-14 rounded-md border px-0.5 py-1 text-center text-xs ${flagDays.has(d.date) ? 'border-amber-500' : 'border-transparent'} ${DAY_CLASS[d.tone]}`}>
+              <span className="block text-[11px] text-slate-500">{Number(d.date.slice(8))}</span>
+              {d.hours && <span className="block text-sm font-semibold tabular-nums">{d.hours}</span>}
+              {(d.hours === null || d.code !== 'P' || d.tone === 'warn') && <span className="block leading-tight">{d.word}</span>}
               {flagDays.has(d.date) && (
                 <button type="button" onClick={() => setDay(d.date)} aria-label={`Show flags for ${formatDateShort(d.date)}`} className="mt-0.5 block w-full text-[10px] font-medium text-amber-800 underline">Flag</button>
               )}
             </li>
           ))}
         </ol>
-        <p className="mt-3 text-xs text-slate-500">P present · WO weekly off · HD half day · A absent · CL casual · SL sick · L leave without pay · H holiday · · not employed that day, or the day has not come</p>
-        {s.absentDates.length > 0 && <p className="mt-2 text-sm text-red-800">Absent on {s.absentDates.map((d) => Number(d.slice(8))).join(', ')} {monthName(month).split(' ')[0]}</p>}
+        <dl className="mt-4 grid grid-cols-2 gap-3 text-sm sm:grid-cols-4">
+          <div><dt className="text-slate-500">{s.flexible ? 'Days worked' : 'Present days'}</dt><dd className="font-medium">{n(t.presentDays)} <span className="font-normal text-slate-500">of {s.employedDays} on the books</span></dd></div>
+          {!s.flexible && <div><dt className="text-slate-500">Absent</dt><dd className="font-medium">{s.absentDates.length}{s.absentDates.length > 0 && <span className="font-normal text-slate-500"> on {s.absentDates.map((d) => Number(d.slice(8))).join(', ')} {monthName(month).split(' ')[0]}</span>}</dd></div>}
+          {!s.flexible && <div><dt className="text-slate-500">Half days</dt><dd className="font-medium">{s.halfDays}{s.halfDays > 0 && <span className="font-normal text-slate-500"> counted half</span>}</dd></div>}
+          {!s.flexible && <div><dt className="text-slate-500">Late arrivals</dt><dd className="font-medium">{stats?.lateDays ?? '–'}</dd></div>}
+          <div><dt className="text-slate-500">Leave taken</dt><dd className="font-medium">{n(t.leavesCL + t.leavesSL + s.unpaidLeaveDays)}</dd></div>
+          <div><dt className="text-slate-500">Days flagged for a look</dt><dd className="font-medium">{stats ? plural(stats.exceptionDays, 'day') : '–'}</dd></div>
+          {!s.flexible && <div><dt className="text-slate-500">Days counted for pay</dt><dd className="font-medium">{n(t.workingDaysConsidered)} <span className="font-normal text-slate-500">of {t.totalDays}</span></dd></div>}
+        </dl>
       </Card>
 
-      <Card className="mb-4">
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-          <h2 className="font-medium">Flags</h2>
-          <select aria-label="Flag day" value={picked} onChange={(e) => setDay(e.target.value)} className="rounded-lg border border-slate-300 bg-surface px-3 py-1.5 text-sm">
-            <option value="">All of {monthName(month)}</option>
-            {[...flagDays].sort((a, b) => b.localeCompare(a)).map((d) => <option key={d} value={d}>{formatDateShort(d)}</option>)}
-          </select>
+      <div className="mb-4 grid items-start gap-4 md:grid-cols-2">
+        <Card>
+          <h2 className="mb-1 font-medium">Tasks and checklist</h2>
+          <p className="mb-3 text-sm text-slate-600">
+            {rep ? `${rep.tasksGiven === 0 ? 'No one-time tasks given' : `${plural(rep.tasksGiven, 'one-time task')} given`}. ${rep.checklistDue > 0 ? `Checklist: ${rep.checklistDone} of ${rep.checklistDue} done (${formatPercent(s.checklistShare)}), ${rep.checklistMissed} missed.` : 'No checklist due.'}` : 'No checklist or task figures for this month.'}
+          </p>
+          {tasks.length > 0 && (
+            <ul aria-label="Tasks" className="divide-y divide-slate-100 text-sm">
+              {tasks.map((x, i) => (
+                <li key={`${x.title}-${i}`} className="flex items-start justify-between gap-3 py-2">
+                  <span>{x.title}{x.dueDate && <span className="block text-xs text-slate-500">Due {formatDateShort(x.dueDate)}</span>}</span>
+                  <Badge tone={TASK_TONE[x.tone]}>{x.word}</Badge>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Card>
+        <div className="space-y-4">
+          <Card>
+            <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+              <h2 className="font-medium">Pay</h2>
+              <Link to="/pay" className="text-sm text-slate-600 underline">Salary sheet</Link>
+            </div>
+            {salary === null ? <p className="text-sm text-slate-500">Not on this month&apos;s salary sheet.</p> : (
+              <>
+                <dl aria-label="Pay" className="space-y-1 text-sm">
+                  <PayLine label={payText(salary.basis, salary.amountPaise)} value={salary.basis === 'monthly' ? formatRupees(salary.basePaise + salary.deductionPaise) : formatRupees(salary.basePaise)} />
+                  {salary.deductionPaise > 0 && <PayLine label={`Unpaid: ${unpaidWhy(salary)}`} value={`−${formatRupees(salary.deductionPaise)}`} />}
+                  {salary.incentivePaise > 0 && <PayLine label="Incentives" value={`+${formatRupees(salary.incentivePaise)}`} />}
+                  {salary.penaltyPaise > 0 && <PayLine label="Penalties they signed for" value={`−${formatRupees(salary.penaltyPaise)}`} />}
+                  <PayLine total label={salaryFinal ? 'Final pay' : 'Pay so far'} value={formatRupees(salary.totalPaise)} />
+                </dl>
+                {!salaryFinal && salary.basis === 'monthly' && month === thisMonth && <p className="mt-2 text-xs text-slate-500">A full month&apos;s salary, less the days missed until today.</p>}
+                {salaryWarnings(salary).map((w) => <p key={w} className="mt-1 text-xs text-amber-700">{w}</p>)}
+              </>
+            )}
+          </Card>
+          <Card>
+            <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+              <h2 className="font-medium">Penalties and incentives</h2>
+              <Link to="/pay?tab=adjustments" className="text-sm text-slate-600 underline">Give one</Link>
+            </div>
+            {adjustments.length === 0 ? <p className="text-sm text-slate-500">None this month.</p> : (
+              <ul aria-label="Penalties and incentives" className="divide-y divide-slate-100 text-sm">
+                {adjustments.map((a) => (
+                  <li key={a.id} className="flex items-start justify-between gap-3 py-2">
+                    <span>{a.kind === 'penalty' ? 'Penalty' : 'Incentive'}: {a.reason}<span className="block text-xs text-slate-500">{formatDateShort(a.workDate)} · {a.word}{a.counts ? '' : ', not counted in pay'}</span></span>
+                    <span className={`whitespace-nowrap font-medium tabular-nums ${a.counts ? '' : 'text-slate-400 line-through'}`}>{a.kind === 'penalty' ? '−' : '+'}{formatRupees(a.amountPaise)}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Card>
         </div>
-        {flagDays.size === 0 ? <p className="text-sm text-slate-500">Nothing flagged this month.</p> : (
-          <ul aria-label="Flags" className="divide-y divide-slate-100 text-sm">
-            {shownOpen.map((d) => (
-              <li key={`open-${d}`} className="flex flex-wrap items-center gap-2 py-2">
-                <span className="w-28 shrink-0 text-slate-600">{formatDateShort(d)}</span>
-                <Badge tone="red">Never checked out</Badge>
-              </li>
-            ))}
-            {shownFlags.map((f) => (
-              <li key={f.event.id} className="py-2">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="w-28 shrink-0 text-slate-600">{formatDateShort(f.event.istDate)}</span>
-                  <span className="w-36 shrink-0 tabular-nums">{f.event.eventType === 'check_in' ? 'In' : 'Out'} {formatTimeIst(f.event.occurredAt)}</span>
-                  {f.flags.map((k) => <Badge key={k} tone="amber">{FLAG_LABEL[k]}</Badge>)}
-                  {f.notCounted && <Badge tone="red">Not counted</Badge>}
-                </div>
-                {f.notDone.length > 0 && <p className="mt-1 text-slate-600">Not done: {f.notDone.join(', ')}</p>}
-              </li>
-            ))}
-          </ul>
-        )}
-      </Card>
-
-      <div className="mb-4 grid gap-4 md:grid-cols-2">
-        <Card>
-          <h2 className="mb-3 font-medium">Hours and lateness</h2>
-          {stats ? (
-            <dl className="grid grid-cols-2 gap-3 text-sm">
-              <div><dt className="text-slate-500">Hours worked</dt><dd className="font-medium">{formatDuration(stats.workedMinutes)}</dd></div>
-              <div><dt className="text-slate-500">Average per day</dt><dd className="font-medium">{formatDuration(stats.avgMinutesPerPresentDay)}</dd></div>
-              {!s.flexible && <div><dt className="text-slate-500">Late arrivals</dt><dd className="font-medium">{stats.lateDays}</dd></div>}
-              <div><dt className="text-slate-500">Location exceptions</dt><dd className="font-medium">{stats.exceptionDays}</dd></div>
-            </dl>
-          ) : <p className="text-sm text-slate-500">Nothing to show for a month that has not started.</p>}
-        </Card>
-        <Card>
-          <h2 className="mb-3 font-medium">Work</h2>
-          {rep ? (
-            <dl className="grid grid-cols-2 gap-3 text-sm">
-              <div><dt className="text-slate-500">Checklist done</dt><dd className="font-medium">{rep.checklistDue > 0 ? `${rep.checklistDone} of ${rep.checklistDue} (${formatPercent(s.checklistShare)})` : 'Nothing due'}</dd></div>
-              <div><dt className="text-slate-500">Checklist missed</dt><dd className="font-medium">{rep.checklistMissed}</dd></div>
-              <div><dt className="text-slate-500">Tasks given</dt><dd className="font-medium">{rep.tasksGiven}</dd></div>
-              <div><dt className="text-slate-500">Done on time / late</dt><dd className="font-medium">{rep.doneOnTime} / {rep.doneLate}</dd></div>
-              <div><dt className="text-slate-500">Still open</dt><dd className="font-medium">{rep.stillOpen}</dd></div>
-            </dl>
-          ) : <p className="text-sm text-slate-500">No checklist or task figures for this month.</p>}
-        </Card>
       </div>
 
       <div className="mb-4 grid gap-4 md:grid-cols-2">
@@ -201,6 +224,38 @@ export default function EmployeeSummary() {
           )}
         </Card>
       </div>
+
+      <Card>
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <div><h2 className="font-medium">Flags</h2><p className="text-sm text-slate-600">Check-ins worth a look. They still count, unless a manager chose not to count one.</p></div>
+          <select aria-label="Flag day" value={picked} onChange={(e) => setDay(e.target.value)} className="rounded-lg border border-slate-300 bg-surface px-3 py-1.5 text-sm">
+            <option value="">All of {monthName(month)}</option>
+            {[...flagDays].sort((a, b) => b.localeCompare(a)).map((d) => <option key={d} value={d}>{formatDateShort(d)}</option>)}
+          </select>
+        </div>
+        {flagDays.size === 0 ? <p className="text-sm text-slate-500">Nothing flagged this month.</p> : (
+          <ul aria-label="Flags" className="divide-y divide-slate-100 text-sm">
+            {shownOpen.map((d) => (
+              <li key={`open-${d}`} className="flex flex-wrap items-center gap-2 py-2">
+                <span className="w-28 shrink-0 text-slate-600">{formatDateShort(d)}</span>
+                <Badge tone="red">Never checked out</Badge>
+              </li>
+            ))}
+            {(picked || allFlags ? shownFlags : shownFlags.slice(0, FEW)).map((f) => (
+              <li key={f.event.id} className="py-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="w-28 shrink-0 text-slate-600">{formatDateShort(f.event.istDate)}</span>
+                  <span className="w-36 shrink-0 tabular-nums">{f.event.eventType === 'check_in' ? 'In' : 'Out'} {formatTimeIst(f.event.occurredAt)}</span>
+                  {f.flags.map((k) => <Badge key={k} tone="amber">{FLAG_LABEL[k]}</Badge>)}
+                  {f.notCounted && <Badge tone="red">Not counted</Badge>}
+                </div>
+                {f.notDone.length > 0 && <p className="mt-1 text-slate-600">Not done: {f.notDone.join(', ')}</p>}
+              </li>
+            ))}
+          </ul>
+        )}
+        {!picked && !allFlags && shownFlags.length > FEW && <Button variant="secondary" onClick={() => setAllFlags(true)}>Show all {shownFlags.length}</Button>}
+      </Card>
     </>
   )
 }

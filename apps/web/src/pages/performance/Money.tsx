@@ -119,7 +119,7 @@ export function Salary() {
                     <tr key={l.employeeId} className="border-b border-slate-100 align-top last:border-0">
                       <td className="px-3 py-2.5">
                         <button type="button" className="text-left font-medium text-brand-ink underline-offset-2 hover:underline" aria-expanded={person === l.employeeId} onClick={() => setPerson(person === l.employeeId ? null : l.employeeId)}>{l.fullName}</button>
-                        <span className="block text-xs text-slate-500">{payText(l.basis, l.amountPaise)}{l.rateChanges > 0 && ', changed in the month'}</span>
+                        {l.basis !== null && <span className="block text-xs text-slate-500">{payText(l.basis, l.amountPaise)}{l.rateChanges > 0 && ", changed in the month"}</span>}
                         {salaryWarnings(l).map((x) => <span key={x} className="block text-xs text-amber-700">{x}</span>)}
                       </td>
                       <td className="px-3 py-2.5 tabular-nums">{l.daysPresent}{l.basis === 'hourly' && <span className="block text-xs text-slate-500">{formatHours(l.workedMinutes)}</span>}</td>
