@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Switch, Text, View } from 'react-native';
 import { type ChecklistAssignment, type ChecklistItem, type ChecklistRecurrence } from '@arna/validation';
+import { TimeField, prettyTime } from '../components/TimeField';
 import { Badge, Button, Card, Chip, ChipRow, Empty, ErrorBanner, Field, Loading, Title, colors, KeyboardScroll } from '../components/ui';
 import { PersonTasks, describeRule } from '../components/PersonTasks';
 import { errorMessage } from '../errors';
@@ -42,7 +43,7 @@ function PersonSettings({ item, employeeId, name, current, onSaved, onClose }: {
       {rule?.kind === 'weekdays' ? (
         <ChipRow>{DAYS.map((d, i) => <Chip key={d} label={d} selected={days.includes(i)} onPress={() => toggle(i)} />)}</ChipRow>
       ) : null}
-      <Field label="Time (optional, 24-hour like 09:30)" hint={item.targetTime ? `Empty = ${item.targetTime}` : 'Empty = none'} value={time} onChangeText={setTime} maxLength={5} keyboardType="numbers-and-punctuation" />
+      <TimeField label="Time" optional hint={item.targetTime ? `Leave empty for the usual ${prettyTime(item.targetTime)}` : 'Leave empty for no set time'} value={time} onChange={setTime} />
       <Text style={{ color: colors.muted, fontSize: 12, marginBottom: 6 }}>Starts tomorrow. Today's list stays as it is.</Text>
       <Button title="Save" busy={busy} disabled={rule?.kind === 'weekdays' && days.length === 0} onPress={() => void save()} />
       <Button title="Close" variant="ghost" onPress={onClose} />

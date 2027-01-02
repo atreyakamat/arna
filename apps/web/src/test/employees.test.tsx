@@ -117,7 +117,7 @@ describe('Employees page', () => {
     await user.click(screen.getByRole('button', { name: 'Create account' }))
     expect(await screen.findByText('Account created for Meera Shah')).toBeTruthy()
     expect(screen.getByText(/ID:/)).toBeTruthy()
-    expect(screen.getByText(/start on 20/)).toBeTruthy()
+    expect(screen.getByText(/start on [A-Z][a-z]{2} \d/)).toBeTruthy()
     const meera = (await services.employees.list()).find((p) => p.fullName === 'Meera Shah')!
     const rows = await services.schedules.listWeekly(meera.id)
     expect(rows.map((r) => r.weekday).sort()).toEqual([0, 1, 2, 3, 4, 5, 6])

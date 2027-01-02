@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Pressable, Text, View } from 'react-native';
-import { formatHours, formatRupees, istDate, payPeriod, payPeriodOf, recentPayPeriods } from '@arna/business-logic';
+import { formatDateShort, formatHours, formatRupees, istDate, payPeriod, payPeriodOf, recentPayPeriods } from '@arna/business-logic';
 import { PAY_ADJUSTMENT_STATUS_LABEL, SALARY_DAY_BASES, SALARY_DAY_BASIS_LABEL, type PayAdjustment, type PaySettings, type PayAdjustmentKind, type PayBasis, type SalaryDayBasis } from '@arna/validation';
 import { salaryTotals, salaryWarnings, unpaidWhy } from '@arna/services';
 import { Header } from '../../components/Header';
@@ -170,7 +170,7 @@ function Money({ data, busy, run }: Shared & { data: Data }) {
       {data.adjustments.map((a) => (
         <Card key={a.id}>
           <Text style={{ color: colors.ink, fontWeight: '700' }}>{a.employeeName ?? 'Employee'}: {a.kind === 'penalty' ? 'Penalty' : 'Incentive'} {formatRupees(a.amountPaise)}</Text>
-          <Text style={{ color: colors.muted }}>{PAY_ADJUSTMENT_STATUS_LABEL[a.status]} · {a.workDate} · “{a.reason}”</Text>
+          <Text style={{ color: colors.muted }}>{PAY_ADJUSTMENT_STATUS_LABEL[a.status]} · {formatDateShort(a.workDate)} · “{a.reason}”</Text>
           {a.disputeReason ? <Text style={{ color: colors.ink, marginTop: 4 }}>Does not agree: “{a.disputeReason}”</Text> : null}
           {a.signature ? <Text style={{ color: colors.muted, fontSize: 12, marginTop: 4 }}>Signed by {a.signature.signedName}</Text> : null}
           {a.status === 'disputed' && a.raisedById === session?.profileId ? <Text style={{ color: colors.muted, fontSize: 12 }}>Another manager answers this, because you raised it.</Text> : null}

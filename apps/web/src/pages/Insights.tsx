@@ -1,7 +1,7 @@
 import { useMemo } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { useQuery } from '@tanstack/react-query'
-import { addDays, formatDuration, formatPercent, insightPresets, istDate, needsAttention, toCsv, type EmployeeStats, type Insights as InsightsData } from '@arna/business-logic'
+import { addDays, formatDuration, formatPercent, insightPresets, formatDateShort, istDate, needsAttention, toCsv, type EmployeeStats, type Insights as InsightsData } from '@arna/business-logic'
 import { loadInsights } from '@arna/services'
 import { Badge, Button, Card, Empty, ErrorBanner, Loading, PageHeader } from '../components/ui'
 import { errorMessage } from '../lib/errors'
@@ -52,7 +52,7 @@ function TrendChart({ data }: { data: InsightsData }) {
         const onTime = Math.max(0, p.present - p.late)
         return (
           <g key={p.date}>
-            <title>{`${p.date}: ${p.present} present (${p.late} late), ${p.absent} absent, ${p.scheduled} scheduled`}</title>
+            <title>{`${formatDateShort(p.date)}: ${p.present} present (${p.late} late), ${p.absent} absent, ${p.scheduled} scheduled`}</title>
             <rect x={x} y={H - h(onTime)} width={bw} height={h(onTime)} className="fill-green-500" />
             <rect x={x} y={H - h(onTime) - h(Math.min(p.late, p.present))} width={bw} height={h(Math.min(p.late, p.present))} className="fill-amber-400" />
             <rect x={x} y={H - h(p.present) - h(p.absent)} width={bw} height={h(p.absent)} className="fill-red-400" />

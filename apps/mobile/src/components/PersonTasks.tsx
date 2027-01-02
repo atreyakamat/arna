@@ -4,6 +4,7 @@ import { addDays, formatDateShort, istDate } from '@arna/business-logic';
 import { taskStartsToday } from '@arna/shared';
 import { describeTaskChange, describeTaskRule } from '@arna/services';
 import type { ChecklistAssignment, ChecklistItem, ChecklistRecurrence } from '@arna/validation';
+import { TimeField } from './TimeField';
 import { Button, Card, Chip, ChipRow, ErrorBanner, Field, Loading, ProgressBar, colors } from './ui';
 import { OwnTaskRequests } from './OwnTaskRequests';
 import { SubtaskEditor, SubtaskList } from './Subtasks';
@@ -69,7 +70,7 @@ function TaskForm({ draft, busy, onSave, onCancel }: { draft: Draft; busy: boole
       ) : null}
       {r.kind === 'weekly' ? <ChipRow>{DAYS.map((d, i) => <Chip key={d} label={d} selected={r.day === i} onPress={() => rule({ kind: 'weekly', day: i })} />)}</ChipRow> : null}
       {r.kind === 'monthly' ? <Field label="Day of month (1 to 31)" value={monthDay} onChangeText={setMonthDay} keyboardType="number-pad" maxLength={2} /> : null}
-      <Field label="Time (optional, 24-hour like 09:30)" value={v.targetTime} onChangeText={(targetTime) => setV({ ...v, targetTime })} maxLength={5} keyboardType="numbers-and-punctuation" />
+      <TimeField label="Time" optional value={v.targetTime} onChange={(targetTime) => setV({ ...v, targetTime })} />
       <Button title="Save changes" busy={busy} disabled={invalid} onPress={() => onSave({ ...v, recurrence: r.kind === 'monthly' ? { kind: 'monthly', day } : r })} />
       <Button title="Cancel" variant="ghost" onPress={onCancel} />
     </View>

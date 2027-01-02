@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createInMemoryServices, DEMO_ACCOUNTS } from './memory';
+import { loadAttention } from './attention';
 import { loadDashboard } from './dashboard';
 
 const NOW = Date.parse('2026-12-16T05:00:00Z'); // Wed 10:30 IST
@@ -34,6 +35,16 @@ describe('loadDashboard', () => {
     expect(d.attention.find((a) => a.key === 'overdue')?.mobile).toEqual({ pathname: '/work', params: { tab: 'open' } });
     // a Super User cannot read password resets: that source is skipped, the rest still shows
     expect(keys).not.toContain('reset_requests');
+  });
+  it('names the people who are not in yet', async () => {
+    const team = (names: string[]) => ({ date: '2026-12-18', rows: names.map((fullName) => ({ status: 'not_in', employee: { fullName } })), counts: {} });
+    const s = createInMemoryServices({ now: () => NOW });
+    await s.auth.signIn(DEMO_ACCOUNTS.superUser.phone, DEMO_ACCOUNTS.superUser.password);
+    const title = async (names: string[]) => (await loadAttention(s, { team: team(names), queue: { total: 0 }, flaggedCount: 0 } as never)).find((a) => a.key === 'not_in')?.title;
+    expect(await title([])).toBeUndefined();
+    expect(await title(['Asha'])).toBe('Asha not in yet');
+    expect(await title(['Asha', 'Rohan', 'Meera'])).toBe('Asha, Rohan and Meera not in yet');
+    expect(await title(['Asha', 'Rohan', 'Meera', 'Kabir'])).toBe('Asha, Rohan and 2 more not in yet');
   });
   it('puts "No department" last', async () => {
     const s = createInMemoryServices({ now: () => NOW, tempPassword: () => 'Temp-Pass-1' });

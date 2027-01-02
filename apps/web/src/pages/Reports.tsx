@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { addDays, istDate } from '@arna/business-logic'
+import { addDays, formatDateShort, istDate } from '@arna/business-logic'
 import {
   describeRecurrence, WORK_DAY_STATUS_LABEL, ASSIGNED_ITEM_STATUS_LABEL,
   type DailyReportRow, type MonthlyReportRow, type ChecklistBreakdownRow, type MonthlyTaskRow, type WorkDayStatus,
@@ -285,7 +285,7 @@ function ShortFall({ duties, tasks }: Readonly<{ duties: ChecklistBreakdownRow[]
               ))}
               {shortTasks.filter((t) => t.fullName === name).map((t) => (
                 <li key={t.id} className="flex justify-between gap-2">
-                  <span>{t.title} <span className="text-xs text-slate-500">({t.kind === 'follow_up' ? 'follow-up' : 'one-time'}, due {t.dueDate})</span></span>
+                  <span>{t.title} <span className="text-xs text-slate-500">({t.kind === 'follow_up' ? 'follow-up' : 'one-time'}, due {t.dueDate ? formatDateShort(t.dueDate) : 'not set'})</span></span>
                   <span className="whitespace-nowrap text-xs text-red-700">{t.onTime === false ? 'done late' : ASSIGNED_ITEM_STATUS_LABEL[t.status]}</span>
                 </li>
               ))}

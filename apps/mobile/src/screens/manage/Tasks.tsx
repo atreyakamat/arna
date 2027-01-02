@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Header } from '../../components/Header';
 import { Switch, Text, View } from 'react-native';
-import { istDate, splitTaskText } from '@arna/business-logic';
+import { formatDateShort, istDate, splitTaskText } from '@arna/business-logic';
 import { EditTask } from '../../components/EditTask';
 import { FollowUpPanel } from '../../components/FollowUpPanel';
 import { TaskChat } from '../../components/TaskChat';
@@ -147,7 +147,7 @@ export default function Tasks() {
               return <Chip key={label} label={label} selected={due === d} onPress={() => setDue(due === d ? '' : d)} />;
             })}
           </ChipRow>
-          <DateField label="Or pick a date" value={due} onChange={setDue} min={today} optional hint="Stops check-out only on the day it is due. After that it carries forward as not done." />
+          <DateField label="Or pick a date" value={due} onChange={setDue} min={today} optional hint="If it is not done that day, they can still check out. You are told, and it carries forward." />
           <Text style={{ fontWeight: '700', color: colors.ink, marginBottom: 6 }}>How important?</Text>
           <Segmented value={priority} onChange={setPriority} options={[{ value: 'normal', label: 'Normal' }, { value: 'high', label: 'Urgent' }]} />
           {kind !== 'info' ? (
@@ -176,7 +176,7 @@ export default function Tasks() {
               {overdue ? <Badge text="Overdue" tone="bad" icon={null} /> : null}
             </View>
             <Text style={{ color: colors.ink, fontWeight: '700', fontSize: 16 }}>{x.title}</Text>
-            <Text style={{ color: colors.muted }}>For {x.sourceWorkplaceId && x.status === 'open' ? 'the office people' : (x.assigneeName ?? 'employee')}{x.dueDate ? ` · due ${x.dueDate}` : ''}{x.sourceWorkplaceId ? ` · site request from ${x.assignedByName ?? 'staff'}` : ''}{x.assignedById === x.assigneeId ? ' · added by them' : ''}</Text>
+            <Text style={{ color: colors.muted }}>For {x.sourceWorkplaceId && x.status === 'open' ? 'the office people' : (x.assigneeName ?? 'employee')}{x.dueDate ? ` · due ${formatDateShort(x.dueDate)}` : ''}{x.sourceWorkplaceId ? ` · site request from ${x.assignedByName ?? 'staff'}` : ''}{x.assignedById === x.assigneeId ? ' · added by them' : ''}</Text>
             {x.details ? <Text style={{ color: colors.muted, fontSize: 12 }}>{x.details}</Text> : null}
             <SubtaskList steps={x.steps ?? []} done={x.stepsDone} />
             {(x.status === 'done' || x.status === 'submitted') && x.completedNote ? <Text style={{ color: colors.ink, marginTop: 4 }}>“{x.completedNote}”</Text> : null}
